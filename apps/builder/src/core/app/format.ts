@@ -6,7 +6,7 @@
 import { ICONS } from "@mini/kit/src/icons";
 
 /** What a generated app may ask for. The model's list is only a hint; §1.7 derives the real one. */
-export type AppPermission = "storage.kv" | "notify";
+export type AppPermission = "storage.kv" | "notify" | "net.fetch" | "model";
 
 export interface AppHeader {
   name: string;
@@ -39,7 +39,7 @@ export const ICON_ALIASES: Readonly<Record<string, string>> = {
   people: "users",
 };
 
-const PERMISSIONS: readonly AppPermission[] = ["storage.kv", "notify"];
+const PERMISSIONS: readonly AppPermission[] = ["storage.kv", "notify", "net.fetch", "model"];
 const NAME_MAX = 40;
 const DESCRIPTION_MAX = 120;
 const SAY_MAX = 160;
@@ -188,7 +188,7 @@ function normaliseHeader(raw: Record<string, unknown>, fixes: string[]): AppHead
     if (known) {
       if (!permissions.includes(known)) permissions.push(known);
     } else {
-      fixes.push(`Dropped the permission ${JSON.stringify(p)}: an app made here can only ask for storage.kv or notify.`);
+      fixes.push(`Dropped the permission ${JSON.stringify(p)}: an app made here can only ask for ${PERMISSIONS.join(", ")}.`);
     }
   }
   return { name, description, icon, permissions };

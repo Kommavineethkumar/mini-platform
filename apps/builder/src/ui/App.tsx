@@ -41,6 +41,7 @@ import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pi
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
+import { previewAnswerWith } from "../core/app/reach";
 import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
 import { FeedbackHome, useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
@@ -600,6 +601,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     return () => { live = false; };
   }, [atStart, working, host.model]);
 
+  // An app that uses the AI model (the person allowed it) gets its questions answered in the preview by Builder's own model.
+  const previewAnswer = useMemo(() => (host.model ? previewAnswerWith(host.model.complete) : undefined), [host.model]);
   const smokeRun = useCallback(async (html: string, signal: AbortSignal): Promise<SmokeResult> =>
     host.smoke ? host.smoke(html, signal) : (await loadSmoke()).runSmokeInFrame(html, signal), [host]);
   // The last smoke run and the html it ran on: Publish runs a new one only when the app changed since.
@@ -1226,6 +1229,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               ? (previewMod
                 ? <previewMod.AppStage draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
                     onWidth={setStageWidth} sample={sample}
+                    {...(previewAnswer ? { answer: previewAnswer } : {})}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
                     {...(sizesLab ? { sizes: { onFix: (ask: string) => setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1 })) } } : {})}
                     {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}

@@ -1,6 +1,7 @@
 // From a Draft to a runnable Mini app: the manifest, and the whole folder (manifest, package.json, src/main.tsx, src/styles.css, README…).
 import { partsOf } from "./blueprints";
 import { deriveCaps } from "./app/permissions";
+import { reachReason } from "./app/reach";
 import { defaultReason, review, toManifestCapability } from "./capabilities";
 import { CAPABILITY_RULES, GUIDE_POINTER, capabilityBrief } from "./capabilityBrief";
 import { introOf } from "./intro";
@@ -52,7 +53,9 @@ export function definesHandler(worker: string, id: string): boolean {
  * header, each with the plain default reason.
  */
 export function appCapabilities(app: AppDraft): CapDraft[] {
-  return deriveCaps(app.html, app.header.permissions, []).caps.map((id) => ({ id, reason: defaultReason(id) }));
+  const derived = deriveCaps(app.html, app.header.permissions, []);
+  // `net.fetch` names exactly the sites the code names (app/reach.ts): never a wildcard, so the install review lists each one.
+  return derived.caps.map((id) => ({ id, reason: reachReason(id, derived.sites) ?? defaultReason(id), ...(id === "net.fetch" ? { hosts: derived.sites } : {}) }));
 }
 
 /** The manifest for a draft, as the object that goes into manifest.json. */

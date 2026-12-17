@@ -129,12 +129,22 @@ describe("Thread", () => {
   it("asks before a change gives the app something new, with Allow and Not now", async () => {
     const onAllow = vi.fn();
     const onNotNow = vi.fn();
-    show({ running: { ask: "Remind me", approval: ["notify"] }, onAllow, onNotNow });
+    show({ turns: [turn("a")], head: 0, running: { ask: "Remind me", approval: ["notify"] }, onAllow, onNotNow });
     expect(root.textContent).toContain("This change lets the app show progress and messages in Mini.");
     await click("Allow");
     expect(onAllow).toHaveBeenCalledOnce();
     await click("Not now");
     expect(onNotNow).toHaveBeenCalledOnce();
+  });
+
+  it("asks before a new app reaches a website or uses the AI model, naming the site in plain words", () => {
+    show({ running: { ask: "A weather app", approval: ["net.fetch:api.open-meteo.com", "model"] } });
+    expect(root.textContent).toContain(
+      "This app wants to send and receive information with api.open-meteo.com over the internet and use your AI model to answer questions, which can use up some of your AI allowance. Allow it only if that is what you asked for.",
+    );
+    expect(root.textContent).not.toContain("net.fetch");
+    expect(button("Allow")).toBeDefined();
+    expect(button("Not now")).toBeDefined();
   });
 
   it("names several capabilities in one plain sentence", () => {

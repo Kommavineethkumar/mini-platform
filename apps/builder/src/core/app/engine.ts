@@ -10,9 +10,9 @@ import type { ModelChunk } from "@mini/sdk";
 import type { AppDraft, Draft, TurnStatus } from "../types";
 import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
-import { type AppHeader, type AppPermission, parseReply } from "./format";
+import { type AppHeader, parseReply } from "./format";
 import { commit, withApp } from "./history";
-import { deriveCaps } from "./permissions";
+import { appSites, deriveCaps } from "./permissions";
 import {
   BRIEF_MAX_TOKENS,
   briefMessages,
@@ -29,6 +29,7 @@ import {
   SMALL_MEMORY_NOTE,
   SMALL_MEMORY_SOURCE_BYTES,
 } from "./prompt";
+import { type AppAsk, approvalAsks } from "./reach";
 import { sanitize } from "./sanitize";
 
 /** Options for one model request. `temperature` and `thinking` are `REQUEST_OPTIONS`. */
@@ -57,10 +58,11 @@ export interface TurnRequest {
   /** Runs the app in a hidden frame (§1.10). Absent: no smoke run. */
   smoke?: (html: string, signal: AbortSignal) => Promise<readonly SmokeProblem[]>;
   /**
-   * Asked when an edit gives the app a capability it did not have (§1.7): true is Allow, false is
-   * Not now, which drops the edit. Absent: the change is kept.
+   * Asked when an edit gives the app a capability it did not have (§1.7), and when a new app or an edit
+   * reaches the internet (one `net.fetch:<site>` per new website) or uses the AI model, which Mini does
+   * not grant without asking: true is Allow, false is Not now, which drops the turn. Absent: it is kept.
    */
-  approve?: (added: readonly AppPermission[]) => Promise<boolean>;
+  approve?: (added: readonly AppAsk[]) => Promise<boolean>;
   /** The model's context window from `mini.models.catalog()`, when known (§1.4). */
   contextWindow?: number;
   /** App notes (Labs): the person's notes for this app, sent below the change. Absent or empty: nothing is added. */
@@ -193,8 +195,9 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
 
     // Capabilities come from the code, never from the model's header.
     const prev = app?.header.permissions ?? [];
-    const caps = deriveCaps(candidate.html, [ask], prev);
-    if (app && caps.added.length > 0 && request.approve && !(await request.approve(caps.added))) return unchanged("stopped");
+    const caps = deriveCaps(candidate.html, [ask], prev, app ? appSites(app.html) : []);
+    const asks = approvalAsks(caps, Boolean(app));
+    if (asks.length > 0 && request.approve && !(await request.approve(asks))) return unchanged("stopped");
     check(signal);
 
     const status: TurnStatus = problems.length > 0 ? "failed" : "done";

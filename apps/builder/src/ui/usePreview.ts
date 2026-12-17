@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MAX_REPORT_CHARS, readSmokePass, runSmoke, SMOKE_FRAME_STYLE, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
+import { type PreviewAnswer, previewAsker } from "../core/app/reach";
 import { buildAppDoc, buildFixtureDoc, buildPreviewDoc } from "../core/preview";
 import type { PreviewConfig } from "../core/previewRuntime";
 import type { Draft } from "../core/types";
@@ -177,7 +178,7 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
  * `kv` is what an html app's storage holds at start (the "With sample data" stage); a change to it rebuilds at once.
  */
 export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, kv?: Record<string, string>,
-  pointer?: { onEvent: (event: Record<string, unknown>) => void; point?: boolean; words?: boolean; look?: boolean }) {
+  pointer?: { onEvent?: (event: Record<string, unknown>) => void; point?: boolean; words?: boolean; look?: boolean; answer?: PreviewAnswer }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const connection = useRef<ReturnType<typeof connectPreview> | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
@@ -202,14 +203,18 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   }, []);
   const swap = (bySave: number | null = null) => { swappedAt.current = performance.now(); swapSaves.current = bySave; setDoc(buildDoc()); };
   const lastSaves = useRef(saves);
-  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer && pointer.point !== false ? "|point" : ""}${pointer?.words ? "|words" : ""}${pointer?.look ? "|look" : ""}`;
+  // An html app's `mini.ask` is answered by Builder's own model when the stage lends it (`answer`); bounded in previewAsker.
+  const answers = Boolean(pointer?.answer);
+  const onAnswer = useRef(pointer?.answer);
+  onAnswer.current = pointer?.answer;
+  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer && pointer.point !== false ? "|point" : ""}${pointer?.words ? "|words" : ""}${pointer?.look ? "|look" : ""}${answers ? "|answers" : ""}`;
   const onPointer = useRef(pointer?.onEvent);
   onPointer.current = pointer?.onEvent;
   const lastKv = useRef(kvKey);
   const buildDoc = () => {
     const channel = previewChannel();
     const html = draft.app
-      ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}) }, channel)
+      ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(answers ? { answers: true } : {}) }, channel)
       : buildPreviewDoc(draft, { theme, endpointUp }, channel);
     return { channel, html };
   };
@@ -273,8 +278,14 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   useLayoutEffect(() => {
     const element = frame.current;
     if (!element || !doc.channel) return;
+    const channel = doc.channel;
+    const asker = previewAsker(
+      (prompt, system, signal) => onAnswer.current?.(prompt, system, signal) ?? Promise.reject(new Error("The AI model could not answer.")),
+      (body) => { try { element.contentWindow?.postMessage({ mini_preview_cmd: 1, channel, type: "ask-result", ...body }, "*"); } catch { /* the frame is gone */ } },
+    );
     const client = connectPreview(element, doc.channel, ({ type, kind, what, detail, message, title, text, ...rest }) => {
-      if (type === "call" && typeof kind === "string" && typeof what === "string") {
+      if (type === "ask") asker.onEvent({ type, ...rest });
+      else if (type === "call" && typeof kind === "string" && typeof what === "string") {
         const call = { n: ++seq.current, kind, what, detail };
         setCalls((c) => [...c.slice(-39), call]);
       } else if (type === "error" && typeof message === "string") {
@@ -284,7 +295,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
       else if (type === "pointed" || type === "point-off" || type === "retext" || type === "words-off") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
     });
     connection.current = client;
-    return () => { connection.current = null; client.dispose(); };
+    return () => { connection.current = null; client.dispose(); asker.dispose(); };
   }, [doc.channel]);
 
   const run = useCallback((action: string, input?: unknown) => connection.current?.run(action, input) ?? Promise.resolve(closed), []);

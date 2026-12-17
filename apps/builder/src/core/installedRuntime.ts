@@ -221,8 +221,8 @@ export function installedRuntime(
  * Mini): the host's header also allows its WebSocket and the other loopback name, and a meta CSP can only narrow it.
  * Without `storage.kv` in the manifest nothing goes to the host: what the app saves stays in the page.
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean }) {
-  const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean }): unknown } }).__mb;
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; reach?: { sites: string[]; ask: boolean; live: boolean } }) {
+  const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown }): unknown } }).__mb;
   if (!mb) return;
   const host = connect();
   let fenced: Promise<void> | null = null;
@@ -241,6 +241,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
         return host.cap(capability, op, args);
       },
     },
-    { notify: caps.notify },
+    // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
+    { notify: caps.notify, reach: caps.reach },
   );
 }

@@ -114,11 +114,11 @@ HOW TO WORK (think it through silently; write only the brief)
 5. Cut to fit. Three to five features, done fully, beat ten done badly. Put the one thing the person will do most at the centre.
 
 WHAT MINI GIVES THE APP (the builder can use only this)
-- Shape: one HTML file with one inline <style> and one inline <script>, plain JavaScript, no libraries. It runs offline inside a Mini pane or window, 360px to 1200px wide. Mini sets light and dark itself.
+- Shape: one HTML file with one inline <style> and one inline <script>, plain JavaScript, no libraries. It runs inside a Mini pane or window, 360px to 1200px wide. Mini sets light and dark itself.
 ${platformPromptLines().join("\n")}
 - Built into the page and fine to use: dates and times (Date, Intl), number and money formatting, inputs of type date, time, number, range and color, <dialog>, drag and drop, keyboard shortcuts, CSS animation, and charts or pictures drawn by hand with inline SVG or <canvas>.
-- Not there: the internet (no fetch, no APIs, no live data such as weather, prices, maps or news), links to websites, accounts, sign-in, several people or devices, sharing and sync, files on disk, camera and microphone, AI or model calls, other apps' data, work in the background while the app is closed, emoji, pictures or fonts from a URL.
-- Usual swaps: live or looked-up data -> the person types the values in; sign-in or a team -> a list of names kept on this computer; AI suggestions -> rules, templates and ready-made lists written into the app; email, export or share -> the text shown in a box, ready to copy; photos -> inline SVG shapes, initials or colour tags; reminders while closed -> shown as due the next time the app opens, plus mini.notify while it is open.
+- Not there: any way to the internet other than mini.fetch (no fetch, no XMLHttpRequest, no WebSocket, no APIs that need a key or a sign-in, no maps or pictures from a URL), links to websites, accounts, sign-in, several people or devices, sharing and sync, files on disk, camera and microphone, any AI other than mini.ask, other apps' data, work in the background while the app is closed, emoji, pictures or fonts from a URL.
+- Usual swaps: live or looked-up data -> mini.fetch from a free public API that needs no key, with the last result saved and shown when a call fails, or the person types the values in when no such API exists; sign-in or a team -> a list of names kept on this computer; AI suggestions, summaries or rewrites -> mini.ask from a button, or rules, templates and ready-made lists when the request never asked for AI; email, export or share -> the text shown in a box, ready to copy; photos -> inline SVG shapes, initials or colour tags; reminders while closed -> shown as due the next time the app opens, plus mini.notify while it is open.
 - Size: the finished file must stay under 16 KB, which is why three to five features is the limit.
 
 TOKEN BUDGET

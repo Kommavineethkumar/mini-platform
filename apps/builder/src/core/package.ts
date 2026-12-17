@@ -46,8 +46,11 @@ export function installPackage(draft: Draft): Uint8Array {
  * storage shim to Mini; the app's script then runs through `__mb.start` as in the preview. No worker.
  */
 function appPackage(draft: Draft, app: AppDraft): Uint8Array {
-  const caps = appCapabilities(app).map((c) => c.id);
-  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify") };
+  const asked = appCapabilities(app);
+  const caps = asked.map((c) => c.id);
+  // The sites the runtime lets `mini.fetch` reach are the manifest's own `net.fetch` hosts, so the two cannot differ.
+  const reach = { sites: asked.find((c) => c.id === "net.fetch")?.hosts ?? [], ask: caps.includes("model"), live: true };
+  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), reach };
   const boot = `${MB_BOOT}\n${appBootSource()}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),
