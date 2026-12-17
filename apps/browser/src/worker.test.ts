@@ -18,7 +18,7 @@ function ctx(initial: Record<string, unknown> = {}) {
         kv.set(args.key, structuredClone(args.replacement.value));
         return { swapped: true };
       }
-      throw new Error("unexpected op " + op);
+      throw new Error(`unexpected op ${op}`);
     },
   };
 }
@@ -597,7 +597,7 @@ describe("browser.icons.v1", () => {
     await expect(run(undefined)).rejects.toMatchObject({ code: "invalid_input" });
     await expect(run({ urls: Array.from({ length: 21 }, (_, i) => `https://s${i}.test/`) })).rejects.toMatchObject({ code: "invalid_input" });
     await expect(run({ urls: ["https://example.com/", 7] })).rejects.toMatchObject({ code: "invalid_input" });
-    await expect(run({ urls: ["https://example.com/" + "a".repeat(2048)] })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(run({ urls: [`https://example.com/${"a".repeat(2048)}`] })).rejects.toMatchObject({ code: "invalid_input" });
     expect(await run({ urls: Array.from({ length: 20 }, (_, i) => `https://s${i}.test/`) })).toEqual({ icons: {} });
   });
 

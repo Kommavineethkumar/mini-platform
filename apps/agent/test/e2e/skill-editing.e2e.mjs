@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../../..");
-const { chromium } = createRequire(root + "/package.json")("playwright-core");
+const { chromium } = createRequire(`${root}/package.json`)("playwright-core");
 const bin = process.env.MINI_HOST_BIN || process.env.MINI_E2E_BINARY || resolve(root, "target/debug/mini");
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const NAME = "summarize-page";
@@ -28,14 +28,14 @@ const copyFile = join(profile, "skills", NAME, "SKILL.md");
 const log = (...a) => console.log("[skill-editing]", ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const assert = (c, m) => {
-  if (!c) throw new Error("assertion failed: " + m);
+  if (!c) throw new Error(`assertion failed: ${m}`);
 };
 const until = async (what, fn, timeoutMs = 20_000) => {
   const end = Date.now() + timeoutMs;
   for (;;) {
     const v = await fn();
     if (v) return v;
-    if (Date.now() > end) throw new Error("timed out waiting for " + what);
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
     await sleep(100);
   }
 };
@@ -57,17 +57,17 @@ async function startHost() {
   });
   await until("host", async () => {
     try {
-      return !!(await fetch(host + "/api/v1/status"));
+      return !!(await fetch(`${host}/api/v1/status`));
     } catch {
       return false;
     }
   });
-  shellToken = (await (await fetch(host + "/api/v1/dev/shell-token")).json()).token;
+  shellToken = (await (await fetch(`${host}/api/v1/dev/shell-token`)).json()).token;
 }
 async function api(path, method = "GET", body) {
-  const r = await fetch(host + "/api/v1" + path, {
+  const r = await fetch(`${host}/api/v1${path}`, {
     method,
-    headers: { "content-type": "application/json", authorization: "Bearer " + shellToken },
+    headers: { "content-type": "application/json", authorization: `Bearer ${shellToken}` },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const v = await r.json().catch(() => null);
@@ -80,7 +80,7 @@ const bodyOf = async () => {
   const all = await listed();
   const first = all.find((s) => !s.shadowed);
   assert(first, `the host lists ${NAME} (saw ${JSON.stringify(all)})`);
-  return { source: first.source, body: (await api("/skills/read?id=" + encodeURIComponent(first.id))).body };
+  return { source: first.source, body: (await api(`/skills/read?id=${encodeURIComponent(first.id)}`)).body };
 };
 
 async function openAgent() {
