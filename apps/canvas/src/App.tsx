@@ -3,7 +3,7 @@ import type { DocOp } from "./model";
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabConflictError, mini, serveWorkHere, workCardsSource, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type UiHandlerCtx, type WorkCardsSource, type WorkOutlineUpdate, type WorkUpdateCounts } from "@mini/sdk";
+import { CollabConflictError, mini, serveWorkHere, workCardsSource, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type UiHandlerCtx, type WorkCardsSource, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts } from "@mini/sdk";
 import { doorwayLab, frameHidden, keepTrail, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useCollabRoom, useDoorway, useTrailHere, withTrail, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
@@ -95,6 +95,7 @@ import { boundsOfAll } from "./fit";
 import { linkParams } from "./links";
 import { boardHere, boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
 import { arrivalsFrom, useServeBoardFeedback } from "./feedbackLink";
+import { askBoardRoom, ASK_UNDO_REFUSED } from "./askLink";
 import { arrivalRecord, INSTEP_KEY, inStepPlan, inStepWords, keepInStep, readInStep } from "./boardInStep";
 import {
   arrivalCardIds, bringInPlan, broughtText, broughtWhere, keepSessionCards, litOnArrival, newCards, newsText, readSessionCards, restoreSessionCards, SESSION_CARDS_KEY,
@@ -182,7 +183,7 @@ export function App() {
   const deleteLanding = useRef(false);
   // The notice after a hand-off landed on the board (Put on a board, handoff.ts): where it came from, Undo, and the way back.
   // Like the delete notice, it goes as soon as any other step lands in the undo history.
-  const [landed, setLanded] = useState<{ text: string; sub: string; from: AppKey; back?: Back; at: number; trail?: TrailStop[]; title?: string; undone?: () => void } | null>(null);
+  const [landed, setLanded] = useState<{ text: string; sub: string; from: AppKey; back?: Back; at: number; trail?: TrailStop[]; title?: string; undone?: () => void; undo?: () => void } | null>(null);
   const arriveLanding = useRef(false);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
@@ -250,6 +251,8 @@ export function App() {
   const arrivalActs = useRef<(params: unknown) => Promise<void>>(async () => {});
   /** Keeping the board in step (boardInStep.ts): set each render below, once the board helpers exist. */
   const inStepActs = useRef<(u: WorkOutlineUpdate, until: number) => Promise<WorkUpdateCounts | null>>(async () => null);
+  /** Ask the board (askLink.ts): set each render below, once the board helpers exist. */
+  const askActs = useRef<(q: WorkQuestion, until: number) => Promise<string | null>>(async () => null);
   // A hand-off the Canvas was opened with is in its first view params.
   useEffect(() => { try { void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
@@ -406,6 +409,7 @@ export function App() {
     doc: !copyBoard && roomRef.current && roomRef.current.status !== "loading" ? store.current.doc : null,
     // Keeping the board in step (boardInStep.ts): set below, once the board's edits exist.
     update: (u, until) => inStepActs.current(u, until),
+    ask: (q, until) => askActs.current(q, until),
   }));
   const views = useMemo(
     () => threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame"),
@@ -1358,6 +1362,32 @@ export function App() {
     }
     return { added, gone };
   };
+  // Ask the board (Labs, Trail; askLink.ts): Builder's question opens a comment thread from Builder on the newest arrival from that
+  // app on the shared board open here. The person on this board sees "Builder asked: …" with Undo until someone replies. A
+  // view-only board or comments, its history, presenting, a copy board or any other board: not done, nothing written.
+  askActs.current = async (q, until) => {
+    const r = roomRef.current, k = kvApi(), comments = feedback.room;
+    const open = () => !!r && roomRef.current === r && trailRef.current && copyBoard === null && r.status !== "loading" && r.status !== "closed"
+      && r.status !== "access-removed" && !r.readOnly && !past.isOpen() && !nav.presenting;
+    const board = boardKey(r);
+    if (!r || !k || !comments || !board || comments.scope.key !== r.scope.key || !open()) return null;
+    let book: ReturnType<typeof readBook>;
+    try { book = readBook(await k.get(TRAIL_BOOK_KEY)); } catch { return null; }
+    const entry = arrivalsFrom(book, board, q.project).at(-1);
+    if (!entry || !open()) return null;
+    const title = entry.trail.at(-1)?.title ?? "";
+    return askBoardRoom({
+      room: comments, board, doc: store.current.doc, ids: entry.ids ?? [], title, question: q.question, until, clock: Date.now,
+      tell: (text, undo) => {
+        // The person on this board sees the notice when Canvas is in front; everyone else just sees the thread arrive.
+        if (!frameHidden()) {
+          setDeleted(null);
+          setLanded({ text, sub: title, from: "builder", at: Date.now(), undo: () => { void undo().then((ok) => { if (!ok) setToast(ASK_UNDO_REFUSED); }); } });
+        }
+        say(`${text}.`);
+      },
+    });
+  };
   const landedHere = useTrailHere(trailOn ? landed?.trail : null, hereSource, { onActive: activeApi() });
   // New cards from the session (Labs, Trail; sessionInStep.ts): a board that a Creative session was put on asks that session for
   // the cards added since (`work.cards.creative`), while it is on screen and can be changed here, and offers them in one quiet
@@ -1422,7 +1452,8 @@ export function App() {
     });
     say(`${text}.`);
   };
-  const undoArrival = () => { const was = landed; setLanded(null); travel("undo"); was?.undone?.(); };
+  // A question from Builder (askLink.ts) is in the comments, not the board's history: its own Undo takes it back.
+  const undoArrival = () => { const was = landed; setLanded(null); if (was?.undo) { was.undo(); return; } travel("undo"); was?.undone?.(); };
   /** Open the app a hand-off came from, where it came from (only the view params the sender gave for that). */
   const openBack = async (back: Back) => {
     const sent = await sendTo(back.app, back.params, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });

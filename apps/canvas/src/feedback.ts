@@ -18,14 +18,23 @@ export const MAX_CHANGED_APP = 80;
  */
 export interface ChangedMark { at: number; app?: string }
 
+/**
+ * Ask the board (Trail, Labs; askLink.ts): a thread that an app opened rather than a person, a question Builder put to the
+ * board. When, the app, and `ask: true`; never who. A thread with it has no author, and a thread never has both.
+ */
+export interface AppMark { app: "builder"; at: number; ask: true }
+
 export interface Author { id: string; name: string }
 /** A thread's first comment. `frame` is the frame's id: the thread follows it through moves, resizes and reparenting. */
 export interface Thread {
   kind: "thread";
   frame: ShapeId;
-  author: Author;
+  /** Who wrote it. Absent only on a question from an app (`fromApp`), which no person wrote. */
+  author?: Author;
   text: string;
   created: number;
+  /** Ask the board (Trail, Labs): the thread is a question from Builder, written by no person. Never with an author. */
+  fromApp?: AppMark;
   /** Who closed the thread and when; null while it is open. */
   resolved: { by: Author; at: number } | null;
   /**
@@ -70,8 +79,14 @@ export function validNote(id: string, value: unknown): string | null {
   if (!isRecord(value)) return "not a comment";
   const kind = m[1] === "t" ? "thread" : "reply";
   if (value.kind !== kind) return "the kind does not match the id";
-  const who = authorProblem(value.author);
-  if (who) return who;
+  // A question from an app has no author, and nothing written by a person carries an app's mark.
+  if (value.fromApp !== undefined) {
+    if (kind !== "thread" || !isAppMark(value.fromApp)) return "the app mark is malformed";
+    if (value.author !== undefined) return "a question from an app has no author";
+  } else {
+    const who = authorProblem(value.author);
+    if (who) return who;
+  }
   if (typeof value.text !== "string") return "the text is missing";
   const text = textProblem(value.text);
   if (text) return text;
@@ -89,6 +104,11 @@ export function validNote(id: string, value: unknown): string | null {
   const c = value.changed;
   if (c !== undefined && c !== null && !isChangedMark(c)) return "the Builder mark is malformed";
   return null;
+}
+
+/** An app's mark on a question: exactly Builder, a time and `ask: true`; nothing else, so no person can ride along in it. */
+export function isAppMark(c: unknown): c is AppMark {
+  return isRecord(c) && Object.keys(c).length === 3 && c.app === "builder" && isTime(c.at) && c.ask === true;
 }
 
 /** A mark holds a time and maybe an app's name, nothing else: no person can ride along in it. */

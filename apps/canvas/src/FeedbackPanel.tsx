@@ -17,6 +17,7 @@ import { leavingProps } from "./useLeaving";
 import { BoardBotsBar, TagList, tagChoices } from "./BoardBotsBar";
 import "./feedback.css";
 import { ChangedMark } from "./ChangedMark";
+import { ASKED_BY, QuestionFrom, useQuestionArrival } from "./AskedMark";
 import { insertTag, isBotAuthor, isMyBot, statusLine, type BoardBot, type TagStatus } from "./boardBots";
 import type { BoardBotsView } from "./useBoardBots";
 export { useFeedbackRoom, type FeedbackRoom };
@@ -29,7 +30,7 @@ const numberedReceipt = (entry: { id: string; seq: number; pending?: true } | un
 type FrameSend = { id: ThreadId; note: Thread; draft: { text: string }; waiting: boolean };
 const matchesFrameSend = (value: Note | undefined, note: Thread) =>
   value?.kind === "thread" && value.frame === note.frame && value.shape === note.shape &&
-  value.author.id === note.author.id && value.text === note.text && value.created === note.created;
+  value.author?.id === note.author?.id && value.text === note.text && value.created === note.created;
 const confirmsFrameSend = (entry: ReturnType<FeedbackRoom["get"]>, ticket: FrameSend) =>
   numberedReceipt(entry, ticket.id) && matchesFrameSend(entry?.value, ticket.note);
 
@@ -576,7 +577,7 @@ function SavedFeedbackComposer(p: {
   useEffect(() => {
     const id = d.sending;
     if (!id || d.confirmed) { setWaiting(false); return; }
-    const matches = (value: Note | undefined) => value?.author.id === p.me.id && value.text === d.text.trim()
+    const matches = (value: Note | undefined) => value?.author?.id === p.me.id && value.text === d.text.trim()
       && (kind === "frame" ? value.kind === "thread" && value.frame === targetId : value.kind === "reply" && value.thread === targetId);
     const inspect = () => {
       const entry = p.room.get(id);
@@ -635,7 +636,7 @@ function SavedFeedbackComposer(p: {
             const note = target.kind === "reply" ? newReply(target.id, p.me, text, now) : newThread(target.id, p.me, text, now);
             const entry = await p.room.update(id, note, { ifSeq: 0 });
             const saved = entry?.value;
-            if (numberedReceipt(entry, id) && saved?.text === note.text && saved.created === note.created && saved.author?.id === note.author.id &&
+            if (numberedReceipt(entry, id) && saved?.text === note.text && saved.created === note.created && saved.author?.id === note.author?.id &&
                 (note.kind === "thread" ? saved.kind === "thread" && saved.frame === note.frame
                   : saved.kind === "reply" && saved.thread === note.thread)) d.acknowledge(id);
           });
@@ -725,17 +726,19 @@ function ThreadItem(p: {
   const showSavedReply = !!editorKey && (checkingCopy || (p.replying && !showReply));
   const [openedKey, setOpenedKey] = useState<string>();
   useEffect(() => { if (showReply && editorKey) setOpenedKey(editorKey); }, [showReply, editorKey]);
-  const name = (a: Author) => (a.id === p.me.id ? "You" : a.name || "Someone");
+  // Ask the board (Trail, Labs; AskedMark.tsx): a question from Builder has no author; its header says so instead of a name.
+  const name = (a: Author | undefined) => (!a ? ASKED_BY : a.id === p.me.id ? "You" : a.name || "Someone");
+  const asked = useQuestionArrival(v.value.fromApp);
   const who = (a: Author) => <span class="chat-who">{name(a)}{isBotAuthor(a) && <> <Pill kind="neutral">{isMyBot(a, p.me) ? "Your bot" : "Bot"}</Pill></>}</span>;
   return (
-    <li ref={row} tabIndex={-1} class="fb-thread" data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
+    <li ref={row} tabIndex={-1} class="fb-thread" {...asked} data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
       {(p.overview || v.orphan) && (
         <div class="fb-frame">
           {v.orphan ? <Pill kind="warn" icon="warn">Frame removed</Pill> : <Button size="sm" kind="ghost" class="flush" onClick={e => p.onShow(e.currentTarget)}>{p.frameName(v.value.frame)}</Button>}
         </div>
       )}
       <div class="chat-msg">
-        <div class="chat-meta">{who(v.value.author)}<time dateTime={new Date(v.value.created).toISOString()}>{when(v.value.created)}</time></div>
+        <div class="chat-meta">{v.value.author ? who(v.value.author) : <QuestionFrom />}<time dateTime={new Date(v.value.created).toISOString()}>{when(v.value.created)}</time></div>
         {p.pinned && <p class="fb-on">On {p.pinned}</p>}
         <p class="chat-body">{v.value.text}</p>
       </div>

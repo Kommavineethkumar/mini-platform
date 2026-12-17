@@ -175,14 +175,20 @@ dimming parts no longer in the app instead of deleting them; Creative tells the 
 changed, in one card written by no person ("What changed in <app>", never touching people's cards). The answer is
 `{ ok, added, gone }`, counts only, from either. Builder asks each place it sent the app to and that is behind, with one press, and
 only a provider that says `update`; anything else reads as that app not being open, and a place it never sent to is never asked.
-1.3 (feature `ask`, Creative only) adds `ask` with exactly `{ project, question }`, the question one line of 1 to 140 characters
+1.3 (feature `ask`) adds `ask` with exactly `{ project, question }`, the question one line of 1 to 140 characters
 (`parseWorkQuestion`, `parseWorkFeedbackQuestion`; strict: a line break, a tab or a control character refuses it rather than
 being cut or joined). Creative puts it in the newest review session started from that app as one card written by no person
 (`fromApp: { app: "builder", at, ask: true }`) and answers `{ ok: true, id }`, `id` an opaque hash of that card, or `{ ok: false }`
 for no such session, a view-only or ended one, or three questions there still without an answer. A note that answers it (a card
 right under it in its lane, or stacked on it) comes back from `notes` with `answers: <that id>`; the question itself never does.
-Builder shows its question field only for a Creative that says `ask` (`asks()` on the consumer source), so an older Creative
-simply has none; the consumer still keeps `^1.0.0`.
+Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.3.0` with `answered`, `update`, `ask`):
+it opens one comment thread with no author (`fromApp: { app: "builder", at, ask: true }`) on that project's newest arrival on the
+shared board, pinned to the arrival's heading, and answers `{ ok: true, id }`, `id` an opaque hash of the board and the thread,
+or `{ ok: false }` for no arrival, a view-only board, Board history, presenting, or three questions there still open. Each reply
+in that thread comes back from `notes` as a note with `answers: <that id>`, its words only (no name, no person id), and
+`resolved: true` once the thread is resolved; the question itself never does. Builder offers each place only when its provider
+says `ask` (`asks(app)` and `question(project, question, app)` on the consumer source), so an older Canvas or Creative simply is
+not offered; the consumer still keeps `^1.0.0`.
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
 ## `work.cards`: a frame link for the cards a session has now

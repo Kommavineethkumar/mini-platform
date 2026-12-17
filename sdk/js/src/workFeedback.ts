@@ -24,6 +24,8 @@
 // person in the newest review session started from that app and answers `{ ok, id }`, `id` an opaque hash of that card. The
 // cards people put right under it (or stack on it) come back from `notes` with `answers: <that id>`; the question card itself
 // is not a note. A provider without the feature is never asked, so an older Creative simply has no field in Builder.
+// "Ask the board" serves the same call on `work.feedback.canvas` (feature `ask`): Canvas pins the question as a comment thread
+// from Builder (no person) on the newest arrival from that app, and the replies in that thread come back with `answers`.
 //
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
@@ -56,7 +58,7 @@ export const WORK_FEEDBACK_ANSWER_FEATURE = "answered";
 export const WORK_FEEDBACK_UPDATE_CALL = "update";
 /** The feature a 1.2 provider that serves `update` says it has. */
 export const WORK_FEEDBACK_UPDATE_FEATURE = "update";
-/** 1.3: the call that puts one question to the review session (Creative only). */
+/** 1.3: the call that puts one question to the review session (Creative) or the board (Canvas). */
 export const WORK_FEEDBACK_ASK_CALL = "ask";
 /** The feature a 1.3 provider that takes questions says it has. */
 export const WORK_FEEDBACK_ASK_FEATURE = "ask";
@@ -345,8 +347,9 @@ export interface WorkFeedbackHandlers {
    */
   update?: (u: WorkOutlineUpdate, until: number) => WorkUpdateCounts | null | Promise<WorkUpdateCounts | null>;
   /**
-   * 1.3: put `q.question` to the newest review session from `q.project`. The question card's opaque id when it did, null when it
-   * would not (no such session, view only, ended, too many open questions). Nothing may change once `until` has passed.
+   * 1.3: put `q.question` to the newest review session from `q.project` (Creative), or pin it on the newest arrival from it on
+   * the board (Canvas). The question's opaque id when it did, null when it would not (nothing from that project here, view only,
+   * ended, the board's history or presenting, too many open questions). Nothing may change once `until` has passed.
    */
   ask?: (q: WorkQuestion, until: number) => string | null | Promise<string | null>;
 }
@@ -460,15 +463,16 @@ export interface WorkFeedbackSource {
    */
   update(project: string, outline: WorkOutline, app?: WorkFeedbackApp): Promise<WorkBoardUpdate>;
   /**
-   * 1.3: whether Creative is there and says it takes questions (the feature `ask`). False for no provider, an older Creative, an
-   * error or a timeout; never throws. Builder shows its question field only when this is true.
+   * 1.3: whether `app` (Creative when left out) is there and says it takes questions (the feature `ask`). False for no provider,
+   * an older app, an error or a timeout; never throws. Builder offers to ask a place only when this is true for it.
    */
-  asks(): Promise<boolean>;
+  asks(app?: WorkFeedbackApp): Promise<boolean>;
   /**
-   * 1.3: put one question (parsed by `parseWorkQuestion`) to the review session from this project. "absent" for no provider, a
-   * Creative without `ask`, a bad question or project, an error or a timeout; "refused" when Creative would not; never throws.
+   * 1.3: put one question (parsed by `parseWorkQuestion`) to `app` (Creative when left out): the review session from this
+   * project, or the board it was put on. "absent" for no provider, an app without `ask`, a bad question or project, an error or
+   * a timeout; "refused" when the app would not; never throws.
    */
-  question(project: string, question: string): Promise<WorkAsked>;
+  question(project: string, question: string, app?: WorkFeedbackApp): Promise<WorkAsked>;
   /** Close the links, until the next ask opens them again. */
   rest(): void;
 }
@@ -537,9 +541,10 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         return absent;
       }
     },
-    async asks() {
+    async asks(app = "creative") {
+      if (!WORK_FEEDBACK_APPS.includes(app)) return false;
       try {
-        const held = consumer("creative");
+        const held = consumer(app);
         if (!held) return false;
         await held.known;
         const st = held.c.status;
@@ -548,16 +553,16 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         return false;
       }
     },
-    async question(project, question) {
+    async question(project, question, app = "creative") {
       const absent: WorkAsked = { state: "absent" };
       const q = parseWorkQuestion(question);
-      if (!PROJECT.test(project) || !q) return absent;
+      if (!PROJECT.test(project) || !q || !WORK_FEEDBACK_APPS.includes(app)) return absent;
       try {
-        const held = consumer("creative");
+        const held = consumer(app);
         if (!held) return absent;
         await held.known;
         const st = held.c.status;
-        // Only a Creative that says it takes questions is asked: an older one would answer the unknown call with nothing.
+        // Only an app that says it takes questions is asked: an older one would answer the unknown call with nothing.
         if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_ASK_FEATURE)) return absent;
         return parseWorkFeedbackAsked(await held.c.call(WORK_FEEDBACK_ASK_CALL, { project, question: q }, timeoutMs));
       } catch {

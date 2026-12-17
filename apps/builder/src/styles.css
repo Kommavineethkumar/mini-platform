@@ -229,6 +229,16 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 /* Nothing came back yet, and the questions still waiting: plain quiet words, no buttons. */
 .bd-ask-none { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); }
 .bd-ask-question { overflow-wrap: anywhere; }
+/* Ask the board and the session: where the question goes, two quiet toggles (only with both places), and where a waiting one
+   went, in the meta words of a note's chip. The accent is kept for Ask; a chosen place is the neutral selection wash. */
+.bd-ask-to { display: inline-flex; flex: none; gap: var(--sp-05); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.bd-ask-place { min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
+.bd-ask-place:hover { background: var(--hover); color: var(--ink); }
+.bd-ask-place[aria-pressed="true"] { border-color: transparent; background: var(--sel); color: var(--ink); }
+.bd-ask-place[aria-disabled="true"] { cursor: default; }
+.bd-ask-question { display: grid; gap: var(--sp-05); }
+.bd-ask-where { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+@media (forced-colors: active) { .bd-ask-place[aria-pressed="true"] { border-color: Highlight; } }
 .bd-start-origin .bd-trail { min-width: 0; overflow: hidden; }
 .bd-work { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--bd-thread-w) auto minmax(0, 1fr); }
 .bd-work > .bd-thread { min-height: 0; }

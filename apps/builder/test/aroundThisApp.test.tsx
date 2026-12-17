@@ -133,9 +133,12 @@ describe("One calm line: ask the session before any note came back", () => {
   const asking = (o: Partial<NonNullable<AroundThisAppProps["ask"]>> = {}) => ({ busy: false, onAsk: vi.fn(async () => true), ...o });
   const field = () => root.querySelector<HTMLInputElement>("#bd-ask-in");
 
-  it("with no notes and a session that takes questions, \"Ask the session\" is the one action; without one, nothing", async () => {
+  it("with no notes and a session that takes questions, \"Ask\" is the one action; without one, nothing", async () => {
     await draw(props({ ask: asking() }));
-    expect(acts().map((b) => b.textContent)).toEqual(["Ask the session"]);
+    expect(acts().map((b) => b.textContent)).toEqual(["Ask"]);
+    expect(acts()[0]?.getAttribute("aria-label")).toBe("Ask the review session");
+    await draw(props({ ask: asking({ places: ["canvas"], chosen: ["canvas"] }) }));
+    expect(acts()[0]?.getAttribute("aria-label")).toBe("Ask the board");
     expect(field()).toBeNull();
     await draw(props({ ask: null }));
     expect(acts()).toHaveLength(0);
@@ -171,13 +174,31 @@ describe("One calm line: ask the session before any note came back", () => {
     await act(async () => { acts()[0]?.click(); });
     const waiting = root.querySelector<HTMLElement>("#bd-feedback-list .bd-ask-waiting");
     expect(waiting?.querySelector(".bd-ask-heading")?.textContent).toBe("Waiting for answers");
-    expect([...(waiting?.querySelectorAll("[data-waiting]") ?? [])].map((q) => q.textContent)).toEqual(["Should sign-up come first?", "Is the tour too long?"]);
+    expect([...(waiting?.querySelectorAll("[data-waiting] .bd-ask-text") ?? [])].map((q) => q.textContent)).toEqual(["Should sign-up come first?", "Is the tour too long?"]);
+    // Each says where it went.
+    expect([...(waiting?.querySelectorAll("[data-waiting] .bd-ask-where") ?? [])].map((q) => q.textContent)).toEqual(["In the review session", "In the review session"]);
     // Waiting questions are not notes: no buttons, and the strip still says nothing came back.
     expect(waiting?.querySelectorAll("button")).toHaveLength(0);
     // A question with an answer in the list is no longer waiting; it heads its answers instead.
     const answer: HomeNote = { key: "creative:a1", from: "creative", text: "Yes, first", at: 5, answers: "nq2", place: { title: "Review: Launch tracker" } };
     await draw(props({ ask: asking(), questions, notes: [answer] }));
-    expect([...root.querySelectorAll("[data-waiting]")].map((q) => q.textContent)).toEqual(["Is the tour too long?"]);
+    expect([...root.querySelectorAll("[data-waiting] .bd-ask-text")].map((q) => q.textContent)).toEqual(["Is the tour too long?"]);
     expect(root.querySelector('[data-question="nq2"] .bd-ask-heading')?.textContent).toBe("Should sign-up come first? · 1 answer");
+  });
+});
+
+describe("Ask the board too: waiting questions say where they went", () => {
+  it("one question asked in both places waits once, \"On the board and in the review session\"; asked on the board only, \"On the board\"", async () => {
+    const asking = { busy: false, onAsk: vi.fn(async () => true), places: ["canvas", "creative"] as const, chosen: ["canvas", "creative"] as const };
+    const questions = [
+      { id: "nq1", text: "Is the tour too long?", at: 1 },
+      { id: "n0123456789abcdef", text: "Is the tour too long?", at: 1, to: "canvas" as const },
+      { id: "n1111111111111111", text: "Bigger buttons?", at: 2, to: "canvas" as const },
+    ];
+    await draw(props({ ask: { ...asking, places: [...asking.places], chosen: [...asking.chosen] }, questions }));
+    await act(async () => { acts()[0]?.click(); });
+    const rows = [...root.querySelectorAll<HTMLElement>("[data-waiting]")];
+    expect(rows.map((r) => r.querySelector(".bd-ask-text")?.textContent)).toEqual(["Bigger buttons?", "Is the tour too long?"]);
+    expect(rows.map((r) => r.querySelector(".bd-ask-where")?.textContent)).toEqual(["On the board", "On the board and in the review session"]);
   });
 });

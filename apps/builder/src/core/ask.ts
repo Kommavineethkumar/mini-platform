@@ -1,30 +1,76 @@
-// Ask the session (Trail, Labs: Builder `labsTrail`; docs/design/trail.md "Ask the session"). Feedback used to flow one way: the
-// person building the app could read what the review session said, but not ask it anything. Now, at the top of the notes list
-// (opened from the strip's Read or its count), when the app has a review session and that Creative takes questions, one small
-// field, "Ask the review session…", puts one question (one line, at most 140 characters) to the session over
-// `work.feedback.creative` (call `ask`). Creative shows it as a card from Builder; the cards people put right under it come home
-// as notes tied to it, and the list groups them under the question: "Should sign-up come before the tour? · 2 answers".
+// Ask the board and the session (Trail, Labs: Builder `labsTrail`; docs/design/trail.md "Ask the board and the session").
+// Feedback used to flow one way: the person building the app could read what the board and the review session said, but not
+// ask them anything. Now, at the top of the notes list (opened from the strip's Read or its count, or its "Ask"), one small
+// field puts one question (one line, at most 140 characters) to the places that take questions, over `work.feedback.canvas`
+// and `work.feedback.creative` (call `ask`). Canvas pins it on the board as a comment thread from Builder, Creative adds it to
+// the review session as a card from Builder; what people answer there comes home as notes tied to it, and the list groups them
+// under the question: "Should sign-up come before the tour? · 2 answers".
 //
-// Pure: the question as it may be sent, the book of questions asked (the newest few per app, on this device), and the list's
-// grouping of answers under their question.
-import { parseWorkQuestion, WORK_QUESTION_MAX } from "@mini/sdk";
+// With both a board and a review session that take questions, two quiet toggles, "Board" and "Review session", say where to
+// ask (both on at first; at least one stays on). With one, there is no choice and the field names the place.
+//
+// Pure: the question as it may be sent, where it may go and the words for that, the book of questions asked (the newest few per
+// app, on this device), and the list's grouping of answers under their question.
+import { parseWorkQuestion, WORK_QUESTION_MAX, type WorkAsked, type WorkFeedbackApp } from "@mini/sdk";
 import type { HomeNote } from "./feedback";
 
 /** Where this device keeps the questions asked, per app (project). */
 export const ASKS_KEY = "mini.builder.asks.v1";
-/** At most this many apps are remembered, the newest, and this many questions each, the newest. */
-export const ASKS_LIMITS = { projects: 40, questions: 5 } as const;
+/** At most this many apps are remembered, the newest, and this many questions each, the newest (five, asked in both places). */
+export const ASKS_LIMITS = { projects: 40, questions: 10 } as const;
 /** The longest question the field takes. */
 export const QUESTION_MAX = WORK_QUESTION_MAX;
-/** The field's words. */
-export const ASK_PLACEHOLDER = "Ask the review session…";
+/** Where a question can go: the board the app was put on (Canvas), the review session started from it (Creative). */
+export type AskPlace = WorkFeedbackApp;
+/** The order places are named in. */
+export const ASK_PLACES: readonly AskPlace[] = ["canvas", "creative"];
+/** The toggles' words, when both places can be asked. */
+export const PLACE_TOGGLE: Readonly<Record<AskPlace, string>> = { canvas: "Board", creative: "Review session" };
+
+const has = (to: readonly AskPlace[], p: AskPlace) => to.includes(p);
+const both = (to: readonly AskPlace[]) => has(to, "canvas") && has(to, "creative");
+/** The places, in their order, each once. */
+export const askPlaces = (to: Iterable<AskPlace>): AskPlace[] => { const set = new Set(to); return ASK_PLACES.filter((p) => set.has(p)); };
+
+/** "the board", "the review session", "the board and the review session". */
+const placeWords = (to: readonly AskPlace[]) => (both(to) ? "the board and the review session" : has(to, "canvas") ? "the board" : "the review session");
+/** The field's words, by where it asks: "Ask the board…", "Ask the review session…", "Ask the board and the review session…". */
+export const askPlaceholder = (to: readonly AskPlace[]): string => `Ask ${placeWords(to)}…`;
+/** The field's name and the strip's "Ask" read out: "Ask the board", "Ask the review session", or both. */
+export const askLabel = (to: readonly AskPlace[]): string => `Ask ${placeWords(to)}`;
+/** The field's words when it asks only the review session (as before the board could be asked). */
+export const ASK_PLACEHOLDER = askPlaceholder(["creative"]);
 export const ASK_WORDS = "Ask";
-/** What the strip's live region says once the question went in. */
-export const ASKED_LINE = "Asked. Answers will come back here.";
+/** What the strip's live region says once the question went in, by where: "Asked on the board and in the review session. …". */
+export const askedLine = (to: readonly AskPlace[]): string =>
+  `Asked ${both(to) ? "on the board and in the review session" : has(to, "canvas") ? "on the board" : "in the review session"}. Answers will come back here.`;
+/** The line once the review session alone took it. */
+export const ASKED_LINE = askedLine(["creative"]);
 /** What it says when Creative would not take it (a view-only or ended session, or three questions still waiting). */
 export const ASK_REFUSED_LINE = "The review session can't take a question now.";
 /** What it says when Creative did not answer. */
 export const ASK_ABSENT_LINE = "Creative isn't open. Open it and try again.";
+/** What it says when Canvas would not take it (a view-only board, its history, presenting, or three questions still open). */
+export const BOARD_ASK_REFUSED_LINE = "The board can't take a question now.";
+/** What it says when Canvas did not answer. */
+export const BOARD_ASK_ABSENT_LINE = "Canvas isn't open. Open it and try again.";
+
+/** What one press did, per place it asked. */
+export type AskResults = Partial<Record<AskPlace, WorkAsked>>;
+
+/**
+ * What the line says after Ask, and whether every place it asked took the question. All went: "Asked on the board and in the
+ * review session. Answers will come back here." A part that did not go: what went first, then why the other did not, in plain
+ * words, as the in-step line says it.
+ */
+export function askSaid(results: AskResults): { text: string; ok: boolean } {
+  const asked = ASK_PLACES.filter((p) => results[p]?.state === "asked");
+  const failed = ASK_PLACES.filter((p) => results[p] && results[p]?.state !== "asked");
+  const why = failed.map((p) => (p === "canvas"
+    ? results[p]?.state === "refused" ? BOARD_ASK_REFUSED_LINE : BOARD_ASK_ABSENT_LINE
+    : results[p]?.state === "refused" ? ASK_REFUSED_LINE : ASK_ABSENT_LINE));
+  return { text: [...(asked.length ? [askedLine(asked)] : []), ...why].join(" "), ok: failed.length === 0 && asked.length > 0 };
+}
 /** How long a line about a question stays. */
 export const ASKED_MS = 5000;
 /** A group's heading when its question was asked on another device, or is no longer among the newest kept here. */
@@ -32,16 +78,18 @@ export const EARLIER_QUESTION = "An earlier question";
 
 /** What the list says when it opens from "Ask the session" with nothing come back yet. */
 export const NO_NOTES_LINE = "No notes yet.";
-/** The strip's action when there are no notes but the review session takes questions. */
-export const ASK_SESSION_WORDS = "Ask the session";
+/** The strip's action when there are no notes but the board or the review session takes questions (named in full by `askLabel`). */
+export const ASK_SESSION_WORDS = "Ask";
 /** The heading over the questions sent here that nothing has answered yet. */
 export const WAITING_HEADING = "Waiting for answers";
 
 /**
- * A question asked here: the opaque id Creative gave it, its words and when; `answered` once an answer to it has come back (so
- * it never reads as waiting again after its answers are marked done).
+ * A question asked here: the opaque id the place gave it, its words and when, and where it went (the board, or the review
+ * session when left out, as questions were kept before the board could be asked); `answered` once an answer to it has come
+ * back (so it never reads as waiting again after its answers are marked done). A question asked in both places is kept once
+ * for each, with the same words and time.
  */
-export interface AskedQuestion { id: string; text: string; at: number; answered?: true }
+export interface AskedQuestion { id: string; text: string; at: number; to?: "canvas"; answered?: true }
 export type AskBook = { project: string; questions: AskedQuestion[] }[];
 
 const PROJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
@@ -51,12 +99,15 @@ const ID = /^[A-Za-z0-9._:-]{1,64}$/;
 export const questionOf = (typed: string): string | null => parseWorkQuestion(typed);
 
 const readQuestion = (v: unknown): AskedQuestion | null => {
-  const o = v as { id?: unknown; text?: unknown; at?: unknown } | null;
+  const o = v as { id?: unknown; text?: unknown; at?: unknown; to?: unknown; answered?: unknown } | null;
   if (!o || typeof o.id !== "string" || !ID.test(o.id) || typeof o.at !== "number" || !Number.isFinite(o.at)) return null;
   const text = parseWorkQuestion(o.text);
   if (!text) return null;
-  return (o as { answered?: unknown }).answered === true ? { id: o.id, text, at: o.at, answered: true } : { id: o.id, text, at: o.at };
+  return { id: o.id, text, at: o.at, ...(o.to === "canvas" ? { to: "canvas" as const } : {}), ...(o.answered === true ? { answered: true as const } : {}) };
 };
+
+/** Where a kept question went. */
+export const askedTo = (q: Pick<AskedQuestion, "to">): AskPlace => q.to ?? "creative";
 
 /** The book as stored: well-formed entries only, each app once (the last kept), the newest apps last. */
 export function readAskBook(stored: unknown): AskBook {
@@ -95,6 +146,27 @@ export function markAnswered(book: AskBook, project: string | null | undefined, 
 export const waitingQuestions = (asked: readonly AskedQuestion[], notes: readonly HomeNote[]): AskedQuestion[] =>
   asked.filter((q) => !q.answered && !notes.some((n) => n.answers === q.id)).sort((a, b) => b.at - a.at);
 
+/** One question waiting, once however many places it went to, with the places still waiting for their first answer. */
+export interface WaitingQuestion { id: string; text: string; at: number; to: AskPlace[] }
+/** The same question asked in both places at once: its words and time. */
+const askedTogether = (q: Pick<AskedQuestion, "text" | "at">) => `${q.at}\n${q.text}`;
+
+/** `waitingQuestions`, a question asked in both places shown once, with where it still waits: newest first. */
+export function waitingByQuestion(asked: readonly AskedQuestion[], notes: readonly HomeNote[]): WaitingQuestion[] {
+  const out = new Map<string, WaitingQuestion>();
+  for (const q of waitingQuestions(asked, notes)) {
+    const k = askedTogether(q);
+    const w = out.get(k);
+    if (w) w.to = askPlaces([...w.to, askedTo(q)]);
+    else out.set(k, { id: q.id, text: q.text, at: q.at, to: [askedTo(q)] });
+  }
+  return [...out.values()];
+}
+
+/** Where a waiting question went, in words: "On the board", "In the review session", "On the board and in the review session". */
+export const waitingWhere = (to: readonly AskPlace[]): string =>
+  both(to) ? "On the board and in the review session" : has(to, "canvas") ? "On the board" : "In the review session";
+
 /** What is stored: a versioned record, so a later shape can be told apart. */
 export const storedAsks = (book: AskBook) => ({ v: 1, projects: book });
 
@@ -111,10 +183,13 @@ export function listRows(notes: readonly HomeNote[], asked: readonly AskedQuesti
   const groups = new Map<string, Extract<ListRow, { kind: "question" }>>();
   for (const n of notes) {
     if (!n.answers) { rows.push({ kind: "note", note: n }); continue; }
-    let g = groups.get(n.answers);
+    // A question asked on the board and in the review session at once is one group: each answer says where it came from.
+    const q = asked.find((x) => x.id === n.answers);
+    const k = q ? askedTogether(q) : `id:${n.answers}`;
+    let g = groups.get(k);
     if (!g) {
-      g = { kind: "question", id: n.answers, text: asked.find((q) => q.id === n.answers)?.text ?? EARLIER_QUESTION, answers: [] };
-      groups.set(n.answers, g);
+      g = { kind: "question", id: n.answers, text: q?.text ?? EARLIER_QUESTION, answers: [] };
+      groups.set(k, g);
       rows.push(g);
     }
     g.answers.push(n);
