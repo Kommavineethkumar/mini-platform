@@ -5,7 +5,7 @@
 // "Plan here" from the keyboard, to plan it as an Only me block. In a narrow pane the next two islands and the water between
 // them come first, with the whole day a press away.
 // The river never moves, resizes or deletes an event: a stone or a buoy opens the same dialog as everywhere else in Schedule.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Segmented } from "@mini/kit";
 import { OVERLAY_APP } from "./overlays";
 import { KIND_ICON, KIND_LABEL, atMinute, clock, dayFromKey, layoutDay, rangeLabel, startOfDay, statusOf, type Occurrence } from "./model";
@@ -26,14 +26,14 @@ const LABEL_PX_ACROSS = 96;
 const DIRECTIONS: { value: RiverLayout; label: string }[] = [{ value: "vertical", label: "Down" }, { value: "horizontal", label: "Across" }];
 
 /** The width of the frame the app is drawn in, followed as it changes (a pane that is dragged narrower, a window resized). */
-function useFrameWidth(): number {
+function useFrameWidth(beforeResize: (width: number) => void): number {
   const read = () => (typeof window === "undefined" ? 1024 : window.innerWidth);
   const [width, setWidth] = useState(read);
   useEffect(() => {
-    const on = () => setWidth(read());
+    const on = () => { const next = read(); beforeResize(next); setWidth(next); };
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
-  }, []);
+  }, [beforeResize]);
   return width;
 }
 
@@ -78,6 +78,7 @@ function dueWords(t: RiverTask, day: number, hour12: boolean): string {
 }
 
 export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned }: RiverProps) {
+  const view = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [selection, paintSelection] = useState<{ id: string; from: HTMLButtonElement } | null>(null);
   const currentSelection = useRef<typeof selection>(null);
@@ -92,8 +93,24 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   const setDragging = (id: string | null) => { activeDrag.current = id; paintDragging(id); };
   const [over, setOver] = useState<number | null>(null);
   const [wholeDay, setWholeDay] = useState(false);
-  const width = useFrameWidth();
+  const closingDirection = useRef<Element | null>(null);
+  const rememberDirectionFocus = useCallback((width: number) => {
+    const control = view.current?.querySelector(".river-direction");
+    const active = control?.ownerDocument.activeElement;
+    closingDirection.current = width <= NARROW_PX && active && control?.contains(active) ? active : null;
+  }, []);
+  const width = useFrameWidth(rememberDirectionFocus);
   const narrow = width <= NARROW_PX;
+  useLayoutEffect(() => {
+    const previous = closingDirection.current;
+    closingDirection.current = null;
+    if (!narrow || !previous || previous.isConnected) return;
+    const doc = previous.ownerDocument;
+    // The narrow view removes its direction tabs. Move only focus lost by that removal.
+    if (doc.activeElement === doc.body || doc.activeElement === doc.documentElement || doc.activeElement === previous) {
+      view.current?.querySelector<HTMLButtonElement>(".river-compact > button")?.focus();
+    }
+  }, [narrow]);
   const across = layoutFor(layout, width) === "horizontal";
   const px = across ? RIVER_PX_ACROSS : RIVER_PX;
   const nowMinute = nowOnDay(day, now);
@@ -176,7 +193,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   }, [day, across, compact]);
 
   return (
-    <section class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day as a river">
+    <section ref={view} class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day as a river">
       {narrow && (
         <div class="river-compact">
           <NextIslands today={today ?? (isToday ? entries : [])} now={now} hour12={hour12} onOpen={onOpen} />

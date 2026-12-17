@@ -282,13 +282,36 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
   // Decisions the host refused (TRUST-HOST.md "Decide", Part 2): each takes away the buttons it rules out, the latest is said in
   // plain words above what is left.
   const [refused, setRefused] = useState<DecideRefusal[]>([]);
-  const decide = async (d: ReturnType<typeof decisionsFor>[number]) => {
+  const title = useRef<HTMLHeadingElement>(null);
+  const refusedFocus = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    const from = refusedFocus.current;
+    refusedFocus.current = null;
+    // Only replace focus lost with the refused button, never move it from a newer target.
+    if (from && !from.isConnected && from.ownerDocument.activeElement === from.ownerDocument.body) title.current?.focus();
+  }, [refused]);
+  const decide = async (d: ReturnType<typeof decisionsFor>[number], from: EventTarget | null) => {
+    const button = from instanceof HTMLButtonElement ? from : null;
+    const doc = button?.ownerDocument;
+    let owned = !!doc && doc.activeElement === button;
+    const track = new AbortController();
+    if (owned && doc && button) {
+      // Disabling the button while waiting can blur it. A deliberate move is different.
+      const moved = (e: Event) => { if (!e.composedPath().includes(button)) owned = false; };
+      doc.addEventListener("focusin", moved, { capture: true, signal: track.signal });
+      doc.addEventListener("pointerdown", moved, { capture: true, signal: track.signal });
+    }
     let no: DecideRefusal | undefined;
     const res = await act.run(async () => {
       try { return await decideShown(r, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)); }
       catch (e) { no = decideRefusal(e); if (!no) throw e; return undefined; }
-    });
-    if (no) { const said = no; setRefused((x) => [...x, said]); return; }
+    }).finally(() => track.abort());
+    if (no) {
+      const said = no;
+      if (owned && button) refusedFocus.current = button;
+      setRefused((x) => [...x, said]);
+      return;
+    }
     if (!res) return;
     // Round two hundred and sixty-five: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line,
     // as the approval card's toast does (frame/decidedLedger.ts); nothing is read until it is pressed.
@@ -304,7 +327,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
         <div class="rq-head" style={{ display: "flex", alignItems: "flex-start", flexWrap: "wrap", gap: "var(--sp-3)" }}>
           <Tile icon={k.icon} size={40} radius={11} color="var(--agent-ink)" bg="var(--wash)" />
           <div class="rq-head-t" style={{ flex: "1 1 220px", minWidth: 0, overflowWrap: "break-word" }}>
-            <h2 class="t-title" style={{ margin: 0 }}>{summaryShown(r)}</h2>
+            <h2 ref={title} tabIndex={-1} class="t-title" style={{ margin: 0 }}>{summaryShown(r)}</h2>
             <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {clock(r.createdAt)}</div>
           </div>
           <Pill kind={risk.pill}>{risk.label} risk</Pill>
@@ -400,7 +423,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
                 const shown = moreWays ? [...extra, ...main] : main;
                 return <>
                   {extra.length > 0 && !moreWays && <Button kind="ghost" expanded={false} disabled={act.busy} onClick={() => { moreWaysFocus.current = true; setMoreWays(true); }}>More ways to allow</Button>}
-                  {shown.map((d) => <Button key={`${d.decision} ${d.label}`} kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)}
+                  {shown.map((d) => <Button key={`${d.decision} ${d.label}`} kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={(e) => void decide(d, e.currentTarget)}>{d.label}</Button>)}
                 </>;
               })()}</div>
             : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{routed ? "An admin decides this one." : "This request expired."}</span>}

@@ -107,6 +107,34 @@ describe("Hands on the desk in Requests", () => {
     expect(decide).toHaveBeenLastCalledWith(third.id, "allow_once", undefined);
   });
 
+  it.each([false, true])("keeps keyboard position when a refused Desktop control disappears (moved: %s)", async (moved) => {
+    const r = desktop("snapshot");
+    vi.mocked(api.requests).mockResolvedValue([{ ...r, detail: { ...r.detail, card: cardFromLegacy(r) } }]);
+    let finish = () => {};
+    decide.mockImplementationOnce(() => new Promise((_, reject) => { finish = () => reject(refusal("blocked")); }));
+    await mount();
+
+    const allow = must(button("Allow once"), "Allow once");
+    const heading = must(root.querySelector<HTMLElement>(".rq-head h2"), "request title");
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    try {
+      act(() => { allow.focus(); });
+      expect(document.activeElement).toBe(allow);
+      await press("Allow once");
+      if (moved) act(() => { outside.focus(); });
+      await act(async () => { finish(); });
+      await flush();
+
+      expect(button("Allow once")).toBeUndefined();
+      expect(root.textContent).toContain("This can only be declined.");
+      expect(decide).toHaveBeenCalledExactlyOnceWith(r.id, "allow_once", undefined);
+      expect(document.activeElement).toBe(moved ? outside : heading);
+    } finally {
+      outside.remove();
+    }
+  });
+
   it("keeps an explicit task offer for a task, without adding Always", async () => {
     const r = desktop("snapshot");
     const card = cardFromLegacy(r);

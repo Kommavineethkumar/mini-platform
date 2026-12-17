@@ -976,6 +976,31 @@ describe("buoys, the river across and the next two islands", () => {
     expect(mock.cap).toHaveBeenCalledWith("storage.kv", "get", { key: LAYOUT_KEY });
   });
 
+  it.each(["direction", "header"] as const)("keeps keyboard focus usable through a narrow resize from %s", async origin => {
+    restoreWidth = frameWidth(1000);
+    mock.cap.mockImplementation(async (...args: unknown[]) => (args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {});
+    await openRiver();
+    await vi.waitFor(() => expect(root.querySelector(".river-view.across")).toBeTruthy());
+    const across = need(button("Across"), "Across");
+    const header = need(root.querySelector<HTMLButtonElement>('button[aria-label="Next day"]'), "Next day");
+    const focused = origin === "direction" ? across : header;
+    focused.focus();
+    expect(document.activeElement).toBe(focused);
+
+    let widen: (() => void) | undefined;
+    try {
+      await act(() => { widen = frameWidth(400); });
+      const whole = need(button("Show the whole day"), "Show the whole day");
+      expect(across.isConnected).toBe(false);
+      expect(document.activeElement).toBe(origin === "direction" ? whole : header);
+      expect(root.querySelector(".river-view.across")).toBeNull();
+    } finally {
+      await act(() => widen?.());
+    }
+    expect(root.querySelector(".river-view.across")).toBeTruthy();
+    expect(mock.cap.mock.calls.filter(([, action]) => action === "set")).toEqual([]);
+  });
+
   it("in a narrow pane, shows just now and the next two islands first, runs down whatever was chosen, and plans from the whole day", async () => {
     mock.cap.mockImplementation(async (...args: unknown[]) => ((args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {}));
     restoreWidth = frameWidth(400);

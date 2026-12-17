@@ -463,6 +463,32 @@ describe("desktop Touch Bar and Control Deck", () => {
     } finally { rects.mockRestore(); }
   });
 
+  it.each([false, true])("ignores an old copy completion after the displayed Direct Link changes (failure: %s)", async (fails) => {
+    const first = "http://mini.example:7420/remote/first";
+    const current = "http://mini.example:7420/remote/current";
+    m.state.pairing = { ...basePairing(), active: true, mode: "direct", directPairingUrl: first };
+    let finish = () => {};
+    const pending = new Promise<void>((resolve, reject) => { finish = () => { if (fails) reject(new Error("mock copy not available")); else resolve(); }; });
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockReturnValueOnce(pending).mockResolvedValueOnce();
+    try {
+      const dialog = await openPairing();
+      await click(btn("Copy"));
+      expect(copy.mock.calls).toEqual([[first]]);
+      await act(async () => {
+        m.state.pairing = { ...m.state.pairing, directPairingUrl: current };
+        m.emit("remote.state", { snapshot: m.state.snap, pairing: m.state.pairing });
+      });
+      expect(byLabel<HTMLInputElement>("Pairing link").value).toBe(current);
+      await act(async () => { finish(); });
+      expect(dialog.textContent).not.toContain("Copied");
+      expect(dialog.querySelector('[role="alert"]')).toBeNull();
+      await click(btn("Copy"));
+      expect(copy.mock.calls).toEqual([[first], [current]]);
+      expect(dialog.textContent).toContain("Copied");
+      expect(m.state.calls.filter((c) => c.path.includes("/remote/pairing") && c.method !== "GET")).toEqual([]);
+    } finally { copy.mockRestore(); finish(); }
+  });
+
   it("offers connected portals with phone addresses and shows the selected relay QR and devices", async () => {
     m.state.pairing.localPortalRunning = true;
     m.state.pairing.availablePortals = [

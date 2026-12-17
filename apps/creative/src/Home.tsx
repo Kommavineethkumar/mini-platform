@@ -9,7 +9,7 @@ import { HOME_SHORTCUTS, KEYS } from "./shortcuts";
 import { explain, ME, type Room } from "./rooms";
 import { fadeOutRow } from "./slide";
 import { UndoNotice, useUndo } from "./undo";
-import { useKeepFocus } from "./keepFocus";
+import { focusLost, useKeepFocus } from "./keepFocus";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -337,31 +337,47 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       setNotice(`The session could not be removed from the list: ${explain(e)}`);
     });
   };
+  const undoFocus = useRef<{ from: Element | null; fallback?: HTMLElement } | null>(null);
   const undoForget = () => {
     const back = undoOffer?.items[0]?.id;
+    const at = document.activeElement;
+    const attempt = back ? { from: at?.closest(".creative-undo") ? at : null } : null;
+    undoFocus.current = attempt;
     undo().then((ok) => {
-      // The row comes back where it was, and the keyboard goes with it.
-      // It arrives as a new row does, and is brought into view first if it is off screen.
-      if (ok && back) setTimeout(() => {
-        const row = document.querySelector<HTMLElement>(`[data-session="${CSS.escape(back)}"]`);
+      if (!ok || !back || !attempt) {
+        if (undoFocus.current === attempt) undoFocus.current = null;
+        return;
+      }
+      setTimeout(() => {
+        const own = undoFocus.current;
+        if (own !== attempt) return;
+        undoFocus.current = null;
+        const active = document.activeElement;
+        // A slow restore can finish while the person is already typing a new session title.
+        if (!focusLost() && active !== own.from && active !== own.fallback) return;
+        const row = screen.current?.querySelector<HTMLElement>(`[data-session="${CSS.escape(back)}"]`);
         if (!row) return;
         revealRow(row);
         row.querySelector<HTMLElement>(".session-open")?.focus({ preventScroll: true });
       }, 0);
-    }, (e: unknown) => setNotice(`The session could not be put back on the list: ${explain(e)}`));
+    }, (e: unknown) => {
+      if (undoFocus.current === attempt) undoFocus.current = null;
+      setNotice(`The session could not be put back on the list: ${explain(e)}`);
+    });
   };
 
   // What had the keyboard went away (a row removed, the undo notice put away): it goes to the next row, else the first
   // row, else the first start card, else the title field. Focus that is somewhere is left alone.
   const screen = useRef<HTMLElement | null>(null);
   const nextRow = useRef<string | undefined>();
-  useKeepFocus(screen, () => {
+  useKeepFocus(screen, (lost) => {
     const next = nextRow.current;
     nextRow.current = undefined;
     const to = (next ? lists.current?.querySelector<HTMLElement>(`[data-session="${CSS.escape(next)}"] .session-open`) : null)
       ?? lists.current?.querySelector<HTMLElement>(".session-open")
       ?? screen.current?.querySelector<HTMLElement>(".kind-start:not(:disabled)")
       ?? titleInput();
+    if (to && undoFocus.current?.from === lost) undoFocus.current.fallback = to;
     to?.focus();
   });
 

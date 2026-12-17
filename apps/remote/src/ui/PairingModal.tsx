@@ -139,10 +139,23 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
 
   const candidate = p?.pairingUrl ?? (p?.mode === "direct" ? p.directPairingUrl : null);
   const link = candidate && isPhoneUrl(candidate) ? candidate : null;
+  // Copy feedback describes the displayed link, not an older clipboard operation that finished after a host refresh.
+  const copyAttempt = useRef(0);
+  useLayoutEffect(() => {
+    copyAttempt.current += 1;
+    setCopied(false);
+  }, [link]);
   const copy = async () => {
-    if (!link) return;
-    try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1600); }
-    catch { setError("Could not copy. Select the link and copy it yourself."); }
+    if (!link || !activeDialog.current) return;
+    const attempt = ++copyAttempt.current;
+    const current = () => activeDialog.current && copyAttempt.current === attempt;
+    setCopied(false);
+    try {
+      await navigator.clipboard.writeText(link);
+      if (!current()) return;
+      setCopied(true);
+      setTimeout(() => { if (current()) setCopied(false); }, 1600);
+    } catch { if (current()) setError("Could not copy. Select the link and copy it yourself."); }
   };
 
   return (
