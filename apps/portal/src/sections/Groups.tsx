@@ -30,6 +30,7 @@ export function Groups() {
   const s = useSession();
   const [q, setQ] = useState("");
   const groups = filterPermissions(permissionGroups(), q);
+  const found = groups.reduce((n, g) => n + g.items.length, 0);
   return (
     <Page>
       <PageHead title="Groups and roles" sub="Roles decide what people can do; workspace and project memberships decide where." />
@@ -38,7 +39,9 @@ export function Groups() {
           <div style={{ maxWidth: 300, marginBottom: "var(--sp-3)" }}>
             <Field type="search" icon="search" ariaLabel="Find a permission" placeholder="Find a permission" value={q} onInput={setQ} />
           </div>
-          {groups.length === 0 && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)", fontSize: textPx(12.5) }}>No permissions match “{q.trim()}”.</p>}
+          {q.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)", fontSize: textPx(12.5) }}>
+            {groups.length === 0 ? <>No permissions match “{q.trim()}”.</> : <><span class="num">{found}</span> {found === 1 ? "permission matches" : "permissions match"}</>}
+          </p>}
           <div style={{ overflow: "auto" }} hidden={groups.length === 0}>
             <table class="tbl" aria-label="Role permission matrix">
               <thead>
