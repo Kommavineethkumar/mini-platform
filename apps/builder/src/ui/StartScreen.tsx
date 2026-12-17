@@ -10,6 +10,7 @@ import { groupWays, wayLabel, waysCount } from "../core/ways";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
 import { useEnterSend } from "./useEnterSend";
+import { KeysDialog, START_KEYS } from "./WorkingSheets";
 
 /** Whether the person has worked on this draft, so Start offers "Continue <name>": a saved project, or a blueprint they changed. */
 export function hasRecentWork(d: Draft): boolean {
@@ -99,6 +100,17 @@ export function StartScreen(p: StartScreenProps) {
   const boxRef = useEnterSend(send);
   // The one next step is typing, so the box has focus when Start opens and a keyboard user can begin at once.
   useEffect(() => { boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true }); }, [boxRef]);
+  // "?" anywhere outside a text field shows Start's keys.
+  const [keysOpen, setKeysOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "?" || e.metaKey || e.ctrlKey || e.altKey || typingIn(e.target)) return;
+      e.preventDefault();
+      setKeysOpen(true);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   const fill = (example: string) => {
     setText(example);
     boxRef.current?.querySelector("textarea")?.focus();
@@ -161,7 +173,11 @@ export function StartScreen(p: StartScreenProps) {
           {p.onTemplate && <Button kind="ghost" icon="layers" onClick={p.onTemplate}>Start from a template</Button>}
         </div>
         {p.apps !== undefined && <YourApps {...p} />}
+        <p class="bd-start-keys muted small">
+          <button type="button" class="bd-start-keys-btn" onClick={() => setKeysOpen(true)}>Keyboard shortcuts <span class="kbd" aria-hidden="true">?</span></button>
+        </p>
       </div>
+      {keysOpen && <KeysDialog keys={START_KEYS} onClose={() => setKeysOpen(false)} />}
     </main>
   );
 }

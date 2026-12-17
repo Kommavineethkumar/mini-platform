@@ -180,3 +180,20 @@ describe("Pin to top", () => {
     localStorage.removeItem("builder:pinned-apps");
   });
 });
+
+describe("Start shortcuts", () => {
+  it("? outside a field, or the link at the foot, lists Start's keys", async () => {
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn() }), root); });
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true, cancelable: true })); });
+    expect(document.body.textContent).toContain("Search your apps");
+    expect(document.body.textContent).toContain("Keyboard shortcuts");
+  });
+
+  it("? typed in the describe box is just a character", async () => {
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn() }), root); });
+    const area = root.querySelector("textarea")!;
+    await act(async () => { area.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true, cancelable: true })); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
