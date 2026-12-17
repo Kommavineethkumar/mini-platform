@@ -112,6 +112,24 @@ describe("the Agent storage view", () => {
     expect(document.body.querySelector("meter")).toBeTruthy();
   });
 
+  it("searches keys, pages and values once there are a few entries, with a count, and says when nothing matches", async () => {
+    const now = Date.now();
+    data.set(KEY, { site: { cart: { value: "two items", at: now }, theme: { value: "dark", at: now } }, pages: { "/cart": { note: { value: "ask before paying", at: now } } } });
+    await show({ url: "https://shop.example/cart" });
+    const box = document.body.querySelector<HTMLInputElement>("input[type=search]");
+    if (!box) throw new Error("no search box");
+    expect(box.getAttribute("aria-label")).toBe("Search what agents saved for shop.example");
+    const type = async (v: string) => { await act(async () => { box.value = v; box.dispatchEvent(new Event("input", { bubbles: true })); }); };
+    await type("paying");
+    expect(text()).toContain("1 of 3 entries");
+    expect(button("Remove note for /cart")).toBeTruthy();
+    expect(button("Remove theme")).toBeUndefined();
+    await type("nothing-here");
+    expect(text()).toContain("Nothing saved matches");
+    await type("");
+    expect(button("Remove theme")).toBeTruthy();
+  });
+
   it("removes one entry and leaves the rest", async () => {
     data.set(KEY, saved());
     await show({ url: "https://shop.example/cart" });
