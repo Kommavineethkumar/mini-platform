@@ -33,6 +33,7 @@ import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
 import { NumbersMasked, shownMasked, stepTitleMasked } from "./numbersShown";
 import { CustomsCarrying } from "./CustomsCarrying";
 import { TimeSplitStrip, useTimeSplit } from "./TimeSplit";
+import { CostWaterfall, useCostSplit } from "./CostSplit";
 import { PlanTodoList, usePlanActual } from "./PlanActual";
 
 function fmtTime(ms: number) {
@@ -278,6 +279,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const s = useCtl(c);
   const timeSplit = useTimeSplit(c);
   const planOn = usePlanActual(c);
+  const costSplitShown = useCostSplit(c);
   const [run, setRun] = useState<Run | null | undefined>(undefined);
   const [readIssue, setReadIssue] = useState<"failed" | "retrying">();
   const readFailed = readIssue !== undefined;
@@ -687,6 +689,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             <span class="muted num" style={{ fontSize: textPx(12.5) }}>{elapsed || "Duration unavailable"} · {kTokens(run.tokens.inputTokens)} tokens in{run.tokens.cachedInputTokens ? ` (${kTokens(run.tokens.cachedInputTokens)} cached)` : ""} · {kTokens(run.tokens.outputTokens)} out{run.tokens.reasoningTokens ? ` (${kTokens(run.tokens.reasoningTokens)} reasoning)` : ""}{run.thinking ? ` · thinking ${run.thinking}` : ""}</span>
           </div>
           {timeSplit && <TimeSplitStrip run={run} />}
+          {costSplitShown && <CostWaterfall run={run} />}
           <Trace c={c} run={run} />
         </section>
       </div>
