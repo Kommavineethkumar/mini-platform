@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, EmptyPanel, Field, Icon, Segmented } from "@mini/kit";
 import { BUILTINS } from "../core/builtins";
 import { cellsFor } from "../core/grid";
@@ -21,9 +21,17 @@ export const DASH_APP = "dev.mini.dashboard";
 
 interface Entry { key: string; ref: WidgetRef; title: string; description: string; appId: string; appName: string; iconUrl?: string; builtinIcon?: string; sizes: Size[]; defaultSize: Size; schema?: JsonSchema; decl?: WidgetDecl; /** A pinned action: its side effect. */ pinned?: string }
 
+const onDashboard = (w: WidgetDecl) => !w.placements || w.placements.includes("dashboard");
+
+function stillOffered(store: Store, { ref }: Entry): boolean {
+  if (ref.t === "app") return store.decls.value.some((w) => w.appId === ref.app && w.id === ref.widget && onDashboard(w));
+  if (ref.t === "action") return store.pinnable.value.some((a) => a.appId === ref.app && a.id === ref.action);
+  return true;
+}
+
 export function entriesOf(store: Store): Entry[] {
   const builtins: Entry[] = BUILTINS.map((b) => ({ key: `b:${b.id}`, ref: { t: "builtin", id: b.id }, title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", builtinIcon: b.icon, sizes: b.sizes, defaultSize: b.defaultSize, schema: b.schema }));
-  const apps: Entry[] = store.decls.value.filter((w) => !w.placements || w.placements.includes("dashboard")).map((w) => ({ key: `a:${w.appId}:${w.id}`, ref: { t: "app", app: w.appId, widget: w.id }, title: w.title, description: w.description ?? "", appId: w.appId, appName: w.appName, iconUrl: store.host.appIconUrl(w.appId), sizes: w.sizes, defaultSize: w.defaultSize, schema: w.input, decl: w }));
+  const apps: Entry[] = store.decls.value.filter(onDashboard).map((w) => ({ key: `a:${w.appId}:${w.id}`, ref: { t: "app", app: w.appId, widget: w.id }, title: w.title, description: w.description ?? "", appId: w.appId, appName: w.appName, iconUrl: store.host.appIconUrl(w.appId), sizes: w.sizes, defaultSize: w.defaultSize, schema: w.input, decl: w }));
   // Pinned actions (AK8): any action that does something, as a tile with one button.
   const pins: Entry[] = store.pinnable.value.map((a) => ({
     key: `p:${a.appId}:${a.id}`, ref: { t: "action", app: a.appId, action: a.id, label: a.title.slice(0, 60) }, title: a.title, description: a.description ?? "",
@@ -49,6 +57,7 @@ export function usePreview(store: Store, entry: Entry | undefined, input: Record
         if (my === seq.current) setSt({ status: "ok", data, at: Date.now() });
       } catch (e) { if (my === seq.current) setSt({ status: "error", error: asDashError(e).message }); }
     })();
+    return () => { seq.current++; };
   }, [sig]);
   return st;
 }
@@ -74,6 +83,14 @@ export function PreviewCard({ inst, st, title, width = 340, act }: { inst: Insta
 
 export const noActions: Actions = { open: () => {}, run: async () => false };
 
+function ChosenPreview({ entry, size, input, liveInput, nonce }: {
+  entry: Entry; size: Size; input?: Record<string, unknown>; liveInput?: Record<string, unknown>; nonce: number;
+}) {
+  const st = usePreview(useStore(), entry, liveInput, nonce);
+  const inst: Instance = { id: "preview", ref: entry.ref, size, input };
+  return <PreviewCard inst={inst} st={st} title={entry.title} act={noActions} />;
+}
+
 /** Past this many apps, the gallery's app list shows the busiest ones and folds the rest under "More apps". */
 const GALLERY_APPS = 10;
 
@@ -83,7 +100,11 @@ export function Gallery() {
   const all = useMemo(() => entriesOf(store), [store.decls.value, store.pinnable.value]);
   const [q, setQ] = useState("");
   const [app, setApp] = useState<string>("*");
-  const [sel, setSel] = useState<Entry | undefined>(undefined);
+  const [picked, setPicked] = useState<Entry>();
+  const sel = picked && stillOffered(store, picked) ? picked : undefined;
+  useLayoutEffect(() => {
+    if (picked && !sel) setPicked(undefined);
+  }, [picked, sel]);
   const [size, setSize] = useState<Size>("m");
   const [raw, setRaw] = useState<Raw>({});
   const [nonce, setNonce] = useState(0);
@@ -100,11 +121,9 @@ export function Gallery() {
   // The preview waits a moment after the person stops typing in the settings form.
   const [liveInput, setLiveInput] = useState<Record<string, unknown> | undefined>(undefined);
   useEffect(() => { const t = setTimeout(() => setLiveInput(input), 350); return () => clearTimeout(t); }, [JSON.stringify(input)]);
-  const st = usePreview(store, sel, liveInput, nonce);
-  const choose = (e: Entry) => { setSel(e); setSize(e.defaultSize); setRaw(initialValues(fieldsOf(e.schema))); setLiveInput(undefined); };
-  const inst: Instance | undefined = sel ? { id: "preview", ref: sel.ref, size, input: input } : undefined;
+  const choose = (e: Entry) => { setPicked(e); setSize(e.defaultSize); setRaw(initialValues(fieldsOf(e.schema))); setLiveInput(undefined); };
   const add = () => {
-    if (!sel) return;
+    if (!sel || !stillOffered(store, sel)) return;
     if (Object.keys(built.errors).length) return;
     // A pinned action keeps its input on the tile; a widget keeps its settings on the instance.
     if (sel.ref.t === "action") store.add({ ref: input && Object.keys(input).length ? { ...sel.ref, input } : sel.ref, size });
@@ -152,10 +171,10 @@ export function Gallery() {
           ))}
         </div>
         <aside class="gal-pv" aria-label="Preview" data-mini-region="gallery/preview" data-mini-region-label="Gallery preview">
-          {sel && inst ? (
+          {sel ? (
             <>
               <div class="pv-head"><b>{sel.title}</b><span class="muted">{sel.appName}</span><span style={{ flex: 1 }} /><button type="button" class="ib" aria-label="Reload preview" onClick={() => setNonce((n) => n + 1)}><Icon name="refresh" size={13} /></button></div>
-              <div class="pv-stage"><PreviewCard inst={inst} st={st} title={sel.title} act={noActions} /></div>
+              <div class="pv-stage"><ChosenPreview key={sel.key} entry={sel} size={size} input={input} liveInput={liveInput} nonce={nonce} /></div>
               {fields.length > 0 && <div class="pv-set"><div class="cap">Settings</div><SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={setRaw} /></div>}
             </>
           ) : <EmptyPanel size="compact" fill icon={null} title="Choose a widget to preview it." />}
