@@ -27,6 +27,11 @@
 // "Ask the board" serves the same call on `work.feedback.canvas` (feature `ask`): Canvas pins the question as a comment thread
 // from Builder (no person) on the newest arrival from that app, and the replies in that thread come back with `answers`.
 //
+// 1.4 ("A sketch of the screen") lets `update` carry one more optional key, `screen`: the app's parts in page order, each
+// exactly `{ k, t }` (`k` "heading", "button" or "field", `t` its words, at most 60 characters), at most 40. Canvas, which draws
+// a Builder app as a sketch of its screen, says so with the feature `screen` and keeps the sketch in page order with it. A
+// consumer sends `screen` only to a provider that says `screen`; a provider without it refuses a call that carries it.
+//
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
 //
@@ -42,7 +47,7 @@
 import type { LinkConsumer, LinkProvider, LinkStatus, MiniLink } from "./link";
 import { LINK_LIMITS } from "./link";
 
-export const WORK_FEEDBACK_VERSION = "1.3.0";
+export const WORK_FEEDBACK_VERSION = "1.4.0";
 export const WORK_FEEDBACK_RANGE = "^1.0.0";
 /** The link each providing app serves. */
 export const WORK_FEEDBACK_LINKS = { canvas: "work.feedback.canvas", creative: "work.feedback.creative" } as const;
@@ -62,6 +67,8 @@ export const WORK_FEEDBACK_UPDATE_FEATURE = "update";
 export const WORK_FEEDBACK_ASK_CALL = "ask";
 /** The feature a 1.3 provider that takes questions says it has. */
 export const WORK_FEEDBACK_ASK_FEATURE = "ask";
+/** 1.4: the feature a provider whose `update` takes the app's parts in page order (`screen`) says it has. */
+export const WORK_FEEDBACK_SCREEN_FEATURE = "screen";
 /** The longest question, in characters: one line, a sentence. */
 export const WORK_QUESTION_MAX = 140;
 /** How often a consumer asks while the app's working screen is on screen and focused. */
@@ -197,8 +204,8 @@ const COUNT_MAX = 1000;
 
 /** The app as it is now: its name and its parts by group, in the order they appear. Text only. */
 export interface WorkOutline { title: string; groups: { title: string; items: string[] }[] }
-/** What `update` carries. */
-export interface WorkOutlineUpdate { project: string; outline: WorkOutline }
+/** What `update` carries; 1.4: with the app's parts in page order when the provider says `screen`. */
+export interface WorkOutlineUpdate { project: string; outline: WorkOutline; screen?: WorkScreen }
 /** What a provider did: how many parts it added (or brought back) and how many it marked as no longer in the app. */
 export interface WorkUpdateCounts { added: number; gone: number }
 
@@ -229,14 +236,86 @@ export function parseWorkOutline(v: unknown): WorkOutline | null {
   }
 }
 
-/** The `update` call's args, as a provider reads them: exactly `{ project, outline }`, within the call size. Null otherwise. */
+/**
+ * The `update` call's args, as a provider reads them: exactly `{ project, outline }`, or (1.4) `{ project, outline, screen }`
+ * with a screen `parseWorkScreenStrict` takes, within the call size. Null otherwise.
+ */
 export function parseWorkFeedbackUpdate(args: unknown): WorkOutlineUpdate | null {
   const o = rec(args);
-  if (!o || !exactly(o, ["project", "outline"]) || jsonLen(o) > WORK_OUTLINE_LIMITS.argsChars) return null;
+  if (!o || !(exactly(o, ["project", "outline"]) || exactly(o, ["project", "outline", "screen"])) || jsonLen(o) > WORK_OUTLINE_LIMITS.argsChars) return null;
   const { project } = o;
   if (typeof project !== "string" || !PROJECT.test(project)) return null;
   const outline = parseWorkOutline(o.outline);
-  return outline ? { project, outline } : null;
+  if (!outline) return null;
+  if (!("screen" in o)) return { project, outline };
+  const screen = parseWorkScreenStrict(o.screen);
+  return screen ? { project, outline, screen } : null;
+}
+
+// ------------------------------------------------------------------ 1.4: a sketch of the screen
+
+/** The kinds of part a screen sketch knows: what Builder's `partsOf` finds. */
+export const WORK_SCREEN_KINDS = ["heading", "button", "field"] as const;
+export type WorkScreenKind = (typeof WORK_SCREEN_KINDS)[number];
+/** One part of the app's screen: its kind and its words. */
+export interface WorkScreenPart { k: WorkScreenKind; t: string }
+/** The app's parts in page order. */
+export type WorkScreen = WorkScreenPart[];
+/** At most 40 parts, each part's words at most 60 characters (as Builder's `partsOf` cuts them). */
+export const WORK_SCREEN_LIMITS = { parts: 40, text: 60 } as const;
+
+const screenKind = (k: unknown): k is WorkScreenKind => typeof k === "string" && (WORK_SCREEN_KINDS as readonly string[]).includes(k);
+/** One part, read strictly: exactly `{ k, t }`, a known kind and words on one line, cut to fit. Null otherwise. */
+function readScreenPart(v: unknown): WorkScreenPart | null {
+  const o = rec(v);
+  if (!o || !exactly(o, ["k", "t"]) || !screenKind(o.k) || typeof o.t !== "string") return null;
+  const t = cut(line(o.t), WORK_SCREEN_LIMITS.text);
+  return t ? { k: o.k, t } : null;
+}
+
+/**
+ * A screen as a hand-off carries it, read gently: a list, of which a part that cannot be read is left out (any key but `k` and
+ * `t`, an unknown kind, no words) and the rest cut to the limits, in their order. Null for anything but a list, or when no part
+ * is left. Never throws.
+ */
+export function readWorkScreen(v: unknown): WorkScreen | null {
+  if (!Array.isArray(v)) return null;
+  const out = v.slice(0, WORK_SCREEN_LIMITS.parts * 4).map(readScreenPart).filter((p): p is WorkScreenPart => p !== null).slice(0, WORK_SCREEN_LIMITS.parts);
+  return out.length ? out : null;
+}
+
+/**
+ * A screen as `update` carries it, read strictly: a list of 1 to 40 parts, each exactly `{ k, t }` with a known kind and words
+ * (cut to 60 characters). Null otherwise, so the whole call is refused rather than a board changed from half a screen.
+ */
+export function parseWorkScreenStrict(v: unknown): WorkScreen | null {
+  if (!Array.isArray(v) || v.length === 0 || v.length > WORK_SCREEN_LIMITS.parts) return null;
+  const out = v.map(readScreenPart);
+  return out.every((p): p is WorkScreenPart => p !== null) ? out : null;
+}
+
+/**
+ * What a consumer sends in one `update` with a screen, cut so the call fits the link with any project id: the outline as
+ * `fitWorkOutline` makes it and the screen's words cut shorter step by step, down to 16 characters (a provider matches a cut
+ * part by its start); when that still does not fit, the outline's words are cut shorter too, down to 16. When even that does
+ * not fit, or there is no screen, the outline goes alone, rather than with half a screen. Pure and stable.
+ */
+export function fitWorkUpdate(outline: WorkOutline, screen: readonly WorkScreenPart[] | null | undefined): { outline: WorkOutline; screen?: WorkScreen } {
+  const fitted = fitWorkOutline(outline);
+  const parts = (screen ?? []).slice(0, WORK_SCREEN_LIMITS.parts).flatMap((p) => {
+    const t = p && screenKind(p.k) && typeof p.t === "string" ? cut(line(p.t), WORK_SCREEN_LIMITS.text) : "";
+    return t ? [{ k: p.k, t }] : [];
+  });
+  if (!parts.length) return { outline: fitted };
+  const fits = (o: WorkOutline, x: WorkScreen) => jsonLen({ project: "p".repeat(80), outline: o, screen: x }) <= WORK_OUTLINE_LIMITS.argsChars;
+  const steps = [WORK_SCREEN_LIMITS.text, 48, 40, 32, 24, 16];
+  for (const o of [fitted, ...[48, 40, 32, 24, 16].map((max) => ({ title: fitted.title, groups: fitted.groups.map((g) => ({ title: g.title, items: g.items.map((i) => cut(i, max)) })) }))]) {
+    for (const max of steps) {
+      const out = parts.map((p) => ({ k: p.k, t: cut(p.t, max) }));
+      if (fits(o, out)) return { outline: o, screen: out };
+    }
+  }
+  return { outline: fitted };
 }
 
 /**
@@ -352,6 +431,11 @@ export interface WorkFeedbackHandlers {
    * ended, the board's history or presenting, too many open questions). Nothing may change once `until` has passed.
    */
   ask?: (q: WorkQuestion, until: number) => string | null | Promise<string | null>;
+  /**
+   * 1.4: `update` understands `screen` (the app's parts in page order). Says so with the feature `screen`; without it, a call
+   * that carries a screen is refused, as a 1.3 provider would.
+   */
+  screen?: boolean;
 }
 
 /**
@@ -369,6 +453,7 @@ export function serveWorkFeedback(
   const mark = typeof handlers === "function" ? undefined : handlers.answered;
   const bring = typeof handlers === "function" ? undefined : handlers.update;
   const put = typeof handlers === "function" ? undefined : handlers.ask;
+  const screens = typeof handlers === "function" ? false : handlers.screen === true && !!handlers.update;
   const deadlineMs = o.deadlineMs ?? 2000, freshMs = o.freshMs ?? 5000, now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; value: WorkFeedback | null }>();
   const reading = new Map<string, Promise<WorkFeedback | null>>();
@@ -398,7 +483,7 @@ export function serveWorkFeedback(
   const updated = async (args: unknown): Promise<{ ok: boolean; added: number; gone: number }> => {
     const no = { ok: false, added: 0, gone: 0 };
     const u = parseWorkFeedbackUpdate(args);
-    if (!u || !bring) return no;
+    if (!u || !bring || (u.screen && !screens)) return no;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), deadlineMs); });
     const out = await Promise.race([Promise.resolve().then(() => bring(u, now() + deadlineMs)).catch(() => null), late]);
@@ -423,6 +508,7 @@ export function serveWorkFeedback(
   };
   const features = [
     ...(mark ? [WORK_FEEDBACK_ANSWER_FEATURE] : []), ...(bring ? [WORK_FEEDBACK_UPDATE_FEATURE] : []), ...(put ? [WORK_FEEDBACK_ASK_FEATURE] : []),
+    ...(screens ? [WORK_FEEDBACK_SCREEN_FEATURE] : []),
   ];
   return link.provide(WORK_FEEDBACK_LINKS[app], {
     version: WORK_FEEDBACK_VERSION,
@@ -459,9 +545,10 @@ export interface WorkFeedbackSource {
   /**
    * 1.2: ask `app` (Canvas when left out) to bring what this project was sent to up to date with `outline` (sent as
    * `fitWorkOutline` makes it): Canvas the board, Creative the review session. "absent" for no provider, a provider without the
-   * `update` feature, an error or a timeout; "refused" when the app would not; never throws.
+   * `update` feature, an error or a timeout; "refused" when the app would not; never throws. 1.4: `screen`, the app's parts in
+   * page order, goes along (cut by `fitWorkUpdate`) only to an app that says `screen`, else the call goes without it.
    */
-  update(project: string, outline: WorkOutline, app?: WorkFeedbackApp): Promise<WorkBoardUpdate>;
+  update(project: string, outline: WorkOutline, app?: WorkFeedbackApp, screen?: readonly WorkScreenPart[] | null): Promise<WorkBoardUpdate>;
   /**
    * 1.3: whether `app` (Creative when left out) is there and says it takes questions (the feature `ask`). False for no provider,
    * an older app, an error or a timeout; never throws. Builder offers to ask a place only when this is true for it.
@@ -526,7 +613,7 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         return false;
       }
     },
-    async update(project, outline, app = "canvas") {
+    async update(project, outline, app = "canvas", screen = null) {
       const absent: WorkBoardUpdate = { state: "absent" };
       if (!PROJECT.test(project) || !WORK_FEEDBACK_APPS.includes(app)) return absent;
       try {
@@ -536,7 +623,8 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         const st = held.c.status;
         // A provider that says what it has and does not have `update` is older: nothing to ask.
         if (st.state !== "up" || (st.peer && !st.peer.features.includes(WORK_FEEDBACK_UPDATE_FEATURE))) return absent;
-        return parseWorkFeedbackUpdated(await held.c.call(WORK_FEEDBACK_UPDATE_CALL, { project, outline: fitWorkOutline(outline) }, timeoutMs));
+        const sent = fitWorkUpdate(outline, screen && st.peer?.features.includes(WORK_FEEDBACK_SCREEN_FEATURE) ? screen : null);
+        return parseWorkFeedbackUpdated(await held.c.call(WORK_FEEDBACK_UPDATE_CALL, { project, outline: sent.outline, ...(sent.screen ? { screen: sent.screen } : {}) }, timeoutMs));
       } catch {
         return absent;
       }

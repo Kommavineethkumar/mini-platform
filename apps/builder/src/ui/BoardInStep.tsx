@@ -7,7 +7,7 @@
 //
 // This file asks and keeps; the words and the one Update are drawn by the strip under the app's name, ui/AroundThisApp.tsx.
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { WorkBoardUpdate, WorkFeedbackApp, WorkOutline } from "@mini/sdk";
+import type { WorkBoardUpdate, WorkFeedbackApp, WorkOutline, WorkScreenPart } from "@mini/sdk";
 import {
   BOARD_UPDATED_MS, boardBehind, IN_STEP_TO, inStepSaid, keepSent, readBoards, sentFor, storedBoards,
   type BoardsBook, type InStepResults, type InStepTo,
@@ -16,7 +16,7 @@ import {
 type Book = { get(): Promise<unknown>; set(value: unknown): Promise<void> };
 /** What the line needs from Mini: a way to ask Canvas and Creative, and this device's kv for what was last sent to each. */
 export interface BoardInStepHost {
-  source: () => { update?(project: string, outline: WorkOutline, app?: WorkFeedbackApp): Promise<WorkBoardUpdate>; rest(): void } | null;
+  source: () => { update?(project: string, outline: WorkOutline, app?: WorkFeedbackApp, screen?: readonly WorkScreenPart[] | null): Promise<WorkBoardUpdate>; rest(): void } | null;
   /** What was last put on a board, per app. */
   boards?: Book;
   /** What a review session was last sent or told, per app. */
@@ -29,9 +29,12 @@ const NO_BOOKS: Record<InStepTo, BoardsBook> = { canvas: [], creative: [] };
 
 /**
  * The line for `project` while the lab is on: which places show an older version than `now`, what the last press said, and
- * `sent` to note what a send just put in a place (any project, any screen).
+ * `sent` to note what a send just put in a place (any project, any screen). `screen`, the app's parts in page order, goes with
+ * the board's update (a sketch of the screen), only to a Canvas that says it takes it.
  */
-export function useBoardInStep(project: string | null | undefined, on: boolean, now: WorkOutline | null, host: BoardInStepHost | undefined) {
+export function useBoardInStep(
+  project: string | null | undefined, on: boolean, now: WorkOutline | null, host: BoardInStepHost | undefined, screen?: readonly WorkScreenPart[] | null,
+) {
   const [books, setBooks] = useState<Record<InStepTo, BoardsBook>>(NO_BOOKS);
   const [said, setSaid] = useState<Said | null>(null);
   const [busy, setBusy] = useState(false);
@@ -80,7 +83,7 @@ export function useBoardInStep(project: string | null | undefined, on: boolean, 
       try {
         await Promise.all(asked.map(async (to) => {
           let out: WorkBoardUpdate = { state: "absent" };
-          try { if (source?.update) out = await source.update(project, now, to); } catch { /* said below */ }
+          try { if (source?.update) out = await (to === "canvas" && screen?.length ? source.update(project, now, to, screen) : source.update(project, now, to)); } catch { /* said below */ }
           results[to] = out;
           if (out.state === "updated") keep(to, keepSent(booksRef.current[to], project, now));
         }));

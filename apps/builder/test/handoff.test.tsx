@@ -81,6 +81,24 @@ describe("Send to…, as Builder sends it", () => {
     expect(bare.handoff).toMatchObject({ title: "Untitled app", groups: [{ title: "Headings and buttons", items: [] }] });
   });
 
+  it("with Trail on, also sends a sketch of the screen: the parts in page order, words only, cut to 40 of 60 characters", () => {
+    const p = toCanvas(app, "abc12345def", NOW, { sketch: true });
+    expect(Object.keys(p.handoff)).toEqual(["v", "id", "at", "from", "title", "about", "groups", "screen", "back"]);
+    expect(p.handoff.screen).toEqual([{ k: "heading", t: "Trip planner" }, { k: "button", t: "Add a day" }, { k: "field", t: "Budget" }]);
+    // The groups stay as they were, for a Canvas that does not draw the sketch.
+    expect(p.handoff.groups).toEqual(toCanvas(app, "abc12345def", NOW).handoff.groups);
+    // Each part is exactly { k, t }: no ids, code or data.
+    expect(p.handoff.screen?.every((x) => Object.keys(x).join() === "k,t")).toBe(true);
+    // Page order across kinds, not grouped by kind.
+    const mixed = toCanvas({ ...app, parts: [{ kind: "button", text: "Start" }, { kind: "heading", text: "Plan" }, { kind: "field", text: "Name" }] }, "abc12345def", NOW, { sketch: true });
+    expect(mixed.handoff.screen?.map((x) => x.k)).toEqual(["button", "heading", "field"]);
+    const big = toCanvas({ ...app, parts: Array.from({ length: 50 }, (_, i) => ({ kind: "button" as const, text: `Button ${i} ${"w".repeat(80)}` })) }, "abc12345def", NOW, { sketch: true });
+    expect(big.handoff.screen).toHaveLength(40);
+    expect(big.handoff.screen?.every((x) => x.t.length <= 60)).toBe(true);
+    // An app with no parts sends no screen.
+    expect("screen" in toCanvas({ name: "", ask: "", parts: [] }, "abc12345def", NOW, { sketch: true }).handoff).toBe(false);
+  });
+
   it("asks which apps are here first, and says so when the other one is missing or off", async () => {
     const host = { request: vi.fn(async () => [{ id: "dev.mini.creative", enabled: true }]), openView: vi.fn() };
     expect(await sendTo("creative", { handoff: 1 }, host)).toEqual({ ok: true });
@@ -211,6 +229,8 @@ describe("Send to…, from Builder's More", () => {
     const o = f.opened.at(-1) as { app: string; params: { handoff: Record<string, unknown> } };
     expect(o.app).toBe("dev.mini.canvas");
     expect(o.params.handoff).toMatchObject({ title: "Tally", about: "Count the cups of tea I drink", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one"] }] });
+    // Trail off: no sketch of the screen.
+    expect("screen" in o.params.handoff).toBe(false);
     render(null, root);
     const g = fakeHost({ request: async () => [] });
     await act(async () => { render(h(App, { initial: await appDraft(), host: g.host }), root); });
@@ -220,5 +240,18 @@ describe("Send to…, from Builder's More", () => {
     await settle();
     expect(g.opened).toEqual([]);
     expect(root.textContent).toContain("Canvas is not installed here. Install it from the Library, then try again.");
+  });
+
+  it("with Trail on, Put on a board also sends a sketch of the screen, the trail still last", async () => {
+    const f = fakeHost({ settings: () => ({ labsTrail: true }) });
+    await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
+    await settle();
+    const rows = await openSend();
+    await act(async () => { rows[2]?.click(); });
+    await settle();
+    const o = f.opened.at(-1) as { app: string; params: { handoff: Record<string, unknown> } };
+    expect(o.app).toBe("dev.mini.canvas");
+    expect(o.params.handoff.screen).toEqual([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }]);
+    expect(Object.keys(o.params.handoff).at(-1)).toBe("back");
   });
 });

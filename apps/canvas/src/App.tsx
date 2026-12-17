@@ -99,6 +99,7 @@ import { boardHere, boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOO
 import { arrivalsFrom, useServeBoardFeedback } from "./feedbackLink";
 import { askBoardRoom } from "./askLink";
 import { arrivalRecord, INSTEP_KEY, inStepPlan, inStepWords, keepInStep, readInStep } from "./boardInStep";
+import { sketchInStepPlan } from "./screenSketch";
 import {
   arrivalCardIds, bringInPlan, broughtText, broughtWhere, keepSessionCards, litOnArrival, newCards, newsText, readSessionCards, restoreSessionCards, SESSION_CARDS_KEY,
   sessionArrivalRecord, sessionArrivals, useSessionNews, type SessionNews,
@@ -1284,7 +1285,8 @@ export function App() {
   // a board once: its id is kept on this device, so a reload that brings the same view params back changes nothing.
   const arrivalsHere = useRef(new Set<string>());
   arrivalActs.current = async (params: unknown) => {
-    const read = readBoardArrival(params, Date.now());
+    // A sketch of the screen (Labs, Trail; screenSketch.ts): a Builder app's parts in page order are read only with the lab on.
+    const read = readBoardArrival(params, Date.now(), { screen: trailRef.current });
     if (!read) return;
     if (!read.ok) { setToast(read.reason); return; }
     const h = read.value;
@@ -1340,7 +1342,7 @@ export function App() {
     const s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
     if (w && hh) easeTo(fitViewport(placed.bounds, { width: w, height: hh, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
     const text = `From ${APP_NAME[h.from]}: ${h.title}`;
-    const sub = arrivalSentence(placed.frames, placed.notes);
+    const sub = arrivalSentence(placed.frames, placed.notes, placed.parts);
     setDeleted(null);
     setLanded({ text, sub, from: h.from, ...(h.back ? { back: h.back } : {}), at: Date.now(), ...(trail && trail.length > 1 ? { trail, title: h.title } : {}) });
     say(`${text}. ${sub}`);
@@ -1361,10 +1363,12 @@ export function App() {
     if (mode.current.kind === "editingText" && editing) finishText(editing, draft);
     if (mode.current.kind !== "idle") return null;
     const layout = store.current;
-    const plan = inStepPlan({
-      doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id), ids: entry.ids ?? [], key: entry.key,
+    const stepInput = {
+      doc: layout.doc, tree: layout.tree, bounds: (id: ShapeId) => layout.bounds(id), ids: entry.ids ?? [], key: entry.key,
       record: records.find((x) => x.key === entry.key) ?? null, outline: u.outline, nextId, now: Date.now(),
-    });
+    };
+    // An arrival drawn as a sketch of the screen keeps its sketch in step (screenSketch.ts); any other, its stickies.
+    const plan = sketchInStepPlan({ ...stepInput, ...(u.screen ? { screen: u.screen } : {}) }) ?? inStepPlan(stepInput);
     if (!plan) return null;
     if (plan.ops.length) {
       if (capacity(layout.doc.size + plan.creates - 1).state === "full" || !commit(plan.ops)) return null;

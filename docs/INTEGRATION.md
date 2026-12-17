@@ -158,7 +158,7 @@ at most three presence colours and never a name or id. No provider, `down`, an e
 
 ## `work.feedback`: a frame link for what people said about work Builder sent out
 
-Status: v1.3, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
+Status: v1.4, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
 shapes and parsers are `@mini/sdk` `workFeedback.ts`. Canvas provides `work.feedback.canvas`, Creative `work.feedback.creative`
 (one id per provider, as for `work.here`); Builder consumes both, `optional`. One call, `notes` with `{ project }`; the answer is
 `{ notes: [{ id, text, part?, at, resolved?, answered?, answers? }], place: { title, back } }`, text only, at most 50 notes and 8 KB.
@@ -181,7 +181,8 @@ being cut or joined). Creative puts it in the newest review session started from
 (`fromApp: { app: "builder", at, ask: true }`) and answers `{ ok: true, id }`, `id` an opaque hash of that card, or `{ ok: false }`
 for no such session, a view-only or ended one, or three questions there still without an answer. A note that answers it (a card
 right under it in its lane, or stacked on it) comes back from `notes` with `answers: <that id>`; the question itself never does.
-Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.3.0` with `answered`, `update`, `ask`):
+Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.4.0` with `answered`, `update`, `ask`,
+`screen`):
 it opens one comment thread with no author (`fromApp: { app: "builder", at, ask: true }`) on that project's newest arrival on the
 shared board, pinned to the arrival's heading, and answers `{ ok: true, id }`, `id` an opaque hash of the board and the thread,
 or `{ ok: false }` for no arrival, a view-only board, Board history, presenting, or three questions there still open. Each reply
@@ -189,6 +190,13 @@ in that thread comes back from `notes` as a note with `answers: <that id>`, its 
 `resolved: true` once the thread is resolved; the question itself never does. Builder offers each place only when its provider
 says `ask` (`asks(app)` and `question(project, question, app)` on the consumer source), so an older Canvas or Creative simply is
 not offered; the consumer still keeps `^1.0.0`.
+1.4 (feature `screen`, Canvas only) lets `update` carry `screen` beside the outline: exactly `{ project, outline, screen }`, the
+screen being the app's parts in page order, at most 40, each exactly `{ k, t }` with `k` one of `heading`, `button`, `field` and
+`t` cut to 60 characters (`parseWorkScreenStrict`; any other key, kind or empty list refuses the call; `readWorkScreen` reads the
+same shape gently from a hand-off). Canvas keeps a board drawn as a sketch of the screen in step part by part ("A sketch of the
+screen" in [design/trail.md](design/trail.md)). `fitWorkUpdate` cuts the words of both to fit the link, and leaves the screen out
+rather than send half of one. Builder sends it only to a Canvas that says `screen`; a provider that does not serve it refuses
+an update that carries it.
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
 ## `work.cards`: a frame link for the cards a session has now

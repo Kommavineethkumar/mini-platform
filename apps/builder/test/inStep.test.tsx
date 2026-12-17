@@ -7,7 +7,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { WorkBoardUpdate, WorkOutline } from "@mini/sdk";
+import type { WorkBoardUpdate, WorkOutline, WorkScreenPart } from "@mini/sdk";
 import type { AppHeader } from "../src/core/app/format";
 import { partsOf } from "../src/core/app/changes";
 import { commit, withApp } from "../src/core/app/history";
@@ -112,7 +112,7 @@ const strip = () => root.querySelector<HTMLElement>("section.bd-around");
 const line = () => strip()?.querySelector<HTMLElement>(".bd-around-side") ?? null;
 const updateButton = () => [...(line()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Update");
 
-type Update = (project: string, outline: WorkOutline, app?: "canvas" | "creative") => Promise<WorkBoardUpdate>;
+type Update = (project: string, outline: WorkOutline, app?: "canvas" | "creative", screen?: readonly WorkScreenPart[] | null) => Promise<WorkBoardUpdate>;
 function fakeHost(o: { settings?: Record<string, unknown>; kept?: unknown; sessions?: unknown; update?: Update | null } = {}) {
   const stored: unknown[] = [];
   const told: unknown[] = [];
@@ -168,7 +168,8 @@ describe("Keeping the board in step on the working screen (Labs, Trail)", () => 
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     await act(async () => { updateButton()?.click(); });
     await settle();
-    expect(f.update).toHaveBeenCalledWith(PROJECT, NOW, "canvas");
+    // The board's update carries a sketch of the screen too: the app's parts in page order (the source sends it only to a Canvas that takes it).
+    expect(f.update).toHaveBeenCalledWith(PROJECT, NOW, "canvas", [{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }]);
     expect(f.update).toHaveBeenCalledTimes(1);
     expect(f.rest).toHaveBeenCalled();
     expect(line()?.textContent).toBe("Board updated: 3 new, 1 not in the app now.");
@@ -227,6 +228,9 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     await settle();
     expect(update.mock.calls.map((c) => c[2]).sort()).toEqual(["canvas", "creative"]);
     expect(update.mock.calls.every((c) => c[0] === PROJECT && JSON.stringify(c[1]) === JSON.stringify(NOW))).toBe(true);
+    // The sketch of the screen goes to the board only; the review session hears the outline as before.
+    expect(update.mock.calls.find((c) => c[2] === "creative")).toHaveLength(3);
+    expect(update.mock.calls.find((c) => c[2] === "canvas")?.[3]).toEqual([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }]);
     expect(line()?.textContent).toBe("Updated: board 3 new, 1 not in the app now; session told.");
     expect(f.stored.at(-1)).toEqual(sentBefore(NOW));
     expect(f.told.at(-1)).toEqual(sentBefore(NOW));

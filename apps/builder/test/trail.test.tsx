@@ -118,7 +118,8 @@ describe("Trail in Builder (Labs)", () => {
     await settle();
     const o = f.opened.at(-1) as { app: string; params: { handoff: Record<string, unknown> } };
     expect(o.app).toBe("dev.mini.canvas");
-    expect(Object.keys(o.params.handoff)).toEqual(["v", "id", "at", "from", "title", "about", "groups", "back", "trail"]);
+    // With the lab on, a sketch of the screen goes too (the app's parts in page order); the trail stays the last key.
+    expect(Object.keys(o.params.handoff)).toEqual(["v", "id", "at", "from", "title", "about", "groups", "screen", "back", "trail"]);
     expect((o.params.handoff.trail as { title: string }[]).map((s) => s.title)).toEqual(["Spring launch", "Launch board"]);
   });
 
