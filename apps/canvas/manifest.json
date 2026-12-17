@@ -136,6 +136,13 @@
       "default": false
     },
     {
+      "key": "labsGaps",
+      "type": "boolean",
+      "title": "Labs: Even gaps",
+      "description": "While you move a shape among others in a row or a column, it also snaps where the space beside it matches a space already there: halfway between two neighbours, or one more step along an evenly spaced row. The equal spaces are marked with their size while you hold it. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTallies",
       "type": "boolean",
       "title": "Labs: Frame tallies",

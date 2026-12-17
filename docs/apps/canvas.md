@@ -927,6 +927,18 @@ When it is on, every frame's name on the board is followed by a small count of t
 - When the count changes, by you or by someone else on the board, it gives one small pulse in the accent colour, so a change made far away is still noticed. With reduced motion it does not pulse.
 - It changes only how the frame's name is drawn. Nothing is written to the board, and it is never printed or exported.
 
+## Even gaps
+
+Even gaps is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Even gaps`; the Canvas also lists it under its own settings as `Labs: Even gaps`.
+
+When it is on, a shape you move among others in a row or a column also snaps to where the space beside it matches a space already there. You can lay out a row of cards evenly by hand, without opening Distribute.
+
+- It snaps halfway between two neighbours, or one more step along a row whose shapes are already evenly spaced, before or after them.
+- While you hold the shape, each equal space is marked end to end in the accent colour with its size, so two spaces read as the same at a glance.
+- Only shapes level with the one you move count: those that overlap it across the row or column.
+- A neighbour's edge or centre that is nearer still wins, and holding the keys that turn snapping off or to the grid turns this off too.
+- It works when the shapes you move are in one frame, or all on the board itself.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

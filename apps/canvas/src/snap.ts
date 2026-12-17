@@ -3,6 +3,7 @@
 // Neighbours (edges and centres of siblings, and of the parent frame itself) win within a few screen
 // pixels; otherwise the leading edge lands on the grid. Nothing here touches the document.
 
+import { gapSnap, type GapSnap } from "./gaps";
 import { boxOf, topLevel, type ParentId, type Rect, type ShapeId } from "./model";
 import type { Layout } from "./spatial";
 import type { Ctx, Handle } from "./tools";
@@ -16,8 +17,11 @@ export const SNAP_PX = 6;
 /** "all": neighbours, then the grid. "grid": the grid only. "off": the pointer is followed exactly. */
 export type SnapMode = "all" | "grid" | "off";
 
-/** A guide line to draw, in canvas (world) coordinates. */
-export interface Guide { x1: number; y1: number; x2: number; y2: number }
+/**
+ * A guide line to draw, in canvas (world) coordinates. With `gap` (Even gaps, Labs) it is not a line but one of the
+ * equal spaces a move snapped to, marked end to end, and `gap` is its size in the frame's units, to label it.
+ */
+export interface Guide { x1: number; y1: number; x2: number; y2: number; gap?: number }
 
 /** A line a selection can snap to: its coordinate on one axis and how far it reaches on the other. */
 export interface SnapLine { at: number; lo: number; hi: number }
@@ -35,6 +39,8 @@ export interface SnapTargets {
 export interface MoveSnap extends SnapTargets {
   /** The selection's bounding box in the parent's space when the drag began. */
   box: Rect;
+  /** Even gaps (Labs): the boxes of the siblings, in the parent's space, to match the spaces between them. */
+  others?: readonly Rect[];
 }
 
 export interface ResizeSnap extends SnapTargets {
@@ -115,11 +121,22 @@ function collectWorldTargets(layout: Layout, parents: ReadonlySet<ParentId>, mov
   return { space: IDENTITY, xs: sorted(xs), ys: sorted(ys), grid };
 }
 
+/** Even gaps (Labs): the boxes of the visible children of `parent` but `moving`, in its space. */
+function siblingBoxes(layout: Layout, parent: ParentId, moving: ReadonlySet<ShapeId>): Rect[] {
+  const out: Rect[] = [];
+  for (const id of layout.tree.children.get(parent) ?? []) {
+    if (moving.has(id) || !layout.visible(id)) continue;
+    const b = boxIn(layout, id);
+    if (b) out.push(b);
+  }
+  return out;
+}
+
 /**
  * Start snapping a move of `ids`. A selection in one parent snaps in that parent's space; one spread over
  * several frames snaps in canvas space, to the axis-aligned neighbours of every frame it touches.
  */
-export function beginMove(layout: Layout, ids: readonly ShapeId[], grid = GRID): MoveSnap | null {
+export function beginMove(layout: Layout, ids: readonly ShapeId[], grid = GRID, gaps = false): MoveSnap | null {
   const top = topLevel(layout.tree, ids.filter((id) => layout.doc.has(id)));
   if (!top.length) return null;
   const parents = new Set(top.map((id) => layout.tree.parents.get(id) ?? "root"));
@@ -133,7 +150,8 @@ export function beginMove(layout: Layout, ids: readonly ShapeId[], grid = GRID):
     // Connectors can move without offering a box to snap. Keep the real pointer delta in that case.
     if (x0 === Infinity) return null;
     const [parent] = parents as unknown as [ParentId];
-    return { ...collectTargets(layout, parent, new Set(top), grid), box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+    const box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, moving = new Set(top);
+    return { ...collectTargets(layout, parent, moving, grid), box, ...(gaps ? { others: siblingBoxes(layout, parent, moving) } : {}) };
   }
   for (const id of top) grow(layout.bounds(id));
   if (x0 === Infinity) return null;
@@ -171,7 +189,12 @@ function nearest(lines: readonly SnapLine[], v: number): SnapLine | undefined {
  * line near, so `edges[0]` meets the grid.
  */
 function shiftFor(edges: readonly number[], lines: readonly SnapLine[], reach: number, grid: number, mode: SnapMode): number {
-  if (mode === "off") return 0;
+  return shiftOf(edges, lines, reach, grid, mode).d;
+}
+
+/** `shiftFor`, and whether the shift meets a neighbour's line (`line`) rather than the grid. */
+function shiftOf(edges: readonly number[], lines: readonly SnapLine[], reach: number, grid: number, mode: SnapMode): { d: number; line: boolean } {
+  if (mode === "off") return { d: 0, line: false };
   if (mode === "all") {
     let best: number | undefined;
     for (const e of edges) {
@@ -180,9 +203,20 @@ function shiftFor(edges: readonly number[], lines: readonly SnapLine[], reach: n
       const d = l.at - e;
       if (Math.abs(d) <= reach && (best === undefined || Math.abs(d) < Math.abs(best))) best = d;
     }
-    if (best !== undefined) return best;
+    if (best !== undefined) return { d: best, line: true };
   }
-  return grid > 0 ? Math.round(edges[0] / grid) * grid - edges[0] : 0;
+  const first = edges[0] ?? 0;
+  return { d: grid > 0 ? Math.round(first / grid) * grid - first : 0, line: false };
+}
+
+/**
+ * Even gaps (Labs): along one axis, the gap snap to use in place of `edge` (the neighbour-line or grid shift), when
+ * there is one within reach and it is no further than a neighbour's line. Ties go to the line.
+ */
+function gapOver(others: readonly Rect[] | undefined, box: Rect, axis: "x" | "y", reach: number, edge: { d: number; line: boolean }): GapSnap | null {
+  if (!others?.length) return null;
+  const g = gapSnap(others, box, axis, reach);
+  return g && (!edge.line || Math.abs(g.shift) < Math.abs(edge.d) - EPS) ? g : null;
 }
 
 /** The guides for a box at rest: one per edge or centre that sits on a neighbour's line. */
@@ -205,6 +239,16 @@ function guidesFor(t: SnapTargets, box: Rect, xEdges: readonly number[], yEdges:
 
 const thirds = (from: number, size: number) => [from, from + size / 2, from + size];
 
+/** Even gaps (Labs): the equal spaces of a gap snap as guides in canvas coordinates, each labelled with its size. */
+function gapGuides(space: Mat, g: GapSnap, axis: "x" | "y"): Guide[] {
+  const size = Math.round(g.size);
+  return g.spans.map((sp) => {
+    const a = apply(space, axis === "x" ? { x: sp.from, y: sp.at } : { x: sp.at, y: sp.from });
+    const b = apply(space, axis === "x" ? { x: sp.to, y: sp.at } : { x: sp.at, y: sp.to });
+    return { x1: a.x, y1: a.y, x2: b.x, y2: b.y, gap: size };
+  });
+}
+
 /**
  * Snap a move. `dx, dy` is the pointer's offset in canvas coordinates since the drag began; the result
  * is the offset to use instead, with the guides to show. `zoom` turns the pixel threshold into canvas units.
@@ -213,10 +257,18 @@ export function snapMove(s: MoveSnap, dx: number, dy: number, zoom: number, mode
   if (mode === "off") return { dx, dy, guides: [] };
   const p = applyLinear(invert(s.space), { x: dx, y: dy });
   const reach = SNAP_PX / zoom;
-  const px = p.x + shiftFor(thirds(s.box.x + p.x, s.box.w), s.xs, reach, s.grid, mode);
-  const py = p.y + shiftFor(thirds(s.box.y + p.y, s.box.h), s.ys, reach, s.grid, mode);
+  const ex = shiftOf(thirds(s.box.x + p.x, s.box.w), s.xs, reach, s.grid, mode);
+  const ey = shiftOf(thirds(s.box.y + p.y, s.box.h), s.ys, reach, s.grid, mode);
+  let px = p.x + ex.d, py = p.y + ey.d;
+  // Even gaps (Labs): each axis looks for a matching space with the box where the other axis put it.
+  const gx = mode === "all" ? gapOver(s.others, { x: s.box.x + p.x, y: s.box.y + py, w: s.box.w, h: s.box.h }, "x", reach, ex) : null;
+  const gy = mode === "all" ? gapOver(s.others, { x: s.box.x + px, y: s.box.y + p.y, w: s.box.w, h: s.box.h }, "y", reach, ey) : null;
+  if (gx) px = p.x + gx.shift;
+  if (gy) py = p.y + gy.shift;
   const box = { x: s.box.x + px, y: s.box.y + py, w: s.box.w, h: s.box.h };
   const guides = mode === "all" ? guidesFor(s, box, thirds(box.x, box.w), thirds(box.y, box.h)) : [];
+  if (gx) guides.push(...gapGuides(s.space, gx, "x"));
+  if (gy) guides.push(...gapGuides(s.space, gy, "y"));
   if (Math.abs(px - p.x) < EPS && Math.abs(py - p.y) < EPS) return { dx, dy, guides };
   const d = applyLinear(s.space, { x: px, y: py });
   return { dx: d.x, dy: d.y, guides };
@@ -297,14 +349,14 @@ export interface Snapper {
 
 const NO_GUIDES: readonly Guide[] = [];
 
-export function createSnapper(grid = GRID): Snapper {
+export function createSnapper(grid = GRID, gaps: () => boolean = () => false): Snapper {
   let move: MoveSnap | null | undefined, resize: ResizeSnap | null | undefined;
   let guides = NO_GUIDES;
   const keep = (s: Snapped) => { guides = s.guides.length ? s.guides : NO_GUIDES; return { dx: s.dx, dy: s.dy }; };
   return {
     bind: (layout, zoom, mode) => ({
       move(ids, dx, dy) {
-        if (move === undefined) move = beginMove(layout, ids, grid);
+        if (move === undefined) move = beginMove(layout, ids, grid, gaps());
         return move ? keep(snapMove(move, dx, dy, zoom, mode)) : { dx, dy };
       },
       resize(id, handle, dx, dy) {
