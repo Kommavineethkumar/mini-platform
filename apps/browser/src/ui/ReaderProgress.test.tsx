@@ -38,7 +38,7 @@ it("fills the progress line as the article scrolls", async () => {
   el.scrollTop = 750;
   await act(async () => { el.dispatchEvent(new Event("scroll")); await new Promise((r) => setTimeout(r, 40)); });
   expect(bar.getAttribute("aria-valuenow")).toBe("50");
-  expect(bar.getAttribute("aria-valuetext")).toBe("50% read");
+  expect(bar.getAttribute("aria-valuetext")).toBe("50% read, 3 min left");
   expect(bar.querySelector<HTMLElement>(".reader-progress-fill")?.style.transform).toBe("scaleX(0.5)");
 });
 
@@ -54,6 +54,7 @@ it("offers Back to top once the reader is more than a screen down", async () => 
   el.scrollTop = 900;
   await act(async () => { el.dispatchEvent(new Event("scroll")); await new Promise((r) => setTimeout(r, 40)); });
   expect(top()?.getAttribute("type")).toBe("button");
+  expect(root.querySelector(".reader-left")?.textContent).toBe("4 min left");
   await act(async () => { top()?.click(); });
   await act(async () => { el.dispatchEvent(new Event("scroll")); await new Promise((r) => setTimeout(r, 40)); });
   expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
