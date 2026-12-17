@@ -16,6 +16,7 @@ function Marked({ text, query }: { text: string; query: string }) {
 export function HistoryList({ hours, today = isoDay(new Date()), onExport }: { hours: Row[]; today?: string; onExport?: (rows: Row[]) => void }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -31,6 +32,7 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport }: { h
   const shown = useMemo(() => filterHours(hours, query, active), [hours, query, active]);
   const groups = useMemo(() => groupByDay(shown, today), [shown, today]);
   const week = useMemo(() => weekSummary(hours, today), [hours, today]);
+  const filtering = Boolean(query.trim() || active);
   if (!hours.length) return null;
   return <>
     <div class="ch-hist-summary">
@@ -54,9 +56,14 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport }: { h
       <span role="status">{shown.length ? `${shown.length} of ${hours.length} ${hours.length === 1 ? "hour" : "hours"}` : "No hours match."}</span>
       {onExport && shown.length > 0 && <LinkButton onClick={() => onExport(shown)}>Export these as CSV</LinkButton>}
     </div>}
-    {groups.map((g) => <section key={g.day} aria-label={g.label}>
-      <h3 class="ch-hist-day">{g.label}<span class="ch-hist-day-count"><span class="sr-only">, </span>{g.hours.length}<span class="sr-only">{g.hours.length === 1 ? " hour" : " hours"}</span></span></h3>
-      {g.hours.map((h) => <article key={String(h.id)}><strong>{String(h.startTime ?? "")} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{h.category}</span> : null}{h.output ? <p><Marked text={String(h.output)} query={query} /></p> : null}</article>)}
-    </section>)}
+    {groups.map((g, i) => {
+      const expanded = open[g.day] ?? (filtering || i === 0 || groups.length <= 3);
+      const listId = `ch-hist-day-${g.day}`;
+      return <section key={g.day} aria-label={g.label}>
+      <h3 class="ch-hist-day">{g.label}<span class="ch-hist-day-count"><span class="sr-only">, </span>{g.hours.length}<span class="sr-only">{g.hours.length === 1 ? " hour" : " hours"}</span></span>
+        <button type="button" class="ch-hist-toggle" aria-expanded={expanded} aria-controls={listId} aria-label={`${expanded ? "Collapse" : "Expand"} ${g.label}`} onClick={() => setOpen({ ...open, [g.day]: !expanded })}>{expanded ? "Collapse" : "Expand"}</button></h3>
+      <div id={listId} hidden={!expanded}>{g.hours.map((h) => <article key={String(h.id)}><strong>{String(h.startTime ?? "")} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{h.category}</span> : null}{h.output ? <p><Marked text={String(h.output)} query={query} /></p> : null}</article>)}</div>
+    </section>;
+    })}
   </>;
 }

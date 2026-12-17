@@ -74,4 +74,18 @@ describe("HistoryList", () => {
     await act(() => { button?.click(); });
     expect(onExport.mock.calls[0]?.[0].map((h: { id: string }) => h.id)).toEqual(["b", "c"]);
   });
+
+  it("collapses older days when there are more than three, and toggles a day", async () => {
+    const more = [...hours, { id: "e", date: "2026-12-10", startTime: "08:00", intention: "Old hour", category: "Learning", status: "completed" }];
+    await act(() => render(<HistoryList hours={more} today={today} />, host));
+    const toggles = [...host.querySelectorAll<HTMLButtonElement>(".ch-hist-toggle")];
+    expect(toggles.map(b => b.getAttribute("aria-expanded"))).toEqual(["true", "false", "false", "false"]);
+    expect(toggles[1]?.getAttribute("type")).toBe("button");
+    expect(host.querySelectorAll("h3 .ch-hist-day-count")).toHaveLength(4);
+    await act(() => { toggles[1]?.click(); });
+    expect(toggles[1]?.getAttribute("aria-expanded")).toBe("true");
+    expect(toggles[1]?.textContent).toBe("Collapse");
+    await act(() => { toggles[0]?.click(); });
+    expect(toggles[0]?.getAttribute("aria-expanded")).toBe("false");
+  });
 });
