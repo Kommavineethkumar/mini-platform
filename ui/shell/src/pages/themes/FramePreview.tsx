@@ -3,6 +3,7 @@
 // nothing is rescoped. The preview never takes a click or a key: it is a picture of the pack, not a copy of the app.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { PreviewMode } from "../../state/packPreview";
+import { packStrength, type PackStrength } from "../../state/packStrength";
 import "./themes.css";
 
 /** The gap between two neighbouring windows in the gallery's row, in pixels. */
@@ -42,20 +43,26 @@ export function FramePreview({ packId, mode, scale, offset, title, onPick }: Fra
   const loaded = useRef(false);
   // The first mode goes in the address, so the page never shows the wrong one first; later ones arrive as a message, not a reload.
   const first = useRef(mode);
+  const strength = packStrength.value;
+  const firstStrength = useRef(strength);
   const tell = (m: PreviewMode) => {
     frame.current?.contentWindow?.postMessage({ type: "mini-preview-mode", mode: m }, window.location.origin);
   };
+  const tellStrength = (v: PackStrength) => {
+    frame.current?.contentWindow?.postMessage({ type: "mini-preview-strength", strength: v }, window.location.origin);
+  };
   useEffect(() => { if (loaded.current) tell(mode); }, [mode]);
+  useEffect(() => { if (loaded.current) tellStrength(strength); }, [strength]);
   const width = w * scale;
   const step = width + PREVIEW_GAP;
-  const src = `${window.location.pathname}?${new URLSearchParams({ preview: packId, mode: first.current })}`;
+  const src = `${window.location.pathname}?${new URLSearchParams({ preview: packId, mode: first.current, strength: firstStrength.current })}`;
   return (
     <div class="th-win" data-preview-box data-offset={offset} data-pack={packId}
       aria-hidden={offset !== 0 ? "true" : undefined}
       style={{ width, height: h * scale, left: `calc(50% - ${width / 2}px)`, transform: `translateX(${offset * step}px)` }}>
       <iframe ref={frame} class="th-frame" src={src} title={title} tabIndex={-1} inert loading="eager"
         style={{ width: w, height: h, transform: `scale(${scale})` }}
-        onLoad={() => { loaded.current = true; tell(mode); }} />
+        onLoad={() => { loaded.current = true; tell(mode); tellStrength(strength); }} />
       {offset !== 0 && onPick && <button type="button" class="th-pick" tabIndex={-1} aria-label={`Show ${title}`} onClick={onPick} />}
     </div>
   );

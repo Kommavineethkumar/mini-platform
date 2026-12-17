@@ -47,6 +47,7 @@ import { galleryList } from "../pages/themes/themesModel";
 import { wipeToTarget } from "../state/themeWipe";
 import { shellThemeHooks } from "../state/themeWipeShell";
 import { BUILTIN_PACKS, applyThemePack, installedPacks, isUserPack, packById, themePackPref, userPacks } from "../state/themePack";
+import { drawnPack } from "../state/packStrength";
 import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
 import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPreview";
 import { askPanePreview, endPanePreview, panePreviewAsk, panePreviewShown, undoPanePreviewAsk } from "./palette/panePreview";
@@ -1104,7 +1105,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const triedPainted = useRef(false);
   useEffect(() => {
     if (triedKey === null) {
-      if (triedPainted.current) { triedPainted.current = false; applyThemePack(packById(themePackPref.value)); }
+      if (triedPainted.current) { triedPainted.current = false; applyThemePack(drawnPack(themePackPref.value)); }
       return;
     }
     const active = packById(themePackPref.value);
@@ -1118,7 +1119,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   }, [triedKey]);
   useEffect(() => {
     if (source !== "themes") return;
-    return () => applyThemePack(packById(themePackPref.value));
+    return () => applyThemePack(drawnPack(themePackPref.value));
   }, [source]);
   // Return keeps the card's theme by the same path as the Themes gallery. With the Theme wipe lab on, the window first
   // goes back to the theme in use, then the line sweeps the kept one in whole (frame and layout too, not only the
@@ -1127,7 +1128,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     close();
     if (row.inUse) return;
     if (row.id !== null && !packById(row.id)) { toast(`Mini could not use ${row.name}.`, { icon: "warn" }); return; }
-    applyThemePack(packById(themePackPref.value));
+    applyThemePack(drawnPack(themePackPref.value));
     const done = (ok: boolean) => { if (ok) toast(`Using ${row.name}.`, { icon: "check" }); };
     const w = wipeToTarget({ kind: "pack", id: row.id }, shellThemeHooks, { label: true });
     if (w) void w.done.then((end) => done(end === "kept"));
