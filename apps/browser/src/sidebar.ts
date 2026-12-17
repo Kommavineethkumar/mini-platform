@@ -443,6 +443,11 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       mini.ui.toast(words, TIDY_UNDO);
       break;
     }
+    case "ungrouped": {
+      const label = groupNameLine(e.name, 24);
+      mini.ui.toast(`Ungrouped${label ? ` “${label}”` : ""} (${e.count} ${e.count === 1 ? "tab" : "tabs"}).`);
+      break;
+    }
     case "bookmarkTabs": await bookmarkOpenTabs(e.groupId); break;
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;

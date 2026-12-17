@@ -1,0 +1,66 @@
+// The menu on a tab-group header (right-click, Menu key or Shift+F10 on the folder row, a stack's pile row or a thread card).
+// A header has no entry of its own, so each row borrows the first live member tab that already offers the action: the Browser
+// still decides what may be done, and works out the tabs when the press arrives. Rows the Browser does not offer are left out.
+import type { SbEntry } from "./sidebarModel";
+import { BROWSER_APP } from "./labs";
+import { isPrivate } from "./rooms";
+import { GROUP_RENAME_ACTION, canRenameGroup } from "./renameTab";
+
+/** The Browser's actions, as it names them (apps/browser/src/core/sidebar.ts, core/tabLinks.ts). */
+export const CLOSE_GROUP_ACTION = "closeGroup";
+export const COPY_LINKS_GROUP_ACTION = "copyLinks:group";
+export const UNGROUP_ACTION = "ungroup";
+
+/** Actions only a group's header menu shows: a tab's own menu leaves them out. */
+export const GROUP_MENU_HEADER_ONLY: readonly string[] = [UNGROUP_ACTION];
+
+export type GroupMenuKind = "rename" | "fold" | "copy" | "ungroup" | "close";
+
+export interface GroupMenuItem {
+  kind: GroupMenuKind;
+  label: string;
+  /** The member tab the press goes through (for the fold, any member: the fold is the shell's own). */
+  entry: SbEntry;
+  /** The Browser action to send; the rename opens the dialog and the fold is the shell's own. */
+  action?: string;
+  danger?: boolean;
+}
+
+export interface GroupMenuRows {
+  groupId: string;
+  title: string;
+  /** Rows in order; a separator is drawn before each item whose `sep` is true. */
+  items: (GroupMenuItem & { sep: boolean })[];
+}
+
+export interface GroupMenuOpts {
+  /** The shell's own fold of this group (Browser layout only): its key and whether it is open now. Piles are picked, not folded. */
+  fold?: { key: string; open: boolean };
+}
+
+const ownTab = (e: SbEntry) => e.kind === "tab" && e.appId === BROWSER_APP && !isPrivate(e) && !e.state?.agent && !!e.group;
+const offering = (rows: readonly SbEntry[], id: string) => rows.find((e) => ownTab(e) && e.actions?.some((a) => a.id === id));
+
+/**
+ * The rows of a group header's menu, or null when the Browser offers nothing for it (no live member tab of that group, or a
+ * group of other apps' items). Members of other groups in `rows` are ignored.
+ */
+export function groupMenuOf(rows: readonly SbEntry[], opts: GroupMenuOpts = {}): GroupMenuRows | null {
+  const first = rows.find((e) => ownTab(e));
+  const groupId = first?.group?.id;
+  if (!first || !groupId) return null;
+  const members = rows.filter((e) => e.group?.id === groupId);
+  const rename = members.find((e) => canRenameGroup(e));
+  const copy = offering(members, COPY_LINKS_GROUP_ACTION);
+  const ungroup = offering(members, UNGROUP_ACTION);
+  const close = offering(members, CLOSE_GROUP_ACTION);
+  const items: GroupMenuRows["items"] = [];
+  const add = (item: GroupMenuItem | null, sep: boolean) => { if (item) items.push({ ...item, sep: sep && items.length > 0 }); };
+  add(rename ? { kind: "rename", label: "Rename group…", entry: rename, action: GROUP_RENAME_ACTION } : null, false);
+  add(opts.fold ? { kind: "fold", label: opts.fold.open ? "Collapse" : "Expand", entry: first } : null, false);
+  add(copy ? { kind: "copy", label: "Copy links", entry: copy, action: COPY_LINKS_GROUP_ACTION } : null, true);
+  add(ungroup ? { kind: "ungroup", label: "Ungroup", entry: ungroup, action: UNGROUP_ACTION } : null, !copy);
+  add(close ? { kind: "close", label: "Close group", entry: close, action: CLOSE_GROUP_ACTION, danger: true } : null, true);
+  if (!items.length) return null;
+  return { groupId, title: first.group?.title ?? "", items };
+}

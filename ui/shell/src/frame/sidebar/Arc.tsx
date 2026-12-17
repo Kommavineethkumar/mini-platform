@@ -8,6 +8,7 @@ import { closedToday } from "../../state/sidebarHistory";
 import { ClosedToday } from "./ClosedTabs";
 import { EarlierFold, EntryIcon, EntryRow, SectionHead, tileLabel, useOpen, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
+import { GroupMenuHost } from "./GroupMenu";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
@@ -28,15 +29,17 @@ function FolderRow({ f, onMenu }: { f: Folder; onMenu: (m: MenuAt) => void }) {
   const dropKey = `folder:${appId}:${f.id}`;
   return (
     <>
-      <div class="sb-item sb-folder" data-drop={sbDrop.value?.key === dropKey ? "into" : undefined}
-        onDragOver={(ev) => overFolder(appId, f.id, ev)} onDragLeave={(ev) => leave(dropKey, ev)} onDrop={(ev) => dropOnFolder(appId, f.id, f.title, ev)}>
-        <button type="button" class="sb-r" aria-expanded={open} onClick={() => toggleFold(key)} aria-label={`${f.title}, folder, ${f.count} ${f.count === 1 ? "tab" : "tabs"}`}>
-          <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
-          <span style={{ display: "flex", color: folderInk(TAG[f.color?.toLowerCase() ?? ""] ?? f.color) }}><Icon name="folder" size={15} /></span>
-          <span class="t">{f.title}</span>
-          <span class="sb-right"><span class="sb-meta num">{f.count}</span></span>
-        </button>
-      </div>
+      <GroupMenuHost rows={flatten(f.nodes)} fold={{ key, open }}>{(menu) => (
+        <div class="sb-item sb-folder" data-drop={sbDrop.value?.key === dropKey ? "into" : undefined} {...menu}
+          onDragOver={(ev) => overFolder(appId, f.id, ev)} onDragLeave={(ev) => leave(dropKey, ev)} onDrop={(ev) => dropOnFolder(appId, f.id, f.title, ev)}>
+          <button type="button" class="sb-r" aria-expanded={open} onClick={() => toggleFold(key)} aria-label={`${f.title}, folder, ${f.count} ${f.count === 1 ? "tab" : "tabs"}`}>
+            <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
+            <span style={{ display: "flex", color: folderInk(TAG[f.color?.toLowerCase() ?? ""] ?? f.color) }}><Icon name="folder" size={15} /></span>
+            <span class="t">{f.title}</span>
+            <span class="sb-right"><span class="sb-meta num">{f.count}</span></span>
+          </button>
+        </div>
+      )}</GroupMenuHost>
       {open ? f.nodes.map((n) => <EntryRow key={keyOf(n.entry)} node={n} level={1} onMenu={onMenu} sibs={dropKey} />)
         : active && <EntryRow node={{ entry: active, children: [] }} level={1} onMenu={onMenu} sibs={dropKey} />}
     </>

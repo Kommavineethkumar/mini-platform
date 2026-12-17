@@ -48,6 +48,7 @@ import { KinLooseOffers } from "./kinLoose";
 import { GravitySank, sankNotice } from "./GravitySank";
 import { newlySunk } from "../../state/gravitySank";
 import { PileThumbs, pileDrop, TIDY_LABEL } from "./Stacks";
+import { GroupMenuHost } from "./GroupMenu";
 import { openTidy } from "./tidyApply";
 import { TidyReview } from "./TidyReview";
 import { ClosedRow, ClosedToday, reopenClosedRows } from "./ClosedTabs";
@@ -637,12 +638,14 @@ export function ThreadList({ onMenu, tabScope, search }: {
 
   // ---- Day: the thread
   const card = (b: Bead) => (
-    <button type="button" class="th-card" aria-expanded={b.open} aria-label={`${b.pile.title}, ${pileSubtitle(b.pile)}${b.live ? ", agent working" : ""}`}
-      onClick={() => setPick({ sel, id: b.open ? NO_PILE : b.id })} {...pileDrop(b.pile)}>
-      {!b.open && <PileThumbs p={b.pile} />}
-      <span class="tx"><span class="nm" data-cut-tip="">{b.pile.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(b.pile)}</span></span>
-      <Icon name="right" size={10} stroke={2} />
-    </button>
+    <GroupMenuHost rows={b.pile.entries}>{(menu) => (
+      <button type="button" class="th-card" aria-expanded={b.open} aria-label={`${b.pile.title}, ${pileSubtitle(b.pile)}${b.live ? ", agent working" : ""}`}
+        onClick={() => setPick({ sel, id: b.open ? NO_PILE : b.id })} {...menu} {...pileDrop(b.pile)}>
+        {!b.open && <PileThumbs p={b.pile} />}
+        <span class="tx"><span class="nm" data-cut-tip="">{b.pile.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(b.pile)}</span></span>
+        <Icon name="right" size={10} stroke={2} />
+      </button>
+    )}</GroupMenuHost>
   );
   const bead = (b: Bead) => (
     <div class="sb-slot th-bead" key={b.id} style={{ "--c": b.color }}
