@@ -29,6 +29,8 @@ export interface KeyActs {
   borrowKey?(what: "copy" | "paste"): boolean;
   /** Cursor chat (Labs): open the bubble beside the pointer; false when the switch is off. */
   sayKey?(): boolean;
+  /** Laser (Labs): K turns the laser on or off, and Escape turns it off; true when the key was the laser's. */
+  laserKey?(what?: "off"): boolean;
   /** The mind map's own keys: true when it took this one. */
   mindKey(e: KeyboardEvent): boolean;
 }
@@ -66,7 +68,7 @@ export function useBoardKeys(host: KeyHost): void {
         if (onStage) { spaceDown.current = true; e.preventDefault(); }
         return;
       }
-      if (e.key === "Escape") { if (mode.current.kind !== "idle") a.dispatch({ type: "cancel" }); else if (onCanvas) a.setSelection([]); return; }
+      if (e.key === "Escape") { if (onCanvas && a.laserKey?.("off")) return; if (mode.current.kind !== "idle") a.dispatch({ type: "cancel" }); else if (onCanvas) a.setSelection([]); return; }
       if (mode.current.kind !== "idle") return;
       if (mod && k === "z") { e.preventDefault(); a.travel(e.shiftKey ? "redo" : "undo"); return; }
       if (mod && k === "y") { e.preventDefault(); a.travel("redo"); return; }
@@ -77,6 +79,8 @@ export function useBoardKeys(host: KeyHost): void {
       const writes = !roomRef.current?.readOnly;
       // Cursor chat (Labs): ' (a speech mark; / is the command menu) on the board opens a bubble beside the pointer.
       if (e.key === "'" && !mod && !e.altKey && onStage && a.sayKey?.()) { e.preventDefault(); return; }
+      // Laser (Labs): K, on a board I can only read too, since the laser changes nothing.
+      if (k === "k" && !mod && !e.altKey && a.laserKey?.()) { e.preventDefault(); return; }
       // Mod+Alt+C and Mod+Alt+V: by the key's place, since Option on a Mac types another letter.
       if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && a.borrowKey?.(e.code === "KeyC" ? "copy" : "paste")) { e.preventDefault(); return; }
       if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
