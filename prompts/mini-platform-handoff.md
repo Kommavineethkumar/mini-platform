@@ -28894,3 +28894,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Task:** For one exact selected first-party read-only action, show a clearly labelled static Action hint using its existing declared preview metadata and local sample input. Use the current account, workspace, project and action identity; omit the hint when missing, retired, or unsupported. Do not call any search, model, pane bridge, storage, or network action for the hint. No private results, added grants, or exported behavior.
 
 **Acceptance:** Check real Reader and Notes declarations with synthetic data. The hint follows the current selected action and supported sample fields, never a previous pane or account. Missing and changed declarations leave a neutral state. Prove no new requests or capability calls, and that saved and installed output bytes and the action’s ordinary explicit execution behavior are unchanged. If current metadata is insufficient, stop and report the missing contract rather than widening access.
+
+## Prompt 3437: Report two built-in Platform capabilities accurately
+
+**Status:** Proposed; not implemented. Requires the normal host and SDK integration checks.
+
+**Why:** On `a2eb29b9`, a single status read can say that `actions.invoke` and `activity.read` are unavailable although Mini’s host implements their read operations directly. Synthetic fixtures exercised the real Recipes catalogue and Platform Tools activity read, plus SDK status controls (22 tests). Current consumers still work; the inaccurate status prevents a future app from relying on it for an advisory.
+
+**Task:** Make the host’s existing capability availability response report those two known built-ins in roles where the current host actually supports them. Keep the existing response shape, legacy provider list, dispatch, permissions, and approvals. A supported capability is not an app grant or a configured service. Leave missing rows on older hosts as unknown for any new advisory. Do not gate today’s Recipes, Platform Tools, or Builder flows or add preflight requests. Keep Portal capability and Agent Mail runner selection unchanged.
+
+**Acceptance:** Extend the isolated real Host status test across supported roles; prove only the two intended status rows change. With a newer and older synthetic host, verify one existing status read, no automatic capability calls, and unchanged ordinary reads and denied/error states. Record the actual Rust host test separately from the synthetic SDK tests. No real accounts, grant expansion, or deployment.
