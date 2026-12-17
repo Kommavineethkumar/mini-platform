@@ -844,7 +844,8 @@ export function ThreadList({ onMenu, tabScope, search }: {
   const tabsView = (m: NonNullable<typeof tabs>) => {
     const earlierOpen = m.earlier || closed.length ? isOpen("thread:earlier", false) : false;
     const stackDot = (r: { color: string | null; stack: string | null }) => ({
-      meta: r.color ? <span class="th-dot" aria-hidden="true" style={{ "--c": r.color }} /> : undefined,
+      // The Tabs lens has no group header row, so the row names its group: the name, then the colour dot.
+      meta: r.color ? <>{r.stack && <span class="th-gname" aria-hidden="true">{r.stack}</span>}<span class="th-dot" aria-hidden="true" style={{ "--c": r.color }} /></> : undefined,
       metaLabel: r.stack ? `in ${r.stack}` : undefined,
     });
     const dot = (r: { entry: SbEntry; color: string | null; stack: string | null }) => {

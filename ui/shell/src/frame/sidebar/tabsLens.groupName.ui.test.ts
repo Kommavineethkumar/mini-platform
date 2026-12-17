@@ -1,0 +1,31 @@
+// @vitest-environment happy-dom
+// The Tabs lens (the Classic sidebar's default list) has no group header rows, so a grouped tab names its group on its own row: the
+// colour dot and the group's name. Without the name a person who made a group saw only a small dot and no way to tell it from a colour.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { apps, focusedId, layout } from "../../state/store";
+import { folded, lensByApp, now, sidebarEntries } from "../../state/sidebar";
+import type { SbEntry } from "../../state/sidebarModel";
+import { ThreadList } from "./Thread";
+
+vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
+
+const tab = (id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId: "browser", id, kind: "tab", title: id, lastActiveAt: new Date(2026, 11, 9, 14, 50).getTime(), ...extra });
+let root: HTMLElement;
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  apps.value = [{ id: "browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [] } }] as never;
+  layout.value = { mode: 1, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }] }; focusedId.value = "browser-view";
+  sidebarEntries.value = [tab("Docs", { group: { id: "g1", title: "Alpha" } }), tab("Mail", { group: { id: "g1", title: "Alpha" } }), tab("Loose")];
+  lensByApp.value = { browser: "tabs" }; folded.value = new Set();
+  now.value = new Date(2026, 11, 9, 15, 0).getTime();
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.resetAllMocks(); });
+
+it("shows the group's name beside each grouped tab, and nothing on a loose tab", () => {
+  act(() => render(h(ThreadList, { onMenu: vi.fn() }), root));
+  const names = [...root.querySelectorAll(".th-gname")].map((n) => n.textContent);
+  expect(names).toEqual(["Alpha", "Alpha"]);
+  expect(root.querySelectorAll(".th-dot")).toHaveLength(2);
+});

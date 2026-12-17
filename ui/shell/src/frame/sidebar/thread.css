@@ -122,6 +122,7 @@
 .th-ghead > svg { color: var(--sb-label3); transition: transform var(--dur-base) var(--ease); }
 .th-group[data-open] > .th-ghead > svg { transform: rotate(90deg); }
 .th-dot { width: 8px; height: 8px; border-radius: var(--r-round); flex: none; background: var(--c, var(--sb-label3)); }
+.th-gname { flex: 0 1 auto; min-width: 0; max-width: 9ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-right: var(--sp-15); color: var(--sb-label3); font-size: var(--fs-meta); }
 .th-group[data-live] .th-ghead .th-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent, var(--sb-accent)) 35%, transparent); }
 
 /* Folds (Earlier today, Later) and the loose tray. */
