@@ -1,11 +1,14 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, Icon, IconButton, ListRow, Segmented, Tabs } from "@mini/kit";
+import { Button, Chip, Icon, IconButton, ListRow, MenuItem, Popover, Segmented, Tabs } from "@mini/kit";
 import { readPointed, type Pointed } from "../core/point";
 import { beforeLabel, clampSplit, splitKey, type Before } from "../core/compare";
 import { readRetext, type Retext } from "../core/words";
 import type { Look } from "../core/look";
 import { LOOK_WIDTH, LookPanel } from "./LookPanel";
+
+/** The "Edit" menu on the stage bar, when it holds two or more ways to change the app by hand. */
+const EDIT_MENU_WIDTH = 260;
 import { draftToManifest, skillName } from "../core/generate";
 import { buildAppDoc, previewSandbox, previewTabs, type PreviewTab } from "../core/preview";
 import type { Draft } from "../core/types";
@@ -157,6 +160,11 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   // Losing the lab or undoing to the first version ends the session. Restoring it must not refocus the slider.
   useEffect(() => { if (!canCompare) setComparing(false); }, [canCompare]);
   const editing = words?.on === true;
+  // Two or more ways to change the app by hand (Point, Edit text, Style) share one "Edit" button with a menu, so the bar
+  // stays short; while one of them is on, the button names it and a press stops it.
+  const grouped = [point, words, look && draft.app].filter(Boolean).length >= 2;
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const mode: "point" | "words" | null = point?.on ? "point" : editing ? "words" : null;
   const toggleCompare = () => {
     if (!showCompare && point?.on) point.onToggle(false);
     if (!showCompare && editing) words?.onToggle(false);
@@ -208,36 +216,54 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   return (
     <section class="bd-stage" aria-label="Your app" data-pointing={on ? "true" : undefined} data-editing={editing ? "true" : undefined}>
       <div class="bd-stage-bar">
-        {point && (
-          <Button size="sm" kind={on ? "primary" : undefined} icon="cursor" pressed={on} onClick={() => { if (!on) { setComparing(false); words?.onToggle(false); } point.onToggle(!on); }}
-            title={on ? "Stop pointing (Esc)" : "Point at a part of your app to change it. Shift adds another."}>
-            Point
+        {grouped ? (
+          <Button size="sm" kind={mode ? "primary" : undefined} icon={mode === "point" ? "cursor" : "edit"} pressed={Boolean(mode)}
+            haspopup={mode ? undefined : "menu"} expanded={mode ? undefined : Boolean(menuAt)}
+            onClick={(e) => {
+              if (mode === "point") { point?.onToggle(false); return; }
+              if (mode === "words") { words?.onToggle(false); return; }
+              if (styling) { setStyling(null); return; }
+              if (menuAt) { setMenuAt(null); return; }
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              setMenuAt({ x: Math.max(8, Math.min(r.left, window.innerWidth - EDIT_MENU_WIDTH - 8)), y: r.bottom + 4 });
+            }}
+            title={mode === "point" ? "Stop pointing (Esc)" : mode === "words" ? "Stop editing text (Esc)" : "Change your app by hand: point at a part, edit its text or try another style."}>
+            {mode === "point" ? "Pointing" : mode === "words" ? "Editing text" : "Edit"}
           </Button>
+        ) : (
+          <>
+          {point && (
+            <Button size="sm" kind={on ? "primary" : undefined} icon="cursor" pressed={on} onClick={() => { if (!on) { setComparing(false); words?.onToggle(false); } point.onToggle(!on); }}
+              title={on ? "Stop pointing (Esc)" : "Point at a part of your app to change it. Shift adds another."}>
+              Point
+            </Button>
+          )}
+          {words && (
+            <Button size="sm" kind={editing ? "primary" : undefined} icon="edit" pressed={editing} disabled={words.busy && !editing}
+              onClick={() => { if (!editing) { setComparing(false); point?.onToggle(false); } words.onToggle(!editing); }}
+              title={words.busy && !editing ? "Wait for the change that is running." : editing ? "Stop editing text (Esc)" : "Click any text in your app and type over it. Enter keeps it."}>
+              Edit text
+            </Button>
+          )}
+          {look && draft.app && (
+            <Button size="sm" icon="sliders" haspopup="dialog" expanded={Boolean(styling)} disabled={look.busy && !styling}
+              onClick={(e) => {
+                if (styling) { setStyling(null); return; }
+                setComparing(false); point?.onToggle(false); words?.onToggle(false);
+                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                setStyling({ x: Math.max(8, Math.min(r.left, window.innerWidth - LOOK_WIDTH - 8)), y: r.bottom + 4 });
+              }}
+              title={look.busy && !styling ? "Wait for the change that is running." : "Try another accent colour and typeface on your app."}>
+              Style
+            </Button>
+          )}
+          </>
         )}
         {compare && (
           <Button size="sm" kind={showCompare ? "primary" : undefined} icon="split" pressed={showCompare} disabled={!before}
             onClick={toggleCompare}
             title={!before ? "Nothing to compare yet: make a change first." : showCompare ? "Stop comparing (Esc)" : "See this version beside the one before the last change."}>
             Compare
-          </Button>
-        )}
-        {words && (
-          <Button size="sm" kind={editing ? "primary" : undefined} icon="edit" pressed={editing} disabled={words.busy && !editing}
-            onClick={() => { if (!editing) { setComparing(false); point?.onToggle(false); } words.onToggle(!editing); }}
-            title={words.busy && !editing ? "Wait for the change that is running." : editing ? "Stop editing text (Esc)" : "Click any text in your app and type over it. Enter keeps it."}>
-            Edit text
-          </Button>
-        )}
-        {look && draft.app && (
-          <Button size="sm" icon="sliders" haspopup="dialog" expanded={Boolean(styling)} disabled={look.busy && !styling}
-            onClick={(e) => {
-              if (styling) { setStyling(null); return; }
-              setComparing(false); point?.onToggle(false); words?.onToggle(false);
-              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              setStyling({ x: Math.max(8, Math.min(r.left, window.innerWidth - LOOK_WIDTH - 8)), y: r.bottom + 4 });
-            }}
-            title={look.busy && !styling ? "Wait for the change that is running." : "Try another accent colour and typeface on your app."}>
-            Style
           </Button>
         )}
         <Segmented label="Data" value={data} onChange={onData}
@@ -251,6 +277,26 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
         </span>
         <IconButton icon="refresh" label="Reload the app" onClick={p.reload} />
       </div>
+      {menuAt && grouped && (
+        <Popover x={menuAt.x} y={menuAt.y} width={EDIT_MENU_WIDTH} label="Edit" onClose={() => setMenuAt(null)}>
+          {point && (
+            <MenuItem icon="cursor" sub="Shift adds another" onClick={() => {
+              setMenuAt(null); setComparing(false); words?.onToggle(false); point.onToggle(true);
+            }}>Point at a part</MenuItem>
+          )}
+          {words && (
+            <MenuItem icon="edit" sub="Enter keeps it" disabled={words.busy} onClick={() => {
+              setMenuAt(null); setComparing(false); point?.onToggle(false); words.onToggle(true);
+            }}>Edit text</MenuItem>
+          )}
+          {look && draft.app && (
+            <MenuItem icon="sliders" sub="Accent colour and type" disabled={look.busy} onClick={() => {
+              const at = { x: Math.max(8, Math.min(menuAt.x, window.innerWidth - LOOK_WIDTH - 8)), y: menuAt.y };
+              setMenuAt(null); setComparing(false); point?.onToggle(false); words?.onToggle(false); setStyling(at);
+            }}>Style</MenuItem>
+          )}
+        </Popover>
+      )}
       {styling && look && draft.app && (
         <LookPanel html={draft.app.html} x={styling.x} y={styling.y}
           show={(vars, font) => p.command("look", { vars, ...(font ? { font } : {}) })}

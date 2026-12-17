@@ -11,12 +11,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
   AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, Spinner,
-  useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
+  Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
 } from "@mini/kit";
 import {
   boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, RULES_ID, rulesOf,
   spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, voteId, votesLeft, votesLeftText, votesUsed,
-  cardCount, voteCount, votedBy, reactId, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
+  cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
 import { KEYS, SESSION_SHORTCUTS } from "./shortcuts";
 import { AWARD_TITLE, awardsOf, awardsText, peopleCount, reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL, type Award } from "./reactions";
@@ -34,6 +34,7 @@ import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 import { cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type SendHost } from "./handoff";
 import { useCardLeave } from "./cardLeave";
+import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackChoices, stackedText, stackFacts, stackNamesOf, stacksLab, stacksOf, themesOf, themesText, unnamedText, unstackedText, type Stacks, type Theme } from "./stacks";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
@@ -46,6 +47,8 @@ export const START_FAILED = "Could not start the session. Try again.";
 const VOTE_FAILED = "Your vote was not counted";
 const UNVOTE_FAILED = "Your vote could not be taken back";
 const REACT_FAILED = "Your reaction did not go through";
+const STACK_FAILED = "The stack did not change";
+const NO_THEMES: readonly Theme[] = [];
 const DELETE_FAILED = "The card was not deleted";
 const LABEL_FAILED = "The label was not changed";
 const RULES_FAILED = "The voting rules were not changed";
@@ -120,6 +123,13 @@ interface CardActions {
   remove(c: CardView): void;
   /** Make an app from this card: its words go to Builder's prompt box (handoff.ts). */
   app(c: CardView): void;
+  /** Card stacks (Labs): puts the card (and any stack under it) into the stack `onto` is in, or under `onto`. */
+  stack(c: CardView, onto: CardView): void;
+  /** Card stacks: takes the card out of its stack; `spread` takes every card out of the stack this card is on top of. */
+  unstack(c: CardView): void;
+  spread(top: CardView): void;
+  /** Card stacks: names the stack this card is on top of; null or blank takes the name off. */
+  nameStack(top: CardView, name: string | null): void;
   show(id: string | null): void;
   look(id: string): void;
   /** A card's open edit, kept by the session so it outlives the card's place on screen: a card moved to another lane
@@ -275,15 +285,33 @@ interface CardProps {
   reactions?: readonly ReactionView[];
   /** Card reactions: this person, to say "you" in a reaction's names. */
   meId?: string;
+  /** Card stacks (Labs): how many cards are under this one, and the votes of the whole stack; left out otherwise. */
+  stackMore?: number;
+  stackVotes?: number;
+  /** The stack is open: the cards under this one are shown below it. */
+  stackOpen?: boolean;
+  /** This card is in a stack, shown while the stack is open. */
+  tucked?: boolean;
+  /** The cards the menu's "Stack onto" offers; left out while the lab is off. */
+  stackChoices?: (id: string) => readonly CardView[];
+  /** A card being dragged may be dropped on this one, to go into a stack with it. */
+  stackable?: boolean;
+  onStackToggle?: (id: string) => void;
+  onStackDrop?: (onto: CardView) => void;
+  /** The name of the stack this card is on top of, if it has one. */
+  stackName?: string;
 }
 const NO_HUES: ReadonlyMap<string, number> = new Map();
 const NO_REACTS: readonly ReactionView[] = [];
 const ON_BOARD = () => true;
+const NO_CHOICES: readonly CardView[] = [];
+/** Drag events a card took as a drop into a stack: the lane under it then leaves them alone. */
+const stackClaims = new WeakSet<Event>();
 /** Light up: a flick or a sticker that has played is marked, so a move in the page (votes reordering the lane) does not
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "" }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -386,7 +414,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const [reactAt, setReactAt] = useState<MenuAt | null>(null);
   const reactPick = (k: ReactionKind) => () => { setReactAt(null); act.react(view, k); };
   // The menu's label choices open in place of its rows ("Label"), and "Back" returns; the keyboard goes to the first row.
-  const [menuView, setMenuView] = useState<"main" | "label">("main");
+  const [menuView, setMenuView] = useState<"main" | "label" | "stack">("main");
   const openMenu = (at: MenuAt | null) => { setMenuView("main"); setMenu(at); };
   const switched = useRef(false);
   useLayoutEffect(() => {
@@ -394,7 +422,55 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     switched.current = false;
     document.querySelector<HTMLElement>('[role="menu"][aria-label="Card options"] button[role="menuitem"]:not(:disabled)')?.focus();
   }, [menuView, menu]);
-  const showMenu = (v: "main" | "label") => () => { switched.current = true; setMenuView(v); };
+  const showMenu = (v: "main" | "label" | "stack") => () => { switched.current = true; setMenuView(v); };
+  // Card stacks (Labs): the cards this one could go into a stack with, read only while its menu is open.
+  const choices = menu && choicesFor && !tucked ? choicesFor(view.id) : NO_CHOICES;
+  // A card dragged over the middle of this one goes into a stack with it; over its top or bottom edge, the lane takes it.
+  const [stackOver, setStackOver] = useState(false);
+  // Naming the stack this card is on top of: a short field in place of the name, opened from the menu.
+  const [naming, setNaming] = useState<string | null>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (naming !== null) nameField.current?.focus(); }, [naming !== null]);
+  useEffect(() => { if (stackMore === 0 || readonly) setNaming(null); }, [stackMore, readonly]);
+  const saveName = () => {
+    if (naming === null) return;
+    const name = naming.trim();
+    setNaming(null);
+    if (name !== (stackName ?? "")) act.nameStack(view, name === "" ? null : name);
+    el.current?.focus();
+  };
+  const onNameKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    setNaming(null);
+    el.current?.focus();
+  };
+  useEffect(() => { if (!stackable) setStackOver(false); }, [stackable]);
+  const onStackOver = (e: DragEvent) => {
+    if (!stackable) return;
+    const r = el.current?.getBoundingClientRect();
+    const y = r ? e.clientY - r.top : 0;
+    // A card with no size on screen (a page being tested) takes the drop anywhere on it.
+    const middle = !r || r.height === 0 || (y > r.height / 4 && y < (r.height * 3) / 4);
+    if (!middle) { if (stackOver) setStackOver(false); return; }
+    e.preventDefault();
+    stackClaims.add(e);
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    if (!stackOver) setStackOver(true);
+  };
+  const onStackLeave = (e: DragEvent) => {
+    const to = e.relatedTarget;
+    if (to instanceof Node && el.current?.contains(to)) return;
+    setStackOver(false);
+  };
+  const onStackDropHere = (e: DragEvent) => {
+    if (!stackable || !stackOver) return;
+    e.preventDefault();
+    stackClaims.add(e);
+    setStackOver(false);
+    onStackDrop?.(view);
+  };
   // Card keys work only on the card itself: never in its field or buttons, with a menu open, or with a modifier held.
   const onKeyDown = (e: KeyboardEvent) => {
     const self = el.current;
@@ -408,7 +484,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     else if (k === KEYS.label) { e.preventDefault(); act.label(view, nextLabel(card.label)); }
   };
   // A second way to move a card, beside its menu: pick it up with a mouse or pen and drop it on another lane.
-  const canDrag = onDrag !== undefined && !readonly && draft === null && menu === null;
+  const canDrag = onDrag !== undefined && !readonly && draft === null && menu === null && naming === null;
   // Picked up, the card is drawn lifted for the picture under the pointer (the browser takes it just after dragstart);
   // a frame later the place it left turns into a faint dashed outline, so the lane does not jump. If the drag is called
   // off (Escape, or let go away from a lane), the card settles back into that place.
@@ -451,10 +527,11 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
 
   return (
     <li
-      ref={el} style={hold !== null || reveal !== undefined ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined}
+      ref={el} style={hold !== null || reveal !== undefined ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined}
       onAnimationEnd={onAnimationEnd}
       tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E L"}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
+      onDragEnter={stackable ? onStackOver : undefined} onDragOver={stackable ? onStackOver : undefined} onDragLeave={stackable ? onStackLeave : undefined} onDrop={stackable ? onStackDropHere : undefined}
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
     >
       {label && <span class="label-chip" data-label={label}><Icon name={LABEL_ICON[label]} size={12} />{LABEL_TEXT[label]}</span>}
@@ -469,6 +546,18 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           ))}
           {stickers.more > 0 && <span key="+" class="vote-sticker more">+{stickers.more}</span>}
         </span>
+      )}
+      {stackMore > 0 && naming !== null ? (
+        <form class="stack-name-edit" onSubmit={(e) => { e.preventDefault(); saveName(); }} onKeyDown={onNameKey}>
+          <input
+            ref={nameField} class="inp stack-name-field" type="text" aria-label="Name of the stack" placeholder="A theme, in a few words"
+            value={naming} maxLength={STACK_NAME_MAX} onInput={(e) => setNaming(e.currentTarget.value)}
+          />
+          <Button size="sm" kind="primary" type="submit">Save</Button>
+          <Button size="sm" onClick={() => { setNaming(null); el.current?.focus(); }}>Cancel</Button>
+        </form>
+      ) : stackMore > 0 && stackName && (
+        <p class="stack-name"><span class="stack-name-mark" aria-hidden="true"><Icon name="layers" size={12} /></span><span>{stackName}</span></p>
       )}
       {draft === null ? (
         <>
@@ -504,8 +593,22 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           ))}
         </ul>
       )}
+      {stackMore > 0 && (
+        <button
+          type="button" class="stack-more" aria-expanded={stackOpen} onClick={() => onStackToggle?.(view.id)}
+          aria-description={veiled ? undefined : `${stackVotes === 1 ? "1 vote" : `${stackVotes} votes`} in this stack`}
+        >
+          <Icon name="layers" size={12} /><span key={stackMore} class="stack-n">{moreLikeThis(stackMore)}</span>
+        </button>
+      )}
+      {stackMore > 0 && !stackOpen && <>
+        {/* Only a picture of the cards under this one: their edges, below its own. */}
+        <span class="stack-edge" aria-hidden="true" />
+        {stackMore > 1 && <span class="stack-edge second" aria-hidden="true" />}
+      </>}
       <div class="card-foot">
         <span class="by">{card.by.name}</span>
+        {stackOver && <span class="stack-here"><Icon name="layers" size={12} />Stack here</span>}
         {onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
           : tagLeaving && <span class="on-screen leaving" aria-hidden="true"><Icon name="eye" size={12} />On screen</span>}
         {arrived && <span class="new-mark" title={`Just added by ${card.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
@@ -564,6 +667,15 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           <MenuItem icon="x" check={label === null} onClick={pick(() => act.label(view, null))}>No label</MenuItem>
         </Popover>
       )}
+      {menu && menuView === "stack" && (
+        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
+          <MenuItem icon="left" onClick={showMenu("main")}>Back</MenuItem>
+          <MenuSep />
+          {choices.map((c) => (
+            <MenuItem key={c.id} icon="layers" onClick={pick(() => act.stack(view, c))}>{oneLine(c.card.text, 36)}</MenuItem>
+          ))}
+        </Popover>
+      )}
       {menu && menuView === "main" && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
           {view.voters.length > 0 && <>
@@ -579,6 +691,10 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
             <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
           ))}
+          {choices.length > 0 && <MenuItem icon="layers" onClick={showMenu("stack")}>Stack onto</MenuItem>}
+          {tucked && <MenuItem icon="layers" onClick={pick(() => act.unstack(view))}>Take out of the stack</MenuItem>}
+          {stackMore > 0 && <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem>}
+          {stackMore > 0 && <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem>}
           <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
@@ -630,6 +746,13 @@ interface LaneProps {
   meId?: string;
   /** Whether a card is still somewhere on the board: one that left this lane for another does not fold away here. */
   onTheBoard?: (id: string) => boolean;
+  /** Card stacks (Labs): the board's stacks and the ones open; left out while the lab is off. */
+  stacks?: Stacks;
+  /** Each stack's name, by its top card. */
+  stackNames?: ReadonlyMap<string, string>;
+  openStacks?: ReadonlySet<string>;
+  onStackToggle?: (id: string) => void;
+  onStackDrop?: (onto: CardView) => void;
   pulse?: { id: string; n: number } | null;
 }
 const NO_AWAY: ReadonlyMap<string, string> = new Map();
@@ -643,7 +766,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
@@ -653,6 +776,8 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   useEffect(() => { if (!takes) setOver(false); }, [takes]);
   const onDragOver = (e: DragEvent) => {
     if (!takes) return;
+    // Over the middle of a card, the drop goes into a stack with that card (Card stacks), not into the lane.
+    if (stackClaims.has(e)) { if (over) setOver(false); return; }
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
     if (!over) setOver(true);
@@ -664,11 +789,13 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   };
   const onLaneDrop = (e: DragEvent) => {
     setOver(false);
-    if (!takes) return;
+    if (!takes || stackClaims.has(e)) return;
     e.preventDefault();
     onDrop?.(lane.id);
   };
-  const chunk = useAutoChunk(cards.length, { initial: 40, step: 40, resetKey: lane.id });
+  // Card stacks (Labs): a stack shows its top card, and the cards under it only while it is open.
+  const shown = useMemo(() => (stacks ? laneWithStacks(cards, stacks, openStacks) : cards), [cards, stacks, openStacks]);
+  const chunk = useAutoChunk(shown.length, { initial: 40, step: 40, resetKey: lane.id });
   // A lane out of sight (one lane at a time, on a phone) draws its cards once the screen is idle, not in the same moment
   // as the lane that is shown: opening a big session on a slow phone then draws a third of the cards before its first
   // frame. Shown, a lane draws its cards at once, and keeps them when it is hidden again.
@@ -685,7 +812,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
     return () => clearTimeout(t);
   }, [warm, hidden]);
   const cold = hidden && !warm;
-  const visibleCards = cold ? NO_CARDS : chunk.hasMore ? cards.slice(0, chunk.shown) : cards;
+  const visibleCards = cold ? NO_CARDS : chunk.hasMore ? shown.slice(0, chunk.shown) : shown;
   const top = useMemo(() => topOf(cards), [cards]);
   // The card Tab stops on in this lane: the last one focused while it is still here, else the first.
   const [focused, setFocused] = useState<string | null>(null);
@@ -755,7 +882,17 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const unseen = useRef<HTMLUListElement>(null);
   useFlipSettled(flipKeys, hidden ? unseen : list, { selector: ".card[data-flip-key]" });
   // A card that leaves the board folds away where it stood while the others close up (cardLeave.ts).
-  useCardLeave(list, flipKeys, onTheBoard, hidden);
+  const stacksNow = useRef(stacks);
+  stacksNow.current = stacks;
+  const cardsHere = useRef(cards);
+  cardsHere.current = cards;
+  // A card that goes into a stack, or is folded back into one, slides under its top card (cardLeave.ts).
+  const tuckedUnder = useCallback((id: string) => stacksNow.current?.under.get(id), []);
+  useCardLeave(list, flipKeys, onTheBoard, hidden, tuckedUnder);
+  const choicesOf = useCallback((id: string) => (stacksNow.current ? stackChoices(cardsHere.current, id, stacksNow.current) : NO_CHOICES), []);
+  const views = useMemo(() => new Map(cards.map((c) => [c.id, c] as const)), [cards]);
+  // Where the dragged card's stack is: a card can't be dropped into the stack it is already in.
+  const dragTop = drag && stacks ? stacks.under.get(drag.id) ?? drag.id : null;
   // The lane under a dragged card draws a line where the card will go; it glides (transform only) if that place moves.
   const lineAt = takes && over && dropAt !== undefined && visibleCards.length > 0 ? dropAt : null;
   const [lineY, setLineY] = useState<number | null>(null);
@@ -837,6 +974,8 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
               veiled={veiled} spent={spent} reveal={revealing ? i : undefined} most={most} hues={hues}
               mark={marks?.get(c.id)} pulse={pulse?.id === c.id ? pulse.n : undefined}
               reactions={reacts ? reacts.get(c.id) ?? NO_REACTS : undefined} meId={meId}
+              {...(stacks ? stackProps(c, stacks, views, openStacks, dragTop, readonly) : null)} stackName={stackNames?.get(c.id)}
+              stackChoices={stacks && !readonly ? choicesOf : undefined} onStackToggle={onStackToggle} onStackDrop={onStackDrop}
             />
           ))}
           {lineY !== null && <li class="drop-line" aria-hidden="true" style={{ transform: `translateY(${lineY}px)` }} />}
@@ -856,6 +995,16 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
     </section>
   );
 });
+
+/** Card stacks (Labs): what a card in a lane shows about its stack, all plain values so an unchanged card stays as it was. */
+function stackProps(c: CardView, stacks: Stacks, views: ReadonlyMap<string, CardView>, open: ReadonlySet<string>, dragTop: string | null, readonly: boolean) {
+  const facts = stackFacts(c, stacks.piles.get(c.id), views);
+  const top = stacks.under.get(c.id) ?? c.id;
+  return {
+    stackMore: facts?.more ?? 0, stackVotes: facts?.votes ?? 0, stackOpen: open.has(c.id), tucked: stacks.under.has(c.id),
+    stackable: dragTop !== null && !readonly && top !== dragTop,
+  };
+}
 
 let laneSeq = 0;
 
@@ -1358,12 +1507,14 @@ export const SAVE_FAILED = "Could not save a file here. Copy the summary instead
 
 const NO_AWARDS: readonly Award[] = [];
 
-const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, veiled = false, awards = NO_AWARDS }: {
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES }: {
   recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; veiled?: boolean;
   /** Put on a board (Canvas) and Make an app from this (Builder): the session's cards to another app (handoff.ts). */
   onBoard?: () => void; onApp?: () => void;
   /** Card reactions (Labs): each reaction's clear favourite, as small awards under the votes. None while votes are hidden. */
   awards?: readonly Award[];
+  /** Card stacks (Labs): the board's stacks as themes, the ones with the most votes first. */
+  themes?: readonly Theme[];
 }) {
   const [open, setOpen] = useState(false);
   const [arriving, setArriving] = useState(() => arrive && motionLevel() === "full");
@@ -1449,6 +1600,20 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
                           <span class="recap-award-title">{AWARD_TITLE[a.kind]}</span>
                           <span class="recap-text">{a.text}</span>
                           <span class="recap-award-n muted">{peopleCount(a.count)}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>}
+                {themes.length > 0 && <>
+                  <h3 class="recap-awards-head">Themes</h3>
+                  <ul class="recap-themes">
+                    {themes.map((t) => (
+                      <li key={t.top} class="recap-theme" style={rowIn(row++)}>
+                        <span class="recap-theme-mark" aria-hidden="true"><Icon name="layers" size={14} /></span>
+                        <span class="recap-award-body">
+                          <span class="recap-text">{t.name}</span>
+                          <span class="recap-award-n muted">{`${t.lane}, ${cardCount(t.cards)}${veiled ? "" : `, ${voteCount(t.votes)}`}`}</span>
                         </span>
                       </li>
                     ))}
@@ -1571,9 +1736,14 @@ interface SessionProps {
    */
   origin?: { from: string; text: string; cards: readonly string[]; back?: string; onBack?: () => Promise<{ ok: true } | { ok: false; message: string }> };
   onSeeded?: () => void;
+  /**
+   * Trail (Labs, trail.ts): the path the work came by, kept with the session on this device. Shown under the title in place of
+   * the origin's words, and carried on by Put on a board and Make an app from this.
+   */
+  trail?: readonly TrailStop[];
 }
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail }: SessionProps) {
   const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
   const rs = useCollabRoom<Item, unknown>(room);
   // The word beside the title follows this person's writes, and the room's own status while offline.
@@ -1655,6 +1825,25 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const cardsNow = useRef(cards);
   cardsNow.current = cards;
   const onTheBoard = useCallback((id: string) => cardsNow.current.has(id), []);
+  // Card stacks (Labs): Creative's own `labsStacks` setting, followed live. Off, every card stands on its own as before,
+  // and stacks made while it was on come back when it is turned on again.
+  const [stacksOn, setStacksOn] = useState(() => { try { return stacksLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setStacksOn(stacksLab(s))); } catch { return undefined; } }, []);
+  const stacks = useMemo(() => (stacksOn ? stacksOf(rs.entries, board) : undefined), [stacksOn, rs.entries, board]);
+  const stacksNow = useRef<Stacks>(NO_STACKS);
+  stacksNow.current = stacks ?? NO_STACKS;
+  const stackNames = useMemo(() => (stacks ? stackNamesOf(rs.entries, stacks) : undefined), [stacks, rs.entries]);
+  // The recap's themes: each stack by its name, with how many cards it holds and their votes.
+  const themes = useMemo(() => (stacks ? themesOf(board, stacks, stackNames ?? new Map()) : NO_THEMES), [stacks, stackNames, board]);
+  const themesNow = useRef<readonly Theme[]>(NO_THEMES);
+  themesNow.current = themes;
+  // Which stacks are open, for this person only: opening one shows its cards to you, not to the room.
+  const [openStacks, setOpenStacks] = useState<ReadonlySet<string>>(NONE);
+  const onStackToggle = useCallback((id: string) => setOpenStacks((was) => {
+    const next = new Set(was);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  }), []);
   // The lane can optimistically show my edit, but that view is not what teammates have on their stage.
   const shown = spot !== null && cards.has(spot) ? room?.get(spot) : undefined;
   const shownCard = shown?.value.t === "card" ? shown.value : undefined;
@@ -1925,6 +2114,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       const to = laneTitles.current.find((o) => o.value === lane)?.label;
       setSaid("");
       void patchCard(c, { lane }, "The card was not moved").then((ok) => { if (ok && to) setSaid(`Moved to ${to}.`); });
+      // Card stacks (Labs): a stack goes with its top card; a card moved out of a stack leaves it.
+      const st = stacksNow.current;
+      for (const id of st.piles.get(c.id) ?? []) {
+        const v = cardsNow.current.get(id);
+        if (v) void patchCard(v, { lane }, "The card was not moved");
+      }
+      const r = ctxRef.current.room;
+      if (r && !r.readOnly && st.under.has(c.id)) track(r.batch([{ op: "del" as const, id: stackId(c.id) }])).catch(failed(STACK_FAILED, c.id));
     },
     rewrite(c, text) {
       return patchCard(c, { text }, "The card was not changed").then((ok) => {
@@ -1934,6 +2131,57 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       });
     },
     app(c) { void handoffNow.current.makeApp(c); },
+    stack(c, onto) {
+      const { room: r, me: self } = ctxRef.current;
+      if (!r || r.readOnly) return;
+      const st = stacksNow.current;
+      const topId = st.under.get(onto.id) ?? onto.id;
+      if (topId === c.id || st.under.get(c.id) === topId) return;
+      const top = cardsNow.current.get(topId) ?? onto;
+      // The card goes under the stack's top card, and so does any stack it was on top of: one level, never a chain.
+      const going = [c.id, ...(st.piles.get(c.id) ?? [])];
+      const at = Date.now();
+      setSaid("");
+      track(r.batch(going.map((id) => ({ op: "set" as const, id: stackId(id), value: { t: "stack" as const, card: id, onto: topId, by: self, at } }))))
+        .then(() => { retried(c.id, STACK_FAILED); setSaid(stackedText(c.card.text, top.card.text)); }, failed(STACK_FAILED, c.id));
+      // Into a stack in another lane: the cards move there too, the way "Move to" moves one.
+      if (top.card.lane !== c.card.lane) {
+        for (const id of going) {
+          const v = cardsNow.current.get(id);
+          if (v && v.card.lane !== top.card.lane) void patchCard(v, { lane: top.card.lane }, "The card was not moved");
+        }
+      }
+    },
+    unstack(c) {
+      const r = ctxRef.current.room;
+      if (!r || r.readOnly) return;
+      setSaid("");
+      track(r.batch([{ op: "del" as const, id: stackId(c.id) }]))
+        .then(() => { retried(c.id, STACK_FAILED); setSaid(unstackedText(c.card.text)); }, failed(STACK_FAILED, c.id));
+    },
+    spread(top) {
+      const r = ctxRef.current.room;
+      const pile = stacksNow.current.piles.get(top.id) ?? [];
+      if (!r || r.readOnly || pile.length === 0) return;
+      setSaid("");
+      track(r.batch(pile.map((id) => ({ op: "del" as const, id: stackId(id) }))))
+        .then(() => { retried(top.id, STACK_FAILED); setSaid(spreadText(pile.length)); }, failed(STACK_FAILED, top.id));
+    },
+    nameStack(top, name) {
+      const { room: r, entries, me: self } = ctxRef.current;
+      if (!r || r.readOnly) return;
+      const clean = name?.replace(/\s+/g, " ").trim().slice(0, STACK_NAME_MAX) ?? "";
+      setSaid("");
+      if (clean === "") {
+        // Every name kept for this card, in case another client stored one under a different id.
+        const ids = entries.filter((e) => e.value.t === "stackname" && e.value.card === top.id).map((e) => ({ op: "del" as const, id: e.id }));
+        if (ids.length === 0) return;
+        track(r.batch(ids)).then(() => { retried(top.id, STACK_FAILED); setSaid(unnamedText); }, failed(STACK_FAILED, top.id));
+        return;
+      }
+      track(r.update(stackNameId(top.id), { t: "stackname", card: top.id, name: clean, by: self, at: Date.now() }))
+        .then(() => { retried(top.id, STACK_FAILED); setSaid(namedText(clean)); }, failed(STACK_FAILED, top.id));
+    },
     remove(c) {
       const { room: r, entries, spot: sp, canShow: cs, live: lv } = ctxRef.current;
       if (!r) return;
@@ -1973,6 +2221,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const c = d ? cardsRef.current.get(d.id) : undefined;
     if (c && dropsOn(d, lane, ctxRef.current.room?.readOnly ?? true)) act.move(c, lane);
   }, [act]);
+  // Card stacks (Labs): a card dropped on the middle of another goes into a stack with it.
+  const onStackDrop = useCallback((onto: CardView) => {
+    const d = draggingRef.current;
+    setDragging(null);
+    const c = d ? cardsRef.current.get(d.id) : undefined;
+    if (c && c.id !== onto.id) act.stack(c, onto);
+  }, [act]);
   useEffect(() => {
     if (!dragging) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { draggingRef.current = null; setDragging(null); } };
@@ -1984,8 +2239,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Where the dragged card would stand in each lane, for the drop line.
   const dropAt = useMemo(() => {
     const c = dragging ? cards.get(dragging.id) : undefined;
-    return c ? new Map(board.lanes.map((l) => [l.lane.id, dropIndex(l.cards, c, order === "votes")] as const)) : null;
-  }, [dragging, cards, board, order]);
+    // A card in a closed stack is not shown, so it does not count for where the line goes (Card stacks).
+    const shownIn = (l: LaneView) => (stacks && stacks.under.size > 0 ? laneWithStacks(l.cards, stacks, openStacks) : l.cards);
+    return c ? new Map(board.lanes.map((l) => [l.lane.id, dropIndex(shownIn(l), c, order === "votes")] as const)) : null;
+  }, [dragging, cards, board, order, stacks, openStacks]);
 
   // Keep failed adds apart from both the next draft and ordinary notices. The room can
   // regain access, or be replaced in place, before an earlier write settles.
@@ -2053,7 +2310,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const summaryText = () => {
     const read = boardOf(rs.entries, kind, me.id);
     // Card reactions (Labs) add their awards after the lanes; never while the votes are hidden.
-    return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "");
+    // Card stacks (Labs) add the themes after that, with their votes only once the votes can be seen.
+    return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "")
+      + themesText(themesNow.current, veiled);
   };
   const awardsNow = useRef<readonly Award[] | undefined>(undefined);
   const saveRecapNow = useRef<() => boolean>(() => false);
@@ -2074,14 +2333,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const putOnBoard = async () => {
     if (!canCopy()) return;
     const read = boardOf(rs.entries, kind, me.id);
-    handedOff(await sendTo("canvas", toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now()), handoffHost));
+    handedOff(await sendTo("canvas", withTrail(toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now()), trail), handoffHost));
   };
   const makeApp = async (card: CardView | null) => {
     if (!canCopy()) return;
     const read = boardOf(rs.entries, kind, me.id);
     const shown = veiled ? veil(read) : read;
     const prefill = card ? cardPrefill(sessionBack(), card) : sessionPrefill(sessionBack(), shown, veiled);
-    handedOff(await sendTo("builder", toBuilder(sessionBack(), prefill, handoffId(), Date.now()), handoffHost));
+    handedOff(await sendTo("builder", withTrail(toBuilder(sessionBack(), prefill, handoffId(), Date.now()), trail), handoffHost));
   };
   const handoffNow = useRef({ putOnBoard, makeApp });
   handoffNow.current = { putOnBoard, makeApp };
@@ -2443,7 +2702,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         <div class="heading">
           <SessionTitleM title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
-          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && <span class="origin"> · {origin.text}</span>}{origin?.back && origin.onBack && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void origin.onBack?.().then((r) => { if (!r.ok) setNotice({ tone: "error", text: r.message }); }); }}>{origin.back}</Button>}</p>
+          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && !trail && <span class="origin"> · {origin.text}</span>}{origin?.back && origin.onBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void origin.onBack?.().then((r) => { if (!r.ok) setNotice({ tone: "error", text: r.message }); }); }}>{origin.back}</Button>}</p>
+          {trail && trail.length > 0 && (
+            <div class="session-trail">
+              <Trail stops={trail.map((s) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, ...(s.back ? { onOpen: () => { const b = s.back; if (b) void sendTo(s.from, b, handoffHost).then(handedOff); } } : {}) }))}
+                here={{ app: "Creative", icon: TRAIL_APP_ICON.creative, title: opening.title }} />
+            </div>
+          )}
         </div>
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}
@@ -2564,6 +2829,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={hues}
                 marks={marks} pulse={catchUpShown && pulse && steps.includes(pulse.id) ? pulse : null} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
+                stacks={stacks} stackNames={stackNames} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} revealing={revealing}
               />
             ))}
@@ -2578,7 +2844,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} veiled={veiled} awards={awards} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} veiled={veiled} awards={awards} themes={themes} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>

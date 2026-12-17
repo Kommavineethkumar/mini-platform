@@ -170,6 +170,7 @@ describe("Settings › Labs", () => {
   it.each([
     ["labsPour", ["pour", CANVAS_APP], ["pourcreative", CREATIVE_APP], ["pourbuilder", BUILDER_APP]],
     ["labsFanOut", ["fanoutcreative", CREATIVE_APP], ["fanout", BUILDER_APP]],
+    ["labsTrail", ["trailcanvas", CANVAS_APP], ["trailcreative", CREATIVE_APP], ["trailbuilder", BUILDER_APP]],
   ] as const)("keeps the shared %s key independent for each app", async (key, chosen, ...others) => {
     const [id, owner] = chosen;
     apps.value = [app(BUILDER_APP), app(CANVAS_APP), app(CREATIVE_APP)];

@@ -37,3 +37,11 @@ References:
 The live preview is the same sandboxed frame (opaque origin, the same sandbox flags and CSP). The frame only sets CSS custom
 properties and a body font on its own page, and refuses any value that could close a rule or start markup. The source change
 replaces values inside `<style>` and nothing else. No capability or permission is added.
+
+## One Edit button on the stage bar
+
+When two or more of the ways to change the app by hand are on (Point at your app, Edit text in place, Quick style), they
+share one **Edit** button with a menu: "Point at a part", "Edit text" and "Style". While pointing or editing text the
+button names what is on ("Pointing", "Editing text") and a press stops it, as Esc does. With every Builder lab on, the
+stage bar holds five controls (Edit, Compare, Data, Device size, Reload), inside the six that SIMPLE_FIRST allows. A
+single way keeps its own button, so nothing is hidden behind a menu of one.

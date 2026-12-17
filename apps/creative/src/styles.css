@@ -768,6 +768,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Where a session started from another app came from, beside its kind; the way back is a quiet button. */
 .creative-app .heading .origin { color: var(--muted); }
 .creative-app .heading .origin-back { margin-left: var(--sp-1); }
+/* Trail (Labs, trail.ts): the path the work came by, one quiet line under the session's title, and the same on the start sheet. */
+.creative-app .heading .session-trail { min-width: 0; max-width: 100%; }
+.creative-offer .offer-trail { display: block; min-width: 0; }
 
 /* Light up (Labs, lightUp.ts). Cards glow with their votes in the session's own kind colour, so the light follows the
    theme; four steps against the board's most-voted card, which is always fully lit. The count stays in words beside
@@ -884,3 +887,42 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-award-n { font-size: var(--fs-sm); }
 @media (prefers-reduced-motion: reduce) { .creative-app .recap-award { animation: none; } }
 :root[data-motion="reduced"] .creative-app .recap-award { animation: none; }
+
+/* Card stacks (Labs, stacks.ts): a card with others under it shows their edges below its own and "2 more like this";
+   open, the cards under it follow it, set in a little. Words and edges say it, never a colour alone. */
+.creative-app .card.stack-top { position: relative; z-index: 1; /* style-ok: above the picture of a card sliding under it */ margin-bottom: var(--sp-1); }
+.creative-app .stack-edge { position: absolute; left: var(--sp-15); right: var(--sp-15); bottom: calc(-1 * var(--sp-1) - 1px); box-sizing: border-box; height: var(--sp-1); border: 1px solid var(--hair); border-top: 0; border-radius: 0 0 var(--r-sm) var(--r-sm); background: var(--ground); pointer-events: none; transition: transform var(--dur-fast) var(--ease); }
+.creative-app .stack-edge.second { left: var(--sp-3); right: var(--sp-3); bottom: calc(-2 * var(--sp-1) - 1px); }
+.creative-app .card.stack-top:hover .stack-edge { transform: translateY(1px); }
+.creative-app .card.stack-top:hover .stack-edge.second { transform: translateY(2px); }
+.creative-app .stack-more { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 24px; padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); line-height: var(--lh-flat); cursor: pointer; transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.creative-app .stack-more:hover, .creative-app .stack-more[aria-expanded="true"] { color: var(--ink); border-color: var(--k); }
+.creative-app .stack-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* The count settles in each time the stack grows (a new key each time). */
+.creative-app .stack-n { display: inline-block; animation: creative-stack-n var(--dur-base) var(--ease) both; }
+@keyframes creative-stack-n { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.creative-app .card.tucked { margin-inline-start: var(--sp-3); border-inline-start-width: 3px; }
+/* A card dragged over the middle of this one: a dashed ring and the words "Stack here". */
+.creative-app .card.stack-over { outline: 2px dashed var(--k); outline-offset: 2px; }
+.creative-app .stack-here { display: inline-flex; align-items: center; gap: var(--sp-05); flex: none; color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+/* Going into a stack: the card's picture slides under the top card and fades there (cardLeave.ts). */
+.creative-app .card-gone.tucking { animation-name: creative-card-tuck; }
+@keyframes creative-card-tuck { from { opacity: 1; transform: none; } to { opacity: 0; transform: translate(var(--tuck-x, 0), var(--tuck-y, 0)) scale(.92); } }
+@media (pointer: coarse) { .creative-app .stack-more { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .creative-app :is(.stack-edge, .stack-more, .stack-n) { transition: none; animation: none; } }
+:root[data-motion="reduced"] .creative-app :is(.stack-edge, .stack-more, .stack-n), :root[data-motion-off] .creative-app :is(.stack-edge, .stack-more, .stack-n) { transition: none; animation: none; }
+@media (forced-colors: active) { .creative-app .stack-edge { border-color: CanvasText; } .creative-app .card.stack-over { outline-color: Highlight; } }
+
+/* A stack's name (Labs, stacks.ts): a small line above the top card's text, kept with the stack mark so it reads as the
+   pile's theme, not the card's. Naming opens a short field in its place. */
+.creative-app .stack-name { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-flat); overflow-wrap: anywhere; animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .stack-name-mark { display: inline-flex; flex: none; }
+.creative-app .stack-name-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.creative-app .stack-name-field { flex: 1 1 100%; min-width: 0; }
+/* The recap's Themes: one line per stack, its name, lane, cards and votes. */
+.creative-app .recap-themes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); max-width: 60ch; }
+.creative-app .recap-theme { display: flex; align-items: flex-start; gap: var(--sp-2); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
+.creative-app .recap-theme-mark { display: inline-flex; flex: none; margin-top: var(--sp-05); color: var(--muted); }
+@media (pointer: coarse) { .creative-app .stack-name-edit .btn { min-width: 44px; min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .creative-app :is(.stack-name, .recap-theme) { animation: none; } }
+:root[data-motion="reduced"] .creative-app :is(.stack-name, .recap-theme), :root[data-motion-off] .creative-app :is(.stack-name, .recap-theme) { animation: none; }

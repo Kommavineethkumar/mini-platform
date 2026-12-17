@@ -77,6 +77,20 @@
       "title": "Labs: Pour in from the top",
       "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of the board's lanes; pick one and its Add box pours out of the pill, ready to type. Drag a card onto the pill to keep a copy in its pocket, and pour it back out as a new card later. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsStacks",
+      "type": "boolean",
+      "title": "Labs: Card stacks",
+      "description": "Similar cards can sit in a pile under one card, so a crowded lane reads as a few themes. Drag a card onto the middle of another, or use the card's menu › Stack onto. The top card says how many more are under it and their votes together; press that to look through the pile. Take a card back out, or spread the whole stack, from the menu. Name a stack from its top card's menu; the recap and the copied summary list the stacks as themes. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTrail",
+      "type": "boolean",
+      "title": "Labs: Where work has been",
+      "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

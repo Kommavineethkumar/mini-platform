@@ -46,6 +46,8 @@ export interface ThreadProps {
   pins?: readonly Pointed[];
   /** Takes one pin off (by its path). */
   onUnpin?: (path: string) => void;
+  /** Try another way (Labs): copy the app from the version on show into a new project. Absent: the lab is off. */
+  onAnother?: () => void;
 }
 
 /** "About the button “Add habit”": what an ask pointed at, under the person's words. Names only, never paths or markup. */
@@ -69,9 +71,9 @@ export function capsSentence(ids: readonly string[]): string {
   return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
-function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix }: {
+function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother }: {
   turn: Turn; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean;
-  onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void;
+  onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void; onAnother?: () => void;
 }) {
   const reply = turn.say || (turn.status === "stopped" ? "Stopped." : "Updated your app.");
   const failed = last && current && turn.status === "failed";
@@ -88,11 +90,12 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
           {onFix && <Button size="sm" onClick={onFix} disabled={running}>Try to fix it</Button>}
         </div>
       )}
-      {((last && current && onUndo) || onShowChanges || onGoTo) && (
+      {((last && current && onUndo) || onShowChanges || onGoTo || onAnother) && (
         <div class="bd-turn-foot">
           {last && current && onUndo && <Button size="sm" onClick={onUndo} disabled={running}>Undo this</Button>}
           {onGoTo && <Button size="sm" onClick={onGoTo} disabled={running}>Go back to this version</Button>}
           {onShowChanges && turn.parent !== turn.sha && <Button kind="ghost" size="sm" onClick={() => onShowChanges(turn)}>Show changes</Button>}
+          {onAnother && <Button kind="ghost" size="sm" onClick={onAnother} disabled={running}>Try another way</Button>}
         </div>
       )}
     </article>
@@ -100,7 +103,7 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother }: ThreadProps) {
   const [text, setText] = useState("");
   const send = () => {
     const ask = text.trim();
@@ -155,7 +158,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         {turns.map((turn, i) => (
           <TurnView key={turn.id} turn={turn} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}
             running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix}
-            onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined} />
+            onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
+            {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})} />
         ))}
         {offer.length > 0 && (
           <ChipGroup class="bd-turn-next" label={ideas ? "Ideas from your app" : "Ideas for a next change"}>

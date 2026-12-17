@@ -2,13 +2,14 @@
 //
 // A session is opened from the list, or by another app handing over `{ session, title, kind, starts, ends }`
 // (Schedule's "Join in Mini"). A session someone was sent to is added to the list, so it can be found again.
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { useCollabRoom } from "@mini/kit";
+import { keepTrail, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, trailFor, useCollabRoom, type TrailEntry, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
 import { newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
 import { StartOffer } from "./StartOffer";
+import { readBook, sessionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
@@ -28,11 +29,24 @@ export function App() {
   // Start a session about this (Canvas), Get feedback in a session (Builder): a session to start, offered on a sheet until the
   // person starts it or not (handoff.ts). A send that cannot be used is said on the list. Started, the session shows where
   // it came from and adds the starting cards the person kept, once. Each hand-off is offered once on this device.
-  const [offer, setOffer] = useState<SessionArrival | null>(null);
+  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[] }) | null>(null);
   const [offerFailed, setOfferFailed] = useState<string | undefined>(undefined);
   const [offerBusy, setOfferBusy] = useState(false);
   const [handoffProblem, setHandoffProblem] = useState<string | undefined>(undefined);
   const [started, setStarted] = useState<Map<string, { from: string; title: string; back?: Back; cards: string[] }>>(() => new Map());
+  // Trail (Labs, trail.ts): Creative's own `labsTrail` setting, followed live. On, a session started from a hand-off keeps the
+  // path the work came by (on this device) and shows it under its title; off, no trail is read, kept or sent.
+  const [trailOn, setTrailOn] = useState(() => { try { return trailLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const trailOnNow = useRef(trailOn);
+  trailOnNow.current = trailOn;
+  useEffect(() => { try { return mini.on("settings", (s) => setTrailOn(trailLab(s))); } catch { return undefined; } }, []);
+  const [book, setBook] = useState<TrailEntry[]>([]);
+  useEffect(() => {
+    if (!trailOn) return;
+    let live = true;
+    void Promise.resolve().then(() => mini.kv.get(TRAIL_BOOK_KEY)).then((stored) => { if (live) setBook(readBook(stored)); }, () => undefined);
+    return () => { live = false; };
+  }, [trailOn]);
   const index = useRoom<SessionInfo>(SESSIONS_ROOM, validSession);
   const list = useCollabRoom<SessionInfo, unknown>(index.room);
 
@@ -56,7 +70,8 @@ export function App() {
         try { seen = readSeen(await mini.kv.get(HANDOFF_SEEN_KEY)); } catch { /* this view still remembers it */ }
         if (seen.includes(h.id)) return;
         void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, h.id))).catch(() => undefined);
-        setHandoffProblem(undefined); setOfferFailed(undefined); setOffer(h);
+        const trail = trailOnNow.current ? sessionTrail(params) : null;
+        setHandoffProblem(undefined); setOfferFailed(undefined); setOffer(trail ? { ...h, trail } : h);
         return;
       }
       const opening = parseParams(params);
@@ -95,7 +110,7 @@ export function App() {
   }, [sent, index.room, list.status, list.readOnly]);
 
   const sendHost = { request: (m: string, path: string) => mini.request(m, path), openView: (o: { app: string; view: string; params: unknown }) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) };
-  const openBack = async (back: Back) => {
+  const openBack = async (back: Back | { app: TrailStop["from"]; params: Record<string, unknown> }) => {
     const sent = await sendTo(back.app, back.params, sendHost);
     if (!sent.ok) setHandoffProblem(sent.message);
   };
@@ -109,6 +124,15 @@ export function App() {
       const session = newSessionId(Date.now(), Math.random());
       await room.update(session, { title: o.title, kind: o.kind, by: room.scope.self ?? ME, at: Date.now() });
       setStarted((m) => new Map(m).set(session, { from: APP_NAME[h.from], title: h.title, ...(h.back ? { back: h.back } : {}), cards: o.cards }));
+      // Trail (Labs): the session keeps the path the work came by. Kept on this device; the session starts either way.
+      const trail = h.trail;
+      if (trailOnNow.current && trail?.length) {
+        setBook((b) => {
+          const next = keepTrail(b, { key: session, trail });
+          void Promise.resolve().then(() => mini.kv.set(TRAIL_BOOK_KEY, next)).catch(() => undefined);
+          return next;
+        });
+      }
       setOffer(null);
       setOpen({ opening: { session, title: o.title, kind: o.kind }, scope: room.scope.key });
     } catch (e) {
@@ -117,8 +141,14 @@ export function App() {
       setOfferBusy(false);
     }
   };
+  /** Trail (Labs): the chips of a path, each earlier stop opening the work there again by that app's own way back. */
+  const trailView = (stops: readonly TrailStop[], here: string) => (
+    <Trail stops={stops.map((s) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, ...(s.back ? { onOpen: () => { const b = s.back; if (b) void openBack({ app: s.from, params: b }); } } : {}) }))}
+      here={{ app: "Creative", icon: TRAIL_APP_ICON.creative, title: here }} />
+  );
+  const offerTrail = trailOn && offer?.trail && offer.trail.length > 1 ? offer.trail : null;
   const offerSheet = offer && (
-    <StartOffer key={offer.id} offer={offer} blocked={offerBlocked} failed={offerFailed} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
+    <StartOffer key={offer.id} offer={offer} trail={offerTrail ? trailView(offerTrail, offer.title) : undefined} blocked={offerBlocked} failed={offerFailed} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
       onBack={offer.back ? () => { const b = offer.back; if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
   );
 
@@ -139,12 +169,14 @@ export function App() {
 
   const origin = open ? started.get(open.opening.session) : undefined;
   const originBack = origin?.back;
+  const kept = trailOn && open ? trailFor(book, open.opening.session) : [];
   if (open && opening && !offer) return <SessionScope.Provider value={open.scope}>
     <Session key={open.opening.session} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards,
         ...(originBack ? { back: `Open in ${APP_NAME[originBack.app]}`, onBack: () => sendTo(originBack.app, originBack.params, sendHost) } : {}),
       }}
+      trail={kept.length ? kept : undefined}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length ? new Map(m).set(open.opening.session, { ...was, cards: [] }) : m; })}
       onBack={() => { slideOut(document.querySelector("main.creative-app.session")); setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined }); setOpen(null); }} />
   </SessionScope.Provider>;

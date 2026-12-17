@@ -1,6 +1,6 @@
 // The board view: everything Canvas puts on screen, laid out from what `App` hands it. Nothing here
 // holds board state or talks to the room; it is the markup and the few helpers only the markup uses.
-import { Component, Fragment, type JSX, type RefObject } from "preact";
+import { Component, Fragment, type ComponentChildren, type JSX, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
 import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
 import type { BoardBotsView } from "./useBoardBots";
@@ -193,7 +193,7 @@ export interface BoardViewProps {
   undoDelete?: () => void;
   dismissDeleted?: () => void;
   /** The notice after a hand-off landed (Put on a board, handoff.ts): where it came from, and the way back when there is one. */
-  landed?: { text: string; sub: string; icon: string; back?: string } | null;
+  landed?: { text: string; sub: string; icon: string; back?: string; trail?: ComponentChildren } | null;
   undoLanded?: () => void;
   dismissLanded?: () => void;
   openLandedBack?: () => void;
@@ -862,11 +862,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
  * The notice after a hand-off landed: what came and from where, Undo, and the way back to the app it came from when the sender
  * said how. Drawn as the kit's toast is, with a second button.
  */
-function ArrivalNotice({ text, sub, icon, back, onUndo, onBack, onDismiss }: { text: string; sub: string; icon: string; back?: string; onUndo?: () => void; onBack?: () => void; onDismiss?: () => void }) {
+function ArrivalNotice({ text, sub, icon, back, trail, onUndo, onBack, onDismiss }: { text: string; sub: string; icon: string; back?: string; trail?: ComponentChildren; onUndo?: () => void; onBack?: () => void; onDismiss?: () => void }) {
   return (
     <div role="status" class="mini-toast handoff-notice">
       <span class="ti"><Icon name={icon} size={15} /></span>
-      <span class="tt">{text}<span class="ts">{sub}</span></span>
+      {/* Trail (Labs): the whole path the work took, in place of "From X: title"; its chips are the ways back. */}
+      {trail ? <span class="tt handoff-trail"><span class="sr-only">{text}</span>{trail}<span class="ts">{sub}</span></span> : <span class="tt">{text}<span class="ts">{sub}</span></span>}
       <span class="ta">
         <Button size="sm" onClick={onUndo}>Undo</Button>
         {back && onBack && <Button size="sm" kind="ghost" onClick={onBack}>{back}</Button>}
