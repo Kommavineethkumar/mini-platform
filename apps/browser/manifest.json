@@ -3157,7 +3157,7 @@
       "key": "sleepAfterMinutes",
       "type": "number",
       "title": "Sleep tabs after (minutes)",
-      "description": "Idle tabs free their memory and wake when you click them. 0 turns this off.",
+      "description": "Idle tabs free their memory and wake when you click them. Your ten most recent tabs stay awake. 0 turns this off.",
       "default": 3
     },
     {
