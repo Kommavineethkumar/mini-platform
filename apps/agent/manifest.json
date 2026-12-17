@@ -4035,7 +4035,7 @@
       "key": "lookDictation",
       "type": "enum",
       "title": "Look: Dictation",
-      "description": "A microphone in the message box that types what you say, where this device has speech recognition. Off by default.",
+      "description": "A microphone in the message box that types what you say, where this device has speech recognition. Say comma, question mark or new line for the mark. Off by default.",
       "options": [
         "off",
         "on"

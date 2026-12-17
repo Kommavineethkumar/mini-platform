@@ -499,7 +499,7 @@ describe("dictation goes on after what is typed while it listens", () => {
   it("keeps finished phrases when the person edits between them, with no repeats", async () => {
     const { rec } = await setup("");
     await say(rec, "one two", true);
-    expect(box().value).toBe("one two");
+    expect(box().value).toBe("One two");
     await type("One two,");
     await say(rec, "three");
     expect(box().value).toBe("One two, three");
