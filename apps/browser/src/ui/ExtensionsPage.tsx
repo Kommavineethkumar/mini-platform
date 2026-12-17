@@ -49,20 +49,19 @@ export function ExtensionsPage() {
   const [filter, setFilter] = useState<ExtFilter>("all");
   const found = all.filter((r) => matchesQuery(r, q));
   const rows = found.filter((r) => inFilter(r, filter));
-  const empty = EXT_FILTERS.find((f) => f.id === filter)?.empty;
+  const empty = found.length ? EXT_FILTERS.find((f) => f.id === filter)?.empty : EXT_FILTERS[0].empty;
   return (
     <div class="int"><div class="int-in" data-testid="extensions-page">
       <PageHead icon="puzzle" title="Extensions" />
       <div class="xh-alt">
         <b class="xh-alt-t" data-testid="extensions-one">Mini doesn't run browser extensions.</b>
         <span class="xh-alt-s">
-          Open a Chrome Web Store or Firefox Add-ons listing and Mini can say, in one sentence, what that extension does and what in Mini
-          already does the job. Nothing on a listing installs here.
+          Find built-in features, Labs, and recipes below. Comparing a store listing doesn’t install anything.
         </span>
         {on
-          ? <span class="xh-alt-s xh-off" data-testid="extensions-lab">Extensions are on. On a listing, press the dashed Extension piece in the bar.</span>
+          ? <span class="xh-alt-s xh-off" data-testid="extensions-lab">To compare a Chrome Web Store or Firefox Add-ons listing, open it and choose Extension in the toolbar.</span>
           : <>
-              <span class="xh-alt-s xh-off" data-testid="extensions-lab">Extensions are off. Turn them on in Settings › Labs.</span>
+              <span class="xh-alt-s xh-off" data-testid="extensions-lab">To compare a Chrome Web Store or Firefox Add-ons listing, turn on “The extension-shaped hole” in Settings › Labs.</span>
               <div class="xh-row"><Button size="sm" onClick={openLabs}>Open Settings › Labs</Button></div>
             </>}
       </div>

@@ -55,7 +55,7 @@ describe("ExtensionsPage", () => {
   it("says Mini runs no extensions, and with the lab off offers Settings › Labs without turning anything on", () => {
     show();
     expect(root.querySelector('[data-testid="extensions-one"]')?.textContent).toBe("Mini doesn't run browser extensions.");
-    expect(root.querySelector('[data-testid="extensions-lab"]')?.textContent).toBe("Extensions are off. Turn them on in Settings › Labs.");
+    expect(root.querySelector('[data-testid="extensions-lab"]')?.textContent).toBe("To compare a Chrome Web Store or Firefox Add-ons listing, turn on “The extension-shaped hole” in Settings › Labs.");
     const open = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open Settings › Labs");
     act(() => open?.click());
     expect(openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "labs", row: "lab-exthole" } });
@@ -64,7 +64,7 @@ describe("ExtensionsPage", () => {
   it("with the lab on says where the piece is, and has no Settings button", () => {
     settings.value = { ...DEFAULT_SETTINGS, labsExtHole: true };
     show();
-    expect(root.querySelector('[data-testid="extensions-lab"]')?.textContent).toContain("press the dashed Extension piece");
+    expect(root.querySelector('[data-testid="extensions-lab"]')?.textContent).toBe("To compare a Chrome Web Store or Firefox Add-ons listing, open it and choose Extension in the toolbar.");
     expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Open Settings › Labs")).toBe(false);
   });
   it("lists what Mini does instead, naming built-ins and Labs ideas, and says plainly when nothing does", () => {
@@ -108,6 +108,20 @@ describe("search and filter chips", () => {
     expect(root.querySelector('[data-testid="extensions-empty"]')?.textContent).toContain("No kinds of extension match your search.");
     act(() => [...root.querySelectorAll("button")].find((b) => b.textContent === "Show all kinds")?.click());
     expect(rowsShown()).toBe(insteadRows().length);
+  });
+
+  it("distinguishes a search with no known kind from one answered by Mini outside the current filter", () => {
+    show();
+    act(() => chip("Not in Mini")?.click());
+    type("password manager");
+    const hint = () => root.querySelector('[data-testid="extensions-empty"]')?.textContent;
+    expect(hint()).toContain("Every matching kind has an answer in Mini.");
+    type("zzz-unknown-kind");
+    expect(hint()).toContain("No kinds of extension match your search.");
+    expect(hint()).not.toContain("has an answer in Mini");
+    type("translator");
+    expect(hint()).toBeUndefined();
+    expect(rowsShown()).toBe(1);
   });
 
   it("the / key focuses the search, but not while typing elsewhere", () => {
