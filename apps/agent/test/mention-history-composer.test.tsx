@@ -27,7 +27,8 @@ function stub(o: { pages?: (q: string) => Promise<PagePick[]>; plain?: boolean }
 }
 async function show(c: unknown, s: unknown) { await act(async () => { render(<Composer c={c as never} s={s as never} />, root); }); }
 async function type(v: string) {
-  const ta = root.querySelector<HTMLTextAreaElement>("textarea")!;
+  const ta = root.querySelector<HTMLTextAreaElement>("textarea");
+  if (!ta) throw new Error("no textarea");
   await act(async () => { ta.value = v; ta.setSelectionRange(v.length, v.length); ta.dispatchEvent(new Event("input", { bubbles: true })); });
   return ta;
 }
@@ -105,10 +106,11 @@ describe("@history: the composer", () => {
     await show(c, base());
     await type("see @so");
     await pause();
-    const row = root.querySelector(".ag-mention-menu [role=option]")!;
+    const row = root.querySelector(".ag-mention-menu [role=option]");
+    if (!row) throw new Error("no mention row");
     await act(async () => { row.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); });
     expect(c.attachLink).toHaveBeenCalledWith(pick());
     expect(c.attach).not.toHaveBeenCalled();
-    expect(root.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe("see ");
+    expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("see ");
   });
 });
