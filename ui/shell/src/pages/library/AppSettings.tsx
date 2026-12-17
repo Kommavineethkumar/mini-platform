@@ -393,7 +393,7 @@ export function AppSettings(props: {
           {labTouch.value && <ErrorNote error={dontAllow.error} />}
           <ErrorNote error={revoke.error} />
           <Table
-            empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>Nothing has been granted yet. It asks when it needs something.</div>}
+            empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>No permission decisions to show. Automatic access doesn’t appear in this table.</div>}
             rows={a.grants}
             columns={[
               { key: "cap", title: "Capability", render: (g) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{g.capability}</span> },

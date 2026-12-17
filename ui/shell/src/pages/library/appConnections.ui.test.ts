@@ -98,8 +98,19 @@ describe("installed app connections", () => {
     expect(connections()?.querySelector("li")?.textContent).toBe("kept.items · Version range ^1.0.0 · Optional");
     expect(connections()?.textContent).toContain(UNVERIFIED);
     expect(connections()?.querySelector("button, a, input")).toBeNull();
-    expect(root.querySelector('[data-app-section="granted"]')?.textContent).toContain("Nothing has been granted yet");
+    expect(root.querySelector('[data-app-section="granted"]')?.textContent).toContain("No permission decisions to show");
     expect(reads).toEqual(before);
+    expect(reads.every(({ method, path }) => method === "GET" && !path.includes(BROWSER) && !path.startsWith("/api/v1/actions"))).toBe(true);
+  });
+
+  it("keeps automatic app access distinct from permission decisions when the table is empty", async () => {
+    const reads = mockInstalled({ ...notes, manifest: { ...notes.manifest, capabilities: [{ id: "storage.kv" }, { id: "shell.sidebar" }] } });
+    await openSettings(NOTES, "Notes");
+    const granted = root.querySelector('[data-app-section="granted"]');
+    expect(granted?.textContent).toContain("No permission decisions to show. Automatic access doesn’t appear in this table.");
+    expect(granted?.textContent).not.toContain("It asks when it needs something.");
+    expect(granted?.querySelectorAll("button")).toHaveLength(0);
+    expect(reads.filter((r) => r.path === `/api/v1/apps/${NOTES}`)).toHaveLength(1);
     expect(reads.every(({ method, path }) => method === "GET" && !path.includes(BROWSER) && !path.startsWith("/api/v1/actions"))).toBe(true);
   });
 
