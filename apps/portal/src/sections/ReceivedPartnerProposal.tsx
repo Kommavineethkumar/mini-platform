@@ -37,6 +37,7 @@ function OpenProposal({ account, org, recipientId, workspace, conversationId, me
   const setProposal = (next?: typeof proposal) => { proposalGeneration.current++; showProposal(next); };
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const checkControl = useRef<HTMLSpanElement>(null);
   const [pendingDigest, setPendingDigest] = useState<string>();
   const [counter, setCounter] = useState<CounterState>("unknown");
   const [editing, setEditing] = useState<RevisedTerms>();
@@ -236,7 +237,9 @@ function OpenProposal({ account, org, recipientId, workspace, conversationId, me
       ? { revision: 2, digest: counter.counterDigest }
       : undefined;
   return <div>
-    <Button size="sm" icon="eye" disabled={busy} onClick={() => void review()}>{busy ? "Checking proposal…" : pendingDigest ? "Check recorded decision" : pendingCounter ? "Check recorded counteroffer" : "Check for partner proposal"}</Button>
+    <span ref={checkControl}>
+      <Button size="sm" icon="eye" disabled={busy} onClick={() => void review()}>{busy ? "Checking proposal…" : pendingDigest ? "Check recorded decision" : pendingCounter ? "Check recorded counteroffer" : "Check for partner proposal"}</Button>
+    </span>
     {notice && <p role="status">{notice}</p>}
     {proposal && <Section title="Verified partner proposal" sub={closed ? "The sender withdrew this proposal. It cannot be accepted or revised." : proposal.accepted ? "Read-only. The recipient accepted these terms. Mini did not start any work." : counter && typeof counter === "object" ? "Original terms · revision 1. These terms were not accepted." : "Read-only. This work has not been accepted or started."}>
       <KV rows={[
@@ -277,7 +280,14 @@ function OpenProposal({ account, org, recipientId, workspace, conversationId, me
       </Section>}
       {!closed && agreement && <ReceivedPartnerResultPanel key={JSON.stringify([agreement.revision, agreement.digest])}
         account={account} org={org} recipientId={recipientId} workspace={workspace} conversationId={conversationId} messageId={messageId} agreement={agreement} />}
-      <Button size="sm" disabled={busy} onClick={() => {setProposal(undefined); if (!pendingCounter) {setEditing(undefined); setCounterPreview(undefined);}}}>Close proposal review</Button>
+      <Button size="sm" disabled={busy} onClick={event => {
+        const button = event.currentTarget;
+        const opener = checkControl.current?.querySelector("button");
+        if (event.detail === 0 && current() && button instanceof HTMLButtonElement && button.ownerDocument.hasFocus() &&
+            button.ownerDocument.activeElement === button && opener?.isConnected && !opener.disabled) opener.focus();
+        setProposal(undefined);
+        if (!pendingCounter) { setEditing(undefined); setCounterPreview(undefined); }
+      }}>Close proposal review</Button>
     </Section>}
   </div>;
 }

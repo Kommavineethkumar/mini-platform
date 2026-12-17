@@ -1589,3 +1589,30 @@ it.each(["unchanged", "different"] as const)("retires an unsent counteroffer pre
     expect(request.mock.calls.every(([, , path]) => path.endsWith("/review") || path.endsWith("/counter-status"))).toBe(true);
   } finally { release(next); }
 });
+
+it.each(["keyboard", "pointer", "focus moved"] as const)("keeps the inline partner proposal close local (%s)", async mode => {
+  request.mockImplementation(async (_a, _m, route) => route.endsWith("/counter-status") ? { messageId, counter: null } : verified());
+  const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const next = document.createElement("button");
+  document.body.append(next);
+  try {
+    await show();
+    const opener = mustButton("Check for partner proposal");
+    await click("Check for partner proposal");
+    await vi.waitFor(() => expect(topic()).toContain("Verify the partner release"));
+    const closer = mustButton("Close proposal review");
+    (mode === "focus moved" ? next : closer).focus();
+    await act(() => {
+      closer.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: mode === "pointer" ? 1 : 0 }));
+    });
+    expect(closer.isConnected).toBe(false);
+    if (mode === "keyboard") expect(document.activeElement).toBe(opener);
+    else if (mode === "focus moved") expect(document.activeElement).toBe(next);
+    else expect(document.activeElement).not.toBe(opener);
+    expect(request.mock.calls).toEqual(["review","counter-status"].map(path =>
+      ["recipient","POST",`/orgs/${orgId}/partner-work-orders/received/${path}`,{conversationId,messageId}]));
+  } finally {
+    foreground.mockRestore();
+    next.remove();
+  }
+});
