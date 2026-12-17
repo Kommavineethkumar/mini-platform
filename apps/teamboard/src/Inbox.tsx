@@ -3,7 +3,7 @@
 // bots) and a personal one (the person and their own bots, who mail and message each other). All the pure logic lives in
 // `@mini/sdk/conversations`; this file is the screen: list, thread, composer, new conversation, members. Not carried over:
 // the Portal's "Open shared artifact" preview.
-import type { ComponentChildren } from "preact";
+import { Component, createRef, type ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { ConversationHandle } from "@mini/sdk";
@@ -171,6 +171,46 @@ function threadDrafts(paint: () => void) {
   };
 }
 type Drafts = ReturnType<typeof threadDrafts>;
+
+type InboxRowsProps = { ids: readonly string[]; children: ComponentChildren };
+type FocusedInboxRow = { row: HTMLButtonElement; id: string; visible: boolean };
+
+class InboxRows extends Component<InboxRowsProps> {
+  private rows = createRef<HTMLUListElement>();
+
+  getSnapshotBeforeUpdate(previous: Readonly<InboxRowsProps>): FocusedInboxRow | null {
+    const list = this.rows.current;
+    const doc = list?.ownerDocument;
+    const row = doc?.activeElement;
+    if (!list || !doc?.hasFocus() || !(row instanceof HTMLButtonElement) || !list.contains(row)) return null;
+    const id = row.dataset.conversation;
+    const { ids } = this.props;
+    if (!id || !previous.ids.includes(id) || ids.length !== previous.ids.length || !ids.some((next, i) => next !== previous.ids[i])) return null;
+    const old = new Set(previous.ids);
+    if (ids.some(next => !old.delete(next))) return null;
+    const bounds = row.getBoundingClientRect();
+    const viewport = list.getBoundingClientRect();
+    return { row, id, visible: bounds.bottom > viewport.top && bounds.top < viewport.bottom };
+  }
+
+  componentDidUpdate(_previous: Readonly<InboxRowsProps>, _state: unknown, focused: FocusedInboxRow | null) {
+    // Preact can move the same keyed DOM button, which blurs it even though it survives.
+    const list = this.rows.current;
+    const doc = list?.ownerDocument;
+    if (focused && list && doc?.hasFocus() && doc.activeElement === doc.body &&
+        focused.row.isConnected && list.contains(focused.row) && focused.row.dataset.conversation === focused.id) {
+      const bounds = focused.row.getBoundingClientRect();
+      const viewport = list.getBoundingClientRect();
+      const movedOutside = bounds.bottom <= viewport.top || bounds.top >= viewport.bottom;
+      // Keep a previously visible keyboard target visible. Don't undo deliberate scrolling away.
+      focused.row.focus({ preventScroll: !(focused.visible && movedOutside) });
+    }
+  }
+
+  render() {
+    return <ul ref={this.rows} class="tb-in-rows">{this.props.children}</ul>;
+  }
+}
 
 function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Address }) {
   const [draftRevision, paintDrafts] = useState(0);
@@ -379,6 +419,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       : unreadOnly ? convs.filter(c => unreadOf(c, me) > 0) : convs;
     return filterConversations(matching, kind, q, names, me);
   }, [convs, kind, q, names, me, unreadOnly, draftsOnly, draftRows]);
+  const shownIds = useMemo(() => shown.map(c => c.id), [shown]);
   const [creating, setCreating] = useState<ConversationKind | null>(null);
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;
@@ -451,7 +492,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           : <Empty icon="mail" title="No conversations yet" sub={id.personal ? "Message one of your bots, start a channel or send mail." : "Message someone on your team, start a channel or send mail."} action={<Button kind="primary" onClick={() => setCreating("dm")}>New conversation</Button>} />
       )}
       {state === "ready" && shown.length > 0 && (
-        <ul class="tb-in-rows">
+        <InboxRows ids={shownIds}>
           {shown.map((c) => {
             const unread = unreadOf(c, me);
             const localDraft = draftRows.has(c.id);
@@ -479,7 +520,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
               </li>
             );
           })}
-        </ul>
+        </InboxRows>
       )}
     </section>
   );

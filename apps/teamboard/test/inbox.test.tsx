@@ -2035,3 +2035,49 @@ it("hides an older Mail preview while the latest live message is only known by i
     conversations.mockRestore();
   }
 });
+
+it("preserves the exact focused Inbox button through a live reorder", async () => {
+  seedTeam();
+  await mount(TEAM);
+  const row = need(rows().find(row => row.dataset.conversation === "c3"));
+  const list = need(row.closest("ul"));
+  const before = rows().map(item => item.dataset.conversation);
+  expect(before.indexOf("c3")).toBeGreaterThan(0);
+  const document = row.ownerDocument;
+  const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const insert = list.insertBefore.bind(list);
+  let lostFocus = 0;
+  // Happy DOM doesn't blur a moved element like Chromium does. Simulate just that native boundary.
+  const moves = vi.spyOn(list, "insertBefore").mockImplementation(<T extends Node,>(node: T, anchor: Node | null): T => {
+    if (document.activeElement === row && node.contains(row)) {
+      row.blur();
+      lostFocus++;
+    }
+    return insert(node, anchor);
+  });
+  try {
+    await focus(row as HTMLButtonElement);
+    expect(document.activeElement).toBe(row);
+    const message = msg("c3", 2, PRIYA, "The date moved", 9_000);
+    await emitHost("portal.message.created", { account: "acct", orgId: "org1", data: { conversation: "c3", seq: message.seq, message } });
+    await flush();
+    expect(rows()[0]).toBe(row);
+    expect(row.isConnected).toBe(true);
+    expect(lostFocus).toBe(1);
+    expect(document.activeElement).toBe(row);
+
+    const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'));
+    await focus(search);
+    const next = msg("c2", 2, PRIYA, "A separate DM moved", 10_000);
+    await emitHost("portal.message.created", { account: "acct", orgId: "org1", data: { conversation: "c2", seq: next.seq, message: next } });
+    await flush();
+    expect(rows()[0]?.dataset.conversation).toBe("c2");
+    expect(document.activeElement).toBe(search);
+    expect(fake.created).toEqual([]);
+    expect(fake.sent).toEqual([]);
+    expect(fake.read).toEqual([]);
+  } finally {
+    moves.mockRestore();
+    foreground.mockRestore();
+  }
+});
