@@ -71,7 +71,9 @@ function ScopedMyRequests() {
               </Banner>}
               {rows.length > 0 ? <AllRequests rows={rows} account={s.account} org={org} accessReady={!!accessFresh} withdrawalChecks={withdrawalChecks} rememberWithdrawal={rememberWithdrawal} onChanged={reloadAll} />
                 : loading ? <p role="status">Loading request lists…</p>
-                : unavailable.length === 0 ? <EmptyState icon="send" title="Nothing asked yet" sub="Requests to join a workspace, apps you submit and devices waiting for approval show up here." />
+                : unavailable.length === 0 ? <EmptyState icon="send" title="No workspace, app or device requests"
+                  sub={agentRequests?.length ? "Your Agent requests are listed in the Agent requests tab."
+                    : "Requests to join a workspace, apps you submit and devices waiting for approval show up here."} />
                 : null}
             </>;
           }}

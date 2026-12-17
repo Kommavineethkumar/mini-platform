@@ -57,7 +57,7 @@ it.skipIf(!env.base)("renders only the signed-in requester's restart history, wi
   expect(same.filter(row => row.textContent?.includes("Pending"))).toHaveLength(1);
   await act(async () => { render(null, root); });
   await act(async () => { render(h(Harness, { account: "second" }), root); });
-  await vi.waitFor(() => expect(root.textContent).toContain("Nothing asked yet"), { timeout: 5000 });
+  await vi.waitFor(() => expect(root.textContent).toContain("No workspace, app or device requests"), { timeout: 5000 });
   expect(root.textContent).not.toContain("Withdrawn");
   expect(env.calls.every(c => c.method === "GET")).toBe(true);
   expect(env.calls.some(c => c.path.includes("/withdraw"))).toBe(false);

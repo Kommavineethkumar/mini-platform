@@ -7,11 +7,11 @@ import { MyRequests } from "./sections/MyRequests";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
 import { eitherOf, followUpNames, fromAccess, fromDevices, fromListings, listingState, newestFirst, normDevices } from "./myRequests";
-import type { Listing } from "./types";
+import type { AgentRequest, Listing } from "./types";
 import { clearPortalGetCache, setAccount } from "./portal";
 
 const DAY = 86_400_000;
-const state = vi.hoisted(() => ({ mine: [] as any[], workspaces: [] as { id: string; name: string; role?: string }[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], postedAccounts: [] as string[], reads: 0, failAccess: false, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "denied" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
+const state = vi.hoisted(() => ({ mine: [] as any[], workspaces: [] as { id: string; name: string; role?: string }[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], agent: [] as AgentRequest[], failAgent: false, posts: [] as string[], postedAccounts: [] as string[], reads: 0, failAccess: false, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "denied" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
   hostStatus: async () => ({ portals: [] }),
@@ -35,7 +35,7 @@ vi.mock("./host", async (orig) => ({
     },
   },
 }));
-vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), orgListings: async () => state.listings, agentRequests: async () => [] }));
+vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), orgListings: async () => state.listings, agentRequests: async () => { if (state.failAgent) throw Error("Fixture Agent requests unavailable"); return state.agent; } }));
 
 const listing = (o: Partial<Listing>): Listing => ({ id: "l1", packageId: "p1", name: "Ledger", version: "1.0.0", scopeKind: "org", scopeId: "acme", status: "pending", requestedBy: "me", requestedAt: Date.now() - DAY, ...o } as Listing);
 
@@ -89,6 +89,8 @@ beforeEach(() => {
   state.workspaces = [];
   state.devices = [{ id: "d1", name: "New laptop", status: "approved", createdAt: Date.now() - 3 * DAY }];
   state.listings = [listing({})];
+  state.agent = [];
+  state.failAgent = false;
   state.posts.length = 0;
   state.postedAccounts.length = 0;
   state.reads = 0;
@@ -129,6 +131,32 @@ it("dismisses a listing withdrawal review when My submissions is left", async ()
 });
 
 describe("All requests", () => {
+  it.each(["confirmed own", "other requester", "unavailable"] as const)("states which requests its empty list covers (%s)", async mode => {
+    state.mine = [];
+    state.devices = [];
+    state.listings = [];
+    state.agent = [{ id: "fixture-agent", userId: mode === "other requester" ? "other" : "me",
+      summary: "Approve reading the team brief", detail: null, risk: "low", status: "pending", createdAt: 1, expiresAt: 2 }];
+    state.failAgent = mode === "unavailable";
+    act(() => render(h(Harness, {}), root));
+    await findText("No workspace, app or device requests");
+    const hint = "Your Agent requests are listed in the Agent requests tab.";
+    if (mode === "confirmed own") {
+      await findText("1 waiting on an admin");
+      await findText(hint);
+    } else {
+      expect(root.textContent).not.toContain("waiting on an admin");
+      expect(root.textContent).not.toContain(hint);
+    }
+    expect(root.textContent).not.toContain("Approve reading the team brief");
+    const reads = state.reads;
+    press("Agent requests");
+    if (mode === "confirmed own") await findText("Approve reading the team brief");
+    else await findText(mode === "unavailable" ? "Fixture Agent requests unavailable" : "No agent requests");
+    expect(state.reads).toBe(reads);
+    expect(state.posts).toEqual([]);
+  });
+
   it.each(["current", "unlisted", "unknown role", "ambiguous", "pending"] as const)("only opens an approved workspace in the current roster (%s)", async (scope) => {
     clearPortalGetCache("acct");
     navs.length = 0;
@@ -161,11 +189,11 @@ describe("All requests", () => {
     act(() => render(h(Harness, {}), root));
     await findText("Retry request lists");
     expect(root.textContent).toContain("workspace access requests");
-    expect(root.textContent).not.toContain("Nothing asked yet");
+    expect(root.textContent).not.toContain("No workspace, app or device requests");
     const reads = state.reads;
     state.failAccess = false;
     press("Retry request lists");
-    await findText("Nothing asked yet");
+    await findText("No workspace, app or device requests");
     expect(state.reads).toBe(reads + 1);
     expect(state.posts).toEqual([]);
   });
