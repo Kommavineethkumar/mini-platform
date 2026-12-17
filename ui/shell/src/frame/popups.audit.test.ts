@@ -51,6 +51,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/zoomDesk.css": { holder: "frame/ZoomDesk.tsx", matches: /useOverlayHold\("zoom-desk"\)/ }, // Zoom out to the desk covers the window (labs.zoomout)
   "frame/tabletRooms.css": { holder: "frame/TabletRooms.tsx", matches: /useOverlayHold\("sheet"\)/ }, // the Rooms sheet of cards (labs.tabletrooms); the slide-over holds "slide-over" while it is out
   "frame/phoneShell.css": { holder: "frame/PhoneShell.tsx", matches: /useOverlayHold\("phone-fan", open\)/ }, // the commands fan and its form or confirm step while open (labs.phoneshell); its closed button sits under native pages
+  "frame/molt.css": { holder: "frame/Molt.tsx", matches: /occlude\("molt"\)/ }, // Molt (labs.molt): the whole-window veil holds it; a pane's veil and note sit over that app's own iframes only
   "frame/glide.css": { holder: "frame/Glide.tsx", matches: /useOverlayHold\("glide", !!session\)/ }, // Glide, while it is open (labs.glide)
   "frame/deskTab.css": { holder: "frame/DeskTab.tsx", matches: /occlude\("desk-tab"\)/ }, // the ghost of the next move, only while it overlaps a native page (labs.desktab)
   "frame/cueSheet.css": { holder: "frame/CueSheet.tsx", matches: /useOverlayHold\("cuesheet", open\)/ }, // the cue sheet beside its group in the sidebar (labs.cuesheet)
