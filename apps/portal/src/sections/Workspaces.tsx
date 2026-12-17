@@ -305,7 +305,10 @@ function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => vo
 
 function ProjectsList({ ws, manage, editable, onOpen, onRename, onChanged }: { ws: Workspace; manage: boolean; editable: boolean; onOpen: (p: Project) => void; onRename: (p: Project) => void; onChanged: () => Promise<void> | void }) {
   const s = useSession();
-  const res = useResource(() => api.projects(bare(ws.id)), [ws.id]);
+  const workspace = bare(ws.id);
+  // Project homes resolve from this session's workspace tree. A listed project may arrive before that tree refreshes.
+  const homes = new Set(s.org.workspaces?.find(w => bare(w.id) === workspace)?.projects?.map(p => bare(p.id)));
+  const res = useResource(() => api.projects(workspace), [ws.id]);
   const visible = res.data?.length === 0 && (res.loading || res.error)
     ? { ...res, data: undefined, loadedAt: undefined } : res;
   return (
@@ -315,7 +318,15 @@ function ProjectsList({ ws, manage, editable, onOpen, onRename, onChanged }: { w
           {items.map((p) => (
             <div key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "9px 0", borderTop: "1px solid var(--hair)", flexWrap: "wrap" }}>
               <Tile icon="folder" size={26} />
-              <div style={{ flex: "1 1 120px", minWidth: 0 }}><div class="ell" style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{p.name}</div><div class="muted mono ell" style={{ fontSize: "var(--fs-meta)" }}>{p.slug}</div></div>
+              <div style={{ flex: "1 1 120px", minWidth: 0 }}>
+                <div class="ell" style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>
+                  {homes.has(bare(p.id))
+                    ? <button type="button" class="portal-linkbtn ell" style={{ maxWidth: "100%" }} aria-label={`Open ${p.name} project home in ${ws.name}`}
+                        onClick={() => s.go("projects", { workspace, project: bare(p.id) })}>{p.name}</button>
+                    : p.name}
+                </div>
+                <div class="muted mono ell" style={{ fontSize: "var(--fs-meta)" }}>{p.slug}</div>
+              </div>
               <Button size="sm" kind="ghost" icon="kanban" onClick={() => openBoard(s, { workspaceId: bare(ws.id), projectId: bare(p.id) })}>Board</Button>
               <MoreMenu label={`More for ${p.name}`} items={[
                 { label: "Members", icon: "users", onClick: () => onOpen(p) },

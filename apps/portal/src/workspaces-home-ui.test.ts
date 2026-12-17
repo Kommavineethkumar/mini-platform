@@ -1039,3 +1039,35 @@ it.each([undefined, "member"] as const)("retains the neutral role while the same
   expect(during).toBe(true);
   expect(failed).toBe(true);
 });
+
+it("opens the matching project home from a workspace without confusing same-name projects or launching Team Board", async () => {
+  const teams = ["design", "research"].map(team => ({ ...ws(team, team === "design" ? "Design" : "Research", "member"),
+    projects: [{ id: `acct/${team}-pilot`, name: "Pilot", role: "member" }] }));
+  state.workspaces = teams; state.meWorkspaces = teams;
+  state.projectRead = async path => {
+    const team = path.split("/")[2]!;
+    return { projects: [{ id: `${team}-pilot`, name: "Pilot", slug: `${team}-pilot` },
+      { id: "not-in-the-session-tree", name: "New arrival", slug: "new-arrival" }] };
+  };
+  function Handoff({ workspace }: { workspace: string }) {
+    const { boot } = useBoot("acct", "acme", { section: "workspaces", params: { workspace } }, () => {});
+    if (boot.state !== "ready") return null;
+    const s = boot.session;
+    return h(SessionProvider, { session: s },
+      h("output", { "aria-label": "Current route" }, [s.nav.section, s.nav.params.workspace, s.nav.params.project].join(":")),
+      s.nav.section === "workspaces" ? h(WorkspacesHome, {}) : null);
+  }
+  for (const [id, name] of [["design", "Design"], ["research", "Research"]] as const) {
+    await act(() => render(h(Handoff, { key: id, workspace: id }), root));
+    await findText("New arrival");
+    const home = root.querySelector<HTMLButtonElement>(`button[aria-label="Open Pilot project home in ${name}"]`);
+    expect(home, "The project home, not its membership sheet or board, should be reachable from the project name").not.toBeNull();
+    expect(root.querySelector('button[aria-label*="Open New arrival project home"]')).toBeNull();
+    expect([...root.querySelectorAll("button")].some(b => b.textContent?.trim() === "Board")).toBe(true);
+    expect(root.querySelector('[aria-label="More for Pilot"]')).not.toBeNull();
+    await act(() => home!.click());
+    await vi.waitFor(() => expect(root.querySelector('output[aria-label="Current route"]')?.textContent).toBe(`projects:${id}:${id}-pilot`));
+
+  }
+  expect(state.requests.every(r => r.startsWith("GET "))).toBe(true);
+});
