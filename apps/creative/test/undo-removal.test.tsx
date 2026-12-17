@@ -150,6 +150,57 @@ describe("a session taken off the list", () => {
     expect(room.update.mock.calls[0][0]).toBe("s2");
   });
 
+  it.each(["unchanged", "new draft", "new draft then blur", "parked after start", "prior draft owns focus"])("does not let an old Undo own newer title focus (%s)", async mode => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let deliver = () => {};
+    const held = new Promise<void>(resolve => { deliver = resolve; });
+    const apply = room.update.getMockImplementation();
+    if (!apply) throw new Error("Missing synthetic restore implementation");
+    room.update.mockImplementationOnce(async (id, value) => { await held; return apply(id, value); });
+    try {
+      await show();
+      const original = rows[0].value;
+      await click(named("Remove Planning from this list"));
+      const restore = named("Undo");
+      const titleDraft = root.querySelector<HTMLInputElement>("form.new input");
+      if (!restore || !titleDraft) throw new Error("Missing Undo or title draft");
+      const writeDraft = () => {
+        titleDraft.focus();
+        titleDraft.value = "Unrelated new unsent session";
+        titleDraft.dispatchEvent(new Event("input", { bubbles: true }));
+        titleDraft.setSelectionRange(4, 7);
+      };
+      if (mode === "prior draft owns focus") await act(writeDraft);
+      else restore.focus();
+      await click(restore);
+      expect(room.update).toHaveBeenCalledExactlyOnceWith("s1", original);
+      expect(rows.some(r => r.id === "s1")).toBe(false);
+      if (mode === "new draft" || mode === "new draft then blur") {
+        await act(() => {
+          writeDraft();
+          if (mode === "new draft then blur") titleDraft.blur();
+        });
+      }
+      const at = document.activeElement;
+      if (mode === "parked after start") vi.spyOn(document, "hasFocus").mockReturnValue(false);
+      await act(async () => { deliver(); await held; await Promise.resolve(); await Promise.resolve(); });
+      await act(() => { vi.advanceTimersByTime(1); });
+      expect(rows.find(r => r.id === "s1")?.value).toBe(original);
+      expect(room.update).toHaveBeenCalledTimes(1);
+      const row = root.querySelector('[data-session="s1"] .session-open');
+      expect(row).toBeTruthy();
+      expect(document.activeElement).toBe(mode === "unchanged" ? row : at);
+      if (mode.startsWith("new draft") || mode === "prior draft owns focus") {
+        expect(titleDraft.value).toBe("Unrelated new unsent session");
+        expect([titleDraft.selectionStart, titleDraft.selectionEnd]).toEqual([4, 7]);
+      }
+    } finally {
+      deliver();
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
   it("does not restore over a session that is back already", async () => {
     await show();
     await click(named("Remove Planning from this list"));

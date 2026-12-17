@@ -255,6 +255,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   // gives every row a fresh key (each row's data-flip-key), so typing in it just shows the rows that match, with
   // nothing moving.
   const lists = useRef<HTMLDivElement>(null);
+  const screen = useRef<HTMLElement | null>(null);
   const flipFor = (session: string) => `${query}\u0002${only ?? ""}\u0001${session}`;
   const flipKeys = useMemo(() => [...opened, ...[...list.now, ...list.next, ...list.earlier].map((r) => `${query}\u0002${only ?? ""}\u0001${r.session}`)], [list, query, only, opened]);
   useFlipSettled(flipKeys, lists, { selector: ".session-row[data-flip-key]" });
@@ -380,23 +381,50 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       setNotice(`The session could not be removed from the list: ${explain(e)}`);
     });
   };
+  type UndoFocus = { from: HTMLButtonElement; fallback: HTMLElement | null; release(): void };
+  const undoFocus = useRef<UndoFocus>();
+  useLayoutEffect(() => () => undoFocus.current?.release(), [room]);
+  const watchUndoFocus = (from: HTMLButtonElement | null | undefined): UndoFocus | undefined => {
+    undoFocus.current?.release();
+    const doc = from?.ownerDocument;
+    if (!from || !doc?.hasFocus() || frameHidden(doc) || (doc.activeElement !== from && doc.activeElement !== doc.body)) return;
+    const attempt: UndoFocus = { from, fallback: null, release() {
+      doc.removeEventListener("focusin", moved, true);
+      if (undoFocus.current === attempt) undoFocus.current = undefined;
+    } };
+    const moved = (e: FocusEvent) => {
+      if (e.target !== from && e.target !== attempt.fallback) attempt.release();
+    };
+    undoFocus.current = attempt;
+    doc.addEventListener("focusin", moved, true);
+    return attempt;
+  };
   const undoForget = () => {
-    const back = undoOffer?.items[0]?.id;
+    const back = undoOffer?.items[0]?.id, list = lists.current, scope = room?.scope;
+    const focus = watchUndoFocus(screen.current?.querySelector<HTMLButtonElement>(".creative-undo .mini-banner-actions button"));
     undo().then((ok) => {
-      // The row comes back where it was, and the keyboard goes with it.
-      // It arrives as a new row does, and is brought into view first if it is off screen.
-      if (ok && back) setTimeout(() => {
-        const row = document.querySelector<HTMLElement>(`[data-session="${CSS.escape(back)}"]`);
+      if (!ok || !back || !focus || undoFocus.current !== focus) { focus?.release(); return; }
+      // The restored row gets focus only while the same visible list still owns the Undo's keyboard.
+      setTimeout(() => {
+        const doc = focus.from.ownerDocument, at = doc.activeElement;
+        const owns = undoFocus.current === focus && list?.isConnected && lists.current === list &&
+          scope?.key === room?.scope.key && scope?.self?.id === room?.scope.self?.id &&
+          doc.hasFocus() && !frameHidden(doc) && (at === focus.from || at === focus.fallback || at === doc.body);
+        focus.release();
+        if (!owns) return;
+        const row = list?.querySelector<HTMLElement>(`[data-session="${CSS.escape(back)}"]`);
         if (!row) return;
         revealRow(row);
         row.querySelector<HTMLElement>(".session-open")?.focus({ preventScroll: true });
       }, 0);
-    }, (e: unknown) => setNotice(`The session could not be put back on the list: ${explain(e)}`));
+    }, (e: unknown) => {
+      focus?.release();
+      setNotice(`The session could not be put back on the list: ${explain(e)}`);
+    });
   };
 
   // What had the keyboard went away (a row removed, the undo notice put away): it goes to the next row, else the first
   // row, else the first start card, else the title field. Focus that is somewhere is left alone.
-  const screen = useRef<HTMLElement | null>(null);
   const nextRow = useRef<string | undefined>();
   useKeepFocus(screen, lost => {
     if (lost.matches(".more-rows") && !lost.ownerDocument.hasFocus()) return;
@@ -406,6 +434,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       ?? lists.current?.querySelector<HTMLElement>(".session-open")
       ?? screen.current?.querySelector<HTMLElement>(".kind-start:not(:disabled)")
       ?? titleInput();
+    const pending = undoFocus.current;
+    if (pending?.from === lost) pending.fallback = to ?? null;
     to?.focus();
   });
 
