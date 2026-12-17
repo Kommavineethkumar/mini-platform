@@ -415,6 +415,8 @@ export function App() {
   useServeBoardFeedback(trailOn, () => ({
     collab: collabApi(), kv: kvApi(), feedbackRoom: feedback.room,
     doc: !copyBoard && roomRef.current && roomRef.current.status !== "loading" ? store.current.doc : null,
+    // Changes drawn on the sketch (sketchChanges.ts) are dated by the shape's last write in the board's room.
+    editedAt: (id) => (copyBoard ? undefined : roomRef.current?.get(id)?.at),
     // Keeping the board in step (boardInStep.ts): set below, once the board's edits exist.
     update: (u, until) => inStepActs.current(u, until),
     ask: (q, until) => askActs.current(q, until),
@@ -1368,7 +1370,7 @@ export function App() {
       record: records.find((x) => x.key === entry.key) ?? null, outline: u.outline, nextId, now: Date.now(),
     };
     // An arrival drawn as a sketch of the screen keeps its sketch in step (screenSketch.ts); any other, its stickies.
-    const plan = sketchInStepPlan({ ...stepInput, ...(u.screen ? { screen: u.screen } : {}) }) ?? inStepPlan(stepInput);
+    const plan = sketchInStepPlan({ ...stepInput, ...(u.screen ? { screen: u.screen } : {}), editedAt: (id: string) => r.get(id)?.at }) ?? inStepPlan(stepInput);
     if (!plan) return null;
     if (plan.ops.length) {
       if (capacity(layout.doc.size + plan.creates - 1).state === "full" || !commit(plan.ops)) return null;

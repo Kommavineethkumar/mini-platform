@@ -5,18 +5,26 @@
 // not in the app now; session told.") for a few seconds and goes. When a place is not open, or would not, the line says which in
 // plain words and the button stays for another try, for that place only.
 //
+// A sketch of the screen: when only the page order changed (the outline is the same), the board is behind only if its Canvas
+// says it takes the page order; Builder asks that once when it matters, and again when the window gets focus while it said no.
+//
 // This file asks and keeps; the words and the one Update are drawn by the strip under the app's name, ui/AroundThisApp.tsx.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { WorkBoardUpdate, WorkFeedbackApp, WorkOutline, WorkScreenPart } from "@mini/sdk";
 import {
-  BOARD_UPDATED_MS, boardBehind, IN_STEP_TO, inStepSaid, keepSent, readBoards, sentFor, storedBoards,
+  BOARD_UPDATED_MS, boardBehind, IN_STEP_TO, inStepSaid, keepSent, readBoards, screenBehind, sentFor, sentScreenFor, storedBoards,
   type BoardsBook, type InStepResults, type InStepTo,
 } from "../core/inStep";
 
 type Book = { get(): Promise<unknown>; set(value: unknown): Promise<void> };
 /** What the line needs from Mini: a way to ask Canvas and Creative, and this device's kv for what was last sent to each. */
 export interface BoardInStepHost {
-  source: () => { update?(project: string, outline: WorkOutline, app?: WorkFeedbackApp, screen?: readonly WorkScreenPart[] | null): Promise<WorkBoardUpdate>; rest(): void } | null;
+  source: () => {
+    update?(project: string, outline: WorkOutline, app?: WorkFeedbackApp, screen?: readonly WorkScreenPart[] | null): Promise<WorkBoardUpdate>;
+    /** Whether the board's Canvas takes the page order (`screen`). */
+    screens?(app?: WorkFeedbackApp): Promise<boolean>;
+    rest(): void;
+  } | null;
   /** What was last put on a board, per app. */
   boards?: Book;
   /** What a review session was last sent or told, per app. */
@@ -38,6 +46,8 @@ export function useBoardInStep(
   const [books, setBooks] = useState<Record<InStepTo, BoardsBook>>(NO_BOOKS);
   const [said, setSaid] = useState<Said | null>(null);
   const [busy, setBusy] = useState(false);
+  // Whether the board's Canvas takes the page order: unknown until it matters.
+  const [screens, setScreens] = useState<boolean | null>(null);
   const booksRef = useRef(books);
   booksRef.current = books;
   const store = (to: InStepTo): Book | undefined => (to === "canvas" ? host?.boards : host?.sessions);
@@ -52,7 +62,22 @@ export function useBoardInStep(
     return () => { alive = false; };
   }, [live, host]);
   // Another app, another line.
-  useEffect(() => { setSaid(null); setBusy(false); }, [project]);
+  useEffect(() => { setSaid(null); setBusy(false); setScreens(null); }, [project]);
+  // Only the page order changed on a board: whether its Canvas takes the page order decides whether it is behind.
+  const orderOnly = live && !!project && !!host?.boards && !boardBehind(sentFor(books.canvas, project), now)
+    && screenBehind(sentScreenFor(books.canvas, project), screen);
+  useEffect(() => {
+    if (!orderOnly || screens) return;
+    let alive = true;
+    const ask = () => {
+      const source = host?.source();
+      if (!source?.screens) return;
+      source.screens("canvas").then((yes) => { if (alive) setScreens(yes === true); }, () => {}).finally(() => source.rest());
+    };
+    if (screens === null) ask();
+    window.addEventListener("focus", ask);
+    return () => { alive = false; window.removeEventListener("focus", ask); };
+  }, [orderOnly, screens, host]);
   // "Updated: …" leaves on its own after a few seconds.
   useEffect(() => {
     if (!said?.ok) return;
@@ -65,14 +90,16 @@ export function useBoardInStep(
     setBooks(booksRef.current);
     void store(to)?.set(storedBoards(next)).catch(() => {});
   };
-  const behindIn: InStepTo[] = live && project ? IN_STEP_TO.filter((to) => !!store(to) && boardBehind(sentFor(books[to], project), now)) : [];
+  const behindIn: InStepTo[] = live && project
+    ? IN_STEP_TO.filter((to) => !!store(to) && (boardBehind(sentFor(books[to], project), now) || (to === "canvas" && orderOnly && screens === true)))
+    : [];
   return {
     behind: behindIn.length > 0,
     to: behindIn,
     said: live && project ? said : null,
     busy,
-    sent: (p: string | null | undefined, outline: WorkOutline, to: InStepTo = "canvas") => {
-      if (live && p && store(to)) keep(to, keepSent(booksRef.current[to], p, outline));
+    sent: (p: string | null | undefined, outline: WorkOutline, to: InStepTo = "canvas", parts?: readonly WorkScreenPart[] | null) => {
+      if (live && p && store(to)) keep(to, keepSent(booksRef.current[to], p, outline, to === "canvas" ? parts : null));
     },
     update: async () => {
       if (!behindIn.length || busy || !project || !now || !host) return;
@@ -85,7 +112,7 @@ export function useBoardInStep(
           let out: WorkBoardUpdate = { state: "absent" };
           try { if (source?.update) out = await (to === "canvas" && screen?.length ? source.update(project, now, to, screen) : source.update(project, now, to)); } catch { /* said below */ }
           results[to] = out;
-          if (out.state === "updated") keep(to, keepSent(booksRef.current[to], project, now));
+          if (out.state === "updated") keep(to, keepSent(booksRef.current[to], project, now, to === "canvas" ? screen : null));
         }));
       } finally {
         source?.rest();

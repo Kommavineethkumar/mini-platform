@@ -555,6 +555,12 @@ export interface WorkFeedbackSource {
    */
   asks(app?: WorkFeedbackApp): Promise<boolean>;
   /**
+   * 1.4: whether `app` (Canvas when left out) is there and says its `update` takes the app's parts in page order (the feature
+   * `screen`). False for no provider, an older app, an error or a timeout; never throws. Builder counts a change of page order
+   * alone as making the board behind only when this is true for it.
+   */
+  screens(app?: WorkFeedbackApp): Promise<boolean>;
+  /**
    * 1.3: put one question (parsed by `parseWorkQuestion`) to `app` (Creative when left out): the review session from this
    * project, or the board it was put on. "absent" for no provider, an app without `ask`, a bad question or project, an error or
    * a timeout; "refused" when the app would not; never throws.
@@ -637,6 +643,18 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         await held.known;
         const st = held.c.status;
         return st.state === "up" && !!st.peer?.features.includes(WORK_FEEDBACK_ASK_FEATURE);
+      } catch {
+        return false;
+      }
+    },
+    async screens(app = "canvas") {
+      if (!WORK_FEEDBACK_APPS.includes(app)) return false;
+      try {
+        const held = consumer(app);
+        if (!held) return false;
+        await held.known;
+        const st = held.c.status;
+        return st.state === "up" && !!st.peer?.features.includes(WORK_FEEDBACK_SCREEN_FEATURE);
       } catch {
         return false;
       }

@@ -279,8 +279,8 @@ the app:
   home as "Screen". Ask the board pins its question to the app's name above the sketch, else the frame.
 - **Kept in step.** Update works on a sketch the same way: a part still in the app keeps its box, a part no longer in it is
   dimmed with "Not in the app now" and never deleted, and a new part is added where it sits on the page (the parts below move down
-  to make room), and the frame grows. If people have put their own shapes inside the frame, nothing of the sketch moves: new
-  parts go at the bottom. People's shapes and comments are never touched, and it is one Undo step.
+  to make room), and the frame grows. If people have put their own shapes inside the frame, or moved a part of the sketch,
+  nothing of the sketch moves: new parts go at the bottom. Update never undoes a move people made. People's shapes and comments are never touched, and it is one Undo step.
 - **How it travels.** The hand-off gains one optional field, `screen`: the parts in page order, at most 40, each exactly
   `{ k, t }` with `k` one of `heading`, `button`, `field` and `t` the part's words, cut to 60 characters. Builder sends it only
   with its lab on, beside `groups`, which stay, so a Canvas with the lab off, or an older one, still draws the stickies. Canvas
@@ -292,8 +292,61 @@ the app:
   leaves the screen out rather than send half of one). An update without a screen still works on a sketch: its words are
   matched whatever their kind, and new parts go at the bottom.
 - **What Canvas keeps.** The in-step record (`mini.canvas.instep.v1`) gains an optional `sketch`: the frame and, for each part,
-  its id, kind and words. Records from before read as they did.
+  its id, kind and words (and, optionally, `gone`, `board` and `moved`, below). Records from before read as they did.
 - **Lab off.** Either app with its `labsTrail` off: the stickies, exactly as before.
+
+## Changes drawn on the sketch come home
+
+Part of the same lab, with no switch of its own. People do not only comment on a sketch of the screen; they draw on it. They drag
+a button above a field, write a new label over a button, add a box for a "Search" field, or take a part off. That is design
+feedback too, so it comes home to Builder with the comments, one note per change, in plain words:
+
+- **Added.** A text or a box with words inside the Screen frame that the app did not put there: "Added a field to the screen:
+  “Search”" (an outlined box), "Added a button to the screen: “Cancel”" (an accent box), or "Added to the screen: “Your
+  launches”" (a text). Empty shapes and sticky notes are left out; a sticky is a remark, and comes home as one when someone
+  comments.
+- **Renamed.** A part of the app's whose words people changed: "Renamed “Save” to “Save draft”".
+- **Taken off.** A part of the app's that is deleted, or moved out of the frame: "Taken off the screen: “Delete”".
+- **Moved.** A part people moved against the app's page order, read top to bottom: "Moved “Save” above “Name”", or, at the
+  bottom, "Moved “Delete” below “Save”". Only the fewest moves that explain the new order are told (the parts outside the longest
+  run still in the app's order; when two runs are as long, the parts edited last are the ones that moved), each against its new
+  neighbour. More than four read as one note: "Changed the order of the screen: 5 parts moved, now “Save”, “Name”, …".
+
+A part Update dimmed as "Not in the app now" is never news, whatever people do to it: the app already left it.
+
+In Builder these are just notes, in the same list, with the same Change this, Done and Not now. They name their parts in their
+own words, so they carry no "On …" part, and Change this puts "From the board: Moved “Save” above “Name”" in the chat box.
+
+- **What they are measured from.** The in-step record (`mini.canvas.instep.v1`, its `sketch`): what Canvas drew, and what
+  Update last made it. Update now keeps it as the app has it: each part's words are the app's, so a part people renamed keeps its
+  old words until the app takes the new ones up; the parts are in the app's page order; a part people drew that the app now has,
+  with the same kind and words, becomes one of the app's (only an update that carries the page order can say so); and the parts
+  dimmed as not in the app now are listed (`gone`). So once Builder takes a change up and the person presses Update, the board
+  and the record agree, and the note goes by itself. An Update for something else leaves a change the app has not taken up as
+  news. When the frame holds only the sketch, still stacked, and nobody has moved a part, Update also lays the column out in the
+  app's page order, so a reorder made in Builder shows on the board. Otherwise it reorders nothing and keeps the order it left
+  the board in (`board`) and the moves people made that the app has not taken up (`moved`): a move is news only where people
+  made the board differ from the app, never where the board kept still while the app reordered, and it goes once the app's
+  page order puts the part where they put it.
+- **Only with the board open.** Canvas reads the shapes of the board it has open; with another board, a copy or nothing open, only
+  the comments come home. Only the newest arrival from that app is compared, the one Update keeps in step.
+- **What leaves.** The words of the shapes and the kind of change. Never who drew it, a cursor, a vote or a shape's id. Each
+  note's id is an opaque hash of the arrival, the kind of change, the shapes involved and the words, so it holds across reads and
+  Builder's Done and Not now hold; a new edit of the same part is a new note. Its time is the shape's last write as the board's
+  room keeps it, or, for a part that is gone, when the app left Builder, so it does not move between reads.
+- **Limits.** The same as for comments: at most 50 notes, text 500 characters, the answer within 8 KB. Comments come first;
+  changes take the room that is left, the newest first.
+- **Done.** There is no thread to mark, so nothing on the board changes. Canvas keeps the note's id on this device
+  (`mini.canvas.sketchdone.v1`, ids only, the newest 200) and the note comes back with `answered: true`; it answers `answered`
+  with `{ ok: false }`, so Builder's line says "Marked done." and promises nothing Canvas will show. Undo takes the id off. Only
+  an id that is a change on the sketch now can be kept.
+- **The board behind on order alone.** Builder used to count a board behind only when the outline (the name and the parts by
+  kind) changed, so a reorder offered no Update. It now keeps the page order sent beside the outline (`mini.builder.boards.v1`,
+  optional `screen`) and, when only that changed, asks whether the board's Canvas takes the page order (`work.feedback` 1.4
+  feature `screen`, `workFeedbackSource().screens()`); only then is the board behind. An older Canvas, which draws stickies by kind,
+  is not offered an Update that would change nothing. Builder asks once when it matters, and again on focus while the answer is no.
+- **No new interface.** The note's shape is the one 1.1 gave (`{ id, text, part?, at, resolved?, answered? }`); no version bump.
+- **Lab off.** Canvas with its `labsTrail` off serves nothing, so nothing comes home.
 
 ## New cards from the session
 
@@ -441,7 +494,8 @@ On the board:
 `apps/builder/src/core/feedback.ts` and `ui/FeedbackHome.tsx` (Feedback comes home, and Closing the loop with
 `apps/canvas/src/ChangedMark.tsx` and `apps/creative/src/ChangedMark.tsx`); `apps/canvas/src/boardInStep.ts`,
 `apps/creative/src/sessionInStep.ts`, `apps/builder/src/core/inStep.ts` and `ui/BoardInStep.tsx` (Keeping the board and session
-in step); `apps/canvas/src/screenSketch.ts` (A sketch of the screen); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/canvas/src/sessionInStep.ts` and `SessionNews.tsx`
+in step); `apps/canvas/src/screenSketch.ts` (A sketch of the screen); `apps/canvas/src/sketchChanges.ts` (Changes drawn on the sketch
+come home); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/canvas/src/sessionInStep.ts` and `SessionNews.tsx`
 (New cards from the session); `apps/creative/src/askLink.ts`, `apps/canvas/src/askLink.ts`, `AskedMark.tsx` and `askedMark.css`,
 `apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the board and the session); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
@@ -451,7 +505,8 @@ for Feedback comes home `sdk/js/test/workFeedback.test.ts`, `apps/canvas/test/fe
 `apps/creative/test/feedbackLink.test.tsx`, `apps/builder/test/feedback.test.tsx` and `ui/shell/src/state/workFeedbackMixed.test.ts`;
 for Keeping the board and session in step `apps/canvas/test/boardInStep.test.tsx`, `apps/creative/test/sessionInStep.test.tsx`,
 `apps/creative/test/session-told.test.tsx` and `apps/builder/test/inStep.test.tsx`; for A sketch of the screen
-`apps/canvas/test/screenSketch.test.tsx`; for New cards from the session
+`apps/canvas/test/screenSketch.test.tsx`; for Changes drawn on the sketch come home `apps/canvas/test/sketchChanges.test.tsx` and
+`apps/builder/test/inStep.test.tsx`; for New cards from the session
 `sdk/js/test/workCards.test.ts`, `apps/creative/test/cardsLink.test.tsx`, `apps/canvas/test/sessionInStep.test.tsx` and
 `ui/shell/src/state/workCardsMixed.test.ts`; for Ask the board and the session `apps/creative/test/askLink.test.tsx`, `session-told.test.tsx`,
 `apps/canvas/test/askLink.test.tsx` and `apps/builder/test/ask.test.tsx`; for the one strip

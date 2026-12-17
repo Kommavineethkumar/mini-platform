@@ -52,6 +52,8 @@ describe("Feedback comes home, as Builder reads it", () => {
     expect(changeRequest({ from: "canvas", text: "make it say Join free", part: "Sign up" })).toBe("On “Sign up”: make it say Join free");
     expect(changeRequest({ from: "canvas", text: "Bigger" })).toBe("From the board: Bigger");
     expect(changeRequest({ from: "creative", text: "Sort by date" })).toBe("From the review session: Sort by date");
+    // A change drawn on the board's sketch of the screen names its parts in its own words, so it carries no part.
+    expect(changeRequest({ from: "canvas", text: "Moved “Save” above “Name”" })).toBe("From the board: Moved “Save” above “Name”");
   });
 
   it("keeps what was ticked off per app, the newest apps, and nothing malformed", () => {
