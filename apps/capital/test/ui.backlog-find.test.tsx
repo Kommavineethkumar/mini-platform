@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" } } }));
 import { BacklogView } from "../src/BacklogView";
-import { isNew, matchesQuery, sortBacklog } from "../src/backlogFind";
+import { isNew, matchesQuery, sortBacklog, totalTime } from "../src/backlogFind";
 import { categories, type Row } from "../src/core";
 
 const host = document.body.appendChild(document.createElement("div"));
@@ -32,15 +32,25 @@ describe("Capital Backlog search", () => {
     expect(matchesQuery(rows[2], "  ")).toBe(true);
   });
 
+  it("sums the time in plain words", () => {
+    const of = (...minutes: number[]) => minutes.map((m, i) => ({ id: `t${i}`, minutes: m }) as Row);
+    expect(totalTime(of(45))).toBe("45 min");
+    expect(totalTime(of(60, 60))).toBe("2 h");
+    expect(totalTime(of(120, 15))).toBe("2 h 15 min");
+    expect(totalTime(of(300, 30))).toBe("5 h 30 min");
+  });
+
   it("filters rows and counts what is shown", async () => {
     await act(() => render(view(), host));
     expect(field()?.closest("label")?.textContent).toContain("Search backlog");
     expect(count()).toBe("3 open");
+    expect(host.querySelector(".backlog-time")?.textContent).toBe("· 1 h 45 min");
     const input = field();
     if (!input) throw new Error("Expected the search field");
     await act(() => { input.value = "deck"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(titles()).toEqual(["Read paper", "Ship the deck"]);
     expect(count()).toBe("2 of 3");
+    expect(host.querySelector(".backlog-time")?.textContent).toBe("· 45 min");
     await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(input.value).toBe("");
     expect(titles()).toHaveLength(3);

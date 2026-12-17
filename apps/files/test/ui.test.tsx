@@ -2660,6 +2660,13 @@ describe("Checkpoints rewind", () => {
     expect(writeText).toHaveBeenCalledWith("README.md");
     expect(host.querySelector('[aria-label="Copied path"]')).toBeTruthy();
   });
+  it("copies just the file name from the More menu", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await mount();
+    await click(moreRow(host, "Copy file name"));
+    expect(writeText).toHaveBeenCalledWith("README.md");
+  });
   it("does not copy the previous Files path through a late clipboard fallback", async () => {
     let fail!: (error: Error) => void;
     const pending = new Promise<void>((_resolve, reject) => { fail = reject; });

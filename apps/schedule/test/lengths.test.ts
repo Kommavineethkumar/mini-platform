@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { freeLeft, shortLength, startsIn, timeLeft } from "../src/lengths";
+import { describe, expect, it } from "vitest";
+import { freeLeft, shortLength, startsIn, timeLeft, isoWeek } from "../src/lengths";
 
 const min = 60_000;
 
@@ -29,4 +29,13 @@ it("counts the free working time left today, from now until 6 PM", () => {
   expect(freeLeft([{ start: at(10), end: at(11) }, { start: at(10, 30), end: at(12) }], day, at(9, 30))).toBe((6 * 60 + 30) * min);
   expect(freeLeft([{ start: at(7), end: at(19) }], day, at(9))).toBe(0);
   expect(freeLeft([], day, at(19))).toBe(0);
+});
+
+describe("isoWeek", () => {
+  it("numbers weeks the ISO way, across year ends", () => {
+    expect(isoWeek(new Date(2026, 11, 17).getTime())).toBe(51);
+    expect(isoWeek(new Date(2027, 0, 1).getTime())).toBe(53);
+    expect(isoWeek(new Date(2026, 0, 1).getTime())).toBe(1);
+    expect(isoWeek(new Date(2024, 11, 30).getTime())).toBe(1);
+  });
 });

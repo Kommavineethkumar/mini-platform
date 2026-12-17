@@ -44,3 +44,11 @@ export function freeLeft(spans: { start: number; end: number }[], dayStart: numb
   }
   return free + Math.max(0, to - at);
 }
+
+/** ISO 8601 week number of the day holding this time (weeks start Monday; week 1 holds the year's first Thursday). */
+export function isoWeek(ts: number): number {
+  const d = new Date(ts);
+  const thursday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 3 - ((d.getDay() + 6) % 7));
+  const jan1 = new Date(thursday.getFullYear(), 0, 1);
+  return 1 + Math.floor(Math.round((thursday.getTime() - jan1.getTime()) / 86400000) / 7);
+}

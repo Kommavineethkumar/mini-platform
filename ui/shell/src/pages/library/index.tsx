@@ -536,6 +536,12 @@ export function LibraryPage(props: PageProps) {
           </div>
         )}
         <div ref={panel} class="lib-panel">{body()}</div>
+        {/* A long catalogue ends with a way back up to the search, so nobody scrolls all the way back by hand. */}
+        {tab === "apps" && shown.length > 24 && (
+          <div class="lib-backtop">
+            <Button size="sm" kind="ghost" onClick={() => { const input = searchBox.current?.querySelector("input"); searchBox.current?.scrollIntoView({ block: "start", behavior: "smooth" }); input?.focus({ preventScroll: true }); }}>Back to top</Button>
+          </div>
+        )}
       </Body>
 
       {entry && <AppDetail entry={entry} engine={enginePackView(entry, engineRows.data)} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)}

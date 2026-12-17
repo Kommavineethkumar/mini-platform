@@ -7,7 +7,7 @@
 .backlog-search input::-webkit-search-cancel-button { display: none; }
 .backlog-search .kbd { position: absolute; right: var(--sp-2); pointer-events: none; }
 .backlog-search input:focus ~ .kbd, .backlog-search input:not(:placeholder-shown) ~ .kbd { display: none; }
-.backlog-count { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.backlog-count, .backlog-time { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Chip filters: pill toggles, the pressed one lit with the accent wash. */
 .backlog-chips { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }

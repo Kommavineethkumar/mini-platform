@@ -956,6 +956,8 @@ img.mini-app-icon[src$="#jelly"] {
 .tools-panel .pbody { border-radius: 0 0 var(--stage-r) 0; }
 .tools-head { display: flex; align-items: center; min-width: 0; padding-right: var(--sp-1); }
 .tools-head > .phead { flex: 1; min-width: 0; }
+/* The Hide button borrows the sidebar mark, turned to face the right edge it belongs to. */
+.tools-head > :last-child svg { transform: scaleX(-1); }
 /* The edge that resizes it: a wide, invisible target over the hairline that shows a line on hover, focus and drag. */
 .tools-grip { position: absolute; top: 0; bottom: 0; left: -5px; width: 9px; cursor: col-resize; z-index: 3; touch-action: none; }
 .tools-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background-color var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease); }

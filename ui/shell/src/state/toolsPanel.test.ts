@@ -225,7 +225,7 @@ describe("the saved preference", () => {
     store = new Map();
     vi.resetModules();
     vi.stubGlobal("localStorage", {
-      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => { store.set(k, String(v)); },
       removeItem: (k: string) => { store.delete(k); },
     });
