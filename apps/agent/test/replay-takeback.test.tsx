@@ -133,6 +133,7 @@ describe("Replay: take back this step", () => {
     const start = inPanel("Take back this step");
     expect(start).toBeTruthy();
     expect(panel()?.textContent).toContain("Only this step's file changes; the chat and the other steps stay.");
+    start!.focus();
     await click(start);
     await settleUntil(() => !!inPanel("Take back 1 file"));
     expect(panel()?.tagName).toBe("FIELDSET");
@@ -158,6 +159,49 @@ describe("Replay: take back this step", () => {
     await settleUntil(() => !!inPanel("Take back this step"));
     expect(inPanel("Take back this step")).toBeTruthy();
   });
+
+  it.each(["open", "move", "refusal", "unowned"] as const)(
+    "keeps keyboard focus with the owned control while the single-step preview checks (%s)", async mode => {
+      const { c, files, writes } = await setup();
+      const actualCheck = c.replayStepCheck.bind(c);
+      let finish!: () => void;
+      const held = new Promise<void>(resolve => { finish = resolve; });
+      const read = vi.spyOn(c, "replayStepCheck").mockImplementationOnce(async (conv, id) => {
+        await held;
+        return mode === "refusal" ? { ok: false, reason: "Synthetic preview refusal" } : actualCheck(conv, id);
+      });
+      const takeBack = vi.spyOn(c, "replayTakeBackStep");
+      const undo = vi.spyOn(c, "replayUndoStep");
+      await show(c);
+      await open();
+      await pickStep(0, "Edit a.ts");
+      const outside = document.createElement("button");
+      document.body.append(outside);
+      try {
+        const start = must(inPanel("Take back this step"), "initial preview control");
+        (mode === "unowned" ? outside : start).focus();
+        await click(start);
+        expect(inPanel("Checking")).toBe(start);
+        expect(start.disabled).toBe(false);
+        expect(start.getAttribute("aria-busy")).toBe("true");
+        if (mode === "move" || mode === "refusal") outside.focus();
+        await click(start);
+        expect(read).toHaveBeenCalledTimes(1);
+        await act(async () => finish());
+        const final = mode === "refusal" ? "Done" : "Take back 1 file";
+        await settleUntil(() => !!inPanel(final));
+        expect(inPanel(final)).toBeTruthy();
+        expect(document.activeElement).toBe(mode === "open" ? inPanel(final) : outside);
+        expect(takeBack).not.toHaveBeenCalled();
+        expect(undo).not.toHaveBeenCalled();
+        expect(writes).toEqual([]);
+        expect(files.get("src/a.ts")).toBe("v2");
+      } finally {
+        finish();
+        outside.remove();
+      }
+    },
+  );
 
   it("Cancel changes nothing, and a file edited since the step is left alone and named", async () => {
     const { c, files, writes } = await setup();

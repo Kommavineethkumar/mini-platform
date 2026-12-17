@@ -58,8 +58,15 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
     const b = [...(box?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((x) => x.textContent?.trim().startsWith(text) && !x.disabled);
     b?.focus();
   };
-  // Focus follows the step the person is on: the confirm button once checked, Undo once done.
+  const previewFocus = useRef<{ from: HTMLButtonElement; owned: boolean }>();
+  // The read can finish after the person has moved on. Take-back/Undo focus remains separate.
   useEffect(() => {
+    if ((phase.at === "checked" || phase.at === "refused") && previewFocus.current) {
+      const { from, owned } = previewFocus.current;
+      previewFocus.current = undefined;
+      const doc = from.ownerDocument;
+      if (!owned || !doc.hasFocus() || (doc.activeElement !== from && (from.isConnected || doc.activeElement !== doc.body))) return;
+    }
     if (phase.at === "checked") focusIn(panel.current, going(phase.plan) ? "Take back" : "Close");
     else if (phase.at === "done") focusIn(panel.current, phase.result.changed.length ? "Undo" : "Done");
     else if (phase.at === "refused" || phase.at === "undone") focusIn(panel.current, "Done");
@@ -81,14 +88,17 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
     raf(() => focusIn(opener.current, "Take back this step"));
   };
-  const check = async () => {
-    if (current.current !== phase || phase.at !== "idle") return;
+  const check = async (from: EventTarget | null) => {
+    if (current.current !== phase || phase.at !== "idle" || !(from instanceof HTMLButtonElement)) return;
+    const doc = from.ownerDocument;
+    const owned = doc.hasFocus() && doc.activeElement === from;
     setError("");
     const pending = { at: "checking" } as const;
     setPhase(pending);
     try {
       const r = await c.replayStepCheck(conv, step.id);
       if (current.current !== pending) return;
+      previewFocus.current = { from, owned: owned && doc.hasFocus() && doc.activeElement === from };
       setPhase(r.ok ? { at: "checked", scope: r.scope, plan: r.plan } : { at: "refused", reason: r.reason });
     } catch (e) {
       if (current.current !== pending) return;
@@ -138,7 +148,7 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
     return (
       <div ref={opener} class="ag-replay-takeback" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
         <div style={row}>
-          <Button size="sm" kind="ghost" icon="history" disabled={phase.at === "checking"} onClick={() => void check()}
+          <Button size="sm" kind="ghost" icon="history" busy={phase.at === "checking"} onClick={event => void check(event.currentTarget)}
             title="See what taking back only this step would put back. Nothing changes until you confirm.">
             {phase.at === "checking" ? "Checking…" : "Take back this step…"}
           </Button>
