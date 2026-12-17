@@ -640,6 +640,20 @@ describe("hero starters go through the composer's own submission", () => {
     expect([...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.dataset.slug)).toEqual(["triage-tasks", "draft-reply", "recap-my-browsing", "improve-writing"]);
   });
 
+  it("names the skills Mini ships in plain words, never as a slash command; the person's own skills keep their /name", async () => {
+    const shipped = ["draft-reply", "explain-error", "recap-my-browsing"].map((name) => ({ id: `app:dev.mini.agent:${name}`, name, description: name, source: "app:dev.mini.agent", shadowed: false }));
+    const mine = { id: "profile:recap", name: "recap", description: "Recap a thread", source: "profile", shadowed: false };
+    const t = setup({ skills: [...shipped, mine] });
+    await act(async () => { render(<Composer c={t.c as never} s={t.s as never} hero={{ tagline: "test", starters: [] }} />, root); });
+    const label = (slug: string) => chip(slug).textContent;
+    expect(label("recap")).toBe("/recap");
+    expect(label("draft-reply")).toBe("Draft reply");
+    expect(label("explain-error")).toBe("Explain error");
+    expect(label("recap-my-browsing")).toBe("Recap my browsing");
+    await click("draft-reply");
+    expect(textarea().value).toBe("/draft-reply ");
+  });
+
   it("puts a starter to finish in front of an unsent draft, not over it", async () => {
     const t = setup({ skills: [{ id: "profile:recap", name: "recap", description: "Recap a thread", source: "profile", shadowed: false }] });
     await show(t);

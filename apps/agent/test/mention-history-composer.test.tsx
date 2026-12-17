@@ -114,3 +114,45 @@ describe("@history: the composer", () => {
     expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("see ");
   });
 });
+
+describe("an @ list with nothing to offer says so", () => {
+  const note = () => root.querySelector(".ag-mention-menu [role=status]")?.textContent;
+
+  it("explains an empty @history: in words, once the answer is in", async () => {
+    const c = stub({ pages: async () => [] });
+    await show(c, base());
+    await type("@history:");
+    expect(note()).toBeUndefined();
+    await pause();
+    expect(note()).toBe("No visited or bookmarked pages yet. Pages you visit in Browser show up here.");
+    expect(rows()).toEqual([]);
+  });
+
+  it("says no page matches when words follow @history:", async () => {
+    const c = stub({ pages: async () => [] });
+    await show(c, base());
+    await type("@history:soup");
+    await pause();
+    expect(note()).toBe("No visited or bookmarked pages match \u201Csoup\u201D.");
+  });
+
+  it("says nothing matches two typed letters, and stays out of the way on a bare @", async () => {
+    const c = stub({ pages: async () => [] });
+    await show(c, base());
+    await type("@");
+    await pause();
+    expect(note()).toBeUndefined();
+    await type("@hi");
+    await pause();
+    expect(note()).toBe("Nothing matches \u201Chi\u201D.");
+  });
+
+  it("is gone when a page matches", async () => {
+    const c = stub();
+    await show(c, base());
+    await type("@history:");
+    await pause();
+    expect(note()).toBeUndefined();
+    expect(rows().length).toBe(1);
+  });
+});
