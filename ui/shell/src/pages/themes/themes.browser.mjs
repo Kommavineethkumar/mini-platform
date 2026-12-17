@@ -87,6 +87,13 @@ async function galleryUnit(width, height) {
     const next = packs[1];
     check(`${width}px gallery tabs follow the list`, JSON.stringify(tabs.map((t) => t.name)) === JSON.stringify(want), () => `tabs ${tabs.map((t) => t.name)}, list ${want}`);
     check(`${width}px gallery has one tab stop`, tabs.filter((t) => t.tabindex === 0).length === 1 && tabs[0].selected === 'true', () => JSON.stringify(tabs));
+    // The header holds Light/Dark, Strength and Done in one row at every window size, with nothing pushed past the edge.
+    const header = await page.evaluate(() => {
+      const edge = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right }; };
+      const strength = document.querySelector('fieldset[aria-label="Strength"]');
+      return { labels: [...strength.querySelectorAll('button')].map((b) => b.textContent), width: window.innerWidth, strength: edge(strength), done: edge([...document.querySelectorAll('.th-top button')].find((b) => b.textContent === 'Done')) };
+    });
+    check(`${width}px Strength offers Low, Medium and High inside the window`, JSON.stringify(header.labels) === '["Low","Medium","High"]' && header.strength.left >= 0 && header.done.right <= header.width, () => JSON.stringify(header));
     const frameOf = () => page.evaluate(() => {
       const f = document.querySelector('[data-preview-box][data-offset="0"] iframe');
       return { frame: f.contentDocument.documentElement.dataset.frame ?? 'classic', pack: document.querySelector('[data-preview-box][data-offset="0"]').dataset.pack };
@@ -163,6 +170,34 @@ try {
         return { dark: true, kept: frame.contentWindow.__kept === true };
       });
       check(`${width}px a mode message darkens the same document`, swap.dark && swap.kept, () => JSON.stringify(swap));
+      // A strength change is a message too: the same document redraws the pack's surfaces, Medium draws the pack as written again.
+      const night = packs.find((p) => p.id === 'night');
+      if (night) {
+        const rest = await showPack(page, night, 'light', scale);
+        if (rest.timedOut) fail(`${width}px strength: night preview draws`, 'its page never drew the pack in 15 s');
+        else {
+          const strength = await page.evaluate(async () => {
+            const frame = document.querySelector('#root iframe');
+            frame.contentWindow.__kept = true;
+            const css = () => frame.contentDocument.getElementById('mini-pack-preview')?.textContent ?? '';
+            const written = css();
+            const until = async (want, strengthName) => {
+              const start = Date.now();
+              while (want(css())) {
+                frame.contentWindow.postMessage({ type: 'mini-preview-strength', strength: strengthName }, window.location.origin);
+                if (Date.now() - start > 5000) return false;
+                await new Promise((r) => setTimeout(r, 25));
+              }
+              return true;
+            };
+            const low = await until((c) => c === written, 'low');
+            const lowCss = css();
+            const back = await until((c) => c !== written, 'medium');
+            return { low, back, differs: lowCss !== written, kept: frame.contentWindow.__kept === true };
+          });
+          check(`${width}px a strength message redraws the same document, and Medium restores the written colours`, strength.low && strength.back && strength.differs && strength.kept, () => JSON.stringify(strength));
+        }
+      }
       // Take the preview away: no listener or frame is left behind.
       const gone = await page.evaluate(() => {
         window.__themes.mount(null);

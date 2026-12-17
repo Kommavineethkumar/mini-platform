@@ -7,7 +7,9 @@ import { NO_PACK_PREVIEW } from "../../state/packPreview";
 import { focusOrigin, releaseFocus, returnFocus } from "../../frame/focusReturn";
 import { closeView, layout, resolvedTheme } from "../../state/store";
 import { switchPack, switchTheme } from "../../state/themeWipeShell";
-import { installedPacks, isUserPack, BUILTIN_PACKS, themePackPref, userPacks } from "../../state/themePack";
+import { PACK_STRENGTHS, packStrength, setPackStrength, type PackStrength } from "../../state/packStrength";
+import { effectiveLook } from "../../state/glass";
+import { installedPacks, isUserPack, BUILTIN_PACKS, packById, themePackPref, userPacks } from "../../state/themePack";
 import type { PageProps } from "../common/shell";
 import { useSettleSm } from "../common/hooks";
 import { FramePreview, useWindowSize } from "./FramePreview";
@@ -19,6 +21,9 @@ const STOPS = 'button:not([disabled]):not([tabindex="-1"])';
 /** Layers that open over the desk and keep their own focus: the palette, a dialog, a menu, a toast. */
 const ABOVE = '[aria-modal="true"], [role="dialog"], .mini-menu, .palette, .toasts';
 
+const GLASS_WHY = "Liquid Glass draws its own colour under this theme.";
+const STRENGTH_LABEL: Record<PackStrength, string> = { low: "Low", medium: "Medium", high: "High" };
+
 export function ThemesPage({ toast }: PageProps) {
   useOverlayHold("themes");
   const list = galleryList(BUILTIN_PACKS, installedPacks.value.filter((p) => !isUserPack(p.id)), userPacks.value);
@@ -29,6 +34,8 @@ export function ThemesPage({ toast }: PageProps) {
   const cur = list[at] ?? list[0];
   const isUsed = at === used;
   const mode = resolvedTheme.value;
+  // Under Liquid Glass a pack that says "any" keeps its surfaces out of the way, so strength would change nothing here.
+  const glassHides = effectiveLook.value === "liquid" && packById(themePackPref.value)?.material === "any";
   const { w, h } = useWindowSize();
   const scale = scaleFor(w, h);
   const below = belowFor(h, scale);
@@ -110,6 +117,12 @@ export function ThemesPage({ toast }: PageProps) {
           <button type="button" aria-pressed={mode === "light"} onClick={() => switchTheme("light")}>Light</button>
           <button type="button" aria-pressed={mode === "dark"} onClick={() => switchTheme("dark")}>Dark</button>
         </fieldset>
+        <fieldset class="th-seg" aria-label="Strength" aria-describedby={glassHides ? "th-strength-why" : undefined} title={glassHides ? GLASS_WHY : undefined} disabled={glassHides}>
+          {PACK_STRENGTHS.map((v) => (
+            <button type="button" key={v} aria-pressed={packStrength.value === v} onClick={() => setPackStrength(v)}>{STRENGTH_LABEL[v]}</button>
+          ))}
+        </fieldset>
+        {glassHides && <span id="th-strength-why" class="th-meta">{GLASS_WHY}</span>}
         <button type="button" class="th-txt" onClick={done}>Done</button>
       </header>
 
