@@ -135,6 +135,7 @@ const short = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "s
 export function sourceLine(i: MemoryItem, chatTitle?: string): string {
   const when = short(i.source.at || i.createdAt);
   const chat = chatTitle ? ` “${chatTitle.slice(0, 40)}”` : "";
+  if (i.source.via === "paste") return `Pasted from another assistant · ${when}`;
   if (i.source.kind === "migration") return `Imported from your earlier notes · ${when}`;
   if (i.source.kind === "external") return `Suggested by another tool · ${when}`;
   if (i.author === "person" || i.source.kind === "sheet") return `You added it · ${when}`;

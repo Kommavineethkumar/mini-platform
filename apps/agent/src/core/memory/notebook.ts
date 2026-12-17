@@ -81,6 +81,7 @@ export function saidByWords(i: MemoryItem): string {
   if (by === "you") return "You wrote this";
   if (by === "rewrote") return "You rewrote this; the agent first inferred it";
   if (i.author === "external" || i.source.kind === "external") return "Another tool wrote this";
+  if (i.author === "import" && i.source.via === "paste") return "You pasted this from another assistant";
   if (i.author === "import") return "Carried over from the agent's older notes";
   if (i.author === "dream") return "The agent tidied this from other lines";
   return "The agent inferred this";
