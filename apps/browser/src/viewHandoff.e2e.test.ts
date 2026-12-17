@@ -27,9 +27,12 @@ const takePage = vi.fn(async (id: string, o?: { txn?: { commit(): Promise<boolea
   pages.value = { ...pages.value, [id]: { wvId: `wv_${id}` } }; // this view now holds the page
 });
 const openBrowserView = vi.fn();
+/** What the Browser says to the person (main.tsx passes its quiet toast). */
+const say = vi.fn();
 vi.mock("./pages", () => ({ owners, pages, takePageCommitted: takePage }));
 vi.mock("./state", () => ({ tabs, refreshTabs: async () => {} }));
-vi.mock("./tabActions", () => ({ activate: vi.fn(async () => {}), openTab: vi.fn(async () => {}) }));
+const activate = vi.fn(async (_id: string) => {});
+vi.mock("./tabActions", () => ({ activate, openTab: vi.fn(async () => {}) }));
 /** While set, app KV fails (storage offline). */
 let kvDown = false;
 const kvGet = async (k: string) => {
@@ -139,7 +142,7 @@ function popWindow(cold: unknown, store = memoryStore()) {
     const { handleViewParams } = await import("./viewHandoff");
     const mini = createMini({ bridge, fetch: (async () => new Response("{}")) as typeof fetch, root } as never);
     flushLive = flush;
-    const consume = (p: Record<string, unknown>, ho: ViewHandoff) => handleViewParams(p, { resume: ho.resume, id: ho.id, redelivered: ho.redelivered });
+    const consume = (p: Record<string, unknown>, ho: ViewHandoff) => handleViewParams(p, { resume: ho.resume, id: ho.id, redelivered: ho.redelivered, say });
     // As main.tsx wires it: the completion consumer subscribes before the handshake, so the hello advertises it.
     if (!o.legacy && !o.late && !o.receiptOnly) mini.onViewParams(consume);
     await mini.ready();
@@ -404,4 +407,54 @@ it("a reopened window does not take a tab another window opened since", async ()
   await w.load();
   expect(taken).toEqual([]);
   expect(ownerOfTab("a")).toBe("pop_win_3");
+});
+
+// A link clicked outside Mini (Raycast, `open mini://open?app=dev.mini.browser&view=main&tab=<id>`): the shell lets only `tab` through,
+// and the Browser (core/outsideTab.ts) turns it into the plain `{ tabId }` hand-off, or says why it will not.
+it("an_outside_tab_link_activates_the_tab_it_names", async () => {
+  const w = popWindow({ tab: "b" });
+  await w.load();
+  expect(activate).toHaveBeenCalledTimes(1);
+  expect(activate).toHaveBeenCalledWith("b");
+  expect(say).not.toHaveBeenCalled();
+  expect(w.h.stateApplied).toBe(true);
+});
+
+it("an_outside_tab_link_for_a_tab_another_window_holds_is_routed_to_that_window", async () => {
+  owners.value = { ...owners.value, b: { instance: "pop_win_3", at: Date.now() } };
+  const w = popWindow({ tab: "b" });
+  await w.load();
+  expect(openBrowserView).toHaveBeenCalledWith({ view: "main", params: { tabId: "b", routedTo: "pop_win_3" }, instance: "pop_win_3" });
+  expect(taken).toEqual([]);
+  expect(ownerOfTab("b")).toBe("pop_win_3");
+});
+
+it("an_outside_tab_link_for_a_closed_tab_says_so_and_still_answers_the_hand_off", async () => {
+  const w = popWindow({ tab: "t_closed" });
+  await w.load();
+  expect(say).toHaveBeenCalledTimes(1);
+  expect(say).toHaveBeenCalledWith("That tab is closed.");
+  expect(activate).not.toHaveBeenCalled();
+  expect(w.h.stateApplied).toBe(true); // answered, so the shell does not hand it over again
+  await w.load();
+  expect(w.inits[1]).toMatchObject({ resume: true });
+  expect(say).toHaveBeenCalledTimes(1);
+});
+
+it("an_outside_tab_link_on_resume_does_not_say_it_again", async () => {
+  const w = popWindow({ tab: "t_closed" });
+  await w.load();
+  await w.load();
+  await w.load();
+  expect(w.inits[2]).toMatchObject({ resume: true });
+  expect(say).toHaveBeenCalledTimes(1);
+});
+
+it("moveTab_and_adoptFrom_sent_beside_tab_do_not_move_anything", async () => {
+  const w = popWindow({ tab: "a", moveTab: true, adoptFrom: "main", reportMissingMove: true, url: "https://elsewhere.example/" });
+  await w.load();
+  expect(taken).toEqual([]);
+  expect(ownerOfTab("a")).toBe("main");
+  expect(activate).toHaveBeenCalledWith("a");
+  expect(openBrowserView).toHaveBeenCalledWith({ view: "main", params: { tabId: "a", routedTo: "main" }, instance: "main" });
 });

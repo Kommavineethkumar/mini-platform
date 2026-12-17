@@ -506,3 +506,10 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** Chat can now connect a tool that is set up in Settings but not started. For each enabled server with no cached tools the host offers one action, `mcp.<server>.mini_connect` (side effect `none`; calling it makes the host ask the person once, in the same words as Settings, then starts the server). It is listed only when the caller asks for it, so the palette, rules and external agents never see it. A real server tool with the name `mini_connect` is skipped, so the name cannot be shadowed. Both are new surface that § 3.10 does not mention.
 - **Needs:** Integrator (`docs/CONTRACT.md` § 3.10, after "Tool lists stay current"): add one clause: "A server that is set up but has no cached tools offers one reserved action, `mcp.<server>.mini_connect`, to a caller that lists with `actions.invoke` `list` `{connect: true}` (the Agent app does); no other listing has it. Calling it raises the same one-time start request as any first tool call, starts the server on Allow, and answers with how many tools are ready; a server tool named `mini_connect` is not listed."
 - **Status:** open
+
+## raycast-focus-DOCS — Links from outside Mini: the Browser's tabs are opted in too
+
+- **From:** browser-app (branch `host/raycast-focus`).
+- **Why:** `apps/browser/manifest.json` now sets `outsideLinks: true` on the `main` view, so `mini://open?app=dev.mini.browser&view=main&tab=<id>` works from another program (Raycast script, `docs/apps/browser-raycast.md`). `docs/CONTRACT.md` § 5 and D81 name only the Canvas as opted in.
+- **Needs:** Integrator: (a) `docs/CONTRACT.md` § 5 "Links from outside Mini": where it says a view opted in today is `dev.mini.canvas` `main`, also list `dev.mini.browser` `main` ("it brings one open personal tab forward by id; it writes nothing and ignores an id that is closed, private, an agent's or snoozed"); (b) `docs/DECISIONS.md` D81, consequence column: the same sentence. `developer/manifest.md` needs no change.
+- **Status:** open
