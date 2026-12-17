@@ -8869,6 +8869,13 @@
           "title": "Labs: App pictures",
           "description": "Your apps on the Start screen shows a small picture of each app's own first screen instead of its first letter. The picture runs none of the app's scripts and loads nothing from the internet. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsAppNotes",
+          "type": "boolean",
+          "title": "Labs: App notes",
+          "description": "Keep a few short notes with an app, like who it is for or colours to avoid, and every change Builder makes keeps them in mind. An ask that reads like a wish for every change is offered as a note. Notes go to the model with each ask and never widen what the app may do.",
+          "default": false
         }
       ],
       "roles": [

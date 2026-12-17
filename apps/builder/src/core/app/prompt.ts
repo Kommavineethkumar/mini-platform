@@ -5,6 +5,7 @@
 // Pure: no DOM, no Preact.
 import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
 import type { AppHeader } from "./format";
+import { notesText } from "../appnotes";
 
 /** One chat message, the shape `mini.models` takes. */
 export interface PromptMessage {
@@ -92,22 +93,22 @@ export function systemPrompt(): string {
   return SYSTEM_PROMPT;
 }
 
-/** The first turn: the person's request, nothing else. */
-export function createMessages(request: string): PromptMessage[] {
-  return [system(), { role: "user", content: request }];
+/** The first turn: the person's request, and their notes for the app when they keep some (App notes, Labs). */
+export function createMessages(request: string, notes?: readonly string[]): PromptMessage[] {
+  return [system(), { role: "user", content: request + notesText(notes) }];
 }
 
 /**
  * A later turn: the first request, then the current file as if the model had just written it,
  * then the change. Older turns and older sources are left out on purpose.
  */
-export function editMessages(history: PromptHistory, current: string, change: string): PromptMessage[] {
+export function editMessages(history: PromptHistory, current: string, change: string, notes?: readonly string[]): PromptMessage[] {
   const first = history.turns[0]?.ask ?? change;
   return [
     system(),
     { role: "user", content: first },
     { role: "assistant", content: `@@APP\n${JSON.stringify(history.header)}\n@@END\n${current}` },
-    { role: "user", content: EDIT_INSTRUCTION + change },
+    { role: "user", content: EDIT_INSTRUCTION + change + notesText(notes) },
   ];
 }
 

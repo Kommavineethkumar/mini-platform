@@ -60,6 +60,8 @@ export interface TurnRequest {
   approve?: (added: readonly AppPermission[]) => Promise<boolean>;
   /** The model's context window from `mini.models.catalog()`, when known (§1.4). */
   contextWindow?: number;
+  /** App notes (Labs): the person's notes for this app, sent below the change. Absent or empty: nothing is added. */
+  appNotes?: readonly string[];
 }
 
 export interface TurnResult {
@@ -147,7 +149,9 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     }
 
     const current = app?.html ?? "";
-    let sent = app ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask) : createMessages(ask);
+    let sent = app
+      ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes)
+      : createMessages(ask, request.appNotes);
     let reply = await stream(request, sent, current, true);
     let fixes = 0;
 
