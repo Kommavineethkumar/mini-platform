@@ -492,6 +492,26 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (next) next.focus(); else canvasRef.current?.focus({ preventScroll: true });
   });
 
+  // A teammate can remove the shape under a focused inline editor. Give its private recovery a keyboard entry
+  // point only when that exact field owned focus, and only after it retires with no newer focus.
+  const notesRef = useRef<HTMLDivElement>(null);
+  const seenTextConflicts = useRef(textConflicts);
+  const recovered = textConflicts.filter(copy => copy.reason === "removed" && !seenTextConflicts.current.some(seen => seen.id === copy.id));
+  const stage = stageRef.current;
+  const localFocus = shown && stage?.ownerDocument.hasFocus() ? stage.ownerDocument.activeElement : null;
+  const recovery = recovered.length === 1 ? recovered[0] : undefined;
+  const retiredEditor = recovery && !editing && localFocus instanceof HTMLTextAreaElement && stage?.contains(localFocus) &&
+    localFocus.matches("textarea.text-edit") && localFocus.value === recovery.text ? localFocus : null;
+  useLayoutEffect(() => {
+    seenTextConflicts.current = textConflicts;
+    if (unavailable || !recovery || !retiredEditor || retiredEditor.isConnected) return;
+    const doc = retiredEditor.ownerDocument, notes = notesRef.current;
+    if (!doc.hasFocus() || doc.activeElement !== doc.body || notes?.ownerDocument !== doc) return;
+    const exact = notes.querySelector<HTMLElement>(`[data-removed-text="${recovery.id}"]`);
+    // If another notice is above the recovery, keep the usual explicit disclosure rather than forcing it open.
+    (exact ?? notes.querySelector<HTMLButtonElement>("button.note-more"))?.focus();
+  });
+
   // A notice (the delete notice with Undo, a problem), Comments or Chat can go while it has keyboard focus: its own
   // button, a time-out, Escape, the "Close without keeping…" dialog inside it. Remember the focused element before the DOM
   // changes; if it went with them and focus fell to the page, hand it back to the panel's toolbar button (Comments, or
@@ -567,7 +587,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     </div>
   ) });
   for (const [i, copy] of textConflicts.entries()) notes.push({ key: `text-${copy.id}`, node: (
-    <section class="cap-note" aria-label={textConflicts.length > 1 ? `Unsaved shape edit ${i + 1}` : "Unsaved shape edit"}>
+    <section class="cap-note" data-removed-text={copy.reason === "removed" ? copy.id : undefined} tabIndex={copy.reason === "removed" ? -1 : undefined}
+      aria-label={textConflicts.length > 1 ? `Unsaved shape edit ${i + 1}` : "Unsaved shape edit"}>
       <p role="alert">{copy.reason === "removed"
         ? "Someone removed this shape while you were editing. Your text was not added to the board."
         : copy.reason === "unconfirmed" ? "Mini could not confirm that this text was added to the board. Your copy is kept here."
@@ -737,7 +758,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         <BoardMoreMenu daily={moreDaily} menu={{ label: "Command menu", icon: "search", shortcut: hintText(MENU_SHORTCUT), run: nav.openMenu }} rest={moreRest} />
       </header>
       {notes.length > 0 && (
-        <div class="canvas-notes" style={allNotes ? { maxHeight: "35vh", overflowY: "auto" } : undefined}>
+        <div ref={notesRef} class="canvas-notes" style={allNotes ? { maxHeight: "35vh", overflowY: "auto" } : undefined}>
           {(allNotes ? notes : notes.slice(0, 1)).map((n) => <Fragment key={n.key}>{n.node}</Fragment>)}
           {notes.length > 1 && (
             <Button size="sm" kind="ghost" class="note-more" expanded={allNotes} onClick={() => setAllNotes(!allNotes)}>

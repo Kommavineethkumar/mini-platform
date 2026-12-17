@@ -1026,7 +1026,8 @@ describe("Canvas in a team workspace", () => {
     expect(net.log).toHaveLength(beforeDismiss);
   });
 
-  it.each([true, false])("keeps only changed private inline text when a teammate deletes its shape (%s)", async edited => {
+  it.each([[true, true], [true, false], [false, true]])("recovers only changed private inline text on shape removal (edited %s, foreground %s)", async (edited, foreground) => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(foreground);
     const asha = await teammate();
     const id = "asha1:1";
     await asha.update(id, rect({ text: "Shared label" }));
@@ -1035,6 +1036,8 @@ describe("Canvas in a team workspace", () => {
     await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
     const editor = () => host.querySelector<HTMLTextAreaElement>("textarea.text-edit");
     const field = must(editor());
+    field.focus();
+    expect(document.activeElement).toBe(field);
     const draft = "  My unfinished words\nexactly  ";
     const beforeDelete = net.log.length;
     await act(async () => {
@@ -1049,7 +1052,10 @@ describe("Canvas in a team workspace", () => {
     if (edited) {
       expect(copy()?.value).toBe(draft);
       expect(copy()?.readOnly).toBe(true);
-      expect(copy()?.closest("section")?.textContent).toContain("removed this shape");
+      const region = copy()?.closest("section");
+      expect(region?.textContent).toContain("removed this shape");
+      if (foreground) expect(document.activeElement).toBe(region);
+      else expect(document.activeElement).not.toBe(region);
       await click(button("Dismiss unsaved text"));
     }
     expect(copy()).toBeNull();
