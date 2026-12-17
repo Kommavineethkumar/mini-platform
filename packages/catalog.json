@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.21.0",
-    "sha256": "5e67424d424845a91e362728cf58909c23dbc12312540d2feec46ff6bb68546b",
-    "size": 1956426,
+    "sha256": "3bccfae4ae1e4df0f9807fcd358573f4ac2fc9eb394c8d51cb2a192f6d8c99fc",
+    "size": 1960291,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -4764,7 +4764,7 @@
           "key": "lookDictation",
           "type": "enum",
           "title": "Look: Dictation",
-          "description": "A microphone in the message box that types what you say, where this device has speech recognition. Off by default.",
+          "description": "A microphone in the message box that types what you say, where this device has speech recognition. Say comma, question mark or new line for the mark. Off by default.",
           "options": [
             "off",
             "on"
@@ -5227,8 +5227,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.11.0",
-    "sha256": "547b57a3bdf52f3fae27d6524fa3e7cc335b1ae33835775463db665645e078d1",
-    "size": 941057,
+    "sha256": "af5f5220240fcdb2da679e8fce17dc4ffa7bbf476c5e633533c4f02eec288344",
+    "size": 945860,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -5248,6 +5248,7 @@
       "views": [
         {
           "id": "main",
+          "outsideLinks": true,
           "title": "Browser",
           "slots": [
             "full-page",
@@ -8576,7 +8577,7 @@
           "key": "sleepAfterMinutes",
           "type": "number",
           "title": "Sleep tabs after (minutes)",
-          "description": "Idle tabs free their memory and wake when you click them. 0 turns this off.",
+          "description": "Idle tabs free their memory and wake when you click them. Your ten most recent tabs stay awake. 0 turns this off.",
           "default": 3
         },
         {
