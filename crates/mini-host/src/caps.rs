@@ -186,7 +186,7 @@ pub(crate) async fn call_in(
     // `skills.write` is only for the first-party Agent's own window on this computer. A run is refused here, before the rules and agent
     // mode below, so the person is never asked to approve a save that is certain to fail. The refusal is logged here
     // (the dispatcher's own log below runs only for calls that get past this point).
-    if cap == "skills.write" && matches!(op, "check" | "save") {
+    if cap == "skills.write" && matches!(op, "check" | "save" | "update" | "reset") {
         if let Err(e) = crate::skills::check_caller_context(&app, &actor, &ctx, relay_session.is_some()) {
             state.log(&actor, Some(&app.id), "capability.call", Some(&rule_id), format!("Refused skills.write.{op}"), "error", json!({ "error": e }), task_of(&actor), Some(&ctx));
             return Err(e);
@@ -996,11 +996,12 @@ fn activity_read(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     Ok(CapOutput::Json(json!({ "items": items })))
 }
 
-/// `skills.write` (CONTRACT § 3.9): `check` says whether the caller may save; `save` creates one profile skill. `call_in`
+/// `skills.write` (CONTRACT § 3.9): `check` says whether the caller may save; `save` creates one profile skill; `update`
+/// changes one (or makes a personal copy of a bundled one); `reset` removes that copy. `call_in`
 /// has already refused every caller but the first-party Agent's own window ([`crate::skills::check_caller_context`]), so
 /// the Save click is the consent. The dispatcher logs only agentic callers, so the save is logged here.
 async fn skills_write(state: &S, app: &InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
-    if !matches!(call.op.as_str(), "check" | "save") {
+    if !matches!(call.op.as_str(), "check" | "save" | "update" | "reset") {
         return Err(MiniError::not_found(format!("skills.write has no operation {}.", call.op)));
     }
     let (state, app) = (state.clone(), app.clone());
@@ -1015,12 +1016,23 @@ async fn skills_write(state: &S, app: &InstalledApp, call: CapCall) -> MiniResul
         let name = call.args.get("name").and_then(Value::as_str).unwrap_or_default();
         let shown = crate::skills::one_line(name, 64);
         let text = |key: &str| call.args.get(key).and_then(Value::as_str).ok_or_else(|| MiniError::invalid(format!("{key} is required")));
-        let saved = text("description").and_then(|d| text("body").and_then(|b| crate::skills::save(&state, &call.context, name, d, b)));
-        match &saved {
-            Ok(v) => log(format!("Saved the skill {shown}"), "ok", json!({ "id": v["id"], "bytes": v["bytes"] })),
-            Err(e) => log(format!("Could not save the skill {shown}"), "error", json!({ "error": e })),
+        let done = match call.op.as_str() {
+            "reset" => crate::skills::reset(&state, &call.context, name),
+            op => text("description").and_then(|d| {
+                text("body").and_then(|b| if op == "update" { crate::skills::update(&state, &call.context, name, d, b) } else { crate::skills::save(&state, &call.context, name, d, b) })
+            }),
+        };
+        match (&done, call.op.as_str()) {
+            (Ok(v), "save") => log(format!("Saved the skill {shown}"), "ok", json!({ "id": v["id"], "bytes": v["bytes"] })),
+            (Ok(v), "update") if v["copied"] == true => log(format!("Made your own copy of the skill {shown}"), "ok", json!({ "id": v["id"], "bytes": v["bytes"] })),
+            (Ok(v), "update") => log(format!("Changed the skill {shown}"), "ok", json!({ "id": v["id"], "bytes": v["bytes"] })),
+            (Ok(v), _) if v["reset"] == true => log(format!("Went back to the built-in skill {shown}"), "ok", json!({ "name": v["name"] })),
+            (Ok(_), _) => {}
+            (Err(e), "save") => log(format!("Could not save the skill {shown}"), "error", json!({ "error": e })),
+            (Err(e), "update") => log(format!("Could not change the skill {shown}"), "error", json!({ "error": e })),
+            (Err(e), _) => log(format!("Could not go back to the built-in skill {shown}"), "error", json!({ "error": e })),
         }
-        saved
+        done
     })
     .await
     .map_err(|e| MiniError::internal(e.to_string()))??;

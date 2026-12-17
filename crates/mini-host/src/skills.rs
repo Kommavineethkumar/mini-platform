@@ -20,7 +20,7 @@ use crate::apps;
 use crate::state::S;
 use mini_contract::{Actor, Context, ErrorCode, InstalledApp, MiniError, MiniResult};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const MAX_FILE_BYTES: u64 = 64 * 1024;
 const MAX_PER_SOURCE: usize = 100;
@@ -379,17 +379,24 @@ fn plain_description(description: &str) -> MiniResult<String> {
     Ok(d)
 }
 
-/// Create `<profile>/skills/<name>/SKILL.md` (never overwriting) and return the saved skill as the list shows it.
-/// The caller has already been checked ([`check_caller_context`]); `ctx` is the context whose app and team skills a
-/// name must not clash with.
-pub(crate) fn save(state: &S, ctx: &Context, name: &str, description: &str, body: &str) -> MiniResult<Value> {
+/// The first-party Agent's bundled skills: what a personal copy shadows and what a reset goes back to.
+const BUILTIN_SOURCE: &str = "app:dev.mini.agent";
+
+/// A skill ready to be written: the checked description and body and the exact text of its `SKILL.md`.
+struct Prepared {
+    description: String,
+    body: String,
+    text: String,
+}
+
+fn prepare(name: &str, description: &str, body: &str) -> MiniResult<Prepared> {
     if !valid_name(name) {
         return Err(MiniError::invalid(format!(
             "A skill name uses lowercase letters, digits, - and _, starts with a letter or digit, and has at most {MAX_NAME} characters."
         )));
     }
     let description = plain_description(description)?;
-    let body = body.trim();
+    let body = body.trim().to_string();
     if body.is_empty() {
         return Err(MiniError::invalid("The skill has no instructions."));
     }
@@ -397,29 +404,47 @@ pub(crate) fn save(state: &S, ctx: &Context, name: &str, description: &str, body
     if text.len() as u64 > MAX_FILE_BYTES {
         return Err(MiniError::invalid(format!("A skill can be at most {} KB.", MAX_FILE_BYTES / 1024)));
     }
+    Ok(Prepared { description, body, text })
+}
 
-    let _lock = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+/// The skills folder in the profile. A link or a file there is refused; a missing folder is made when `create`, else `None`.
+fn skills_root(state: &S, create: bool) -> MiniResult<Option<PathBuf>> {
     let root = state.profile.join("skills");
     match std::fs::symlink_metadata(&root) {
-        Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
-            return Err(MiniError::invalid("Your skills folder is a link or not a folder, so Mini will not write to it.")
-                .with_detail(json!({ "reason": "skills_folder" })));
-        }
-        Ok(_) => {}
+        Ok(m) if m.file_type().is_symlink() || !m.is_dir() => Err(MiniError::invalid("Your skills folder is a link or not a folder, so Mini will not write to it.")
+            .with_detail(json!({ "reason": "skills_folder" }))),
+        Ok(_) => Ok(Some(root)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !create => Ok(None),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             std::fs::create_dir_all(&root).map_err(|e| MiniError::internal(format!("Could not create the skills folder: {e}")))?;
+            Ok(Some(root))
         }
-        Err(e) => return Err(MiniError::internal(format!("Could not read the skills folder: {e}"))),
+        Err(e) => Err(MiniError::internal(format!("Could not read the skills folder: {e}"))),
     }
+}
+
+/// Create `<profile>/skills/<name>/SKILL.md` (never overwriting) and return the saved skill as the list shows it.
+/// The caller has already been checked ([`check_caller_context`]); `ctx` is the context whose app and team skills a
+/// name must not clash with.
+pub(crate) fn save(state: &S, ctx: &Context, name: &str, description: &str, body: &str) -> MiniResult<Value> {
+    let prepared = prepare(name, description, body)?;
+    let _lock = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let root = skills_root(state, true)?.ok_or_else(|| MiniError::internal("Could not create the skills folder."))?;
+    create_locked(state, ctx, &root, name, &prepared, false)
+}
+
+/// The create step of a save, under [`WRITE_LOCK`]. With `copying_builtin` the bundled skill of that name does not make
+/// the name taken: the new personal skill is a copy that shadows it.
+fn create_locked(state: &S, ctx: &Context, root: &Path, name: &str, p: &Prepared, copying_builtin: bool) -> MiniResult<Value> {
     // what the reader would list, and every folder name taken without regard to case
-    let folder_taken = std::fs::read_dir(&root)
+    let folder_taken = std::fs::read_dir(root)
         .map_err(|e| MiniError::internal(format!("Could not read the skills folder: {e}")))?
         .filter_map(Result::ok)
         .any(|e| e.file_name().to_string_lossy().to_ascii_lowercase() == name && !is_empty_dir(&e.path()));
-    if folder_taken || collect(state, ctx)?.iter().any(|s| s.name == name) {
+    if folder_taken || collect(state, ctx)?.iter().any(|s| s.name == name && !(copying_builtin && s.source == BUILTIN_SOURCE)) {
         return Err(name_taken());
     }
-    if scan_root(&root, &root, "profile").len() >= MAX_PER_SOURCE {
+    if scan_root(root, root, "profile").len() >= MAX_PER_SOURCE {
         return Err(MiniError::new(ErrorCode::Conflict, format!("You already have {MAX_PER_SOURCE} skills. Remove one to save another."))
             .with_detail(json!({ "reason": "limit_reached" })));
     }
@@ -431,25 +456,133 @@ pub(crate) fn save(state: &S, ctx: &Context, name: &str, description: &str, body
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(name_taken()),
         Err(e) => return Err(MiniError::internal(format!("Could not create the skill folder: {e}"))),
     }
-    let written = (|| -> MiniResult<Value> {
-        use std::io::Write;
-        let io = |e: std::io::Error| MiniError::internal(format!("Could not write the skill: {e}"));
-        // written beside the skill folder, so a save cut short leaves that folder empty (and its name free)
-        let mut tmp = tempfile::NamedTempFile::new_in(&root).map_err(io)?;
-        tmp.write_all(text.as_bytes()).map_err(io)?;
-        tmp.as_file().sync_all().map_err(io)?;
-        tmp.persist(dir.join("SKILL.md")).map_err(|e| io(e.error))?;
-        let id = format!("profile:{name}");
-        let back = read_json(state, ctx, &id).map_err(|_| MiniError::internal("The saved skill could not be read back."))?;
-        if back["id"] != id.as_str() || back["description"] != description.as_str() || back["body"] != body || back["bytes"] != text.len() {
-            return Err(MiniError::internal("The saved skill did not read back as written."));
-        }
-        Ok(json!({ "id": id, "name": name, "description": description, "source": "profile", "bytes": text.len() }))
-    })();
+    let written = write_and_verify(state, ctx, root, &dir.join("SKILL.md"), name, p);
     if written.is_err() {
         let _ = std::fs::remove_dir_all(&dir);
     }
     written
+}
+
+/// Write `file` through a temp file beside the skill folder (so a write cut short leaves the old file or an empty
+/// folder) and read it back through the same reader the list uses.
+fn write_and_verify(state: &S, ctx: &Context, root: &Path, file: &Path, name: &str, p: &Prepared) -> MiniResult<Value> {
+    use std::io::Write;
+    let io = |e: std::io::Error| MiniError::internal(format!("Could not write the skill: {e}"));
+    let mut tmp = tempfile::NamedTempFile::new_in(root).map_err(io)?;
+    tmp.write_all(p.text.as_bytes()).map_err(io)?;
+    tmp.as_file().sync_all().map_err(io)?;
+    tmp.persist(file).map_err(|e| io(e.error))?;
+    let id = format!("profile:{name}");
+    let back = read_json(state, ctx, &id).map_err(|_| MiniError::internal("The saved skill could not be read back."))?;
+    if back["id"] != id.as_str() || back["description"] != p.description.as_str() || back["body"] != p.body || back["bytes"] != p.text.len() {
+        return Err(MiniError::internal("The saved skill did not read back as written."));
+    }
+    Ok(json!({ "id": id, "name": name, "description": p.description, "source": "profile", "bytes": p.text.len() }))
+}
+
+/// How a personal skill's folder is found for an edit or a reset.
+enum Own {
+    /// No personal skill by that name.
+    Absent,
+    /// The skill's `<root>/<folder>/SKILL.md`, whose header holds only a name and a description.
+    Editable(PathBuf),
+}
+
+/// The person's own skill called `name`, if there is one Mini can rewrite without losing anything: it must live in a
+/// folder of the same name and carry nothing in its header but `name` and `description`.
+fn find_own(root: &Path, name: &str) -> MiniResult<Own> {
+    if !scan_root(root, root, "profile").iter().any(|s| s.name == name) {
+        return Ok(Own::Absent);
+    }
+    let elsewhere = || {
+        MiniError::invalid("This skill lives in a folder with a different name. Edit its file in your skills folder.")
+            .with_detail(json!({ "reason": "elsewhere" }))
+    };
+    let folder = std::fs::read_dir(root)
+        .map_err(|e| MiniError::internal(format!("Could not read the skills folder: {e}")))?
+        .filter_map(Result::ok)
+        .find(|e| e.file_name().to_string_lossy().to_ascii_lowercase() == name)
+        .ok_or_else(elsewhere)?;
+    let file = folder.path().join("SKILL.md");
+    let text = std::fs::read_to_string(&file).map_err(|e| MiniError::internal(format!("Could not read the skill: {e}")))?;
+    let (fields, _) = parse_frontmatter(&text);
+    let declared = field(&fields, "name").map(str::trim).filter(|n| !n.is_empty());
+    if declared.is_some_and(|n| n != name) {
+        return Err(elsewhere());
+    }
+    let unclosed_header = fields.is_empty() && text.strip_prefix('\u{feff}').unwrap_or(&text).starts_with("---");
+    if unclosed_header || fields.iter().any(|(k, _)| k != "name" && k != "description") {
+        return Err(MiniError::invalid("This skill has settings Mini cannot edit here. Edit its file in your skills folder.")
+            .with_detail(json!({ "reason": "other_settings" })));
+    }
+    Ok(Own::Editable(file))
+}
+
+fn no_saved_skill() -> MiniError {
+    MiniError::new(ErrorCode::NotFound, "There is no saved skill with that name.").with_detail(json!({ "reason": "not_found" }))
+}
+
+/// Change the description and steps of the person's own skill, in place. A bundled skill with no personal copy gets one
+/// (the copy wins the name, see the resolution order above); `copied` says which happened.
+pub(crate) fn update(state: &S, ctx: &Context, name: &str, description: &str, body: &str) -> MiniResult<Value> {
+    let prepared = prepare(name, description, body)?;
+    let _lock = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let own = match skills_root(state, false)? {
+        Some(root) => find_own(&root, name)?,
+        None => Own::Absent,
+    };
+    let saved = match own {
+        Own::Editable(file) => {
+            let root = file.parent().and_then(Path::parent).ok_or_else(|| MiniError::internal("Could not find the skills folder."))?;
+            let old = std::fs::read(&file).map_err(|e| MiniError::internal(format!("Could not read the skill: {e}")))?;
+            let written = write_and_verify(state, ctx, root, &file, name, &prepared);
+            if written.is_err() {
+                // put the old text back: a failed change leaves the skill as it was
+                if let Ok(mut tmp) = tempfile::NamedTempFile::new_in(root) {
+                    use std::io::Write;
+                    if tmp.write_all(&old).is_ok() {
+                        let _ = tmp.persist(&file);
+                    }
+                }
+            }
+            let mut v = written?;
+            v["copied"] = json!(false);
+            v
+        }
+        Own::Absent => {
+            let same_name: Vec<Skill> = collect(state, ctx)?.into_iter().filter(|s| s.name == name).collect();
+            if same_name.is_empty() || same_name.iter().any(|s| s.source != BUILTIN_SOURCE) {
+                return Err(no_saved_skill());
+            }
+            let root = skills_root(state, true)?.ok_or_else(|| MiniError::internal("Could not create the skills folder."))?;
+            let mut v = create_locked(state, ctx, &root, name, &prepared, true)?;
+            v["copied"] = json!(true);
+            v
+        }
+    };
+    Ok(saved)
+}
+
+/// Remove the person's copy of a bundled skill, so the bundled one shows again. No copy is not an error (`reset: false`).
+pub(crate) fn reset(state: &S, ctx: &Context, name: &str) -> MiniResult<Value> {
+    if !valid_name(name) {
+        return Err(MiniError::invalid("That is not a skill name."));
+    }
+    let _lock = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(root) = skills_root(state, false)? else { return Ok(json!({ "name": name, "reset": false })) };
+    let Own::Editable(file) = find_own(&root, name)? else { return Ok(json!({ "name": name, "reset": false })) };
+    if !collect(state, ctx)?.iter().any(|s| s.name == name && s.source == BUILTIN_SOURCE) {
+        return Err(MiniError::invalid("This skill has no built-in version to go back to.").with_detail(json!({ "reason": "no_original" })));
+    }
+    let dir = file.parent().ok_or_else(|| MiniError::internal("Could not find the skill folder."))?;
+    let only_the_file = std::fs::read_dir(dir).map_err(|e| MiniError::internal(format!("Could not read the skill folder: {e}")))?.filter_map(Result::ok).all(|e| e.file_name() == "SKILL.md");
+    if !only_the_file {
+        return Err(MiniError::invalid("This skill has other files in its folder, so Mini will not remove it. Remove the folder yourself to go back to the original.")
+            .with_detail(json!({ "reason": "has_other_files" })));
+    }
+    std::fs::remove_file(&file).map_err(|e| MiniError::internal(format!("Could not remove your copy: {e}")))?;
+    std::fs::remove_dir(dir).map_err(|e| MiniError::internal(format!("Could not remove your copy: {e}")))?;
+    Ok(json!({ "name": name, "reset": true }))
 }
 
 #[cfg(test)]

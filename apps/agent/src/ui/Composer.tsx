@@ -406,11 +406,17 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
   const [composing, setComposing] = useState(false);
   const compose = (active: boolean) => { composingNow.current = active; setComposing(active); };
   const [open, setOpen] = useState(false);
+  const stepsField = useRef<HTMLTextAreaElement>(null);
+  const edited = useRef(false);
   const saving = o.phase === "saving";
   const save = () => {
     const field = nameField.current;
-    // Input and activation can arrive before a repaint. Use the finished value in the field, not the render's name.
-    if (!saving && !composingNow.current && field && !field.disabled) void c.saveSkillOffer(field.value);
+    // Input and activation can arrive before a repaint. Use the finished value in the field, not the render's name. The
+    // steps go along only when the box is open: closed, they are the drafted steps, untouched.
+    if (!saving && !composingNow.current && field && !field.disabled) {
+      const steps = stepsField.current;
+      void (steps ? c.saveSkillOffer(field.value, steps.value) : c.saveSkillOffer(field.value));
+    }
   };
   return (
     <>
@@ -429,8 +435,22 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
           else if (e.key === "Escape" && !saving) { e.preventDefault(); e.stopPropagation(); onCancel(); }
         }} />
       <div class="sub">{draft.description}</div>
-      <button type="button" class="plan-risks-toggle" aria-expanded={open} aria-controls={stepsId} onClick={() => setOpen(!open)} style={{ marginTop: "var(--sp-1)" }}>{open ? "Hide steps" : "Show steps"}</button>
-      {open && <div id={stepsId} class="req-preview" style={{ marginTop: "var(--sp-1)" }}>{draft.body}</div>}
+      <button type="button" class="plan-risks-toggle" aria-expanded={open} aria-controls={stepsId} onClick={() => { edited.current = true; setOpen(!open); }} style={{ marginTop: "var(--sp-1)" }}>{open ? "Hide steps" : "Show steps"}</button>
+      {/* Hidden, not removed, once opened: what the person typed stays through Hide steps and a refused save. */}
+      {(open || edited.current) && (
+        <textarea ref={stepsField} id={stepsId} class="inp skill-steps" rows={8} hidden={!open} disabled={saving} defaultValue={draft.body}
+          aria-label="Steps" aria-invalid={o.error && open ? true : undefined} aria-describedby={o.error ? `${nameId}-error` : undefined}
+          onCompositionStart={() => compose(true)}
+          onCompositionEnd={() => compose(false)}
+          onKeyDown={(e) => {
+            if (composingNow.current || e.isComposing || e.keyCode === 229) {
+              if (e.key === "Escape") e.stopPropagation();
+              return;
+            }
+            // Enter adds a line here; Escape is Cancel, as in the name field.
+            if (e.key === "Escape" && !saving) { e.preventDefault(); e.stopPropagation(); onCancel(); }
+          }} />
+      )}
       {o.error && <div style={{ marginTop: "var(--sp-2)" }}><ErrorNote id={`${nameId}-error`} error={o.error} /></div>}
       <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
         <Button size="sm" disabled={saving} onClick={onCancel}>Cancel</Button>

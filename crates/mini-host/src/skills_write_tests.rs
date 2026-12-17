@@ -640,3 +640,246 @@ async fn an_unknown_operation_is_not_found() {
     let e = call_as(&fx, window(AGENT), AGENT, here(), "delete", json!({})).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
 }
+
+// ---- `update` and `reset` ----
+
+const BUILT_IN: &str = "---\nname: weekly\ndescription: The built-in weekly digest\n---\n\n1. Original step.\n";
+
+/// The Agent with a bundled skill called `weekly`, as the catalogue install lays it out (`<app dir>/skills/weekly`).
+fn agent_with_builtin() -> Fx {
+    let fx = fixture();
+    install(&fx, AGENT, "local", true, Some("skills"));
+    let dir = fx.dir.path().join(AGENT).join("skills/weekly");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SKILL.md"), BUILT_IN).unwrap();
+    fx
+}
+
+async fn update(fx: &Fx, name: &str, description: &str, body: &str) -> MiniResult<Value> {
+    call_as(fx, window(AGENT), AGENT, here(), "update", json!({ "name": name, "description": description, "body": body })).await
+}
+
+async fn reset(fx: &Fx, name: &str) -> MiniResult<Value> {
+    call_as(fx, window(AGENT), AGENT, here(), "reset", json!({ "name": name })).await
+}
+
+fn skill_file(fx: &Fx, name: &str) -> String {
+    std::fs::read_to_string(skills_dir(fx).join(name).join("SKILL.md")).unwrap()
+}
+
+#[tokio::test]
+async fn update_rewrites_my_own_skill_in_place() {
+    let fx = agent_fx();
+    save(&fx, "triage", "Sorts the inbox", "1. Old step.").await.unwrap();
+    let out = update(&fx, "triage", "Sorts the inbox by sender", "1. New step.\n2. Another.").await.unwrap();
+    assert_eq!((out["id"].as_str(), out["copied"].as_bool()), (Some("profile:triage"), Some(false)));
+    assert_eq!(skill_file(&fx, "triage"), "---\nname: triage\ndescription: Sorts the inbox by sender\n---\n\n1. New step.\n2. Another.\n");
+    assert_eq!(folders(&fx), ["triage"]);
+    let read = read_json(&fx.host.state, &here(), "profile:triage").unwrap();
+    assert_eq!(read["body"], "1. New step.\n2. Another.");
+}
+
+#[tokio::test]
+async fn update_of_a_built_in_makes_my_copy_that_wins() {
+    let fx = agent_with_builtin();
+    let out = update(&fx, "weekly", "Mine", "1. My step.").await.unwrap();
+    assert_eq!((out["source"].as_str(), out["copied"].as_bool()), (Some("profile"), Some(true)));
+    let list = list_json(&fx.host.state, &here()).unwrap();
+    let rows: Vec<&Value> = list["skills"].as_array().unwrap().iter().filter(|s| s["name"] == "weekly").collect();
+    assert_eq!(rows.len(), 2);
+    assert_eq!((rows[0]["source"].as_str(), rows[0]["shadowed"].as_bool()), (Some("profile"), Some(false)));
+    assert_eq!(rows[1]["shadowed"].as_bool(), Some(true));
+    assert_eq!(std::fs::read_to_string(fx.dir.path().join(AGENT).join("skills/weekly/SKILL.md")).unwrap(), BUILT_IN);
+}
+
+#[tokio::test]
+async fn a_second_update_of_the_copy_edits_it_in_place() {
+    let fx = agent_with_builtin();
+    update(&fx, "weekly", "Mine", "1. First.").await.unwrap();
+    let out = update(&fx, "weekly", "Mine again", "1. Second.").await.unwrap();
+    assert_eq!(out["copied"].as_bool(), Some(false));
+    assert_eq!(folders(&fx), ["weekly"]);
+}
+
+#[tokio::test]
+async fn update_refuses_an_unknown_name() {
+    let fx = agent_with_builtin();
+    let e = update(&fx, "nothing", "d", "b").await.unwrap_err();
+    assert_eq!((e.code, reason(&e)), (ErrorCode::NotFound, Some("not_found")));
+    assert!(e.message.contains("no saved skill"));
+    assert!(folders(&fx).is_empty());
+}
+
+#[tokio::test]
+async fn update_refuses_a_skill_that_belongs_to_another_app() {
+    let fx = agent_with_builtin();
+    install(&fx, "dev.mini.reports", "local", false, Some("skills"));
+    let dir = fx.dir.path().join("dev.mini.reports").join("skills/digest");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SKILL.md"), "---\nname: digest\ndescription: Theirs\n---\n\nSteps.\n").unwrap();
+    let e = update(&fx, "digest", "d", "b").await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotFound);
+    assert!(folders(&fx).is_empty());
+}
+
+#[tokio::test]
+async fn update_refuses_a_bad_name_blank_or_long_description_and_empty_or_big_body() {
+    let fx = agent_fx();
+    save(&fx, "triage", "Sorts", "Steps.").await.unwrap();
+    for (name, d, body) in [
+        ("Not A Name", "d", "b"),
+        ("triage", "  ", "b"),
+        ("triage", "two\nlines", "b"),
+        ("triage", "a: b", "b"),
+        ("triage", "d", "   "),
+    ] {
+        assert_eq!(update(&fx, name, d, body).await.unwrap_err().code, ErrorCode::InvalidInput, "{name} {d:?} {body:?}");
+    }
+    let long = "x".repeat(MAX_DESCRIPTION + 1);
+    assert_eq!(update(&fx, "triage", &long, "b").await.unwrap_err().code, ErrorCode::InvalidInput);
+    let big = "y".repeat(MAX_FILE_BYTES as usize);
+    assert_eq!(update(&fx, "triage", "d", &big).await.unwrap_err().code, ErrorCode::InvalidInput);
+    assert!(skill_file(&fx, "triage").contains("Steps."));
+}
+
+#[tokio::test]
+async fn update_refuses_a_skill_with_other_settings() {
+    let fx = agent_fx();
+    let text = "---\nname: triage\ndescription: Sorts\nallowed-tools: Read\n---\n\nSteps.\n";
+    put(&fx, "triage", text);
+    let e = update(&fx, "triage", "d", "b").await.unwrap_err();
+    assert_eq!(reason(&e), Some("other_settings"));
+    assert_eq!(skill_file(&fx, "triage"), text);
+}
+
+#[tokio::test]
+async fn update_refuses_a_skill_declared_in_another_folder() {
+    let fx = agent_fx();
+    let text = "---\nname: triage\ndescription: Sorts\n---\n\nSteps.\n";
+    put(&fx, "inbox", text);
+    let e = update(&fx, "triage", "d", "b").await.unwrap_err();
+    assert_eq!(reason(&e), Some("elsewhere"));
+    assert_eq!(skill_file(&fx, "inbox"), text);
+    assert_eq!(folders(&fx), ["inbox"]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn update_refuses_a_symlinked_skill_file_and_a_symlinked_skills_folder() {
+    let fx = agent_fx();
+    let real = fx.dir.path().join("elsewhere.md");
+    std::fs::write(&real, "---\nname: linked\ndescription: d\n---\n\nSteps.\n").unwrap();
+    std::fs::create_dir_all(skills_dir(&fx).join("linked")).unwrap();
+    std::os::unix::fs::symlink(&real, skills_dir(&fx).join("linked/SKILL.md")).unwrap();
+    assert_eq!(update(&fx, "linked", "d", "b").await.unwrap_err().code, ErrorCode::NotFound);
+    assert!(std::fs::read_to_string(&real).unwrap().contains("Steps."));
+
+    let fx = agent_fx();
+    let target = fx.dir.path().join("somewhere");
+    std::fs::create_dir_all(&target).unwrap();
+    std::os::unix::fs::symlink(&target, skills_dir(&fx)).unwrap();
+    let e = update(&fx, "triage", "d", "b").await.unwrap_err();
+    assert_eq!(reason(&e), Some("skills_folder"));
+    assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn update_counts_toward_the_limit_when_copying() {
+    let fx = agent_with_builtin();
+    for n in 0..MAX_PER_SOURCE {
+        put(&fx, &format!("skill_{n:03}"), "Text.");
+    }
+    let e = update(&fx, "weekly", "d", "b").await.unwrap_err();
+    assert_eq!(reason(&e), Some("limit_reached"));
+    // editing one of the hundred in place still works
+    assert!(update(&fx, "skill_000", "d", "b").await.is_ok());
+}
+
+#[tokio::test]
+async fn a_failed_copy_leaves_no_folder() {
+    let fx = agent_with_builtin();
+    let big = "y".repeat(MAX_FILE_BYTES as usize);
+    assert!(update(&fx, "weekly", "d", &big).await.is_err());
+    assert!(folders(&fx).is_empty());
+}
+
+#[tokio::test]
+async fn two_updates_of_one_skill_both_apply_in_order() {
+    let fx = agent_fx();
+    save(&fx, "triage", "Sorts", "Steps.").await.unwrap();
+    let (a, b) = tokio::join!(update(&fx, "triage", "First", "1. A."), update(&fx, "triage", "Second", "1. B."));
+    assert!(a.is_ok() && b.is_ok());
+    let text = skill_file(&fx, "triage");
+    assert!(text.contains("description: First") && text.contains("1. A.") || text.contains("description: Second") && text.contains("1. B."), "{text}");
+    assert_eq!(text.matches("name: triage").count(), 1);
+}
+
+#[tokio::test]
+async fn reset_removes_my_copy_and_the_built_in_shows_again() {
+    let fx = agent_with_builtin();
+    update(&fx, "weekly", "Mine", "1. My step.").await.unwrap();
+    let out = reset(&fx, "weekly").await.unwrap();
+    assert_eq!(out, json!({ "name": "weekly", "reset": true }));
+    assert!(folders(&fx).is_empty());
+    let got = read_json(&fx.host.state, &here(), "weekly").unwrap();
+    assert_eq!(got["source"], "app:dev.mini.agent");
+}
+
+#[tokio::test]
+async fn reset_with_no_copy_answers_reset_false() {
+    let fx = agent_with_builtin();
+    assert_eq!(reset(&fx, "weekly").await.unwrap(), json!({ "name": "weekly", "reset": false }));
+    assert_eq!(reset(&fx, "weekly").await.unwrap()["reset"], false);
+}
+
+#[tokio::test]
+async fn reset_of_a_skill_with_no_built_in_is_refused() {
+    let fx = agent_with_builtin();
+    save(&fx, "triage", "Sorts", "Steps.").await.unwrap();
+    let e = reset(&fx, "triage").await.unwrap_err();
+    assert_eq!(reason(&e), Some("no_original"));
+    assert!(skills_dir(&fx).join("triage/SKILL.md").exists());
+}
+
+#[tokio::test]
+async fn reset_of_a_folder_with_other_files_is_refused() {
+    let fx = agent_with_builtin();
+    update(&fx, "weekly", "Mine", "1. My step.").await.unwrap();
+    std::fs::write(skills_dir(&fx).join("weekly/notes.txt"), "keep").unwrap();
+    let e = reset(&fx, "weekly").await.unwrap_err();
+    assert_eq!(reason(&e), Some("has_other_files"));
+    assert!(skills_dir(&fx).join("weekly/SKILL.md").exists() && skills_dir(&fx).join("weekly/notes.txt").exists());
+}
+
+#[tokio::test]
+async fn update_and_reset_refuse_the_callers_save_refuses() {
+    let fx = agent_with_builtin();
+    install(&fx, "dev.mini.other", "local", true, None);
+    for op in ["update", "reset"] {
+        let args = json!({ "name": "weekly", "description": "d", "body": "b" });
+        let e = call_as(&fx, window("dev.mini.other"), "dev.mini.other", here(), op, args.clone()).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden, "{op}: other app");
+        let org = Context { account: Some("acct_1".into()), org: Some("org_b".into()), workspace: "acct_1/ws_b".into(), project: None };
+        let e = call_as(&fx, window(AGENT), AGENT, org, op, args.clone()).await.unwrap_err();
+        assert_eq!(reason(&e), Some("org_context"), "{op}: organisation");
+        let e = call_as(&fx, Actor::Agent { run_id: "run_1".into(), app_id: AGENT.into() }, AGENT, here(), op, args).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden, "{op}: a run");
+    }
+    assert!(folders(&fx).is_empty());
+}
+
+#[tokio::test]
+async fn update_and_reset_are_logged_without_the_description_or_the_body() {
+    let fx = agent_with_builtin();
+    update(&fx, "weekly", "Description-marker-aaa", "Body-marker-bbb").await.unwrap();
+    update(&fx, "weekly", "Description-marker-ccc", "Body-marker-ddd").await.unwrap();
+    reset(&fx, "weekly").await.unwrap();
+    let logged = serde_json::to_string(&activity(&fx)).unwrap();
+    for op in ["update", "reset"] {
+        assert!(logged.contains(&format!("cap:skills.write.{op}")), "{op} logged");
+    }
+    assert!(logged.contains("Made your own copy of the skill weekly") && logged.contains("Changed the skill weekly") && logged.contains("Went back to the built-in skill weekly"));
+    for marker in ["Description-marker", "Body-marker"] {
+        assert!(!logged.contains(marker), "{marker} stays out of the log");
+    }
+}

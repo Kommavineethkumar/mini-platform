@@ -71,7 +71,7 @@ import { boardPane, CANVAS_APP, CONTINUE_TEXT, hasChoice, runLive, type BoardCho
 import { nightCrewOn } from "../core/nightcrew";
 import { asSkills, parseSlash, skillAttachment, skillContext, usable as usableSkills } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
-import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, draftRequest, parseDraft, readSentence, saveRefusal, sentenceRequest, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
+import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, checkSteps, draftRequest, parseDraft, readSentence, saveRefusal, sentenceRequest, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
 import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
@@ -88,6 +88,7 @@ import { createMailPort, type BotMailPort } from "../platform/mail";
 import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
+import { SkillEditActions } from "./controllerSkillEdit";
 import type { BackgroundActions } from "./controllerBackground";
 import type { IssueChange } from "../core/run-health-issues";
 import { teamScope } from "./workScope";
@@ -480,6 +481,8 @@ export class Controller {
   private workLoading?: Promise<ControllerWork>;
   /** Run health: the Noticed read, the Issue list, the person's choices, Clear and the backfill sweep (`controllerHealth.ts`). */
   private readonly health: HealthActions;
+  /** Changing a skill from the Skills sheet (`controllerSkillEdit.ts`). */
+  private readonly skillEdit: SkillEditActions;
   private disposed = false;
   private memoryRead?: symbol;
   private switching = false;
@@ -738,6 +741,13 @@ export class Controller {
       getState: () => this.state, set: (patch) => this.set(patch),
       on: () => readSettings(this.mini.settings).runHealth,
       isDisposed: () => this.disposed,
+    });
+    this.skillEdit = new SkillEditActions({
+      platform,
+      getState: () => this.state, set: (patch) => this.set(patch),
+      isDisposed: () => this.disposed,
+      context: () => this.composerSkillContext(this.state.conv),
+      loadSkills: () => this.loadSkills(),
     });
   }
 
@@ -1487,8 +1497,12 @@ export class Controller {
     return (parsed && checkDraft(parsed, taken)) ?? template();
   }
 
-  /** Save: the host creates the skill. A refusal (name taken, folder full, invalid) keeps the preview open with the reason. */
-  async saveSkillOffer(name: string): Promise<void> {
+  /**
+   * Save: the host creates the skill. A refusal (name taken, folder full, invalid) keeps the preview open with the reason.
+   * `steps` is the text the person left in the steps box (omitted when they never opened it); it goes through the same checks as
+   * a model's draft, and an empty or unsafe text keeps the card open with the reason.
+   */
+  async saveSkillOffer(name: string, steps?: string): Promise<void> {
     const offer = this.state.skillOffer;
     if (offer?.phase !== "preview" || !offer.draft || !this.platform.saveSkill) return;
     const wanted = name.trim();
@@ -1496,7 +1510,16 @@ export class Controller {
       this.set({ skillOffer: { ...offer, error: "Use lowercase letters, digits and hyphens for the name." } });
       return;
     }
-    const draft = { ...offer.draft, name: wanted };
+    let body = offer.draft.body;
+    if (steps !== undefined && steps.replace(/\r\n?/g, "\n").trim() !== body) {
+      const checked = checkSteps(steps);
+      if (!checked.ok) {
+        this.set({ skillOffer: { ...offer, error: checked.message } });
+        return;
+      }
+      body = checked.body;
+    }
+    const draft = { ...offer.draft, name: wanted, body };
     this.set({ skillOffer: { ...offer, phase: "saving", draft, error: undefined } });
     try {
       const saved = await this.platform.saveSkill(draft);
@@ -2091,10 +2114,19 @@ export class Controller {
   async openSkills() {
     this.set({ skillsSheet: { open: true, loading: true, usePage: true } });
     if (!(this.state.skills ?? []).length) await this.loadSkills().catch(() => undefined);
-    const tabs = await this.openTabs().catch(() => []);
+    const [tabs, canEdit] = await Promise.all([this.openTabs().catch(() => []), this.platform.canSaveSkills?.().catch(() => false) ?? false]);
     if (this.disposed || !this.state.skillsSheet.open) return;
-    this.set({ skillsSheet: { ...this.state.skillsSheet, loading: false, page: currentPage(tabs) } });
+    this.set({ skillsSheet: { ...this.state.skillsSheet, loading: false, page: currentPage(tabs), canEdit: canEdit === true } });
   }
+
+  /** The Skills sheet's Edit: open the skill's description and steps (see `SkillEditActions`). */
+  canEditSkill(name: string): boolean { return this.skillEdit.canEdit(name); }
+  openSkillEdit(name: string): Promise<void> { return this.skillEdit.open(name); }
+  cancelSkillEdit(): void { this.skillEdit.cancel(); }
+  saveSkillEdit(description: string, steps: string): Promise<void> { return this.skillEdit.save(description, steps); }
+  askResetSkill(name: string): void { this.skillEdit.askReset(name); }
+  cancelResetSkill(): void { this.skillEdit.cancelReset(); }
+  confirmResetSkill(): Promise<void> { return this.skillEdit.confirmReset(); }
 
   closeSkills() {
     this.set({ skillsSheet: { open: false, loading: false, usePage: true } });

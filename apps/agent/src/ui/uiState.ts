@@ -282,6 +282,24 @@ export interface SkillsSheetState {
   usePage: boolean;
   trying?: string;
   error?: string;
+  /** Whether the host would take a saved change (`skills.write` granted, a personal workspace); Edit shows only then. */
+  canEdit?: boolean;
+  /** The skill being changed: `origin` says where its Save writes (see `editOrigin`). */
+  edit?: SkillEditState;
+  /** A starter skill's copy being put back: asked first, then `working`. */
+  reset?: { name: string; phase: "confirm" | "working" };
+  /** What the last Save or Reset did, in a line. */
+  notice?: string;
+}
+
+/** The editor of one skill in the Skills sheet: `loading` while its steps are read, `saving` while the host writes. */
+export interface SkillEditState {
+  name: string;
+  origin: import("../core/skills").EditOrigin;
+  phase: "loading" | "editing" | "saving";
+  description: string;
+  steps: string;
+  error?: string;
 }
 
 export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs" | "memory";

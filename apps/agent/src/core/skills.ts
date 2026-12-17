@@ -61,6 +61,18 @@ const OWN_SKILLS_SOURCE = "app:dev.mini.agent";
 export const isStarterSkill = (skill: Pick<SkillInfo, "source">): boolean => skill.source === OWN_SKILLS_SOURCE;
 
 /**
+ * How the person's Edit treats a listed skill: "own" (a saved skill, edited in place), "copy" (their copy of a starter skill,
+ * which Reset removes), "starter" (saving makes their copy). Undefined for team and other apps' skills, which are not theirs
+ * to change here.
+ */
+export type EditOrigin = "own" | "copy" | "starter";
+export function editOrigin(skills: SkillInfo[], skill: Pick<SkillInfo, "name" | "source">): EditOrigin | undefined {
+  if (isStarterSkill(skill)) return "starter";
+  if (skill.source !== "profile") return undefined;
+  return skills.some((k) => k.name === skill.name && isStarterSkill(k)) ? "copy" : "own";
+}
+
+/**
  * Where a skill comes from, in words. The Agent's own skills are "Mini's starter skills", never its app id. A team skill
  * names its portal scope: the org, or one workspace or project of it.
  */

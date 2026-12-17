@@ -1206,6 +1206,13 @@ export interface AgentPlatform {
   canSaveSkills?(): Promise<boolean>;
   /** Save a skill the person has read to the profile. Rejects with the host's refusal (see `saveRefusal` in skillDraft). */
   saveSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string }>;
+  /**
+   * Change the description and steps of a skill the person has saved; for a starter skill, save their own copy that wins its
+   * name. `copied` says which. Rejects with the host's refusal (see `saveRefusal`).
+   */
+  updateSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; copied: boolean }>;
+  /** Remove the person's copy of a starter skill so the original shows again. `reset` is false when there was no copy. */
+  resetSkill?(name: string): Promise<{ name: string; reset: boolean }>;
   /** Ask the person whether a run that reached its token budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   /** Display labels for an exact match with the foreground scope. Never persisted on the run. */

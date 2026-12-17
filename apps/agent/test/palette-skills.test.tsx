@@ -177,6 +177,13 @@ describe("the Agent's own ⌘K palette", () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
+  it("finds Browse skills by the words for changing a skill", () => {
+    const c = controller();
+    c.set({ skills: SKILLS });
+    const row = paletteCommands(c, c.state).find((r) => r.id === "skills.browse");
+    for (const word of ["edit", "change", "customise", "customize", "reset"]) expect(row?.words?.split(" ")).toContain(word);
+  });
+
   it("lists each skill under Skills with its description and source, and picking one starts it", () => {
     const c = controller();
     c.set({ skills: SKILLS });
