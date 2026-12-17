@@ -171,3 +171,12 @@ describe("the Tidy line setting", () => {
     expect(searchSettings(all, "tidy inactive tabs automatically")[0]).toMatchObject({ value: "tabs", row: "tab-tidy-auto" });
   });
 });
+
+describe("the tips switch covers the first-week steps", () => {
+  it("is found by the words for the command bar's suggestions", () => {
+    const all = [...SECTIONS];
+    for (const q of ["first week", "suggested steps", "command bar suggestions"]) {
+      expect(searchSettings(all, q)[0], q).toMatchObject({ value: "general", row: "tips" });
+    }
+  });
+});
