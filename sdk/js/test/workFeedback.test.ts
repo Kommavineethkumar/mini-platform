@@ -10,6 +10,7 @@ import {
   parseWorkFeedbackUpdated, parseWorkOutline, sameWorkOutline, workFeedbackSource, WORK_FEEDBACK_ASK_CALL, WORK_FEEDBACK_ASK_FEATURE, WORK_QUESTION_MAX,
   parseWorkFeedbackAsked, parseWorkFeedbackQuestion, parseWorkQuestion,
   fitWorkUpdate, parseWorkScreenStrict, readWorkScreen, WORK_FEEDBACK_SCREEN_FEATURE, WORK_SCREEN_LIMITS, type WorkScreen,
+  parseWorkFeedbackMade, parseWorkFeedbackMadeAnswer, WORK_FEEDBACK_MADE_CALL, WORK_FEEDBACK_MADE_FEATURE, WORK_MADE_LIMITS,
 } from "../src/workFeedback";
 
 const PLACE = { title: "Launch tracker", back: { go: "a:1,a:2" } };
@@ -480,14 +481,14 @@ describe("1.3, ask the board: `ask` on work.feedback.canvas", () => {
     expect(await workFeedbackSource(none.link).question("p1", Q, "agent" as never)).toEqual({ state: "absent" });
     expect(none.opened).toEqual([]);
   });
-  it("Canvas's manifest and the catalog announce 1.4.0 with answered, update, ask and screen", async () => {
+  it("Canvas's manifest and the catalog announce 1.5.0 with answered, update, ask, screen and made", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/canvas/manifest.json", import.meta.url), "utf8"));
     const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
     const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
     for (const m of [manifest, entry]) {
       const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas);
-      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.4.0", features: ["answered", "update", "ask", "screen"] });
+      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.5.0", features: ["answered", "update", "ask", "screen", "made"] });
     }
   });
 });
@@ -496,8 +497,8 @@ describe("1.4, a sketch of the screen: `screen` on `update`", () => {
   const SCREEN: WorkScreen = [{ k: "heading", t: "Launches" }, { k: "field", t: "Name" }, { k: "button", t: "Sign up" }, { k: "button", t: "Log in" }];
   const BOARD = { appId: "dev.mini.canvas", version: "1.4.0", features: ["answered", "update", "ask", "screen"] };
 
-  it("is 1.4, a minor version a 1.0 consumer still takes", () => {
-    expect(WORK_FEEDBACK_VERSION).toBe("1.4.0");
+  it("is 1.4 or later, a minor version a 1.0 consumer still takes", () => {
+    expect(satisfies(WORK_FEEDBACK_VERSION, "^1.4.0")).toBe(true);
     expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
     expect(WORK_FEEDBACK_SCREEN_FEATURE).toBe("screen");
   });
@@ -602,5 +603,81 @@ describe("1.4, a sketch of the screen: `screen` on `update`", () => {
     expect(await workFeedbackSource(fakeConsume({ silent: true }).link, { timeoutMs: 5 }).screens()).toBe(false);
     expect(await workFeedbackSource(null).screens()).toBe(false);
     expect(await workFeedbackSource(f.link).screens("agent" as never)).toBe(false);
+  });
+});
+
+describe("1.5, the sketch knows its app: the `made` call", () => {
+  const MADE = { frame: "ab12:7", project: "p1", name: "Launch tracker" };
+  const BOARD = { appId: "dev.mini.canvas", version: "1.5.0", features: ["answered", "update", "ask", "screen", "made"] };
+
+  it("is 1.5, a minor version a 1.0 consumer still takes", () => {
+    expect(WORK_FEEDBACK_VERSION).toBe("1.5.0");
+    expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
+    expect([WORK_FEEDBACK_MADE_CALL, WORK_FEEDBACK_MADE_FEATURE]).toEqual(["made", "made"]);
+  });
+  it("a provider reads exactly { frame, project, name } or with a copy board; the name is one line, trimmed, at most 120", () => {
+    expect(parseWorkFeedbackMade(MADE)).toEqual(MADE);
+    expect(parseWorkFeedbackMade({ ...MADE, board: "copy-1" })).toEqual({ ...MADE, board: "copy-1" });
+    expect(parseWorkFeedbackMade({ ...MADE, name: "  Tally  " })?.name).toBe("Tally");
+    expect(parseWorkFeedbackMade({ ...MADE, name: "n".repeat(WORK_MADE_LIMITS.name) })?.name).toHaveLength(WORK_MADE_LIMITS.name);
+  });
+  it("refuses an unknown key, a bad frame, board or project, a name with a line break, empty or too long; never throws", () => {
+    const bad: unknown[] = [
+      null, [], "x", {}, { ...MADE, by: "Asha" }, { ...MADE, votes: 3 }, { frame: "ab12:7", project: "p1" }, { ...MADE, frame: "frame-1" },
+      { ...MADE, frame: "AB:1" }, { ...MADE, frame: Array.from({ length: 25 }, (_, i) => `a:${i}`).join(",") }, { ...MADE, frame: 7 },
+      { ...MADE, board: "../x" }, { ...MADE, board: null }, { ...MADE, board: "" }, { ...MADE, project: "../p" }, { ...MADE, project: 1 },
+      { ...MADE, name: "Two\nlines" }, { ...MADE, name: "Tab\there" }, { ...MADE, name: "   " }, { ...MADE, name: "n".repeat(WORK_MADE_LIMITS.name + 1) },
+      { ...MADE, name: { t: "x" } },
+    ];
+    for (const b of bad) expect(parseWorkFeedbackMade(b)).toBeNull();
+    const hostile = { get frame() { throw new Error("x"); }, project: "p1", name: "x" };
+    expect(() => parseWorkFeedbackMade(hostile)).not.toThrow();
+    expect(parseWorkFeedbackMade(hostile)).toBeNull();
+  });
+  it("a consumer reads made, refused or nothing", () => {
+    expect(parseWorkFeedbackMadeAnswer({ ok: true })).toBe("made");
+    expect(parseWorkFeedbackMadeAnswer({ ok: false })).toBe("refused");
+    for (const b of [null, undefined, { ok: "true" }, true, [], {}]) expect(parseWorkFeedbackMadeAnswer(b)).toBe("absent");
+  });
+  it("a provider with a made handler says it has the feature and answers { ok } only, from args read strictly", async () => {
+    const { link, served } = fakeProvide();
+    const seen: unknown[] = [];
+    serveWorkFeedback(link, "canvas", { notes: () => null, update: () => ({ added: 0, gone: 0 }), screen: true, made: (m) => { seen.push(m); return m.project === "p1"; } });
+    expect(served[0]?.opts.features).toEqual(["update", "screen", WORK_FEEDBACK_MADE_FEATURE]);
+    const call = (args: unknown) => served[0]?.opts.onCall?.(WORK_FEEDBACK_MADE_CALL, args, { appId: "a" });
+    expect(await call(MADE)).toEqual({ ok: true });
+    expect(await call({ ...MADE, project: "p2" })).toEqual({ ok: false });
+    expect(await call({ ...MADE, by: "Asha" })).toEqual({ ok: false });
+    expect(seen).toEqual([MADE, { ...MADE, project: "p2" }]);
+  });
+  it("a made that throws or takes too long is not kept; without a handler, no feature and nothing answered, as 1.4 did", async () => {
+    const slow = fakeProvide();
+    serveWorkFeedback(slow.link, "canvas", { notes: () => null, made: () => new Promise<boolean>(() => {}) }, { deadlineMs: 5 });
+    expect(await slow.served[0]?.opts.onCall?.(WORK_FEEDBACK_MADE_CALL, MADE, { appId: "a" })).toEqual({ ok: false });
+    const throws = fakeProvide();
+    serveWorkFeedback(throws.link, "canvas", { notes: () => null, made: () => { throw new Error("x"); } });
+    expect(await throws.served[0]?.opts.onCall?.(WORK_FEEDBACK_MADE_CALL, MADE, { appId: "a" })).toEqual({ ok: false });
+    const older = fakeProvide();
+    serveWorkFeedback(older.link, "canvas", { notes: () => null, update: () => ({ added: 0, gone: 0 }) });
+    expect(older.served[0]?.opts.features).toEqual(["update"]);
+    expect(await older.served[0]?.opts.onCall?.(WORK_FEEDBACK_MADE_CALL, MADE, { appId: "a" })).toBeNull();
+  });
+  it("the consumer tells only a Canvas that lists `made`, with the args read again; else nothing is called, quietly", async () => {
+    const f = fakeConsume({ peer: BOARD, answer: () => ({ ok: true }) });
+    expect(await workFeedbackSource(f.link).made(MADE)).toBe("made");
+    expect(f.calls).toEqual([[`${WORK_FEEDBACK_LINKS.canvas} made`, MADE]]);
+    expect(f.opened).toEqual([`${WORK_FEEDBACK_LINKS.canvas} ${WORK_FEEDBACK_RANGE}`]);
+    const no = fakeConsume({ peer: BOARD, answer: () => ({ ok: false }) });
+    expect(await workFeedbackSource(no.link).made({ ...MADE, board: "copy-1" })).toBe("refused");
+    expect(no.calls).toEqual([[`${WORK_FEEDBACK_LINKS.canvas} made`, { ...MADE, board: "copy-1" }]]);
+    const old = fakeConsume({ peer: { ...BOARD, version: "1.4.0", features: ["answered", "update", "ask", "screen"] }, answer: () => ({ ok: true }) });
+    expect(await workFeedbackSource(old.link).made(MADE)).toBe("absent");
+    expect(old.calls).toEqual([]);
+    const bad = fakeConsume({ peer: BOARD, answer: () => ({ ok: true }) });
+    expect(await workFeedbackSource(bad.link).made({ ...MADE, name: "a\nb" })).toBe("absent");
+    expect(bad.opened).toEqual([]);
+    expect(await workFeedbackSource(fakeConsume({ status: "down" }).link).made(MADE)).toBe("absent");
+    expect(await workFeedbackSource(fakeConsume({ silent: true }).link, { timeoutMs: 5 }).made(MADE)).toBe("absent");
+    expect(await workFeedbackSource(null).made(MADE)).toBe("absent");
   });
 });

@@ -158,7 +158,7 @@ at most three presence colours and never a name or id. No provider, `down`, an e
 
 ## `work.feedback`: a frame link for what people said about work Builder sent out
 
-Status: v1.4, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
+Status: v1.5, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
 shapes and parsers are `@mini/sdk` `workFeedback.ts`. Canvas provides `work.feedback.canvas`, Creative `work.feedback.creative`
 (one id per provider, as for `work.here`); Builder consumes both, `optional`. One call, `notes` with `{ project }`; the answer is
 `{ notes: [{ id, text, part?, at, resolved?, answered?, answers? }], place: { title, back } }`, text only, at most 50 notes and 8 KB.
@@ -181,8 +181,8 @@ being cut or joined). Creative puts it in the newest review session started from
 (`fromApp: { app: "builder", at, ask: true }`) and answers `{ ok: true, id }`, `id` an opaque hash of that card, or `{ ok: false }`
 for no such session, a view-only or ended one, or three questions there still without an answer. A note that answers it (a card
 right under it in its lane, or stacked on it) comes back from `notes` with `answers: <that id>`; the question itself never does.
-Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.4.0` with `answered`, `update`, `ask`,
-`screen`):
+Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.5.0` with `answered`, `update`, `ask`,
+`screen`, `made`):
 it opens one comment thread with no author (`fromApp: { app: "builder", at, ask: true }`) on that project's newest arrival on the
 shared board, pinned to the arrival's heading, and answers `{ ok: true, id }`, `id` an opaque hash of the board and the thread,
 or `{ ok: false }` for no arrival, a view-only board, Board history, presenting, or three questions there still open. Each reply
@@ -200,6 +200,15 @@ an update that carries it. Creative serves 1.4 too (its manifest and the catalog
 `screen`): it keeps the screen beside the outline in the review session's room (`o:builder`, read strictly, dropped by an update
 without one) and shows the session a small read-only sketch of the app ("The screen in the session" in
 [design/trail.md](design/trail.md)); a new screen alone writes no card and answers 0 new, 0 gone.
+1.5 (feature `made`, Canvas only) adds `made` with exactly `{ frame, project, name }` or `{ frame, board, project, name }`
+(`parseWorkFeedbackMade`; strict: any other key, a frame that is not the board's ids, a name with a line break or control
+character, or over 120 characters, or args over 1 KB refuse it). A screen drawn on a board went to Builder with "Make an app from
+this"; once the app is built, Builder says which frame became it, the frame and board as the hand-off's way back named them.
+Canvas checks the frame is one shape on that board and a frame, keeps it as that app's sketch (as if Builder had drawn it, so
+`notes` and `update` treat it the same) and answers `{ ok }`; a frame not there, not a frame, a board not open here or an empty
+frame answer `{ ok: false }`. Builder sends it once, only to a Canvas that lists `made` (`made(m)` on the consumer source answers
+`made`, `refused` or `absent`), and the consumer still keeps `^1.0.0` ("The sketch knows its app" in
+[design/trail.md](design/trail.md)).
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
 ## `work.cards`: a frame link for the cards a session has now

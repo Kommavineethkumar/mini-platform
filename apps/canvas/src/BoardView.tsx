@@ -229,6 +229,8 @@ export interface BoardViewProps {
   undoLanded?: () => void;
   dismissLanded?: () => void;
   openLandedBack?: () => void;
+  /** The sketch knows its app (Trail, Labs; MadeMark.tsx): the "Made in Builder" marks below the frames apps were made from. */
+  madeMarks?: ComponentChildren;
   /** New cards from the session (Trail, Labs; sessionInStep.ts): the quiet line, when a session has cards the board does not. */
   sessionNews?: { arrival: string; text: string; onBring: () => void } | null;
   /** Make an app from this (Builder), Start a session about this (Creative): the selection's words to another app. */
@@ -810,6 +812,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               </div>
             ))}
           </div>
+          {p.madeMarks}
           {canAnnotate && annotateKey && (
             <AnnotateLayer key={annotateKey} storage={kv && draftWorkspace ? { kv, workspace: draftWorkspace, key: annotateKey, ...(annotateSentKey ? { sent: annotateSentKey } : {}) } : undefined}
               composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} picture={pictureOf} vp={vp}
