@@ -143,7 +143,7 @@ fn classify(ev: &Event) -> Class {
             let Some(id) = field("id") else { return Class::Other };
             let scope = Scope::Page { app: ev.app_id.clone(), id: id.to_owned() };
             match field("event") {
-                Some(what @ ("title" | "cursor" | "audible")) => Class::Latest(Key { scope, what: what.into() }),
+                Some(what @ ("title" | "cursor" | "audible" | "sharing")) => Class::Latest(Key { scope, what: what.into() }),
                 Some("download") if field("state") == Some("progress") => match field("downloadId") {
                     Some(d) => Class::Latest(Key { scope, what: format!("download:{d}") }),
                     None => Class::Ends(Ends::Scope(scope)),
@@ -584,6 +584,7 @@ mod tests {
         assert_eq!(classify(&Event::new("engine.progress", json!({ "phase": "downloading" }))), Class::Ends(Ends::Engines));
         assert!(matches!(classify(&page("a", "p", "loading", json!({}))), Class::Ends(Ends::Scope(_))));
         assert!(matches!(classify(&page("a", "p", "audible", json!({}))), Class::Latest(_)));
+        assert!(matches!(classify(&page("a", "p", "sharing", json!({}))), Class::Latest(_)));
         assert!(matches!(classify(&page("a", "p", "download", json!({ "state": "started", "downloadId": "d" }))), Class::Ends(_)));
         let pres = |sess: &str, bye: bool| Event::new(
             "portal.collab.presence",
