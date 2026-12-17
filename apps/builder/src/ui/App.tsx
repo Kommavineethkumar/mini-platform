@@ -631,6 +631,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // App notes (Labs): the person's own lines for this app go below the ask; off, nothing is added.
         ...(notesLab && base.notes?.length ? { appNotes: base.notes } : {}),
         model: model.complete,
+        // Plan first: a new app is written from a full brief the model works out from the person's sentence.
+        plan: true,
         signal: ctl.signal,
         emit: (line) => {
           if (!live()) return;
