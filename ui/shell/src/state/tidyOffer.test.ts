@@ -101,3 +101,11 @@ describe("the snooze", () => {
     } finally { Storage.prototype.setItem = real; }
   });
 });
+
+describe("the line's keyboard focus ring", () => {
+  it("stays visible in forced colours, where shadows are dropped", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync(`${process.cwd()}/src/frame/sidebar/tidy.css`, "utf8");
+    expect(css).toMatch(/@media \(forced-colors: active\)\s*\{\s*\.tidy-offer button:focus-visible\s*\{[^}]*outline:[^}]*Highlight/);
+  });
+});
