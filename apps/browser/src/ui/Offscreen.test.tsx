@@ -138,8 +138,8 @@ it("a link or image opened from the page menu remembers the tab it came from (Ki
   for (const [label, url] of [["Open link in new tab", "https://link.example/"], ["Open link in split pane", "https://link.example/"], ["Open image in new tab", "https://img.example/a.png"]] as const) {
     openTab.mockClear().mockResolvedValue("new");
     await act(async () => render(h(PageContextMenu, { menu: { ...menu.mock.calls[0][0] }, onClose: close }), root));
-    // The split pane row waits behind More… (a fresh menu starts at rest).
-    if (label === "Open link in split pane") await act(async () => item("More…").click());
+    // The split pane and image address rows wait behind More… (a fresh menu starts at rest).
+    if (label === "Open link in split pane" || label === "Open image in new tab") await act(async () => item("More…").click());
     await act(async () => item(label).click());
     await vi.waitFor(() => expect(openTab).toHaveBeenCalledOnce());
     expect(openTab.mock.calls[0]).toEqual([url, expect.objectContaining({ after: "a", parentId: "a" })]);

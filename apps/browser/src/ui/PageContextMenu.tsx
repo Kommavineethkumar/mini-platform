@@ -16,6 +16,8 @@ import { pagePlace } from "../pagePlaceRun";
 import { automationOf, engineById, engines } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
 import { agentSiteOf } from "../core/agentStorageRows";
+import { canAddImageToChat, canOfferImageActions } from "../core/pageImage";
+import { addPageImageToChat, copyPageImage, savePageImage } from "../pageImage";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
 export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void }) {
@@ -50,6 +52,9 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
   const inspectable = !!tab && isWebUrl(tab.url) && !!info?.wvId && !reportsUnsupported(automationOf(info?.engine), "inspect");
   // What agents saved for this site. Never offered on a private tab, where agents keep nothing, or without a way to open it.
   const offerAgentStorage = !!onAgentStorage && agentSiteOf(tab).kind === "site";
+  // Copy, Save and Add to chat on a picture: from the page's own point, and only where the engine can read the page (core/pageImage.ts).
+  const imageSrc = canOfferImageActions(hit, info?.wvId) ? hit.srcUrl : undefined;
+  const atPoint = { x: menu.pageX, y: menu.pageY };
   const current = () => isCurrentPageActionSource(menu.source);
   const run = (fn: () => unknown) => {
     if (!claim()) return;
@@ -73,9 +78,10 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
       <MenuItem onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open link in new tab</MenuItem>
       <MenuItem onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>
     </>}
-    {hit.srcUrl && hit.mediaType === "image" && isWebUrl(hit.srcUrl) && <>
-      <MenuItem onClick={() => run(() => openTab(hit.srcUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open image in new tab</MenuItem>
-      <MenuItem onClick={() => copy(hit.srcUrl!)}>Copy image address</MenuItem>
+    {imageSrc && <>
+      <MenuItem onClick={() => run(() => copyPageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Copy image</MenuItem>
+      <MenuItem onClick={() => run(() => savePageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Save image</MenuItem>
+      {canAddImageToChat(tab) && <MenuItem onClick={() => run(() => addPageImageToChat(tabId, { srcUrl: imageSrc }, atPoint))}>Add to chat</MenuItem>}
     </>}
     {!!hit.selectionText && <MenuItem onClick={() => copy(hit.selectionText!)}>Copy</MenuItem>}
     {placeItems.length > 0 && <>
@@ -108,6 +114,10 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
         }
         await splitTab(id);
       })}>Open link in split pane</MenuItem>}
+    {hit.srcUrl && hit.mediaType === "image" && isWebUrl(hit.srcUrl) && <>
+      <MenuItem onClick={() => run(() => openTab(hit.srcUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open image in new tab</MenuItem>
+      <MenuItem onClick={() => copy(hit.srcUrl!)}>Copy image address</MenuItem>
+    </>}
     <PageActions part="rest" tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
     {(offerBuiltIn || inspectable || offerAgentStorage) && <MenuSep />}
     {offerBuiltIn && <MenuItem onClick={() => run(() => reopenTab(tabId, { engine: "system" }))}>Reopen in Built-in</MenuItem>}
