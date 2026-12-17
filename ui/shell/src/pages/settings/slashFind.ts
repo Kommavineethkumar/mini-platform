@@ -1,5 +1,5 @@
 // "/" jumps to a page's search box, as on most sites with one search. A key press in something that takes text keeps its "/".
-import { useEffect, type MutableRef } from "preact/hooks";
+import { useEffect, useRef, type MutableRef } from "preact/hooks";
 
 /** True when a key press lands in something that takes text, so "/" types there instead of jumping to the search. */
 export function isTyping(t: EventTarget | null): boolean {
@@ -14,9 +14,11 @@ export function isTyping(t: EventTarget | null): boolean {
 
 /** Focus the input inside `box` when "/" is pressed outside a text field, unless `paused()` says not to. */
 export function useSlashFind(box: MutableRef<HTMLElement | null>, paused: () => boolean = () => false): void {
+  const latest = useRef(paused);
+  latest.current = paused; // the newest render's answer, so a dialog opened since still pauses it
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || paused() || isTyping(e.target)) return;
+      if (e.key !== "/" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || latest.current() || isTyping(e.target)) return;
       const input = box.current?.querySelector("input");
       if (!input || !input.isConnected) return;
       e.preventDefault();
