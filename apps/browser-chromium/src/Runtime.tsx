@@ -2,7 +2,7 @@ import "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type EngineActionRequest } from "@mini/sdk";
 import { Button, Disclosure, ErrorNote, IconButton, MenuItem, MenuSep, Popover, Spinner, inShell } from "@mini/kit";
-import { formatBytes, problemOf, statusLine, statusTone, phaseLabel, downloadActive, timeLeft, type Status } from "./status";
+import { formatBytes, problemOf, statusLine, statusTone, phaseLabel, downloadActive, rate, timeLeft, type Status } from "./status";
 import "./runtime.css";
 
 interface Running { store: string; pid: number | null; pages: number; product: string; stats?: { processes: number; memoryBytes: number } | null }
@@ -114,7 +114,8 @@ export function App() {
   // When this download started, to guess the time left from its rate so far.
   if (!active) startedAt.current = undefined;
   else if (startedAt.current === undefined) startedAt.current = Date.now();
-  const left = active && d?.phase === "downloading" && startedAt.current !== undefined ? timeLeft(d.received, d.total, Date.now() - startedAt.current) : undefined;
+  const elapsed = active && d?.phase === "downloading" && startedAt.current !== undefined ? Date.now() - startedAt.current : undefined;
+  const left = elapsed !== undefined && d ? [rate(d.received, elapsed), timeLeft(d.received, d.total, elapsed)].filter(Boolean).join(" · ") : undefined;
   const problem = problemOf(engine) ?? (d?.phase === "error" ? d.error || "The download did not finish." : failure);
   const running = engine.running ?? [];
   const tone = statusTone(engine);
