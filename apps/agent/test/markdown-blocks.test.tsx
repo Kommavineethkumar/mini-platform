@@ -3,7 +3,8 @@
 // memoised on its source, so a token only re-parses the block still growing (ui/markdown.tsx `splitBlocks`, `Block`).
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { answerIcons } from "../src/ui/answerIcons";
 import { Markdown, splitBlocks } from "../src/ui/markdown";
 
 describe("splitBlocks", () => {
@@ -151,5 +152,68 @@ describe("Copy table button", () => {
     act(() => render(<Markdown text={"| Item | Qty |\n|---|---|\n| Apple | 3 |\n| =x | a<br>b |"} />, el));
     await act(async () => { (el.querySelector("button.md-table-copy") as HTMLButtonElement).click(); });
     expect(writes).toEqual(["Item\tQty\nApple\t3\n'=x\t\"a\nb\""]);
+  });
+});
+
+describe("Markdown links", () => {
+  const PNG = "data:image/png;base64,AAAA";
+  const host = () => { const el = document.createElement("div"); document.body.append(el); return el; };
+  const show = (text: string) => { const el = host(); act(() => render(<Markdown text={text} />, el)); return el; };
+  /** Teach the store an icon the way a reply would: through its own call, with no timers involved. */
+  const know = async (urls: string[]) => {
+    answerIcons.setSource({ invoke: async (_a, input) => ({ status: "ok", output: { icons: Object.fromEntries((input as { urls: string[] }).urls.map((u) => [u, PNG])) } }) }, "browser.icons.v1");
+    for (const u of urls) answerIcons.want(u);
+    await new Promise((r) => setTimeout(r, 400));
+  };
+  afterEach(() => { answerIcons.setSource(undefined, undefined); document.body.innerHTML = ""; });
+
+  it("a labelled link keeps its text, href, target and rel, and its tooltip holds the address", () => {
+    const a = show("See [the docs](https://example.com/docs?x=1).").querySelector("a.answer-link") as HTMLAnchorElement;
+    expect(a.textContent).toBe("the docs");
+    expect(a.getAttribute("href")).toBe("https://example.com/docs?x=1");
+    expect(a.getAttribute("target")).toBe("_blank");
+    expect(a.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(a.getAttribute("title")).toBe("the docs\nhttps://example.com/docs?x=1");
+    expect(a.querySelector("img")).toBeNull();
+  });
+
+  it("shows the cached icon before the link text and no icon when none is cached", async () => {
+    await know(["https://example.com/a"]);
+    const el = show("[known](https://example.com/a) and [unknown](https://nowhere.test/b)");
+    const [known, unknown] = [...el.querySelectorAll("a.answer-link")];
+    const img = known?.querySelector("img.answer-link-icon") as HTMLImageElement;
+    expect(img.getAttribute("src")).toBe(PNG);
+    expect(known?.firstElementChild).toBe(img);
+    expect(known?.textContent).toBe("known");
+    expect(unknown?.querySelector("img")).toBeNull();
+    expect(unknown?.innerHTML).toBe("unknown");
+  });
+
+  it("shortens a bare address to its host and path and keeps the full address in the tooltip", () => {
+    const a = show("Go to https://www.example.com/a/b?x=1 now").querySelector("a.answer-link") as HTMLAnchorElement;
+    expect(a.textContent).toBe("example.com/a/b");
+    expect(a.getAttribute("href")).toBe("https://www.example.com/a/b?x=1");
+    expect(a.getAttribute("title")).toBe("https://www.example.com/a/b?x=1");
+  });
+
+  it("a mailto link and an unsafe link are unchanged", () => {
+    const el = show("[mail me](mailto:a@example.com) [bad](javascript:alert(1))");
+    const mail = el.querySelector("a") as HTMLAnchorElement;
+    expect(mail.classList.contains("answer-link")).toBe(false);
+    expect(mail.getAttribute("href")).toBe("mailto:a@example.com");
+    expect(mail.getAttribute("title")).toBeNull();
+    expect(mail.querySelector("img")).toBeNull();
+    expect(el.querySelectorAll("a")).toHaveLength(1);
+    expect(el.textContent).toContain("bad");
+  });
+
+  it("the icon is decorative (empty alt) so the link's accessible name is unchanged", async () => {
+    await know(["https://example.com/a"]);
+    const a = show("[known](https://example.com/a)").querySelector("a.answer-link") as HTMLAnchorElement;
+    const img = a.querySelector("img") as HTMLImageElement;
+    expect(img.getAttribute("alt")).toBe("");
+    expect(img.getAttribute("width")).toBe("14");
+    expect(img.getAttribute("height")).toBe("14");
+    expect(a.textContent).toBe("known");
   });
 });

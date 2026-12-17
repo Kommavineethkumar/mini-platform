@@ -5,11 +5,13 @@ import { Icon, IconSwapButton } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
 import { Fragment } from "preact";
 import { memo } from "preact/compat";
+import { AnswerLink } from "./AnswerLink";
 import { copyText } from "./copy";
 import { CodeCallOpen } from "./copyCall";
 import { tableTsv } from "./tableText";
 
 const SAFE_URL = /^(https?:|mailto:)/i;
+const WEB_URL = /^https?:/i;
 const WORD = /[A-Za-z0-9]/;
 const INLINE_HINT = /[`*_~[]|https?:\/\//;
 const INLINE_PATTERN = "(`[^`\\n]+`)|(\\*\\*[^*\\n]+\\*\\*)|(\\[[^\\]\\n]+\\]\\([^)\\s]+\\))|(https?:\\/\\/[^\\s)<>\"']+[^\\s)<>\"'.,;:!?])|(\\*[^*\\n]+\\*|_[^_\\n]+_)|(~~[^~\\n]+~~)";
@@ -41,8 +43,10 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
       const i = t.indexOf("](");
       const label = t.slice(1, i);
       const href = t.slice(i + 2, -1);
-      out.push(SAFE_URL.test(href) ? <a key={k++} href={href} target="_blank" rel="noopener noreferrer">{label}</a> : label);
-    } else if (m[4]) out.push(<a key={k++} href={t} target="_blank" rel="noopener noreferrer">{t}</a>);
+      out.push(!SAFE_URL.test(href) ? label : WEB_URL.test(href)
+        ? <AnswerLink key={k++} href={href} title={label}>{label}</AnswerLink>
+        : <a key={k++} href={href} target="_blank" rel="noopener noreferrer">{label}</a>);
+    } else if (m[4]) out.push(<AnswerLink key={k++} href={t}>{t}</AnswerLink>);
     else if (m[5]) out.push(<em key={k++}>{nest(t.slice(1, -1))}</em>);
     else if (m[6]) out.push(<del key={k++}>{nest(t.slice(2, -2))}</del>);
     last = m.index + t.length;

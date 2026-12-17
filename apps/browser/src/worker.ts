@@ -2,6 +2,7 @@
 // Private tabs live in a different key and are never read here.
 import { addBookmark, addFolder, emptyBookmarks } from "./core/bookmarks";
 import { IMPORT_BATCHES_MAX, mergeBookmarkImport, parseBookmarkFile, undoBookmarkImport, type ImportBatch } from "./core/bookmarkImport";
+import { iconsForUrls } from "./core/answerIcons";
 import { searchHistory, type HistoryWindow } from "./core/history";
 import { ABOUT_DEFAULT, ABOUT_MAX, LIST_DEFAULT, LIST_MAX, keptAboutPage, keptList, offsetOf } from "./core/kept";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
@@ -85,6 +86,8 @@ const hasProjectTabs = (tabs: readonly { private?: boolean; agent?: boolean; pro
   !!tabs?.some((t) => !t.private && !t.agent && !!t.profile);
 
 const MAX_EDITS = 20;
+const ICON_URLS_MAX = 20;
+const ICON_URL_CHARS = 2048;
 
 /** The `edit` and `dissolve` inputs of the group tool, checked. Nothing changes when one is wrong. */
 function groupEditsOf(input: { edit?: unknown; dissolve?: unknown } | undefined): { edit: GroupEdit[]; dissolve: string[] } | null {
@@ -334,6 +337,19 @@ export default {
     const window = historyWindowOf(input);
     const list = (await get<HistoryEntry[]>(ctx, KV.history)) ?? [];
     return { entries: searchHistory(list, String(input?.q ?? ""), limit, undefined, window) };
+  },
+
+  /**
+   * The small icons of sites the person already opened in normal tabs, for a list of addresses (Agent answers show them next to
+   * links). Reads only the icon store; never fetches. An agent run gets nothing: it has no use for image bytes.
+   */
+  async "browser.icons.v1"(input: { urls?: unknown } | undefined, ctx: Ctx) {
+    const urls = input?.urls;
+    if (!Array.isArray(urls) || urls.length < 1 || urls.length > ICON_URLS_MAX) throw new InvalidInput(`Give between 1 and ${ICON_URLS_MAX} addresses in urls.`);
+    if (urls.some((u) => typeof u !== "string" || u.length > ICON_URL_CHARS)) throw new InvalidInput(`Each address must be text of at most ${ICON_URL_CHARS} characters.`);
+    if (ctx.task) return { icons: {} };
+    const stored = await get<Record<string, unknown>>(ctx, KV.icons).catch(() => undefined);
+    return { icons: iconsForUrls(urls as string[], stored) };
   },
 
   async "browser.bookmarks.list.v1"(_input: unknown, ctx: Ctx) {

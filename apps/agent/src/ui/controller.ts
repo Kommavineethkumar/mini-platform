@@ -46,6 +46,7 @@ import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/res
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pageMatches, fileNameOf, fileSearchQuery, fileSearchSource, currentPage, openTabsFrom, openPdfError, openPdfName, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, PAGE_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure, type PagePick } from "./composerAdd";
+import { answerIcons, iconSourceOf } from "./answerIcons";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
@@ -1523,8 +1524,10 @@ export class Controller {
         list = asActions(await this.mini.actions.list());
       }
       this.set({ actions: list });
+      answerIcons.setSource(this.mini, iconSourceOf(list));
     } catch {
       this.set({ actions: [] });
+      answerIcons.setSource(undefined, undefined);
     }
   }
 
