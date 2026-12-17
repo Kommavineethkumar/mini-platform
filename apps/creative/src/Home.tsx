@@ -388,7 +388,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   // row, else the first start card, else the title field. Focus that is somewhere is left alone.
   const screen = useRef<HTMLElement | null>(null);
   const nextRow = useRef<string | undefined>();
-  useKeepFocus(screen, () => {
+  useKeepFocus(screen, lost => {
+    if (lost.matches(".more-rows") && !lost.ownerDocument.hasFocus()) return;
     const next = nextRow.current;
     nextRow.current = undefined;
     const to = (next ? lists.current?.querySelector<HTMLElement>(`[data-session="${CSS.escape(next)}"] .session-open`) : null)
@@ -398,11 +399,23 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     to?.focus();
   });
 
-  const showAll = (label: string, from: HTMLElement) => {
-    const list = from.closest("section");
+  const revealFocus = useRef<{ from: HTMLElement; section: HTMLElement; session: string; room: typeof room }>();
+  useLayoutEffect(() => {
+    const target = revealFocus.current;
+    revealFocus.current = undefined;
+    if (!target || target.room !== room || !target.section.isConnected || target.from.isConnected) return;
+    const doc = target.section.ownerDocument;
+    const active = doc.activeElement;
+    if (!doc.hasFocus() || (active !== target.from && active !== doc.body && active !== doc.documentElement)) return;
+    target.section.querySelector<HTMLElement>(`[data-session="${CSS.escape(target.session)}"] .session-open`)?.focus();
+  });
+  const showAll = (label: string, from: HTMLElement, first: Listed | undefined) => {
+    const section = from.closest<HTMLElement>("section");
+    const doc = from.ownerDocument;
+    // A focused button that disappears may pass its focus to the exact row it reveals, not a later search result.
+    revealFocus.current = section && first && doc.hasFocus() && doc.activeElement === from
+      ? { from, section, session: first.session, room } : undefined;
     setOpened((prev) => new Set(prev).add(label));
-    // The button goes away with the rows it revealed: focus moves on to the first of them.
-    setTimeout(() => list?.querySelectorAll<HTMLElement>(".session-open")[ROW_CAP]?.focus(), 0);
   };
 
   const section = (label: string, rows: Listed[], on = false) => {
@@ -418,7 +431,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
               gone={gone} onOpen={onOpen} onForget={forget} />
           ))}
         </ul>
-        {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement)}>Show {hidden} more</Button>}
+        {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}
       </section>
     );
   };

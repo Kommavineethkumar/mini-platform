@@ -215,3 +215,33 @@ it.each(["isComposing", "IME keyCode", "already handled"] as const)("does not cl
   await key("Escape", input);
   expect(chip("All")?.getAttribute("aria-pressed")).toBe("true");
 });
+
+it.each(["owned activation", "newly edited search", "search owns focus", "parked pane"] as const)("focuses only the owned newly revealed session (%s)", async mode => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await show(many(20));
+    const control = button("Show 12 more");
+    const searchField = search();
+    if (!control || !searchField) throw new Error("Missing reveal button or search field");
+    const expected = () => root.querySelector('[data-session="s11"] .session-open');
+    expect(expected()).toBeNull();
+    if (mode === "search owns focus") searchField.focus();
+    else control.focus();
+    if (mode === "parked pane") vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    await act(() => control.click());
+    expect(titles("Earlier")).toHaveLength(20);
+    if (mode === "owned activation") expect(document.activeElement).toBe(expected());
+    if (mode === "newly edited search") {
+      searchField.focus();
+      await type("session 1");
+      expect(titles("Earlier")).toHaveLength(11);
+    }
+    await act(() => { vi.advanceTimersByTime(1); });
+    if (mode === "newly edited search" || mode === "search owns focus") expect(document.activeElement).toBe(searchField);
+    if (mode === "parked pane") expect(document.activeElement).toBe(document.body);
+    if (mode === "owned activation") expect(document.activeElement).toBe(expected());
+    if (mode === "newly edited search") expect(searchField.value).toBe("session 1");
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.remove).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});
