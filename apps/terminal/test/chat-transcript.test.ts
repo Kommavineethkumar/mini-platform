@@ -1,7 +1,7 @@
 // What it can touch: nothing. chatTranscript.ts is pure: it turns the tail of Claude Code's conversation file into chat items.
 import { describe, expect, it } from "vitest";
 import { parseClaudeJsonl } from "../src/chatTranscript";
-import { CHAT_MAX_ITEMS } from "../src/chatView";
+import { CHAT_MAX_ITEMS } from "../src/chat-view";
 
 const user = (content: unknown, extra: object = {}) => JSON.stringify({ type: "user", message: { role: "user", content }, ...extra });
 const assistant = (content: unknown, extra: object = {}) => JSON.stringify({ type: "assistant", message: { role: "assistant", content }, ...extra });

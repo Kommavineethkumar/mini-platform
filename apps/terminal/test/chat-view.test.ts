@@ -1,7 +1,7 @@
 // What it can touch: how the Chat view reads an agent CLI's scrollback (chatView.ts `parseTranscript`) and what a composer
 // message becomes on its way to the pty (`composeInput`). Pure text in, plain values out.
 import { describe, expect, it } from "vitest";
-import { CHAT_MAX_ITEMS, composeInput, parseTranscript } from "../src/chatView";
+import { CHAT_MAX_ITEMS, composeInput, parseTranscript } from "../src/chat-view";
 
 describe("parseTranscript", () => {
   it("reads a user prompt and the reply", () => {

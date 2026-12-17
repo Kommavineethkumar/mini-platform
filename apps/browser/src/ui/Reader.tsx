@@ -7,7 +7,7 @@ import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump,
 import { quietToast } from "../live";
 import { HighlightBar, HighlightRail, jumpTo, useHighlightBar, type RailTab } from "./Highlights";
 import { ReaderProgress } from "./ReaderProgress";
-import { wordCount } from "./readerProgress";
+import { wordCount } from "./reader-progress";
 
 /**
  * `justify` (Typeset Reader): set text justified and hyphenated where the page says its language. On unless turned off.

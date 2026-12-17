@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { minutesLeft, readProgress } from "./readerProgress";
+import { minutesLeft, readProgress } from "./reader-progress";
 import "./ReaderProgress.css";
 
 /**

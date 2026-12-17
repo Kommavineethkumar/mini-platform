@@ -8,7 +8,7 @@ vi.mock("@mini/sdk", () => ({
   mini: { context: { workspace: "local:one" }, intents: { send: vi.fn() }, activeInterval: (fn: () => void) => { fn(); return () => {}; } },
 }));
 import type { Row } from "../src/core";
-import { currentHour, dayOf, daySummary } from "../src/todayGlance";
+import { currentHour, dayOf, daySummary } from "../src/today-glance";
 import { NowCard } from "../src/TodayGlance";
 
 const host = document.body.appendChild(document.createElement("div"));
@@ -52,7 +52,7 @@ describe("NowCard", () => {
 
 describe("topIntentions", () => {
   it("ranks by use, then by most recent, and keeps the latest category", async () => {
-    const { topIntentions } = await import("../src/todayGlance");
+    const { topIntentions } = await import("../src/today-glance");
     const rows: Row[] = [
       hour("1", "09:00", { intention: "Email", category: "Admin" }),
       hour("2", "10:00", { intention: "email ", category: "Deep work" }),

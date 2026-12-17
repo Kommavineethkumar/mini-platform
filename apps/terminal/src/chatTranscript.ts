@@ -2,7 +2,7 @@
 // read from its tail and turned into chat items. Pure (no DOM, no SDK, no files), so it is unit-tested.
 // The file belongs to another program and may change shape: every reader here treats odd input as "nothing to show".
 
-import { CHAT_MAX_ITEMS, type ChatItem } from "./chatView";
+import { CHAT_MAX_ITEMS, type ChatItem } from "./chat-view";
 
 /** Longest tool label and tool output kept. */
 const LABEL_MAX = 160;

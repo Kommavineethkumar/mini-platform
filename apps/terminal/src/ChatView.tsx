@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
 import type { AgentInfo } from "./agents";
 import { statusText } from "./agents";
-import { composeInput, parseTranscript, type ChatItem } from "./chatView";
+import { composeInput, parseTranscript, type ChatItem } from "./chat-view";
 import { parseClaudeJsonl } from "./chatTranscript";
 import { choiceQuestion, parseChoices, type Choice } from "./chatChoices";
 import { Markdown } from "./chatMarkdown";
