@@ -88,12 +88,17 @@ async function galleryUnit(width, height) {
     check(`${width}px gallery tabs follow the list`, JSON.stringify(tabs.map((t) => t.name)) === JSON.stringify(want), () => `tabs ${tabs.map((t) => t.name)}, list ${want}`);
     check(`${width}px gallery has one tab stop`, tabs.filter((t) => t.tabindex === 0).length === 1 && tabs[0].selected === 'true', () => JSON.stringify(tabs));
     // The header holds Light/Dark, Strength and Done in one row at every window size, with nothing pushed past the edge.
+    // Mini's own look has nothing to tint, so the group is not there; with a theme in use it is, and it fits.
+    check(`${width}px Strength is not offered for Mini's own look`, await page.evaluate(() => document.querySelector('fieldset[aria-label="Strength"]') === null), () => 'the group is shown with no theme in use');
+    await page.evaluate(async () => { (await import('/src/state/themePack.ts')).themePackPref.value = 'night'; });
+    await page.waitForSelector('fieldset[aria-label="Strength"]', { timeout: 5000 });
     const header = await page.evaluate(() => {
       const edge = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right }; };
       const strength = document.querySelector('fieldset[aria-label="Strength"]');
       return { labels: [...strength.querySelectorAll('button')].map((b) => b.textContent), width: window.innerWidth, strength: edge(strength), done: edge([...document.querySelectorAll('.th-top button')].find((b) => b.textContent === 'Done')) };
     });
     check(`${width}px Strength offers Low, Medium and High inside the window`, JSON.stringify(header.labels) === '["Low","Medium","High"]' && header.strength.left >= 0 && header.done.right <= header.width, () => JSON.stringify(header));
+    await page.evaluate(async () => { (await import('/src/state/themePack.ts')).themePackPref.value = null; });
     const frameOf = () => page.evaluate(() => {
       const f = document.querySelector('[data-preview-box][data-offset="0"] iframe');
       return { frame: f.contentDocument.documentElement.dataset.frame ?? 'classic', pack: document.querySelector('[data-preview-box][data-offset="0"]').dataset.pack };

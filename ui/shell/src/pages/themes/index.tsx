@@ -35,7 +35,8 @@ export function ThemesPage({ toast }: PageProps) {
   const isUsed = at === used;
   const mode = resolvedTheme.value;
   // Under Liquid Glass a pack that says "any" keeps its surfaces out of the way, so strength would change nothing here.
-  const glassHides = effectiveLook.value === "liquid" && packById(themePackPref.value)?.material === "any";
+  const inUsePack = packById(themePackPref.value);
+  const glassHides = effectiveLook.value === "liquid" && inUsePack?.material === "any";
   const { w, h } = useWindowSize();
   const scale = scaleFor(w, h);
   const below = belowFor(h, scale);
@@ -117,12 +118,12 @@ export function ThemesPage({ toast }: PageProps) {
           <button type="button" aria-pressed={mode === "light"} onClick={() => switchTheme("light")}>Light</button>
           <button type="button" aria-pressed={mode === "dark"} onClick={() => switchTheme("dark")}>Dark</button>
         </fieldset>
-        <fieldset class="th-seg" aria-label="Strength" aria-describedby={glassHides ? "th-strength-why" : undefined} title={glassHides ? GLASS_WHY : undefined} disabled={glassHides}>
+        {inUsePack && <fieldset class="th-seg" aria-label="Strength" aria-describedby={glassHides ? "th-strength-why" : undefined} title={glassHides ? GLASS_WHY : undefined} disabled={glassHides}>
           {PACK_STRENGTHS.map((v) => (
             <button type="button" key={v} aria-pressed={packStrength.value === v} onClick={() => setPackStrength(v)}>{STRENGTH_LABEL[v]}</button>
           ))}
-        </fieldset>
-        {glassHides && <span id="th-strength-why" class="th-meta">{GLASS_WHY}</span>}
+        </fieldset>}
+        {inUsePack && glassHides && <span id="th-strength-why" class="th-meta">{GLASS_WHY}</span>}
         <button type="button" class="th-txt" onClick={done}>Done</button>
       </header>
 

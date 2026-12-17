@@ -1108,8 +1108,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       if (triedPainted.current) { triedPainted.current = false; applyThemePack(drawnPack(themePackPref.value)); }
       return;
     }
-    const active = packById(themePackPref.value);
-    const want = triedKey === "" ? null : packById(triedKey);
+    // Both are drawn at the chosen strength, so a card tries itself on the way it would look once kept, and the theme in use
+    // keeps its strength when the person rolls over its own card.
+    const active = drawnPack(themePackPref.value);
+    const want = triedKey === "" ? null : drawnPack(triedKey);
     if (triedKey !== "" && !want) return;
     const t = tryOn(want, active);
     setSkipped(t.kind === "skip");

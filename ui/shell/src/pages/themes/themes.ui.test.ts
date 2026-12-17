@@ -245,9 +245,10 @@ describe("the keyboard on the desk", () => {
   });
 
   it("wraps Tab from the last control to the first and back", () => {
+    themePackPref.value = "night";
     page();
     const all = stops();
-    expect(all.map((b) => b.textContent)).toEqual(["Light", "Dark", "Low", "Medium", "High", "Done", "Mini"]);
+    expect(all.map((b) => b.textContent)).toEqual(["Light", "Dark", "Low", "Medium", "High", "Done", "Night"]);
     act(() => must(all[all.length - 1]).focus());
     expect(press("Tab").defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(all[0]);
@@ -325,6 +326,7 @@ describe("Strength", () => {
   const choices = () => [...group().querySelectorAll<HTMLButtonElement>("button")];
   const pressed = () => choices().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
   const press = (name: string) => act(() => must(choices().find((b) => b.textContent === name), name).click());
+  beforeEach(() => { themePackPref.value = "night"; }); // the group is for a theme in use; Mini's own look has nothing to tint
 
   it("sits in the header as Low, Medium and High, with Medium chosen by default", () => {
     page();
@@ -349,10 +351,20 @@ describe("Strength", () => {
   it("does not move the chosen theme, and Use still works", () => {
     page();
     press("High");
-    expect(themePackPref.value).toBeNull();
+    expect(themePackPref.value).toBe("night");
     focusSelected(); key("ArrowRight");
     act(() => useButton().click());
-    expect(themePackPref.value).toBe(BUILTIN_PACKS[0]?.id);
+    expect(themePackPref.value).not.toBe("night");
+    expect(themePackPref.value).not.toBeNull();
+  });
+
+  it("is not shown for Mini's own look, and the saved choice waits for the next theme", () => {
+    setPackStrength("high");
+    themePackPref.value = null;
+    page();
+    expect(root.querySelector('fieldset[aria-label="Strength"]')).toBeNull();
+    expect(packStrength.value).toBe("high");
+    expect(localStorage.getItem(PACK_STRENGTH_LS)).toBe('"high"');
   });
 
   it("shows the choice made elsewhere, such as the command bar", () => {
