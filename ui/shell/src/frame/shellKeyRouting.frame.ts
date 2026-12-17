@@ -21,7 +21,7 @@ addEventListener("message", (ev) => {
   if (m.type === "shell.recents") recents.run(m.act);
   if (m.type !== "shell.runkeys") return;
   const keys = Array.isArray(m.keys) ? m.keys.filter(isRunKey) : [];
-  const chords = Array.isArray(m.chords) ? m.chords.slice(0, 32).filter(isRunChord) : [];
+  const chords = Array.isArray(m.chords) && m.chords.length <= 32 ? m.chords.filter(isRunChord) : [];
   told.push({ keys, chords });
   stop();
   stop = installRunKeys(transport, document, keys, { chords });
