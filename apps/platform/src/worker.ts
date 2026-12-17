@@ -1,7 +1,7 @@
 // The platform's capabilities as plain actions, so an agent reaches them through the dispatcher (rules, approvals, activity log).
 import { defineWorker } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide } from "@mini/types";
-import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderId, reminderWhen, storeKey, storeValue, webRequest } from "./core";
+import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderId, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
@@ -22,6 +22,7 @@ export type Actions = {
   "platform.store.delete.v1": { input: { key: string }; output: { deleted: boolean } };
   "platform.model.list.v1": { input: Empty; output: Json };
   "platform.model.ask.v1": { input: { prompt: string; system?: string; maxTokens?: number; model?: string }; output: { answer: string } };
+  "platform.text.shorten.v1": { input: { text: string; level?: string; kind?: string }; output: { text: string; level: string; words: number; sourceWords: number; unchanged: boolean } };
   "platform.activity.recent.v1": { input: { limit?: number }; output: { items: unknown[] } };
   "platform.reminder.set.v1": { input: { id?: string; text: string; every?: string; daily?: string; tzOffsetMinutes?: number }; output: Reminder };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
@@ -106,6 +107,12 @@ export default defineWorker<Actions>({
     if (input.system) args.system = text(input.system, "The system text", 20_000);
     if (input.model) args.model = text(input.model, "The model", 200);
     return { answer: modelAnswer(await ctx.cap("model", "complete", args)) };
+  },
+
+  async "platform.text.shorten.v1"(input, ctx) {
+    const req = shortenRequest(input);
+    const r = await ctx.cap<{ text?: string; level?: string; words?: number; sourceWords?: number; unchanged?: boolean }>("condense", "text", req);
+    return { text: r.text ?? "", level: r.level ?? req.level, words: r.words ?? 0, sourceWords: r.sourceWords ?? 0, unchanged: r.unchanged === true };
   },
 
   async "platform.activity.recent.v1"(input, ctx) {

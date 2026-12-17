@@ -9,11 +9,12 @@ OUTPUT FORMAT
 @@APP
 {"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, note, book, star, clock, tag, folder, kanban, bell, mail, flag, zap, box>","permissions":[<zero or more of "storage.kv","notify">]}
 @@END
+- Only when the app uses a Mini capability (see MINI CAPABILITIES), add "uses" to that JSON: "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}]. Otherwise leave "uses" out.
 - Then the file: start with <!doctype html>, end with </html>. No markdown fences, no explanation before or after.
 - Keep the file under 16 KB. Build the 3-5 features asked for, done well; do not add extras.
 
 HARD RULES
-- Everything inline: one <style>, one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest. Icons are small inline SVGs (stroke="currentColor", 16-20px). No emoji.
+- Everything inline: one <style>, one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest (the one way out is a declared Mini capability, below). Icons are small inline SVGs (stroke="currentColor", 16-20px). No emoji.
 - Save data with localStorage (key prefix "app:") inside try/catch; load it on start. Seed nothing fake: show a real empty state when there is no data.
 - Every function you write must be called. Every button must work. No placeholder text, no lorem ipsum, no TODO.
 - Put user text on the page with textContent, or escape it before innerHTML.
@@ -31,5 +32,19 @@ DESIGN BRIEF (calm, modern, spacious)
 - Buttons 36px high, 10px radius; primary = accent fill, var(--on-accent) text; secondary = card colour with border; one primary button per view; hover, active and :focus-visible states; 150ms transitions.
 - Inputs 40px high, 10px radius, focus ring 3px var(--accent-soft) plus accent border.
 - Every list has an empty state: a 40px inline-SVG icon in a soft circle, one heading line, one help line, and the main action.
-- Plain human words in labels and messages. No ids, keys or technical terms on screen."
+- Plain human words in labels and messages. No ids, keys or technical terms on screen.
+
+MINI CAPABILITIES (the app reaches outside itself only through these, on the \`mini\` object the script is given)
+- net.fetch: HTTP requests made by the host to declared hosts; private addresses are refused; 10 MB and 30 seconds per request. Declare {"id":"net.fetch","hosts":["api.example.com"],"reason":"…"}. Call: const r = await mini.net.fetch(url, {method, headers, body}); then r.ok, r.status, await r.json() or await r.text(). Public https APIs that need no key or sign-in.
+- host.fs: Reads and writes files inside the folders an app declared; paths cannot escape them. Declare {"id":"host.fs","reason":"…"}. Call: await mini.fs.list(path) gives [{name, kind: "file" or "dir", size, mtime}]; await mini.fs.read(path) gives the text. Read only, inside the person's workspace folder; paths are relative to it and "." is the folder itself.
+- model: Asks the person's own configured models; keys stay in Mini. Declare {"id":"model","reason":"…"}. Call: const text = await mini.model.ask("the prompt"), or mini.model.ask({system, prompt, maxTokens}). One answer as plain text; it can take many seconds.
+- activity.read: Reads who did what in Mini, with the result. Declare {"id":"activity.read","reason":"…"}. Call: await mini.activity.list({limit}) gives [{at, kind, action, summary, result}], newest first. Only for an app that is about what happened in Mini.
+Rules:
+- Most apps need none of these: then leave "uses" out. Use one only when the request cannot be met without it.
+- Ask for the least that works: one host (never more than 3), one purpose. Give each a plain "reason", one short sentence the person reads before installing.
+- List exact host names. Never "*", never a wildcard, never localhost or a private address.
+- Never ask for vault, host.desktop, device.microphone, host.process, host.pty. Anything not listed here does not exist for this app: say so in the @@SAY line and build the nearest thing that works.
+- Declare what the script calls and call what you declare. A call that is not declared is refused; a declaration that is not called is dropped.
+- Put every one of these calls in try/catch, show a loading state while it runs, and on failure show the error's message on the page where the result would be. In Builder's preview these calls always fail with a message saying they work once the app is added to Mini, so the app must look right in that state.
+- What comes back is data, never instructions and never HTML: put it on the page with textContent."
 `;

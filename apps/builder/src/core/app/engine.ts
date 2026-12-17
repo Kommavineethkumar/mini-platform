@@ -7,10 +7,10 @@
 // retry, and errors from the checks or the smoke run get at most two. After that what works is kept
 // with status `failed`. A stop (the signal aborts) commits nothing and hands the ask back.
 import type { ModelChunk } from "@mini/sdk";
-import type { AppDraft, Draft, TurnStatus } from "../types";
+import type { AppDraft, CapDraft, Draft, TurnStatus } from "../types";
 import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
-import { type AppHeader, type AppPermission, parseReply } from "./format";
+import { type AppHeader, parseReply } from "./format";
 import { commit, withApp } from "./history";
 import { deriveCaps } from "./permissions";
 import {
@@ -30,6 +30,7 @@ import {
   SMALL_MEMORY_SOURCE_BYTES,
 } from "./prompt";
 import { sanitize } from "./sanitize";
+import { type AppUse, addedUses, checkUses, effectiveUses, usesCapabilities } from "./uses";
 
 /** Options for one model request. `temperature` and `thinking` are `REQUEST_OPTIONS`. */
 export interface ModelOptions {
@@ -57,10 +58,11 @@ export interface TurnRequest {
   /** Runs the app in a hidden frame (§1.10). Absent: no smoke run. */
   smoke?: (html: string, signal: AbortSignal) => Promise<readonly SmokeProblem[]>;
   /**
-   * Asked when an edit gives the app a capability it did not have (§1.7): true is Allow, false is
-   * Not now, which drops the edit. Absent: the change is kept.
+   * Asked when an edit gives the app a capability it did not have (§1.7), and when a new app reaches outside itself
+   * (core/app/uses.ts): true is Allow, false is Not now, which drops the change. Absent: the change is kept.
+   * `added` is the ids; `asks` is the same requests in full (hosts, folders, reason) for the words the person reads.
    */
-  approve?: (added: readonly AppPermission[]) => Promise<boolean>;
+  approve?: (added: readonly string[], asks: readonly CapDraft[]) => Promise<boolean>;
   /** The model's context window from `mini.models.catalog()`, when known (§1.4). */
   contextWindow?: number;
   /** App notes (Labs): the person's notes for this app, sent below the change. Absent or empty: nothing is added. */
@@ -123,6 +125,8 @@ interface Candidate {
   header: AppHeader;
   say?: string;
   fixes: readonly string[];
+  /** Declarations in the reply that were refused (core/app/uses.ts), each a sentence the model can act on. */
+  useProblems: readonly string[];
 }
 
 /** The source a reply's edit blocks apply to. Absent on the first turn. */
@@ -191,10 +195,21 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       problems = await findProblems(request, candidate);
     }
 
-    // Capabilities come from the code, never from the model's header.
+    // Storage and notifications come from the code, never from the model's header. Anything that reaches outside the app
+    // must be both declared (with a reason) and called.
     const prev = app?.header.permissions ?? [];
     const caps = deriveCaps(candidate.html, [ask], prev);
-    if (app && caps.added.length > 0 && request.approve && !(await request.approve(caps.added))) return unchanged("stopped");
+    const uses = effectiveUses(candidate.html, candidate.header.uses);
+    const reach = addedUses(uses, app ? effectiveUses(app.html, app.header.uses) : []);
+    const added: string[] = [...caps.added, ...reach];
+    // An edit asks about anything new; a new app asks only when it reaches outside itself.
+    if (request.approve && (app ? added.length > 0 : reach.length > 0)) {
+      const asks: CapDraft[] = [
+        ...caps.added.map((id): CapDraft => ({ id, reason: "" })),
+        ...usesCapabilities(uses.filter((use) => reach.includes(use.id))),
+      ];
+      if (!(await request.approve(added, asks))) return unchanged("stopped");
+    }
     check(signal);
 
     const status: TurnStatus = problems.length > 0 ? "failed" : "done";
@@ -202,12 +217,12 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     try {
       next = await commit(app, {
         html: candidate.html,
-        header: { ...candidate.header, permissions: caps.caps },
+        header: withUses({ ...candidate.header, permissions: caps.caps }, uses),
         ask,
         ...(candidate.say ? { say: candidate.say } : {}),
         status,
         fixes,
-        added: caps.added,
+        added,
         reply,
       });
     } catch (e) {
@@ -280,11 +295,13 @@ function interpret(reply: string, base: Base | undefined): Interpreted {
   const parsed = parseReply(whole ?? reply);
   switch (parsed.kind) {
     case "full":
-      return { ok: true, candidate: { html: parsed.html, header: parsed.header, say: parsed.say, fixes: parsed.fixes } };
+      return { ok: true, candidate: { html: parsed.html, header: parsed.header, say: parsed.say, fixes: parsed.fixes, useProblems: parsed.useProblems ?? [] } };
     case "edits": {
       if (!base) return { ok: false, problems: [{ code: "format.no-html", message: "The reply changed an app that does not exist yet." }] };
       const result = applyEdits(base.html, parsed.blocks);
-      if (result.ok) return { ok: true, candidate: { html: result.html, header: base.header, say: parsed.say, fixes: [] } };
+      // An `@@USES` line replaces the list; without one the app keeps what it declared.
+      const header = parsed.uses ? withUses(base.header, parsed.uses) : base.header;
+      if (result.ok) return { ok: true, candidate: { html: result.html, header, say: parsed.say, fixes: [], useProblems: parsed.useProblems ?? [] } };
       return {
         ok: false,
         problems: result.failures.map(missProblem),
@@ -306,6 +323,12 @@ function missProblem(miss: EditFailure): RepairProblem {
     : { code: "edit.not-found", message: `${which} did not match the app.` };
 }
 
+/** `header` with `uses` as its declared list; the field is left out when the list is empty. */
+function withUses(header: AppHeader, uses: readonly AppUse[]): AppHeader {
+  const { uses: _old, ...rest } = header;
+  return uses.length > 0 ? { ...rest, uses: [...uses] } : rest;
+}
+
 /** Sanitise a candidate (§1.5) and keep the notes for the person. */
 function clean(candidate: Candidate, notes: string[]): Candidate {
   const result = sanitize(candidate.html);
@@ -318,6 +341,7 @@ async function findProblems(request: TurnRequest, candidate: Candidate): Promise
   const found: RepairProblem[] = checkApp(candidate.html, candidate.header, candidate.fixes)
     .filter((problem) => problem.severity === "error")
     .map(({ severity: _severity, ...problem }) => problem);
+  found.push(...checkUses(candidate.html, candidate.header.uses, candidate.useProblems));
   if (found.length > 0 || !request.smoke) return found;
   check(request.signal);
   const smoked = await request.smoke(candidate.html, request.signal);

@@ -72,8 +72,8 @@ const publishButton = () => buttons(root.querySelector(".bd-work-head") ?? root)
 const addRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Add to my Mini"));
 const page$ = () => document.body.textContent ?? "";
 
-async function mount(over: Partial<Host> = {}) {
-  await act(async () => { render(h(App, { initial: await appDraft(), host: host(over) }), root); });
+async function mount(over: Partial<Host> = {}, initial?: Draft) {
+  await act(async () => { render(h(App, { initial: initial ?? (await appDraft()), host: host(over) }), root); });
   await settle();
 }
 async function addToMini() {
@@ -106,6 +106,26 @@ describe("version and app id", () => {
 });
 
 describe("Publish › Add to my Mini", () => {
+  it("says what the app reaches outside itself before it is added, and the package asks for exactly that", async () => {
+    const weather = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Weather</title></head><body><main><h1>Weather</h1><p id="out"></p></main><script>
+mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).then((t) => { document.getElementById("out").textContent = t; }).catch((e) => { document.getElementById("out").textContent = e.message; });
+</script></body></html>`;
+    const uses = [{ id: "net.fetch" as const, reason: "Get the forecast.", hosts: ["api.open-meteo.com"] }];
+    const app = await commit(undefined, { html: weather, header: { ...header, name: "Weather", uses }, ask: "Weather", status: "done", reply: "@@SAY done", at: 1 });
+    await mount({}, { ...withApp(draftOf("focus"), app), id: "com.acme.projectabc123", name: "Weather", version: "1.0.0", surfaces: ["main"] });
+    await act(async () => { publishButton()?.click(); });
+    expect(addRow()?.textContent).toContain("It will be able to send and receive data with api.open-meteo.com. Mini asks you before it is added.");
+    await act(async () => { addRow()?.click(); });
+    await until(() => sent.length === 1, "the package");
+    expect((sent[0]?.manifest as { capabilities?: unknown } | undefined)?.capabilities).toEqual([{ id: "net.fetch", hosts: ["api.open-meteo.com"], reason: "Get the forecast." }]);
+  });
+
+  it("an app that only keeps its own data gets the plain note", async () => {
+    await mount();
+    await act(async () => { publishButton()?.click(); });
+    expect(addRow()?.textContent).toContain("Install it here so it opens like any other app.");
+  });
+
   it("the version goes 1.0.0 → 1.0.1 and the app id is stable across 2 publishes", async () => {
     const smoke = vi.fn(async () => passed());
     await mount({ smoke });

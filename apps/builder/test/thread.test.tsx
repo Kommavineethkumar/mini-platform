@@ -137,6 +137,29 @@ describe("Thread", () => {
     expect(onNotNow).toHaveBeenCalledOnce();
   });
 
+  it("names the exact site and the app's reason before a new app that reaches outside itself is kept", async () => {
+    const onAllow = vi.fn();
+    show({
+      running: {
+        ask: "Show the weather",
+        approval: ["net.fetch", "activity.read"],
+        asks: [
+          { id: "net.fetch", hosts: ["api.open-meteo.com"], reason: "Get the forecast for the place you type." },
+          { id: "activity.read", reason: "Show what ran today." },
+        ],
+      },
+      onAllow,
+      onNotNow: vi.fn(),
+    });
+    expect(root.textContent).toContain("This app will be able to send and receive data with api.open-meteo.com and read the activity log.");
+    expect(root.textContent).toContain("Network: Get the forecast for the place you type.");
+    // The sensitive one is marked in words, not by colour alone; the ordinary one is not.
+    expect(root.textContent).toContain("Activity log: Show what ran today. Look closely");
+    expect(root.textContent?.match(/Look closely/g)).toHaveLength(1);
+    await click("Allow");
+    expect(onAllow).toHaveBeenCalledOnce();
+  });
+
   it("names several capabilities in one plain sentence", () => {
     expect(capsSentence(["storage.kv", "notify"])).toBe("keep its own data on this Mac and show progress and messages in Mini");
   });

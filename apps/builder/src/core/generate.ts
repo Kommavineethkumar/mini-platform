@@ -1,6 +1,7 @@
 // From a Draft to a runnable Mini app: the manifest, and the whole folder (manifest, package.json, src/main.tsx, src/styles.css, README…).
 import { partsOf } from "./blueprints";
 import { deriveCaps } from "./app/permissions";
+import { effectiveUses, usesCapabilities } from "./app/uses";
 import { defaultReason, review, toManifestCapability } from "./capabilities";
 import { CAPABILITY_RULES, GUIDE_POINTER, capabilityBrief } from "./capabilityBrief";
 import { introOf } from "./intro";
@@ -48,11 +49,13 @@ export function definesHandler(worker: string, id: string): boolean {
 }
 
 /**
- * What an html app may use: only what its script uses (core/app/permissions.ts), never the blueprint's list or the model's
- * header, each with the plain default reason.
+ * What an html app may use. Its own storage and notifications come from what its script uses (core/app/permissions.ts),
+ * each with the plain default reason. Anything that reaches outside the app (core/app/uses.ts) must be declared in the
+ * header with a reason and called by the script; a declaration alone gives nothing. Never the blueprint's list.
  */
 export function appCapabilities(app: AppDraft): CapDraft[] {
-  return deriveCaps(app.html, app.header.permissions, []).caps.map((id) => ({ id, reason: defaultReason(id) }));
+  const own = deriveCaps(app.html, app.header.permissions, []).caps.map((id): CapDraft => ({ id, reason: defaultReason(id) }));
+  return [...own, ...usesCapabilities(effectiveUses(app.html, app.header.uses))];
 }
 
 /** The manifest for a draft, as the object that goes into manifest.json. */
@@ -104,7 +107,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
   return out;
 }
 
-export const manifestJson = (d: Draft) => JSON.stringify(draftToManifest(d), null, 2) + "\n";
+export const manifestJson = (d: Draft) => `${JSON.stringify(draftToManifest(d), null, 2)}\n`;
 
 /** The package icon (the header's icon name is not drawn yet). */
 export const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1.2"/></svg>\n';
@@ -148,7 +151,7 @@ function readme(d: Draft): string {
     "",
     "## Changing what it can do",
     "",
-    "For a person or a coding agent that edits this app. " + GUIDE_POINTER + " `developer/capabilities.md` in the Mini repository has every capability.",
+    `For a person or a coding agent that edits this app. ${GUIDE_POINTER} \`developer/capabilities.md\` in the Mini repository has every capability.`,
     "",
     ...(d.capabilities.length ? capabilityBrief(d.capabilities.map((c) => c.id)) : ["Rules:", ...CAPABILITY_RULES.map((r) => `- ${r}`)]),
     ...(hasBot(d) ? ["", "## Set up the bot", "", "The bot pack is a description, not a running bot: Mini does not start it by installing this app.", "", "1. Install the app, so the skill and its actions are there.", "2. In Agent, make a bot and copy in the persona, triggers and handoffs from the bot pack.", "3. Point each handoff at a bot that exists on your team (`targetBotId`), or take the rule out.", "4. Triggers that are `enabled: false` stay off until someone turns them on."] : []),
@@ -162,14 +165,14 @@ export function scaffoldFiles(d: Draft): Record<string, string> {
   const m = draftToManifest(d);
   const hasView = !!(m.entry as { ui?: string }).ui;
   const files: Record<string, string> = {
-    "manifest.json": JSON.stringify(m, null, 2) + "\n",
-    "package.json": JSON.stringify({
+    "manifest.json": `${JSON.stringify(m, null, 2)}\n`,
+    "package.json": `${JSON.stringify({
       name: `@mini-app/${slug}`, version: d.version, private: true, type: "module",
       scripts: { dev: "vite", build: "vite build", typecheck: "tsc -p tsconfig.json --noEmit", test: "vitest run --passWithNoTests" },
       dependencies: { "@mini/kit": "workspace:*", "@mini/sdk": "workspace:*", "@mini/types": "workspace:*", preact: "10.29.8" },
       devDependencies: { "@preact/preset-vite": "2.10.6", typescript: "5.9.3", vite: "7.3.7", vitest: "3.2.7" },
-    }, null, 2) + "\n",
-    "tsconfig.json": JSON.stringify({ extends: "../../tsconfig.base.json", compilerOptions: { noImplicitAny: false }, include: ["src", "test", "*.ts"] }, null, 2) + "\n",
+    }, null, 2)}\n`,
+    "tsconfig.json": `${JSON.stringify({ extends: "../../tsconfig.base.json", compilerOptions: { noImplicitAny: false }, include: ["src", "test", "*.ts"] }, null, 2)}\n`,
     "vite.config.ts": `import { defineMiniApp } from "@mini/sdk/vite";\n\nexport default defineMiniApp({ root: import.meta.dirname${hasView ? "" : ", headless: true"} });\n`,
     "icon.svg": ICON,
     "src/worker.ts": d.files.worker,
@@ -189,11 +192,11 @@ export function scaffoldFiles(d: Draft): Record<string, string> {
 export const hasBot = (d: Draft) => d.surfaces.includes("bot") && !!d.files.bot.trim();
 export const botPath = (d: Draft) => `static/bots/${slugify(d.name)}.bot.json`;
 
-const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as Record<string, string>)[c] ?? c);
 
 /** The whole app as one text block, for "Copy all": `=== path ===` before each file. */
 export function bundleText(files: Record<string, string>): string {
-  return Object.entries(files).map(([p, t]) => `=== ${p} ===\n${t.endsWith("\n") ? t : t + "\n"}`).join("\n");
+  return Object.entries(files).map(([p, t]) => `=== ${p} ===\n${t.endsWith("\n") ? t : `${t}\n`}`).join("\n");
 }
 
 export const totalBytes = (files: Record<string, string>) => Object.values(files).reduce((n, t) => n + byteLength(t), 0);

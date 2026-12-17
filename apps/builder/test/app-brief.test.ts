@@ -65,7 +65,7 @@ function turn(model: TurnRequest["model"], extra: Partial<TurnRequest> = {}) {
 describe("the meta-prompt", () => {
   it("tells the planner what Mini offers, how to call it, and the token budget", () => {
     const text = briefSystemPrompt();
-    for (const part of ["localStorage", '"app:"', "mini.notify", '"storage.kv"', '"notify"', "no fetch", "16 KB", `${BUILD_PROMPT_TOKEN_BUDGET} tokens`]) expect(text).toContain(part);
+    for (const part of ["localStorage", '"app:"', "mini.notify", '"storage.kv"', '"notify"', "no plain fetch", "mini.net.fetch(url)", "16 KB", `${BUILD_PROMPT_TOKEN_BUDGET} tokens`]) expect(text).toContain(part);
     for (const heading of ["APP:", "FOR:", "DATA:", "SCREEN:", "FEATURES:", "RULES:", "MINI:", "SWAPPED:", "DONE WHEN:"]) expect(text).toContain(`\n${heading}`);
     expect(BUILD_PROMPT_TOKEN_BUDGET).toBe(16000);
     expect(estimateTokens(text) + BRIEF_MAX_TOKENS).toBeLessThan(BUILD_PROMPT_TOKEN_BUDGET);

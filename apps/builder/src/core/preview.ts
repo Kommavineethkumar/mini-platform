@@ -4,6 +4,7 @@
 import { deriveCaps } from "./app/permissions";
 import { appBootSource } from "./app/runtime";
 import { runnableScript, sanitize } from "./app/sanitize";
+import { calledUses } from "./app/uses";
 import { blueprint, partsOf } from "./blueprints";
 import { appCapabilities, draftToManifest } from "./generate";
 import { bootPointer } from "./point";
@@ -168,7 +169,9 @@ export const DIALOG_LOOP_MESSAGE = "The app kept opening dialogs without a click
 export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): string {
   const page = sanitize(html).html;
   const notify = deriveCaps(page, [], []).caps.includes("notify");
-  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, loop: DIALOG_LOOP_MESSAGE };
+  // The preview gives the app every call its script names, and the in-frame store refuses each one in words: nothing in the
+  // preview reaches the internet, the person's files, their model or their activity (core/app/uses.ts `PREVIEW_NOTES`).
+  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE };
   const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)})`;
   const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })});` : "";
   const words = o.words && !o.smoke ? `\n(${inScript(bootWords.toString())})(window, ${asJson({ channel, max: MAX_WORDS })});` : "";
@@ -204,10 +207,10 @@ const lines = (text: string) => text.split("\n").length - 1;
  * Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. Returns the
  * in-frame store, for `AppPreviewOptions.smoke`.
  */
-function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; loop: string }) {
-  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean }): unknown; memory(seed: Record<string, unknown>): unknown };
+function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; uses: string[]; loop: string }) {
+  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>): unknown };
   const store = mb.memory(cfg.kv);
-  mb.kv(store, { notify: cfg.notify });
+  mb.kv(store, { notify: cfg.notify, uses: cfg.uses });
   const root = win.document.documentElement;
   const setTheme = (theme: "light" | "dark") => {
     root.classList.toggle("dark", theme === "dark");

@@ -6,6 +6,7 @@
 import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
 import type { AppHeader } from "./format";
 import { notesText } from "../appnotes";
+import { appCapabilityBriefText } from "../capabilityBrief";
 
 /** One chat message, the shape `mini.models` takes. */
 export interface PromptMessage {
@@ -46,7 +47,7 @@ const MIN_TOKENS = 9000;
 const MAX_TOKENS = 14000;
 const REPLY_HEADROOM_TOKENS = 2000;
 
-const SYSTEM_PROMPT = `You are an expert product designer and front-end engineer. You write one complete, self-contained web app as a single HTML file that runs inside Mini, a desktop app platform.
+const SYSTEM_PROMPT_BASE = `You are an expert product designer and front-end engineer. You write one complete, self-contained web app as a single HTML file that runs inside Mini, a desktop app platform.
 
 OUTPUT FORMAT
 - Optionally first one line: @@SAY <one short sentence for the person about what you made or changed>
@@ -54,11 +55,12 @@ OUTPUT FORMAT
 @@APP
 {"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, note, book, star, clock, tag, folder, kanban, bell, mail, flag, zap, box>","permissions":[<zero or more of "storage.kv","notify">]}
 @@END
+- Only when the app uses a Mini capability (see MINI CAPABILITIES), add "uses" to that JSON: "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}]. Otherwise leave "uses" out.
 - Then the file: start with <!doctype html>, end with </html>. No markdown fences, no explanation before or after.
 - Keep the file under 16 KB. Build the 3-5 features asked for, done well; do not add extras.
 
 HARD RULES
-- Everything inline: one <style>, one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest. Icons are small inline SVGs (stroke="currentColor", 16-20px). No emoji.
+- Everything inline: one <style>, one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest (the one way out is a declared Mini capability, below). Icons are small inline SVGs (stroke="currentColor", 16-20px). No emoji.
 - Save data with localStorage (key prefix "app:") inside try/catch; load it on start. Seed nothing fake: show a real empty state when there is no data.
 - Every function you write must be called. Every button must work. No placeholder text, no lorem ipsum, no TODO.
 - Put user text on the page with textContent, or escape it before innerHTML.
@@ -78,6 +80,17 @@ DESIGN BRIEF (calm, modern, spacious)
 - Every list has an empty state: a 40px inline-SVG icon in a soft circle, one heading line, one help line, and the main action.
 - Plain human words in labels and messages. No ids, keys or technical terms on screen.`;
 
+/**
+ * The capability section: what the app can use from Mini beyond its own storage and notifications, from the shared guide
+ * (core/capabilityBrief.ts), for exactly the ids core/app/uses.ts enables.
+ */
+const CAPABILITY_SECTION = `MINI CAPABILITIES (the app reaches outside itself only through these, on the \`mini\` object the script is given)
+${appCapabilityBriefText()}`;
+
+const SYSTEM_PROMPT = `${SYSTEM_PROMPT_BASE}
+
+${CAPABILITY_SECTION}`;
+
 export const EDIT_INSTRUCTION = `Apply this change by editing the current file. Reply ONLY with edit blocks, in exactly this format, and nothing else (you may start with one @@SAY line):
 <<<<<<< SEARCH
 (exact lines copied from the current file)
@@ -85,7 +98,7 @@ export const EDIT_INSTRUCTION = `Apply this change by editing the current file. 
 (replacement lines)
 >>>>>>> REPLACE
 
-Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header.
+Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line.
 
 Change: `;
 
@@ -102,7 +115,7 @@ const BRIEF_MIN_CHARS = 80;
 // The meta-prompt (plan first). People describe an app in a sentence; the builder model writes the whole file in one pass
 // with thinking off, so it builds only what its prompt spells out. This asks the model to write that prompt itself: work out
 // the use case, fill in what the person left unsaid, and map every wish onto what Mini really gives an html app (the same
-// limits core/app/check.ts and core/app/permissions.ts enforce), so the build turn starts from a complete brief.
+// limits core/app/check.ts, core/app/permissions.ts and core/app/uses.ts enforce), so the build turn starts from a complete brief.
 const BRIEF_SYSTEM_PROMPT = `You are a senior product planner for Builder, the no-code app maker inside Mini, a desktop app platform. A person describes the app they want in a sentence or two, often vaguely. A second model then writes the whole app in one pass. It cannot ask questions and it builds only what its prompt spells out. Your job is to write that prompt: turn the person's request into a complete build brief.
 
 HOW TO WORK (think it through silently; write only the brief)
@@ -113,12 +126,17 @@ HOW TO WORK (think it through silently; write only the brief)
 5. Cut to fit. Three to five features, done fully, beat ten done badly. Put the one thing the person will do most at the centre.
 
 WHAT MINI GIVES THE APP (the builder can use only this)
-- Shape: one HTML file with one inline <style> and one inline <script>, plain JavaScript, no libraries. It runs offline inside a Mini pane or window, 360px to 1200px wide. Mini sets light and dark itself.
+- Shape: one HTML file with one inline <style> and one inline <script>, plain JavaScript, no libraries. It runs inside a Mini pane or window, 360px to 1200px wide. Mini sets light and dark itself.
 - Saving: localStorage, with keys that start with "app:" and JSON values. Mini keeps it in the app's own private storage, so data is still there next time (permission "storage.kv"). Nothing else saves: no cookies, no indexedDB, no files.
 - Notifications: mini.notify("short text") shows a Mini notification (permission "notify"). Call it as: if (typeof mini !== "undefined" && mini.notify) mini.notify(text). It works only while the app is open, so timers and reminders use setTimeout/setInterval and check for anything due when the app starts.
+- The internet, only when the request needs live or looked-up data: mini.net.fetch(url) calls a public https API by its exact host (capability "net.fetch" with that host). Choose a free API that needs no key and no sign-in, and name its host in MINI. No web pages, no private or local addresses.
+- The person's files, read only: mini.fs.list(path) and mini.fs.read(path) inside their workspace folder (capability "host.fs"). No writing and no other folders.
+- The person's AI model: mini.model.ask(prompt) gives back text, for summarising, drafting or sorting (capability "model").
+- Mini's activity log, read only: mini.activity.list({limit}) (capability "activity.read"), only for an app that is about what happened in Mini.
+- Those four are shown to the person before the app is installed, and they do not run in Builder's preview (the app shows a short message there). Use one only when the request cannot be met without it, and ask for the least: one host, one purpose. Most apps need none.
 - Built into the page and fine to use: dates and times (Date, Intl), number and money formatting, inputs of type date, time, number, range and color, <dialog>, drag and drop, keyboard shortcuts, CSS animation, and charts or pictures drawn by hand with inline SVG or <canvas>.
-- Not there: the internet (no fetch, no APIs, no live data such as weather, prices, maps or news), links to websites, accounts, sign-in, several people or devices, sharing and sync, files on disk, camera and microphone, AI or model calls, other apps' data, work in the background while the app is closed, emoji, pictures or fonts from a URL.
-- Usual swaps: live or looked-up data -> the person types the values in; sign-in or a team -> a list of names kept on this computer; AI suggestions -> rules, templates and ready-made lists written into the app; email, export or share -> the text shown in a box, ready to copy; photos -> inline SVG shapes, initials or colour tags; reminders while closed -> shown as due the next time the app opens, plus mini.notify while it is open.
+- Not there: any other way to the internet (no plain fetch, no web pages inside the app, no services that need a key or an account), links to websites, accounts, sign-in, several people or devices, sharing and sync, writing files, camera and microphone, saved passwords, running programs, other apps' data, work in the background while the app is closed, emoji, pictures or fonts from a URL.
+- Usual swaps: data from a service that needs a key or sign-in -> the person types the values in; sign-in or a team -> a list of names kept on this computer; email, export or share -> the text shown in a box, ready to copy; photos -> inline SVG shapes, initials or colour tags; reminders while closed -> shown as due the next time the app opens, plus mini.notify while it is open.
 - Size: the finished file must stay under 16 KB, which is why three to five features is the limit.
 
 TOKEN BUDGET
@@ -131,7 +149,7 @@ DATA: <each kind of thing kept: its fields with type and default, and the "app:"
 SCREEN: <the layout from top to bottom: what shows first, the main list, board or result, where the add control is, and the words of the empty state>
 FEATURES: <3-5 numbered features; for each, what the person does and exactly what happens, with the edge cases (empty input, duplicates, zero, deleting, undo)>
 RULES: <every calculation as a formula, validation, sort order, and how dates, money and counts are shown>
-MINI: <what the app uses from Mini and how it is called, and the permissions for the header: "storage.kv", "notify" or none>
+MINI: <what the app uses from Mini and how it is called; the permissions for the header: "storage.kv", "notify" or none; and each capability for "uses" with its exact host and a plain reason, or "no capabilities">
 SWAPPED: <each wish Mini cannot do and what the app does in its place; "Nothing" when there is none>
 DONE WHEN: <4-6 plain statements that must be true of the finished app, which someone could check by clicking>`;
 

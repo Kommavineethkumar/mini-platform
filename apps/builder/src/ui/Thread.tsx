@@ -1,13 +1,13 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Icon, IconButton, TextArea } from "@mini/kit";
+import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
 import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
 import type { Idea } from "../core/ideas";
 import type { Asked } from "../core/askabout";
 import { holdLine, type LineHold, type LinedUp, MAX_LINED_UP } from "../core/lineUp";
-import type { Turn } from "../core/types";
+import type { CapDraft, Turn } from "../core/types";
 import type { BuildStep } from "./BuildProgress";
 import { useEnterSend } from "./useEnterSend";
 
@@ -18,6 +18,8 @@ export interface ThreadRun {
   progress?: string;
   /** Capabilities an edit would add, while the engine waits for Allow or Not now (§1.7). */
   approval?: readonly string[];
+  /** The same requests in full (hosts, folders, the app's reason), when the engine gave them: the words name the exact site. */
+  asks?: readonly CapDraft[];
   /** The step the progress line belongs to (BuildProgress.tsx), for the stage's checklist. */
   step?: BuildStep;
 }
@@ -116,9 +118,10 @@ function tweaksForPins(pins: readonly Pointed[]) {
 }
 
 /** "Keep its own data on this Mac and show progress and messages in Mini": the plain words for what a change adds. */
-export function capsSentence(ids: readonly string[]): string {
+export function capsSentence(ids: readonly string[], asks: readonly CapDraft[] = []): string {
   const parts = ids.map((id) => {
-    const s = capabilityInfo(id).sentence;
+    const ask = asks.find((a) => a.id === id);
+    const s = capabilityInfo(id, ask ? { hosts: ask.hosts, roots: ask.roots, mode: ask.mode } : {}).sentence;
     return s.charAt(0).toLowerCase() + s.slice(1);
   });
   return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
@@ -346,7 +349,16 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             {running.progress && <div class="bd-turn-run"><p class="bd-turn-progress mini-shimmer">{running.progress}</p><RunClock /></div>}
             {running.approval && running.approval.length > 0 && (
               <div class="bd-turn-cap">
-                <p>This change lets the app {capsSentence(running.approval)}.</p>
+                <p>{turns.length === 0 && running.asks ? "This app will be able to" : "This change lets the app"} {capsSentence(running.approval, running.asks)}.</p>
+                {/* The app's own reason for each thing that reaches outside it, and a mark in words on what deserves a second look. */}
+                {(running.asks ?? []).filter((a) => a.reason.trim()).map((a) => {
+                  const info = capabilityInfo(a.id, { hosts: a.hosts, roots: a.roots, mode: a.mode });
+                  return (
+                    <p key={a.id} class="muted small">
+                      {info.title}: {a.reason.trim()} {info.sensitive && <Pill kind="warn">Look closely</Pill>}
+                    </p>
+                  );
+                })}
                 <div class="bd-turn-foot">
                   <Button size="sm" onClick={onAllow}>Allow</Button>
                   <Button kind="ghost" size="sm" onClick={onNotNow}>Not now</Button>

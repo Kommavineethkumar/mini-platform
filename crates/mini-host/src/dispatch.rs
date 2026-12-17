@@ -1071,6 +1071,10 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
         r.task.as_deref(),
         None,
     );
+    // The host's own offer of a bundled app that is new since setup: the person's yes is what installs it (apps/additions.rs).
+    if r.kind == RequestKind::Install && decision != Decision::Deny {
+        apps::additions::on_allowed(state, &r);
+    }
     let _ = state.decided.send(r.id.clone());
     Ok(r)
 }

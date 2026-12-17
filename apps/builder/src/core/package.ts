@@ -2,6 +2,7 @@ import preactSource from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSource from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
 import { appBootSource } from "./app/runtime";
 import { sanitize } from "./app/sanitize";
+import { APP_USES } from "./app/uses";
 import { ICON, appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
 import { installedAppRuntime, installedHost, installedRuntime } from "./installedRuntime";
 import { appPage } from "./preview";
@@ -47,7 +48,7 @@ export function installPackage(draft: Draft): Uint8Array {
  */
 function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const caps = appCapabilities(app).map((c) => c.id);
-  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify") };
+  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: caps.filter((id) => APP_USES.some((use) => use === id)) };
   const boot = `${MB_BOOT}\n${appBootSource()}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),

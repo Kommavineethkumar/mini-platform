@@ -34,7 +34,7 @@ const MAX_PER_CODE = 5;
 const MESSAGES = {
   noScript: "The app has no script, so nothing on it can respond.",
   navigate: "The app tries to open another page or website. Mini apps stay on one screen.",
-  network: "The app tries to reach the internet. Mini apps work offline.",
+  network: "The app reaches the internet directly, which Mini blocks. Call a site only through mini.net.fetch, with its exact host declared in the header.",
   inlineHandler: "The page uses onclick-style attributes, which Mini blocks. Attach handlers in the script with addEventListener.",
   storage: "The app reaches past localStorage to the browser's own storage. Use localStorage on its own; Mini saves it for the app.",
   color: "A color is set outside the color variables, so it may not match light and dark mode. Use a variable like var(--accent).",

@@ -187,7 +187,7 @@ export function installedHost(): InstalledHost {
       const { ok, data, message } = await post(
         `/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`,
         args,
-        "Open this app inside Mini to keep what it saves.",
+        "Open this app inside Mini to use this.",
       );
       if (!ok) throw Error(message ?? `Mini refused ${capability} ${op}.`);
       return data;
@@ -219,10 +219,12 @@ export function installedRuntime(
  * until the storage preload is done. The storage shim is bound here to the capability route, and every capability call
  * first waits for a meta CSP that narrows `connect-src` to the one Mini origin that sent the handshake (`'none'` outside
  * Mini): the host's header also allows its WebSocket and the other loopback name, and a meta CSP can only narrow it.
- * Without `storage.kv` in the manifest nothing goes to the host: what the app saves stays in the page.
+ * Without `storage.kv` in the manifest nothing goes to the host: what the app saves stays in the page. `caps.uses` names
+ * the capabilities the manifest declares beyond those two (core/app/uses.ts): the app's `mini` gets a call for each, and
+ * the host checks the declaration, the grant and the constraints (hosts, folders) again on every call.
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean }) {
-  const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean }): unknown } }).__mb;
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; uses?: string[] }) {
+  const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; uses: string[] }): unknown } }).__mb;
   if (!mb) return;
   const host = connect();
   let fenced: Promise<void> | null = null;
@@ -241,6 +243,6 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
         return host.cap(capability, op, args);
       },
     },
-    { notify: caps.notify },
+    { notify: caps.notify, uses: caps.uses ?? [] },
   );
 }

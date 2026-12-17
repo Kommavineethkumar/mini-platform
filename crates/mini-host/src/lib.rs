@@ -457,6 +457,9 @@ impl HostBuilder {
         // Required readiness: before anything can reach an app (the router, the relay, runtime.json, the gateway), no install
         // that breaks the namespace rule is on.
         quarantine_at_start(&state);
+        // A bundled app that is new since this profile finished setup is asked about once, in Requests; nothing is installed
+        // or granted here (apps/additions.rs).
+        apps::additions::offer_bundled_additions(&state);
         if let Some(environments) = &environments {
             environments.attach(state.clone());
         }

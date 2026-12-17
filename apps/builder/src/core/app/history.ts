@@ -10,6 +10,7 @@
 // Pure apart from `commit`, which hashes with Web Crypto. No DOM, no Preact.
 import type { AppHeader, AppPermission } from "./format";
 import type { AppDraft, Draft, Turn, TurnStatus } from "../types";
+import { reviveUses } from "./uses";
 
 /** Most distinct sources kept. */
 export const MAX_SNAPSHOTS = 30;
@@ -169,7 +170,8 @@ const isString = (v: unknown): v is string => typeof v === "string";
 function reviveHeader(raw: unknown): AppHeader | undefined {
   if (!isRecord(raw) || !isString(raw.name) || !isString(raw.description) || !isString(raw.icon)) return undefined;
   const permissions = Array.isArray(raw.permissions) ? raw.permissions.filter((p): p is AppPermission => isString(p) && PERMISSIONS.has(p)) : [];
-  return { name: raw.name, description: raw.description, icon: raw.icon, permissions: [...new Set(permissions)] };
+  const uses = reviveUses(raw.uses);
+  return { name: raw.name, description: raw.description, icon: raw.icon, permissions: [...new Set(permissions)], ...(uses.length ? { uses } : {}) };
 }
 
 function reviveTurn(raw: unknown): Turn | undefined {

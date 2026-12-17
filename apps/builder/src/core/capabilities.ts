@@ -20,6 +20,20 @@ export function review(c: Pick<CapDraft, "id" | "hosts" | "roots" | "mode">): Re
   return capabilityInfo(c.id, { hosts: c.hosts, roots: c.roots, mode: c.mode });
 }
 
+/**
+ * What the requests that need the person's OK let the app do, as one plain sentence part: "send and receive data with
+ * api.example.com and ask your connected AI models, using your keys". Empty when nothing needs an OK.
+ */
+export function asksSentence(caps: readonly CapDraft[]): string {
+  const parts = caps
+    .filter((c) => !AUTO_GRANTED.includes(c.id))
+    .map((c) => {
+      const s = review(c).sentence;
+      return s.charAt(0).toLowerCase() + s.slice(1);
+    });
+  return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
 /** One line on what to ask for instead, shown beside a capability that is wider than a starter app usually needs. */
 export const LEAST_PRIVILEGE: Record<string, string> = {
   "storage.kv": "Needed for anything the app should remember.",

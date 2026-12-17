@@ -1,7 +1,7 @@
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import type { Row } from "./core";
-import { currentHour, daySoFar, dayOf, type QuickIntention, topIntentions } from "./todayGlance";
+import { currentHour, daySoFar, dayOf, type QuickIntention, topIntentions } from "./todayGlanceModel";
 import "./today-glance.css";
 
 const minutes = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;

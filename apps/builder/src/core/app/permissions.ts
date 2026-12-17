@@ -3,8 +3,8 @@
 // `permissions` list is only a hint. The result is bounded to `storage.kv` and `notify`, which
 // Mini grants without asking (AUTO_GRANTED in the contract), so a hostile script can at worst
 // reach its own storage namespace and send its own notifications.
-// `net.fetch:<host>` is reserved: it may only ever come from a host the person typed *and* the
-// code uses, and engine v1 still fails `html.network`, so nothing here produces it today.
+// Anything that reaches outside the app (the internet, files, a model, the activity log) is not derived here: it must be
+// declared with a reason and called, and the person is asked first (core/app/uses.ts).
 // Pure: no DOM, no Preact.
 import type { AppPermission } from "./format";
 

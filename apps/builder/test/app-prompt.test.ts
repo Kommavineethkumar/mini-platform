@@ -93,14 +93,14 @@ describe("repairMessages", () => {
       kind: "problems",
       problems: [
         { code: "js.error", message: "total is not defined", line: 42, after: "Add" },
-        { code: "html.network", message: "The app tries to reach the internet. Mini apps work offline." },
+        { code: "html.network", message: "The app reaches the internet directly, which Mini blocks. Call a site only through mini.net.fetch, with its exact host declared in the header." },
       ],
     });
     expect(user.content).toBe(
       [
         "The app has problems. Fix them with edit blocks only:",
         'line 42 js.error: total is not defined (after clicking "Add")',
-        "html.network: The app tries to reach the internet. Mini apps work offline.",
+        "html.network: The app reaches the internet directly, which Mini blocks. Call a site only through mini.net.fetch, with its exact host declared in the header.",
         "Keep everything else unchanged.",
       ].join("\n"),
     );

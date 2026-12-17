@@ -12,6 +12,7 @@ import { buildAppDoc } from "../preview";
 import type { FixtureRun, FixtureStep } from "../workshop";
 import { syntaxProblem } from "./check";
 import type { SmokeProblem } from "./engine";
+import { isPreviewNote, UNCAUGHT_MESSAGE } from "./uses";
 
 export const SMOKE_FIXTURE = "Smoke run";
 /** No `allow-modals`: the frame stubs the dialogs itself, and a hidden frame must never block Builder (plan-review item 9). */
@@ -216,7 +217,8 @@ function record(name: string, pass: SmokePass | "timeout", steps: FixtureStep[],
     (e): SmokeProblem => ({
       code: "js.error",
       severity: "error",
-      message: `The app hit an error: ${e.message.replace(/\.$/, "")}.`,
+      // The preview refuses calls that reach outside the app; one the app let go uncaught is the app's to fix.
+      message: isPreviewNote(e.message) ? UNCAUGHT_MESSAGE : `The app hit an error: ${e.message.replace(/\.$/, "")}.`,
       ...(e.line === null ? {} : { line: e.line }),
       ...(e.trigger ? { after: e.trigger } : {}),
     }),

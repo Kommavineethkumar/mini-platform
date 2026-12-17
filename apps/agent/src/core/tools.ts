@@ -18,7 +18,7 @@ export function parseModelKey(k: string | undefined): { provider?: string; model
 export function sanitizeToolName(actionId: string): string {
   let s = actionId.replace(/\./g, "__").replace(/[^A-Za-z0-9_-]/g, "_");
   if (!s) s = "tool";
-  if (s.length > MAX_NAME) s = s.slice(0, MAX_NAME - 9) + "_" + hash8(actionId);
+  if (s.length > MAX_NAME) s = `${s.slice(0, MAX_NAME - 9)}_${hash8(actionId)}`;
   return s;
 }
 
@@ -49,7 +49,10 @@ export interface ToolMap {
 export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1"]);
 export const PROGRESSIVE_TOOL_THRESHOLD = 48;
 /** Always loaded under progressive discovery, like the agent's own tools: the model can ask what Mini can do before it activates anything. */
-const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id)) || (a.appId === PLATFORM_APP_ID && a.id === PLATFORM_GUIDE_ACTION);
+const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id)) || isPlatformGuide(a);
+const isPlatformGuide = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && a.id === PLATFORM_GUIDE_ACTION;
+/** A Platform tools action an allowlist must name even when it only reads. The guide is documentation and stays open. */
+const platformGated = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && !isPlatformGuide(a);
 export const PLATFORM_NAMESPACE_HINT = "platform holds Mini's own capabilities (web requests, run a program, git, storage, reminders, notifications).";
 
 export interface ToolFilter {
@@ -58,7 +61,10 @@ export interface ToolFilter {
   excludeApps?: string[];
   /** Leave out the memory actions (the person turned memory off). */
   memory?: boolean;
-  /** Bot or caller action allowlist. Reads remain available; mutations must match. */
+  /**
+   * Bot or caller action allowlist. Mutations must match; an app's reads remain available. Platform tools are the
+   * exception: its reads (activity log, scratch storage, git) must match too, and only its guide is always offered.
+   */
   allowedActions?: string[];
 }
 
@@ -142,7 +148,7 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
       if (!ownTool) return false;
     }
     if (f.mode === "read" && a.sideEffect !== "none") return false;
-    if (f.allowedActions !== undefined && a.sideEffect !== "none" && !matchesAllowedAction(a, f.allowedActions)) return false;
+    if (f.allowedActions !== undefined && (a.sideEffect !== "none" || platformGated(a)) && !matchesAllowedAction(a, f.allowedActions)) return false;
     return true;
   });
 }
@@ -171,7 +177,7 @@ export function buildTools(actions: ActionInfo[], f: ToolFilter): ToolMap {
   for (const a of sorted) {
     if (nameOf.has(a.id)) continue;
     let name = sanitizeToolName(a.id);
-    for (let n = 2; byName.has(name); n++) name = sanitizeToolName(a.id).slice(0, MAX_NAME - 4) + "_" + n;
+    for (let n = 2; byName.has(name); n++) name = `${sanitizeToolName(a.id).slice(0, MAX_NAME - 4)}_${n}`;
     byName.set(name, a);
     nameOf.set(a.id, name);
     const app = a.appName ? `${a.appName}: ` : "";

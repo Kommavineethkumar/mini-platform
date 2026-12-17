@@ -12,12 +12,18 @@
 //                              model's file, so error lines point at what the model wrote.
 //
 // The model's script never sees the host: it gets two Storage-like shims and a frozen `mini` that
-// has only `notify`, and only when the app's derived capabilities include it. This runs in the
+// has `notify` only when the app's derived capabilities include it, and `net`, `fs`, `model` and
+// `activity` only for the uses the app declared and calls (core/app/uses.ts). In the preview and
+// the smoke run those four never reach anything: `__mb.memory` refuses them with a plain sentence
+// (`PREVIEW_NOTES`), which the app shows where the result would be. This runs in the
 // app's own realm, so it is a convenience boundary, not a security one; the derived capabilities
-// (storage.kv for its own namespace, notify) bound what a hostile script can reach.
+// (storage.kv for its own namespace, notify) and the manifest's declared uses, which the host
+// checks on every call, bound what a hostile script can reach.
 //
 // `bootRuntime` is serialised with `toString()` (as package.ts does with installedRuntime), so it
 // must not reference anything outside its own body: constants come in through `config`.
+
+import { PREVIEW_NOTES } from "./uses";
 
 /** The kv key prefix the shim keeps localStorage under, so it never collides with other keys. */
 export const KV_PREFIX = "ls:";
@@ -53,11 +59,13 @@ interface BootConfig {
   limit: number;
   flushMs: number;
   batch: number;
+  /** Capability id → what the in-frame host answers instead of reaching outside the preview. */
+  notes: Record<string, string>;
 }
 
 /** The source the generated page runs before the model's script. */
 export function appBootSource(): string {
-  const config: BootConfig = { prefix: KV_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX };
+  const config: BootConfig = { prefix: KV_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, notes: PREVIEW_NOTES };
   return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});`;
 }
 
@@ -113,15 +121,17 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
 
   let host: { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown> } | null = null;
   let notify = false;
+  let uses: string[] = [];
   let local: ReturnType<typeof storage> | null = null;
   let ready: Promise<void> | null = null;
   let flush: () => Promise<void> = async () => {};
   const session = storage(new Map());
 
-  const kv = (h: typeof host, opts?: { notify?: boolean }) => {
+  const kv = (h: typeof host, opts?: { notify?: boolean; uses?: string[] }) => {
     if (ready) return local;
     host = h;
     notify = !!opts?.notify;
+    uses = Array.isArray(opts?.uses) ? opts.uses.map(String) : [];
     const values = new Map<string, string>();
     const sets = new Map<string, string>();
     const dels = new Set<string>();
@@ -190,6 +200,8 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     for (const [k, v] of Object.entries(seed ?? {})) data.set(config.prefix + k, v);
     return Object.freeze({
       async cap(capability: string, op: string, args: Record<string, unknown>) {
+        // Nothing leaves the frame: what would reach the internet, files, a model or the activity log is refused in words.
+        if (capability !== "storage.kv" && Object.hasOwn(config.notes, capability)) throw new Error(config.notes[capability]);
         if (capability !== "storage.kv") return { ok: true };
         if (op === "getPrefix") {
           const prefix = String(args.prefix ?? "");
@@ -276,9 +288,65 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     await ready;
     patch();
     const h = host;
-    const mini = Object.freeze(
-      notify && h ? { notify: (text: unknown) => h.cap("notify", "toast", { text: String(text) }).then(() => undefined) } : {},
-    );
+    const api: Record<string, unknown> = {};
+    if (notify && h) api.notify = (text: unknown) => h.cap("notify", "toast", { text: String(text) }).then(() => undefined);
+    if (h && uses.includes("net.fetch")) {
+      api.net = Object.freeze({
+        fetch: async (url: unknown, init?: { method?: unknown; headers?: unknown; body?: unknown }) => {
+          const args: Record<string, unknown> = { method: String(init?.method ?? "GET"), url: String(url), headers: init?.headers && typeof init.headers === "object" ? init.headers : {} };
+          if (init?.body !== undefined && init.body !== null) args.body = typeof init.body === "string" ? init.body : JSON.stringify(init.body);
+          const r = ((await h.cap("net.fetch", "request", args)) ?? {}) as { status?: unknown; headers?: unknown; body?: unknown; bodyBase64?: unknown };
+          const status = typeof r.status === "number" ? r.status : 0;
+          const text = () => {
+            if (typeof r.body === "string") return r.body;
+            if (typeof r.bodyBase64 !== "string") return "";
+            return new TextDecoder().decode(Uint8Array.from(atob(r.bodyBase64), (c) => c.charCodeAt(0)));
+          };
+          return Object.freeze({
+            status,
+            ok: status >= 200 && status < 300,
+            headers: r.headers && typeof r.headers === "object" ? r.headers : {},
+            text: async () => text(),
+            json: async () => JSON.parse(text()) as unknown,
+          });
+        },
+      });
+    }
+    if (h && uses.includes("host.fs")) {
+      const path = (p: unknown) => (p === undefined || p === null || p === "" ? "." : String(p));
+      api.fs = Object.freeze({
+        list: async (p?: unknown) => {
+          const r = (await h.cap("host.fs", "list", { path: path(p) })) as { entries?: unknown } | null;
+          return Array.isArray(r?.entries) ? r.entries : [];
+        },
+        read: async (p: unknown) => {
+          const r = (await h.cap("host.fs", "read", { path: path(p) })) as { content?: unknown } | null;
+          return typeof r?.content === "string" ? r.content : "";
+        },
+      });
+    }
+    if (h && uses.includes("model")) {
+      api.model = Object.freeze({
+        ask: async (input: unknown) => {
+          const o = (input && typeof input === "object" ? input : { prompt: input }) as { system?: unknown; prompt?: unknown; maxTokens?: unknown };
+          const max = typeof o.maxTokens === "number" && o.maxTokens > 0 ? Math.min(Math.floor(o.maxTokens), 4000) : 1000;
+          const args: Record<string, unknown> = { messages: [{ role: "user", content: String(o.prompt ?? "") }], maxTokens: max, stream: false };
+          if (typeof o.system === "string" && o.system) args.system = o.system;
+          const r = (await h.cap("model", "complete", args)) as { text?: unknown } | null;
+          return typeof r?.text === "string" ? r.text : "";
+        },
+      });
+    }
+    if (h && uses.includes("activity.read")) {
+      api.activity = Object.freeze({
+        list: async (o?: { limit?: unknown }) => {
+          const limit = typeof o?.limit === "number" && o.limit > 0 ? Math.min(Math.floor(o.limit), 100) : 20;
+          const r = (await h.cap("activity.read", "list", { limit })) as { items?: unknown } | null;
+          return Array.isArray(r?.items) ? r.items : [];
+        },
+      });
+    }
+    const mini = Object.freeze(api);
     try {
       await fn(shim, session, mini);
     } catch (err) {

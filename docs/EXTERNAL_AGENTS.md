@@ -67,7 +67,7 @@ args = ["mcp", "--name", "Codex"]
 
 ### Platform tools
 
-Mini's own capabilities (web requests, running a program, git, storage, AI models, reminders, notifications, the activity log) reach an agent as the actions of one bundled app, **Platform tools** (`dev.mini.platform`). They are ordinary actions, so your mode, your rules and approvals apply to them exactly as to any other action, and each call is in the Activity log. If the app is turned off or not installed, the tools are not listed and `mini_capabilities` says so.
+Mini's own capabilities (web requests, running a program, git, storage, AI models, shortening a text, reminders, notifications, the activity log) reach an agent as the actions of one bundled app, **Platform tools** (`dev.mini.platform`). They are ordinary actions, so your mode, your rules and approvals apply to them exactly as to any other action, and each call is in the Activity log. If the app is turned off or not installed, the tools are not listed and `mini_capabilities` says so.
 
 The agent is told to read the guide first (`mini_capabilities`, or the tool `platform__guide__v1`; in compact mode `mini_call {action: "platform.guide.v1"}`) and to prefer an app's own action when one fits: Notes for a note, Files for a file, Browser for a page.
 
@@ -77,7 +77,7 @@ The agent is told to read the guide first (`mini_capabilities`, or the tool `pla
 | --- | --- | --- | --- |
 | `platform__guide__v1` | Says what each capability does, when to use it and which tool to call | `none` | No |
 | `platform__web__fetch__v1` | Makes one web request to a public address and returns the answer | `external` | Yes |
-| `platform__command__run__v1` | Runs one program with arguments and returns its output | `destructive` | Yes |
+| `platform__command__run__v1` | Runs one program from a fixed list (no shell, no package runner such as `npx`, no `find`) with arguments and returns its output | `destructive` | Yes |
 | `platform__git__status__v1`, `platform__git__diff__v1`, `platform__git__log__v1` | Reads a repository's state, changes and history | `none` | No |
 | `platform__git__commit__v1` | Commits changes in a repository | `local` | Yes |
 | `platform__notify__v1` | Shows a short message in Mini | `local` | Yes |
@@ -85,9 +85,11 @@ The agent is told to read the guide first (`mini_capabilities`, or the tool `pla
 | `platform__store__set__v1`, `platform__store__delete__v1` | Keeps or removes a small value | `local` | Yes |
 | `platform__model__list__v1` | Lists the AI models you set up | `none` | No |
 | `platform__model__ask__v1` | Sends text to one of your AI models and returns the answer | `external` | Yes |
+| `platform__text__shorten__v1` | Sends a long text to one of your AI models and returns a shorter version | `external` | Yes |
 | `platform__activity__recent__v1` | Reads recent activity in Mini | `none` | No |
 | `platform__reminder__list__v1` | Lists reminders | `none` | No |
 | `platform__reminder__set__v1`, `platform__reminder__remove__v1` | Sets or removes a reminder | `local` | Yes |
+| `platform__reminder__fire__v1` | Shows the message of a reminder that is already set (Mini calls it on the reminder's timer) | `local` | Yes |
 
 ### When an action needs your approval
 
