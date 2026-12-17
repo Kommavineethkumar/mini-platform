@@ -362,9 +362,19 @@ front of them. With Trail on in Builder and Creative, the session gets the same 
   label inside like a placeholder. The app's name sits small on top. It is only a picture: nothing in it can be typed in, and a part
   can be pressed only to write a card about it (A card about a part, below). A screen reader hears each part with its kind ("Button: Add one"), and the card is named "Sketch of Tally".
 - Open or closed is remembered for that session on this device, so a sketch someone opened stays open when they come back.
-- When the person in Builder presses **Update**, the session's screen is the app's screen now, and the open sketch shows it. A
-  part that is not in what the session was first shown (what the "What changed in <app>" card is measured from, its name
-  included) carries a small "New". With no such card, nothing is marked. Nothing moves.
+- When the person in Builder presses **Update**, the session's screen is the app's screen now, and the open sketch shows it.
+  What is marked as changed is measured for each person from what they last saw (Since you last looked, below). Nothing moves.
+- **Since you last looked.** Each reviewer sees what changed since *they* last looked, not only since the latest update. The
+  screen this person last saw is kept per session on this device only (`creative.screenPeek.seen.v1.<session>`, read strictly
+  like the room's screen; nothing is sent). It counts as seen once the sketch has been open for 1.5 seconds with the page and
+  Mini's frame shown, or when they press **Seen**. Against it: a part with the same kind and words is the same part wherever
+  it is (moves alone don't count; a repeated label matches once); of the rest, the same kind at the same place among parts of
+  that kind (the second button then and now) is a rename; what is left now was added and what is left from before was taken
+  off. An added part carries "New"; a renamed part shows its new words with the old ones struck small beside them ("Save
+  ~~Submit~~"); parts taken off are listed at the end under a small **Taken off**, struck and muted. Closed, the line says
+  "3 changes since you looked", and a quiet **Seen** beside it clears the marks. Screen readers hear "Button: Save, renamed
+  from Submit" and "Field: Due date, taken off", and the count is part of the line's name. The marks stay while someone is
+  reading them, until Seen, their next visit, or a new screen. The first look (nothing kept) marks nothing.
 - It shows only in a review session, only with Creative's lab on, and only when Builder sent a screen. A session started before
   this, or from an app with no headings, buttons or fields, looks exactly as before.
 
@@ -741,7 +751,7 @@ and the `notesFrom` place filter of the notes list in `ui/AroundThisApp.tsx` (wi
 `apps/canvas/src/ChangedMark.tsx` and `apps/creative/src/ChangedMark.tsx`); `apps/canvas/src/boardInStep.ts`,
 `apps/creative/src/sessionInStep.ts`, `apps/builder/src/core/inStep.ts` and `ui/BoardInStep.tsx` (Keeping the board and session
 in step); `apps/canvas/src/screenSketch.ts` (A sketch of the screen); `apps/creative/src/ScreenPeek.tsx` and `ScreenPeek.css` (The
-screen in the session); `apps/creative/src/aboutPart.ts`, `AboutChip.tsx` and `AboutChip.css` (A card about a part); `apps/builder/src/core/pointAt.ts` (Point at the part); `apps/canvas/src/sketchChanges.ts` (Changes drawn on the sketch
+screen in the session), `peekSince.ts` and `usePeekSince.ts` (Since you last looked); `apps/creative/src/aboutPart.ts`, `AboutChip.tsx` and `AboutChip.css` (A card about a part); `apps/builder/src/core/pointAt.ts` (Point at the part); `apps/canvas/src/sketchChanges.ts` (Changes drawn on the sketch
 come home); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/canvas/src/sessionInStep.ts` and `SessionNews.tsx`
 (New cards from the session); `apps/creative/src/askLink.ts`, `apps/canvas/src/askLink.ts`, `AskedMark.tsx` and `askedMark.css`,
 `apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the board and the session); `apps/canvas/src/sketchToApp.ts`,
@@ -756,7 +766,7 @@ for Feedback comes home `sdk/js/test/workFeedback.test.ts`, `apps/canvas/test/fe
 `apps/creative/test/feedbackLink.test.tsx`, `apps/builder/test/feedback.test.tsx` and `ui/shell/src/state/workFeedbackMixed.test.ts`;
 for Keeping the board and session in step `apps/canvas/test/boardInStep.test.tsx`, `apps/creative/test/sessionInStep.test.tsx`,
 `apps/creative/test/session-told.test.tsx` and `apps/builder/test/inStep.test.tsx`; for A sketch of the screen
-`apps/canvas/test/screenSketch.test.tsx`; for The screen in the session `apps/creative/test/screenPeek.test.tsx`,
+`apps/canvas/test/screenSketch.test.tsx`; for The screen in the session `apps/creative/test/screenPeek.test.tsx`, `peekSince.test.tsx`,
 `sessionInStep.test.tsx`, `session-told.test.tsx`, `apps/builder/test/handoff.test.tsx` and `inStep.test.tsx`; for A card about
 a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.test.tsx`; for Point at the part `apps/builder/test/pointAt.test.tsx`; for Changes drawn on the sketch come home `apps/canvas/test/sketchChanges.test.tsx` and
 `apps/builder/test/inStep.test.tsx`; for New cards from the session
