@@ -10,7 +10,7 @@ import { History, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
-import type { InstalledAction } from "../core/visual";
+import { uniqueId, type InstalledAction } from "../core/visual";
 import { CopyButton } from "./CopyButton";
 import type { OrgShare, WorkshopStore } from "../core/workshopStore";
 import { Problems } from "./Problems";
@@ -20,6 +20,8 @@ import { DraftBar, type Ask } from "./DraftBar";
 import { readiness } from "../core/readiness";
 import { applyImprovement, improvements, pageOf, type ImprovementId } from "../core/improve";
 import { rapidOn } from "../core/rapid";
+import { fanOutOn } from "../core/fanOut";
+import type { FanOutStart } from "./FanOut";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
 import { pinNext, pointOn, pointedPaths, withPointed, type Pointed } from "../core/point";
@@ -56,6 +58,7 @@ const loadShip = () => import("./Ship");
 const loadSetupTalk = () => import("./SetupTalk");
 const loadSentenceApp = () => import("./SentenceApp");
 const loadRapid = () => import("./Rapid");
+const loadFanOut = () => import("./FanOut");
 // The html app engine and the smoke run load on the first ask, not with Builder's first frame.
 const loadEngine = () => import("../core/app/engine");
 const loadSmoke = () => import("./usePreview");
@@ -147,6 +150,10 @@ export interface Host {
   onSettings?: (f: (s: Record<string, unknown>) => void) => void;
   /** A sentence Builder was opened with (a suggestion on the Dashboard). It starts in the sentence box and nothing is made from it until the person asks. */
   prefill?: string;
+  /** Lines another app sent to fan out (intent `builder.fanout`), when Builder was opened with them. */
+  fanOut?: FanOutStart | null;
+  /** Lines another app sent while Builder was already open. */
+  onFanOut?: (f: (start: FanOutStart) => void) => void;
   /** What it can touch: the person took one of Builder's areas back on Mini's map, or put it back (`mini.on("access")`). Returns a way to stop listening. */
   onAccess?: (f: (change: AccessWord) => void) => () => void;
   /** Whether the workspace folder can be written now: the same check Builder makes when it opens. */
@@ -234,6 +241,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [rapidLab, setRapidLab] = useState(() => { try { return rapidOn(host.settings?.()); } catch { return false; } });
   const [rapiding, setRapiding] = useState(() => rapidLab && Boolean(host.prefill));
   const [picked, setPicked] = useState("");
+  // Labs: Fan out. Off unless the Builder setting `labsFanOut` is on. Lines another app sends wait here until it is.
+  const [fanOutLab, setFanOutLab] = useState(() => { try { return fanOutOn(host.settings?.()); } catch { return false; } });
+  const [fanStart, setFanStart] = useState<{ n: number; start: FanOutStart } | null>(() => (host.fanOut ? { n: 1, start: host.fanOut } : null));
+  const [fanning, setFanning] = useState(() => fanOutLab && Boolean(host.fanOut));
+  const [fanSaid, setFanSaid] = useState("");
   // BLD-01: the "What are you making?" sheet, opened from Compose's New… button.
   const [starting, setStarting] = useState(false);
   // Labs: Point at your app. Off unless the Builder setting `labsPointAt` is on.
@@ -252,6 +264,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const rapid = rapidOn(s); setRapidLab(rapid); if (!rapid) { setRapiding(false); setPicked(""); }
     const point = pointOn(s); setPointLab(point); if (!point) { setPointing(false); setPins([]); }
     setCompareLab(compareOn(s));
+    const fan = fanOutOn(s); setFanOutLab(fan); if (!fan) { setFanning(false); setFanSaid(""); }
+  }); }, []);
+  // Lines that waited while the switch was off open as soon as it is turned on.
+  useEffect(() => { if (fanOutLab && fanStart) setFanning(true); }, [fanOutLab]);
+  // Lines sent from another app (Creative's "Fan out in Builder"): they open Fan out with the lines made at once.
+  useEffect(() => { host.onFanOut?.((start) => {
+    // The shell may hand the lines Builder was opened with to this listener too; the same lines still waiting are not sent twice.
+    setFanStart((prev) => (prev && JSON.stringify(prev.start) === JSON.stringify(start) ? prev : { n: (prev?.n ?? 0) + 1, start }));
+    setFanSaid(""); setTalking(false); setSentencing(false); setRapiding(false); setFanning(true);
   }); }, []);
   // Esc stops pointing from anywhere in Builder (inside the app the frame says so itself).
   useEffect(() => {
@@ -365,11 +386,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const workshopMod = useLazy(loadWorkshopUI, pane === "workshop");
   const composeMod = useLazy(loadCompose, showCompose);
   const codeMod = useLazy(loadCodeEditor, showCode && lens === "build");
-  const previewMod = useLazy(loadPreviewPane, (working && Boolean(draft.app)) || showPreview || (talkLab && talking) || (sentenceLab && sentencing) || (rapidLab && rapiding));
+  const previewMod = useLazy(loadPreviewPane, (working && Boolean(draft.app)) || showPreview || (talkLab && talking) || (sentenceLab && sentencing) || (rapidLab && rapiding) || (fanOutLab && fanning));
   const shipMod = useLazy(loadShip, showShip);
   const talkMod = useLazy(loadSetupTalk, talkLab && talking);
   const sentenceMod = useLazy(loadSentenceApp, sentenceLab && sentencing);
   const rapidMod = useLazy(loadRapid, rapidLab && rapiding);
+  const fanOutMod = useLazy(loadFanOut, fanOutLab && fanning);
 
   // Validation, readiness and the manifest each rebuild the manifest and scaffold. A burst of typing runs them twice (its first key
   // and once after it), not per key. A fix, or another project or blueprint, is checked at once so no stale fix is offered.
@@ -419,6 +441,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     cancelPendingSave();
     await host.store.save(base);
     return applyDrafted(next, base);
+  };
+  // Fan out keeps the drafts it made as projects; the one on screen stays the one on screen.
+  const keepFanned = async (drafts: (Draft & { projectId: string })[]): Promise<boolean> => {
+    const stay = currentDraft.current;
+    try {
+      for (const d of drafts) await host.store.save(d);
+      if (stay && currentDraft.current === stay) await host.store.save(stay);
+      return true;
+    } catch {
+      return false;
+    }
   };
   const pick = async (id: string) => {
     if (id === draft.blueprint) return;
@@ -807,7 +840,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           </div>
         </header>
         <div class="bd-body">
-          {rapidLab && rapiding
+          {fanOutLab && fanning
+            ? (fanOutMod
+              ? <fanOutMod.FanOut key={fanStart?.n ?? 0} draft={draft} start={fanStart?.start ?? null} newId={uniqueId}
+                  onApply={applyDrafted} onKeep={keepFanned} onClose={() => { setFanning(false); setFanStart(null); }}
+                  onUsed={(said) => { setFanning(false); setFanStart(null); setFanSaid(said); setPane("compose"); }}
+                  preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active only={previewTabs(d)[0]} /> : undefined} />
+              : <Loading />)
+            : rapidLab && rapiding
             ? (rapidMod
               ? <rapidMod.Rapid draft={draft} initial={host.prefill} onApply={applyDrafted} onClose={() => setRapiding(false)}
                   onUsed={(v) => { setRapiding(false); setPicked(`${v.title}, ${v.page.charAt(0).toLowerCase()}${v.page.slice(1)}`); setPane("compose"); }}
@@ -825,8 +865,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
               : <Loading />)
             : <DraftBar draft={draft} ask={host.ask ?? null} initial={host.prefill} onApply={applyDrafted}
-                extra={talkLab || sentenceLab || rapidLab ? (
+                extra={talkLab || sentenceLab || rapidLab || fanOutLab ? (
                   <>
+                    {fanOutLab && <Button onClick={() => { setFanSaid(""); setTalking(false); setSentencing(false); setRapiding(false); setFanning(true); }}>Fan out</Button>}
                     {rapidLab && <Button onClick={() => { setPicked(""); setTalking(false); setSentencing(false); setRapiding(true); }}>Rapid</Button>}
                     {sentenceLab && <Button onClick={() => { setPublished(""); setTalking(false); setRapiding(false); setSentencing(true); }}>From a sentence</Button>}
                     {talkLab && <Button onClick={() => { setTalked(false); setSentencing(false); setRapiding(false); setTalking(true); }}>Set up by talking</Button>}
@@ -836,6 +877,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             <Banner class="note" tone="ok" role="status" title="Published for you"
               action={<Button size="sm" onClick={() => setPublished("")}>Done</Button>}>
               {published}
+            </Banner>
+          )}
+          {fanSaid && pane === "compose" && !fanning && (
+            <Banner class="note" tone="info" role="status" title="From Fan out"
+              action={<Button size="sm" onClick={() => setFanSaid("")}>Done</Button>}>
+              {fanSaid}
+            </Banner>
+          )}
+          {!fanOutLab && fanStart && pane === "compose" && (
+            <Banner class="note" tone="info" role="status" title={`${fanStart.start.lines.length === 1 ? "A line" : `${fanStart.start.lines.length} lines`} to make, from ${fanStart.start.from?.title || "another app"}`}
+              action={<Button size="sm" onClick={() => setFanStart(null)}>Not now</Button>}>
+              Fan out makes an app for each line, side by side. It's in Labs and off: turn on Fan out in Settings › Labs and they'll be made here.
             </Banner>
           )}
           {picked && pane === "compose" && !rapiding && (
