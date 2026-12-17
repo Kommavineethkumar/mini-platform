@@ -187,8 +187,9 @@ export function App() {
       </div> : actions.length > 0 && <div class="runtime-actions">{actions}</div>}
       {showNote && <p class="runtime-note">Tabs already open keep their current engine.</p>}
       <Disclosure class="runtime-details" title="Details" sub={tabs > 0 ? tabsOpen(tabs) : undefined}>
-        {(engine.version || (engine.diskBytes ?? 0) > 0) && <dl class="runtime-facts">
+        {(engine.version || engine.channel || (engine.diskBytes ?? 0) > 0) && <dl class="runtime-facts">
           {engine.version && <><dt>Version</dt><dd>{engine.version}</dd></>}
+          {engine.channel && <><dt>Channel</dt><dd>{engine.channel.charAt(0).toUpperCase() + engine.channel.slice(1)}</dd></>}
           {(engine.diskBytes ?? 0) > 0 && <><dt>Space used</dt><dd>{formatBytes(engine.diskBytes)}</dd></>}
         </dl>}
         {profiles.length ? profiles.map(({ label, rows }) => <div class="runtime-profile" key={label}>
