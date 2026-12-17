@@ -1,19 +1,19 @@
 // The quiet Tidy offer, above the loose tabs (state/tidyOffer.ts): "12 tabs untouched for 3 days", with "Tidy" and "Not now".
 // Tidy opens the same review card as the Tidy button, for those tabs only, and nothing moves until "Group all". Both buttons
 // keep the line away for a week. It stays away while the card is open, while a Kin "Stack them" line shows (one offer at a time),
-// and when there is nothing to propose. It is drawn only where the card is (the Day thread's tray and the Stacks layout).
+// when there is nothing to propose, and when the person turned it off or asked for more tabs first (Settings › Tabs). It is drawn only where the card is (the Day thread's tray and the Stacks layout).
 import { Icon } from "@mini/kit";
 import "./tidy.css";
 import { now } from "../../state/sidebar";
 import type { Pile, SbEntry } from "../../state/sidebarModel";
-import { snoozeTidyOffer, tidyOfferFor, tidyOfferHidden, TIDY_UNTOUCHED_DAYS } from "../../state/tidyOffer";
+import { snoozeTidyOffer, tidyOfferFor, tidyOfferHidden, tidyOfferMin, TIDY_UNTOUCHED_DAYS } from "../../state/tidyOffer";
 import { shownLooseThreads } from "./kinLoose";
 import { openTidy, tidyReview } from "./tidyApply";
 
 export function TidyOffer({ loose, piles }: { loose: readonly SbEntry[]; piles: readonly Pile[] }) {
   const t = now.value;
   if (tidyReview.value || tidyOfferHidden(t) || shownLooseThreads(loose).length) return null;
-  const tabs = tidyOfferFor(loose, t);
+  const tabs = tidyOfferFor(loose, t, tidyOfferMin.value);
   if (!tabs) return null;
   const words = `${tabs.length} tabs untouched for ${TIDY_UNTOUCHED_DAYS} days`;
   const tidy = () => {

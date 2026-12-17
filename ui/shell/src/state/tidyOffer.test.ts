@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 // The quiet "N tabs untouched for 3 days" offer above the loose tabs: the count is a pure function of the tabs' last-used
 // times, and the snooze is a number kept on this device only.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api/client";
 import type { SbEntry } from "./sidebarModel";
 import {
+  hydrateTidyOfferMin, parseTidyOfferMin, setTidyOfferMin, TIDY_OFFER_MIN_KEY, tidyOfferMin,
   snoozeTidyOffer, TIDY_OFFER_MIN, TIDY_OFFER_SNOOZE_MS, TIDY_UNTOUCHED_DAYS, TIDY_UNTOUCHED_MS,
   tidyOfferFor, tidyOfferHidden, tidyOfferUntil, TIDY_OFFER_KEY, untouchedTabs,
 } from "./tidyOffer";
@@ -16,8 +18,8 @@ const tab = (id: string, extra: Partial<SbEntry> = {}): SbEntry => ({
 });
 const many = (n: number, extra: Partial<SbEntry> = {}) => Array.from({ length: n }, (_, i) => tab(`t${i}`, extra));
 
-beforeEach(() => { localStorage.clear(); tidyOfferUntil.value = 0; });
-afterEach(() => { localStorage.clear(); tidyOfferUntil.value = 0; });
+beforeEach(() => { localStorage.clear(); tidyOfferUntil.value = 0; tidyOfferMin.value = TIDY_OFFER_MIN; });
+afterEach(() => { localStorage.clear(); tidyOfferUntil.value = 0; tidyOfferMin.value = TIDY_OFFER_MIN; vi.restoreAllMocks(); });
 
 describe("the numbers", () => {
   it("says 10 tabs, 3 days and 7 days", () => {
@@ -107,5 +109,57 @@ describe("the line's keyboard focus ring", () => {
     const { readFileSync } = await import("node:fs");
     const css = readFileSync(`${process.cwd()}/src/frame/sidebar/tidy.css`, "utf8");
     expect(css).toMatch(/@media \(forced-colors: active\)\s*\{\s*\.tidy-offer button:focus-visible\s*\{[^}]*outline:[^}]*Highlight/);
+  });
+});
+
+describe("the count the person chose (Settings › Tabs › More options)", () => {
+  it("starts at 10 tabs", () => { expect(tidyOfferMin.value).toBe(10); });
+
+  it("accepts Off and the three counts, and nothing else", () => {
+    expect([0, 10, 20, 30].map(parseTidyOfferMin)).toEqual([0, 10, 20, 30]);
+    for (const bad of [5, 15, -1, 10.5, "20", null, undefined, NaN, Infinity, {}, [10]]) expect(parseTidyOfferMin(bad)).toBeNull();
+  });
+
+  it("saves a choice on this device and in the core settings, once", () => {
+    const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue(undefined as never);
+    setTidyOfferMin(20);
+    expect(tidyOfferMin.value).toBe(20);
+    expect(JSON.parse(localStorage.getItem(TIDY_OFFER_MIN_KEY) ?? "null")).toBe(20);
+    expect(save).toHaveBeenCalledWith({ "sidebar.tidyOfferMin": 20 });
+    setTidyOfferMin(20);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a value that is not one of the choices", () => {
+    const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue(undefined as never);
+    setTidyOfferMin(15);
+    expect(tidyOfferMin.value).toBe(10);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("is read back from the core settings, flat or nested, and a bad value leaves the choice alone", () => {
+    hydrateTidyOfferMin({ "sidebar.tidyOfferMin": 30 });
+    expect(tidyOfferMin.value).toBe(30);
+    hydrateTidyOfferMin({ sidebar: { tidyOfferMin: 0 } });
+    expect(tidyOfferMin.value).toBe(0);
+    hydrateTidyOfferMin({ "sidebar.tidyOfferMin": "lots" });
+    hydrateTidyOfferMin(null);
+    hydrateTidyOfferMin({});
+    expect(tidyOfferMin.value).toBe(0);
+  });
+
+  it("starts from the choice kept on this device", async () => {
+    localStorage.setItem(TIDY_OFFER_MIN_KEY, "20");
+    vi.resetModules();
+    const fresh = await import("./tidyOffer");
+    expect(fresh.tidyOfferMin.value).toBe(20);
+    localStorage.setItem(TIDY_OFFER_MIN_KEY, "\"x\"");
+    vi.resetModules();
+    expect((await import("./tidyOffer")).tidyOfferMin.value).toBe(10);
+  });
+
+  it("Off means no offer, however many tabs are untouched", () => {
+    const rows = many(40);
+    expect(tidyOfferFor(rows, T, 0)).toBeNull();
   });
 });

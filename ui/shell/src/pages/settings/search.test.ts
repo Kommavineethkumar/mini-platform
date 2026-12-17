@@ -159,3 +159,15 @@ describe("stepIndex", () => {
     expect(stepIndex(0, 0, 1)).toBe(-1);
   });
 });
+
+describe("the Tidy line setting", () => {
+  const all = [...SECTIONS, { value: "tabs", label: "Tabs", icon: "tabs" }];
+  it("is found by the words a person would try, on its own row in Tabs", () => {
+    for (const q of ["offer to tidy untouched tabs", "tidy offer", "untouched tabs", "untouched"]) {
+      expect(searchSettings(all, q)[0], q).toMatchObject({ value: "tabs", row: "tab-tidy-offer" });
+    }
+  });
+  it("leaves 'tidy inactive tabs' on the automatic tidy row", () => {
+    expect(searchSettings(all, "tidy inactive tabs automatically")[0]).toMatchObject({ value: "tabs", row: "tab-tidy-auto" });
+  });
+});
