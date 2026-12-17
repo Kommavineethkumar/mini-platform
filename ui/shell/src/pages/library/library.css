@@ -363,3 +363,6 @@
 /* The details sheet's App ID row (AppDetail.tsx): the ID in the code face, with Copy beside it. */
 .lib-id { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; }
 .lib-id-t { font-family: var(--mono); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; user-select: all; }
+
+/* The part of a card's name the search matched (index.tsx `Hit`): a soft accent wash, the text keeps its colour. */
+.lib-hit { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: var(--r-xs); padding: 0 1px; }

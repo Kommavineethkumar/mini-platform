@@ -126,3 +126,15 @@ describe("the details sheet", () => {
     expect(copy.textContent).toBe("Copied");
   });
 });
+
+describe("search hits", () => {
+  it("marks the part of each name the search matched", async () => {
+    await show();
+    type("TIM");
+    const marks = [...root.querySelectorAll(".lib-open-t mark.lib-hit")].map((m) => m.textContent);
+    expect(marks).toEqual(["Tim"]);
+    expect(names()).toEqual(["Timer"]);
+    type("");
+    expect(root.querySelector("mark.lib-hit")).toBeNull();
+  });
+});
