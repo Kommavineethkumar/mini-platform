@@ -40,16 +40,17 @@ const press = (c: Chord, target: EventTarget = canvas, type: "keydown" | "keyup"
   target.dispatchEvent(e);
   return e.defaultPrevented;
 };
-/** Every act called, as `name(args)`, in order. */
+/** Every act called, as `name(args)`, in order; not the Laser's look at Escape (whether it is in hand), which acts only when it says so. */
 const called = (): string[] =>
-  (Object.keys(acts) as ActName[]).flatMap((name) => acts[name].mock.calls.map((args) => `${name}(${args.filter((a) => !(a instanceof KeyboardEvent)).map((a) => JSON.stringify(a)).join(",")})`));
+  (Object.keys(acts) as ActName[]).flatMap((name) => acts[name].mock.calls.map((args) => `${name}(${args.filter((a) => !(a instanceof KeyboardEvent)).map((a) => JSON.stringify(a)).join(",")})`))
+    .filter((c) => c !== 'laserKey("off")');
 /** The same, without the mind map's first look at each key. */
 const did = (): string[] => called().filter((c) => !c.startsWith("mindKey("));
 
 beforeEach(() => {
   acts = {
     dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), mindKey: vi.fn(() => false),
+    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), mindKey: vi.fn(() => false),
   };
   const store = new Layout();
   store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
@@ -137,6 +138,29 @@ describe("the board's keys", () => {
     expect(did()).toEqual([`setSelection(${JSON.stringify([A, B])})`]);
   });
 
+  it("' opens Cursor chat on the board when it is on, and is left alone otherwise", () => {
+    expect(press({ key: "'" })).toBe(false);
+    expect(did()).toEqual(["sayKey()"]);
+    acts.sayKey.mockReturnValue(true);
+    expect(press({ key: "'" })).toBe(true);
+    expect(press({ key: "'", mod: true })).toBe(false);
+    expect(did()).toEqual(["sayKey()", "sayKey()"]);
+  });
+  it("K turns the Laser on and off when it is on, and Escape puts it down before it clears the selection", () => {
+    expect(press({ key: "k" })).toBe(false);
+    expect(did()).toEqual(["laserKey()"]);
+    acts.laserKey.mockReturnValue(true);
+    expect(press({ key: "K", shift: true })).toBe(true);
+    expect(press({ key: "k", mod: true })).toBe(false);
+    host.selRef.current = [A];
+    expect(press({ key: "Escape" })).toBe(false);
+    expect(acts.laserKey.mock.calls.map((c) => c[0])).toEqual([undefined, undefined, "off"]);
+    expect(acts.setSelection).not.toHaveBeenCalled();
+    acts.laserKey.mockReturnValue(false);
+    press({ key: "Escape" });
+    expect(acts.laserKey.mock.calls).toHaveLength(4);
+    expect(acts.setSelection.mock.calls).toEqual([[[]]]);
+  });
   it("Mod+Alt+C and Mod+Alt+V copy and paste a look by the key's place, and only stop the key when Borrow a look takes it", () => {
     // Option on a Mac types another letter: the key's place is what counts.
     expect(press({ key: "ç", code: "KeyC", mod: true, alt: true })).toBe(false);

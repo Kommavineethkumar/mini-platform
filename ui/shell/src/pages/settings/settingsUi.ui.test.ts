@@ -29,9 +29,30 @@ it("keeps the long part behind a ? that opens and closes", () => {
   expect(root.textContent).not.toContain("drops movement");
   act(() => btn.click());
   expect(btn.getAttribute("aria-expanded")).toBe("true");
-  expect(root.querySelector('[role="note"]')?.textContent).toContain("drops movement");
+  const tip = must(root.querySelector('[role="tooltip"]'), "the tip");
+  expect(tip.textContent).toContain("drops movement");
+  expect(btn.getAttribute("aria-describedby")).toBe(tip.id);
+  // A tip, not help text: it sits inside the title line, floating, so the rows below never move.
+  expect(tip.closest(".ti")).not.toBeNull();
+  expect(root.querySelector(".set-help")).toBeNull();
   act(() => btn.click());
-  expect(root.querySelector('[role="note"]')).toBeNull();
+  expect(root.querySelector('[role="tooltip"]')).toBeNull();
+});
+
+it("shows the tip while pointed at, and a pinned tip closes on Escape or a press elsewhere", () => {
+  mount(h(Setting, { id: "motion", title: "Motion", help: "Reduced keeps fades and drops movement." }));
+  const wrap = must(root.querySelector<HTMLElement>(".set-tip-wrap"), "the tip's wrapper");
+  act(() => { wrap.dispatchEvent(new PointerEvent("pointerenter")); });
+  expect(root.querySelector('[role="tooltip"]')).not.toBeNull();
+  act(() => { wrap.dispatchEvent(new PointerEvent("pointerleave")); });
+  expect(root.querySelector('[role="tooltip"]')).toBeNull();
+  const btn = must(root.querySelector<HTMLButtonElement>(".set-help-btn"), "the ? button");
+  act(() => btn.click());
+  act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+  expect(root.querySelector('[role="tooltip"]')).toBeNull();
+  act(() => btn.click());
+  act(() => { document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
+  expect(root.querySelector('[role="tooltip"]')).toBeNull();
 });
 
 it("finds a row by its id, scrolls to it and flashes it once", () => {

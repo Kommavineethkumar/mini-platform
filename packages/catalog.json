@@ -10109,6 +10109,20 @@
           "default": false
         },
         {
+          "key": "labsCursorChat",
+          "type": "boolean",
+          "title": "Labs: Cursor chat",
+          "description": "On a shared board, press ' (the apostrophe key) or choose Say something to the board in the command menu to open a small bubble beside your pointer. Everyone on the board sees your words as you type them, in your colour, and the bubble follows your pointer. Enter leaves it up a few seconds and then lets it fade; Escape closes it at once. Mod+Enter turns the words into a sticky note where the bubble is. Nothing is kept: the words travel with your pointer and are gone when the bubble closes. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLaser",
+          "type": "boolean",
+          "title": "Labs: Laser",
+          "description": "Press K on the board, or choose Laser pointer in the command menu, and drag: a bright trail in your colour follows the pointer for everyone on the board and fades behind it within a second. It changes nothing, so it works on a board you can only read. Draw a loop round some shapes and they glow for everyone for a moment. Press K again, Escape or Stop to put it down. Nothing is kept. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTurn",
           "type": "boolean",
           "title": "Labs: Turn by a corner",
@@ -10198,9 +10212,10 @@
         },
         {
           "id": "work.feedback.canvas",
-          "version": "1.1.0",
+          "version": "1.2.0",
           "features": [
-            "answered"
+            "answered",
+            "update"
           ]
         }
       ],
@@ -11536,7 +11551,7 @@
         },
         {
           "id": "work.feedback.creative",
-          "version": "1.1.0",
+          "version": "1.2.0",
           "features": [
             "answered"
           ]

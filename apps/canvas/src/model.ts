@@ -46,7 +46,19 @@ export interface BoxShape {
    * draws the frame's contents whole.
    */
   clip?: boolean;
+  /**
+   * Set on a sticky that a Builder app put on the board (Trail, Labs: "Keeping the board in step", boardInStep.ts) whose part
+   * is no longer in the app: it is drawn dimmed with "Not in the app now", and never deleted. When and nothing else: no
+   * person. Taken off (absent) when the part comes back. A build that does not know the field keeps it and draws it plainly.
+   */
+  notInApp?: NotInApp;
 }
+
+/** The "Not in the app now" mark on a sticky: only when it was set. */
+export interface NotInApp { at: number }
+/** Exactly `{ at }`, a time in ms: any other key (a person, an id) is refused. */
+export const validNotInApp = (m: unknown): m is NotInApp =>
+  !!m && typeof m === "object" && !Array.isArray(m) && Object.keys(m).length === 1 && finite((m as NotInApp).at) && (m as NotInApp).at >= 0;
 
 export const MIND_DIRS = ["both", "right", "left", "down", "up"] as const;
 export type MindDir = (typeof MIND_DIRS)[number];
@@ -144,7 +156,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -183,6 +195,7 @@ export function validShape(id: string, value: unknown): string | null {
   if (s.mind !== undefined && !validMind(s.mind)) return "the mind map mark is {dir?, folded?}";
   if (s.skip !== undefined && typeof s.skip !== "boolean") return "skip is true or false";
   if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
+  if (s.notInApp !== undefined && !validNotInApp(s.notInApp)) return "the not-in-the-app mark is {at}";
   return null;
 }
 

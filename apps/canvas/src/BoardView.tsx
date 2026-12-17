@@ -1,5 +1,7 @@
 // The board view: everything Canvas puts on screen, laid out from what `App` hands it. Nothing here
 // holds board state or talks to the room; it is the markup and the few helpers only the markup uses.
+import { PeerSay } from "./SayBubble";
+import { LaserLayer, type LaserHandle } from "./LaserLayer";
 import { Component, Fragment, type ComponentChildren, type JSX, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
 import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
@@ -84,6 +86,11 @@ export interface BoardViewProps {
   incomplete: import("./edits").IncompleteEdit | null;
   /** Pour (Labs): the hovering Add menu, drawn over the stage; null while its switch is off. */
   pour?: import("preact").ComponentChild;
+  /** Cursor chat (Labs): my own bubble, and whether others' bubbles show beside their pointers. */
+  cursorSay?: import("preact").ComponentChild;
+  peerSays?: boolean;
+  /** Laser (Labs): everyone's trails, drawn while its switch is on; `on` while mine is in hand, with a way to put it down. */
+  laser?: { handle: { current: LaserHandle | null }; selfHue: number; on: boolean; stop(): void } | null;
   setIncomplete(value: null): void;
   annotPinsRef: RefObject<HTMLDivElement>;
   annotateKey: string | undefined;
@@ -272,7 +279,7 @@ export function editorStyle(kind: string, text: string, box: Rect, h: number, vp
 }
 
 export function BoardView(p: BoardViewProps): JSX.Element {
-  const { incomplete, setIncomplete, textConflicts, pour } = p;
+  const { incomplete, setIncomplete, textConflicts, pour, cursorSay, peerSays, laser } = p;
   const {
     annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
@@ -718,6 +725,20 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               ? <PeerCursor key={p.session ?? p.id} peer={p} x={(cx - vp.x) * vp.zoom} y={(cy - vp.y) * vp.zoom} />
               : null;
           })}
+          {peerSays && rs.peers.map((peer) => {
+            const cx = peer.cursor?.x, cy = peer.cursor?.y;
+            return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
+              ? <PeerSay key={`say:${peer.session ?? peer.id}`} peer={peer} x={(cx - vp.x) * vp.zoom} y={(cy - vp.y) * vp.zoom} />
+              : null;
+          })}
+          {cursorSay}
+          {laser && <LaserLayer peers={rs.peers} selfHue={laser.selfHue} vp={vp} boundsOf={(id) => store.current.bounds(id as ShapeId)} handle={laser.handle} />}
+          {laser?.on && (
+            <div class="laser-pill" role="status">
+              <span>Laser on. Drag to point; draw a loop to ring shapes.</span>
+              <Button size="sm" kind="ghost" onClick={laser.stop}>Stop</Button>
+            </div>
+          )}
           {liveboard.cursors.map((c) => {
             const b = store.current.bounds(c.shape);
             return b ? <PeerCursor key={`agent:${c.task}`} peer={{ id: `agent:${c.task}`, name: "Agent", role: "member", hue: AGENT_HUE }} x={(b.x + b.w - vp.x) * vp.zoom} y={(b.y + b.h / 2 - vp.y) * vp.zoom} /> : null;

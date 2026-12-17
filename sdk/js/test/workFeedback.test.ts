@@ -6,7 +6,8 @@ import { satisfies } from "../src/semver";
 import {
   feedbackNoteId, fitFeedback, parseWorkFeedback, parseWorkFeedbackAnswer, parseWorkFeedbackAnswered, parseWorkFeedbackAsk, serveWorkFeedback,
   WORK_FEEDBACK_ANSWER_CALL, WORK_FEEDBACK_ANSWER_FEATURE, WORK_FEEDBACK_CALL, WORK_FEEDBACK_LIMITS, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_RANGE,
-  WORK_FEEDBACK_VERSION, workFeedbackSource,
+  WORK_FEEDBACK_UPDATE_CALL, WORK_FEEDBACK_UPDATE_FEATURE, WORK_FEEDBACK_VERSION, WORK_OUTLINE_LIMITS, fitWorkOutline, parseWorkFeedbackUpdate,
+  parseWorkFeedbackUpdated, parseWorkOutline, sameWorkOutline, workFeedbackSource,
 } from "../src/workFeedback";
 
 const PLACE = { title: "Launch tracker", back: { go: "a:1,a:2" } };
@@ -45,7 +46,6 @@ describe("parseWorkFeedback: what Builder trusts", () => {
 
 describe("1.1, closing the loop: the `answered` call", () => {
   it("is a minor version a 1.0 consumer still takes", () => {
-    expect(WORK_FEEDBACK_VERSION).toBe("1.1.0");
     expect(satisfies(WORK_FEEDBACK_VERSION, "^1.0.0")).toBe(true);
   });
   it("a provider reads exactly a project, a note id and done; anything else is nothing, and nothing throws", () => {
@@ -166,14 +166,14 @@ describe("serveWorkFeedback: the provider side", () => {
   });
 });
 
-function fakeConsume(o: { status?: LinkStatus["state"]; answer?: (id: string, args: unknown) => unknown; silent?: boolean } = {}) {
+function fakeConsume(o: { status?: LinkStatus["state"]; answer?: (id: string, args: unknown) => unknown; silent?: boolean; peer?: LinkStatus["peer"] } = {}) {
   const opened: string[] = [], closed: string[] = [], calls: [string, unknown][] = [];
   const link: Pick<MiniLink, "consume"> = {
     consume: (id, opts) => {
       opened.push(`${id} ${opts.range}`);
       let status: LinkStatus = { link: id, state: "down", reason: "no_provider" };
       const subs = new Set<(s: LinkStatus) => void>();
-      if (!o.silent) setTimeout(() => { status = { link: id, state: o.status ?? "up" }; for (const f of subs) f(status); }, 0);
+      if (!o.silent) setTimeout(() => { status = { link: id, state: o.status ?? "up", ...(o.peer ? { peer: o.peer } : {}) }; for (const f of subs) f(status); }, 0);
       return {
         get status() { return status; },
         on: ((ev: string, fn: (s: LinkStatus) => void) => { if (ev === "status") subs.add(fn); return () => { subs.delete(fn); }; }) as unknown as LinkConsumer["on"],
@@ -229,6 +229,111 @@ describe("workFeedbackSource.answer: Done travels back", () => {
     expect(await s.answer("../p", "canvas", "n1", true)).toBe(false);
     expect(await s.answer("p1", "canvas", "bad id", true)).toBe(false);
     expect(await s.answer("p1", "nope" as never, "n1", true)).toBe(false);
+    expect(f.calls).toEqual([]);
+  });
+});
+
+const OUTLINE = { title: "Launch tracker", groups: [{ title: "Headings", items: ["Launches"] }, { title: "Buttons", items: ["Sign up", "Log in"] }] };
+
+describe("1.2, keeping the board in step: the `update` call", () => {
+  it("is a minor version a 1.0 consumer still takes", () => {
+    expect(WORK_FEEDBACK_VERSION).toBe("1.2.0");
+    expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
+  });
+  it("a provider reads exactly a project and an outline, words on one line and cut", () => {
+    expect(parseWorkFeedbackUpdate({ project: "p1", outline: OUTLINE })).toEqual({ project: "p1", outline: OUTLINE });
+    const out = parseWorkFeedbackUpdate({ project: "p1", outline: { title: "  Launch\n tracker ", groups: [{ title: "Buttons", items: ["  Sign\tup ", " ", "x".repeat(300)] }] } });
+    expect(out?.outline).toEqual({ title: "Launch tracker", groups: [{ title: "Buttons", items: ["Sign up", `${"x".repeat(WORK_OUTLINE_LIMITS.item - 1)}…`] }] });
+    expect(parseWorkFeedbackUpdate({ project: "p1", outline: { title: "x".repeat(200), groups: [] } })?.outline.title).toHaveLength(WORK_OUTLINE_LIMITS.title);
+  });
+  it("refuses anything else, and never throws", () => {
+    const bad: unknown[] = [
+      null, "x", [], {}, { project: "p1" }, { outline: OUTLINE }, { project: "../p1", outline: OUTLINE }, { project: "p1", outline: OUTLINE, by: "Asha" },
+      { project: "p1", outline: { ...OUTLINE, people: ["Asha"] } }, { project: "p1", outline: { title: "", groups: [] } }, { project: "p1", outline: { title: "x", groups: {} } },
+      { project: "p1", outline: { title: "x", groups: [{ title: "Buttons", items: ["a"], author: "Asha" }] } },
+      { project: "p1", outline: { title: "x", groups: [{ title: "Buttons", items: [1] }] } },
+      { project: "p1", outline: { title: "x", groups: [{ title: "Buttons", items: [] }, { title: "Buttons", items: [] }] } },
+      { project: "p1", outline: { title: "x", groups: [{ title: "Buttons", items: Array.from({ length: 41 }, () => "a") }] } },
+      { project: "p1", outline: { title: "x", groups: Array.from({ length: 9 }, (_, i) => ({ title: `G${i}`, items: [] })) } },
+      { project: "p1", outline: { title: "x", groups: [{ title: "Buttons", items: ["y".repeat(5000)] }] } },
+    ];
+    for (const b of bad) expect(parseWorkFeedbackUpdate(b)).toBeNull();
+    expect(() => parseWorkOutline({ get title() { throw new Error("x"); }, groups: [] })).not.toThrow();
+  });
+  it("fitWorkOutline keeps every item it can within the call size, cutting words before leaving any out", () => {
+    const groups = ["Headings", "Buttons", "Fields"].map((title) => ({ title, items: Array.from({ length: 40 }, (_, i) => `${title} item ${i} ${"w".repeat(60)}`) }));
+    const fit = fitWorkOutline({ title: "Big app", groups });
+    expect(JSON.stringify({ project: "p".repeat(80), outline: fit }).length).toBeLessThanOrEqual(WORK_OUTLINE_LIMITS.argsChars);
+    expect(fit.groups.map((g) => g.items.length)).toEqual([40, 40, 40]);
+    expect(parseWorkFeedbackUpdate({ project: "p1", outline: fit })?.outline).toEqual(fit);
+    // Small outlines go as they are, and the same app always gives the same outline.
+    expect(fitWorkOutline(OUTLINE)).toEqual(OUTLINE);
+    expect(sameWorkOutline(fitWorkOutline({ title: "Big app", groups }), fit)).toBe(true);
+    expect(sameWorkOutline(OUTLINE, { ...OUTLINE, title: "Other" })).toBe(false);
+    expect(sameWorkOutline(OUTLINE, null)).toBe(false);
+  });
+  it("a consumer reads counts only: done, refused, or no answer", () => {
+    expect(parseWorkFeedbackUpdated({ ok: true, added: 3, gone: 1, secret: "x" })).toEqual({ state: "updated", added: 3, gone: 1 });
+    expect(parseWorkFeedbackUpdated({ ok: false, added: 0, gone: 0 })).toEqual({ state: "refused" });
+    for (const b of [null, undefined, {}, { ok: "yes" }, { ok: true }, { ok: true, added: -1, gone: 0 }, { ok: true, added: 1.5, gone: 0 }, { ok: true, added: 1, gone: 1e9 }]) {
+      expect(parseWorkFeedbackUpdated(b)).toEqual({ state: "absent" });
+    }
+  });
+  it("a provider with an update handler says it has the feature, and answers { ok, added, gone } only", async () => {
+    const { link, served } = fakeProvide();
+    const seen: unknown[] = [];
+    let n = 0;
+    serveWorkFeedback(link, "canvas", {
+      notes: () => ({ notes: [note(++n)], place: PLACE }),
+      answered: () => true,
+      update: (u) => { seen.push(u); return u.outline.title === "No" ? null : ({ added: 2, gone: 1, people: ["Asha"] } as never); },
+    });
+    const opts = served[0]?.opts;
+    expect(opts?.features).toEqual([WORK_FEEDBACK_ANSWER_FEATURE, WORK_FEEDBACK_UPDATE_FEATURE]);
+    const call = (name: string, args: unknown) => opts?.onCall?.(name, args, { appId: "dev.mini.builder" });
+    expect(await call(WORK_FEEDBACK_CALL, { project: "p1" })).toMatchObject({ notes: [{ id: "n1" }] });
+    expect(await call(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: OUTLINE })).toEqual({ ok: true, added: 2, gone: 1 });
+    // The board changed: what was kept is read again.
+    expect(await call(WORK_FEEDBACK_CALL, { project: "p1" })).toMatchObject({ notes: [{ id: "n2" }] });
+    expect(await call(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: { ...OUTLINE, title: "No" } })).toEqual({ ok: false, added: 0, gone: 0 });
+    expect(await call(WORK_FEEDBACK_UPDATE_CALL, { project: "../p1", outline: OUTLINE })).toEqual({ ok: false, added: 0, gone: 0 });
+    expect(seen).toEqual([{ project: "p1", outline: OUTLINE }, { project: "p1", outline: { ...OUTLINE, title: "No" } }]);
+  });
+  it("without an update handler claims no such feature and answers the call with nothing, as 1.1 did", async () => {
+    const { link, served } = fakeProvide();
+    serveWorkFeedback(link, "creative", { notes: () => null, answered: () => true });
+    expect(served[0]?.opts.features).toEqual([WORK_FEEDBACK_ANSWER_FEATURE]);
+    expect(await served[0]?.opts.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: OUTLINE }, { appId: "a" })).toBeNull();
+  });
+  it("an update that takes too long, or throws, is not done; one that finishes late is told it is too late", async () => {
+    const { link, served } = fakeProvide();
+    let until = 0;
+    serveWorkFeedback(link, "canvas", { notes: () => null, update: (u, by) => { until = by; return u.outline.title === "Throw" ? Promise.reject(new Error("x")) : new Promise(() => {}); } }, { deadlineMs: 5, now: () => 100 });
+    expect(await served[0]?.opts.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: OUTLINE }, { appId: "a" })).toEqual({ ok: false, added: 0, gone: 0 });
+    expect(until).toBe(105);
+    expect(await served[0]?.opts.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: { ...OUTLINE, title: "Throw" } }, { appId: "a" })).toEqual({ ok: false, added: 0, gone: 0 });
+  });
+  it("the consumer asks Canvas only, with the outline fitted, and reads the answer", async () => {
+    const f = fakeConsume({ answer: (id) => (id === WORK_FEEDBACK_LINKS.canvas ? { ok: true, added: 1, gone: 0 } : null) });
+    const s = workFeedbackSource(f.link);
+    expect(await s.update("p1", OUTLINE)).toEqual({ state: "updated", added: 1, gone: 0 });
+    expect(f.calls).toEqual([[`${WORK_FEEDBACK_LINKS.canvas} update`, { project: "p1", outline: OUTLINE }]]);
+    expect(f.opened).toEqual([`${WORK_FEEDBACK_LINKS.canvas} ${WORK_FEEDBACK_RANGE}`]);
+    expect(await workFeedbackSource(fakeConsume({ answer: () => ({ ok: false, added: 0, gone: 0 }) }).link).update("p1", OUTLINE)).toEqual({ state: "refused" });
+  });
+  it("no provider, an older Canvas, an error, a timeout or a bad project: no answer, quietly", async () => {
+    const absent = { state: "absent" };
+    expect(await workFeedbackSource(fakeConsume({ status: "down" }).link).update("p1", OUTLINE)).toEqual(absent);
+    // A 1.1 Canvas says it has no `update` (not even asked), or answers the call it does not know with nothing.
+    const old = fakeConsume({ peer: { appId: "dev.mini.canvas", version: "1.1.0", features: ["answered"] }, answer: () => ({ ok: true, added: 1, gone: 0 }) });
+    expect(await workFeedbackSource(old.link).update("p1", OUTLINE)).toEqual(absent);
+    expect(old.calls).toEqual([]);
+    expect(await workFeedbackSource(fakeConsume({ answer: () => null }).link).update("p1", OUTLINE)).toEqual(absent);
+    expect(await workFeedbackSource(fakeConsume({ answer: () => { throw new Error("gone"); } }).link).update("p1", OUTLINE)).toEqual(absent);
+    expect(await workFeedbackSource(fakeConsume({ silent: true }).link, { timeoutMs: 5 }).update("p1", OUTLINE)).toEqual(absent);
+    expect(await workFeedbackSource(null).update("p1", OUTLINE)).toEqual(absent);
+    const f = fakeConsume({ answer: () => ({ ok: true, added: 0, gone: 0 }) });
+    expect(await workFeedbackSource(f.link).update("../p", OUTLINE)).toEqual(absent);
     expect(f.calls).toEqual([]);
   });
 });

@@ -1,0 +1,325 @@
+{
+  "dev.mini.agent": {
+    "version": "1.20.0",
+    "permissions": {
+      "actions.invoke": {
+        "as": "agent"
+      },
+      "activity.read": {},
+      "collab.messages": {},
+      "condense": {},
+      "host.fs": {
+        "mode": "r",
+        "roots": [
+          "${workspace}"
+        ]
+      },
+      "host.git": {
+        "mode": "rw",
+        "roots": [
+          "${workspace}"
+        ]
+      },
+      "host.process": {
+        "commands": [
+          "sh",
+          "bash",
+          "node",
+          "python3"
+        ],
+        "roots": [
+          "${workspace}"
+        ]
+      },
+      "model": {},
+      "notify": {},
+      "portal.api": {},
+      "schedule": {},
+      "shell.sidebar": {
+        "privacy": "private"
+      },
+      "shell.views": {},
+      "skills.write": {},
+      "storage.docs": {},
+      "storage.kv": {},
+      "storage.person": {}
+    }
+  },
+  "dev.mini.browser": {
+    "version": "1.10.0",
+    "permissions": {
+      "actions.invoke": {},
+      "condense": {},
+      "host.webview": {},
+      "notify": {},
+      "portal.api": {},
+      "schedule": {},
+      "shell.sidebar": {},
+      "shell.views": {},
+      "storage.kv": {},
+      "vault": {}
+    }
+  },
+  "dev.mini.engine.chromium": {
+    "version": "0.2.0",
+    "permissions": {
+      "shell.views": {}
+    }
+  },
+  "dev.mini.builder": {
+    "version": "1.2.0",
+    "permissions": {
+      "actions.invoke": {},
+      "host.fs": {
+        "mode": "rw",
+        "roots": [
+          "${workspace}"
+        ]
+      },
+      "model": {},
+      "portal.api": {},
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.canvas": {
+    "version": "0.3.0",
+    "permissions": {
+      "actions.invoke": {},
+      "collab.messages": {},
+      "model": {},
+      "portal.api": {},
+      "shell.sidebar": {},
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.capital": {
+    "version": "0.1.1",
+    "permissions": {
+      "actions.invoke": {},
+      "notify": {},
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.checkin": {
+    "version": "0.1.1",
+    "permissions": {
+      "actions.invoke": {},
+      "portal.api": {},
+      "schedule": {},
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.creative": {
+    "version": "0.2.0",
+    "permissions": {
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.dashboard": {
+    "version": "1.5.0",
+    "permissions": {
+      "actions.invoke": {},
+      "activity.read": {},
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.editor": {
+    "version": "1.2.0",
+    "permissions": {
+      "actions.invoke": {},
+      "host.fs": {
+        "mode": "rw",
+        "roots": [
+          "${workspace}"
+        ]
+      },
+      "shell.sidebar": {
+        "privacy": "private"
+      },
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.files": {
+    "version": "1.1.0",
+    "permissions": {
+      "host.fs": {
+        "mode": "rw",
+        "roots": [
+          "${workspace}"
+        ]
+      },
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.focus": {
+    "version": "0.1.0",
+    "permissions": {
+      "actions.invoke": {},
+      "notify": {},
+      "schedule": {},
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.island": {
+    "version": "1.0.0",
+    "permissions": {}
+  },
+  "dev.mini.moldable": {
+    "version": "0.3.2",
+    "permissions": {
+      "host.fs": {
+        "mode": "r",
+        "roots": [
+          "${workspace}"
+        ]
+      },
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.notes": {
+    "version": "1.6.0",
+    "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "*.kept.list.v1",
+          "*.kept.about.v1",
+          "*.kept.item.v1",
+          "recipes.note.run.v1",
+          "recipes.note.stop.v1",
+          "recipes.note.runs.v1",
+          "moldable.notebook.run.v1",
+          "moldable.notebook.stop.v1",
+          "moldable.notebook.runs.v1",
+          "recipes.note.schedule.v1"
+        ]
+      },
+      "shell.sidebar": {
+        "privacy": "private"
+      },
+      "shell.views": {},
+      "storage.docs": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.portal": {
+    "version": "0.4.1",
+    "permissions": {
+      "actions.invoke": {},
+      "collab.messages": {},
+      "notify": {},
+      "portal.api": {},
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.reader": {
+    "version": "1.2.1",
+    "permissions": {
+      "host.fs": {
+        "mode": "r",
+        "roots": [
+          "${workspace}"
+        ]
+      },
+      "portal.api": {},
+      "shell.sidebar": {
+        "privacy": "private"
+      },
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.recipes": {
+    "version": "1.4.1",
+    "permissions": {
+      "actions.invoke": {},
+      "activity.read": {},
+      "notify": {},
+      "schedule": {},
+      "shell.sidebar": {
+        "privacy": "private"
+      },
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.remote": {
+    "version": "1.0.0",
+    "permissions": {
+      "actions.invoke": {},
+      "activity.read": {},
+      "notify": {},
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.schedule": {
+    "version": "0.2.0",
+    "permissions": {
+      "actions.invoke": {},
+      "notify": {},
+      "schedule": {},
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.sysmon": {
+    "version": "1.1.1",
+    "permissions": {
+      "host.metrics": {
+        "manage": true
+      }
+    }
+  },
+  "dev.mini.teamboard": {
+    "version": "1.1.2",
+    "permissions": {
+      "actions.invoke": {},
+      "collab.messages": {},
+      "portal.api": {},
+      "shell.sidebar": {},
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.terminal": {
+    "version": "1.4.0",
+    "permissions": {
+      "host.pty": {},
+      "shell.sidebar": {
+        "privacy": "private"
+      },
+      "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.theme-dusk": {
+    "version": "0.2.0",
+    "permissions": {}
+  },
+  "dev.mini.vault": {
+    "version": "1.2.0",
+    "permissions": {
+      "vault": {}
+    }
+  },
+  "dev.mini.voice": {
+    "version": "2.2.0",
+    "permissions": {
+      "actions.invoke": {},
+      "device.microphone": {},
+      "model": {},
+      "notify": {},
+      "shell.views": {},
+      "speech": {},
+      "storage.kv": {}
+    }
+  }
+}

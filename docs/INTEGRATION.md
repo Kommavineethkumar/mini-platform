@@ -148,7 +148,7 @@ How the rules above apply:
 
 ## `work.here`: a frame link for who is working somewhere now
 
-Status: v1, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Who is there now"; the
+Status: v1.2, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Who is there now"; the
 shapes and parsers are `@mini/sdk` `workHere.ts`. Unlike `kept.items` it is a frame link on purpose: who is in a room is known
 only to a frame that has the room open, and nobody should be put in a room just to be asked. Canvas provides
 `work.here.canvas`, Creative `work.here.creative` (one id per provider, because the broker binds a consumer to one provider per
@@ -158,7 +158,7 @@ at most three presence colours and never a name or id. No provider, `down`, an e
 
 ## `work.feedback`: a frame link for what people said about work Builder sent out
 
-Status: v1, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
+Status: v1.2, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
 shapes and parsers are `@mini/sdk` `workFeedback.ts`. Canvas provides `work.feedback.canvas`, Creative `work.feedback.creative`
 (one id per provider, as for `work.here`); Builder consumes both, `optional`. One call, `notes` with `{ project }`; the answer is
 `{ notes: [{ id, text, part?, at, resolved?, answered? }], place: { title, back } }`, text only, at most 50 notes and 8 KB.
@@ -168,6 +168,11 @@ last answer. No provider, `down`, an error or a timeout all read as nothing came
 Done on a note marks that comment or card "Changed in Builder" where it was written, and `done: false` takes the mark back. The
 answer is `{ ok }` and nothing else; a note that carries the mark comes back with `answered: true`. The consumer keeps `^1.0.0`:
 a 1.0 provider answers the unknown call with nothing, which reads as not marked, and Builder's own Done still holds.
+1.2 (feature `update`, Canvas only) adds `update` with exactly `{ project, outline }`, the outline being the app's name and the
+words of its headings, buttons and fields (`{ title, groups: [{ title, items }] }`, title 120, 8 groups, 40 items each, words cut;
+`parseWorkFeedbackUpdate`, `fitWorkOutline`): Canvas brings the board that app was put on up to date in place, as one Undo step,
+dimming parts no longer in the app instead of deleting them. The answer is `{ ok, added, gone }`, counts only. Builder asks only a
+provider that says `update`; anything else reads as Canvas not being open.
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
 ## Adding an integration

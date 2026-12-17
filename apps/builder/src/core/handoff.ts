@@ -111,7 +111,7 @@ export interface ToCanvas {
   handoff: { v: 1; id: string; at: number; from: "builder"; title: string; about?: string; groups: { title: string; items: string[] }[]; back?: { project: string } };
 }
 
-const nameOf = (a: AppSummary) => cut(line(a.name), SEND_LIMITS.title - "Review: ".length) || "Untitled app";
+const nameOf = (a: Pick<AppSummary, "name">) => cut(line(a.name), SEND_LIMITS.title - "Review: ".length) || "Untitled app";
 const backOf = (a: AppSummary) => (a.project && PROJECT.test(a.project) ? { back: { project: a.project } } : {});
 
 /** "Get feedback in a session": a Review session named for the app, with no cards; people add what they think there. */
@@ -125,17 +125,23 @@ const GROUPS: { kind: Part["kind"]; title: string }[] = [
   { kind: "field", title: "Fields" },
 ];
 
+/** What "Put on a board" shows of the app: its name and the headings, buttons and fields it has (keeping the board in step). */
+export function canvasOutline(a: Pick<AppSummary, "name" | "parts">): { title: string; groups: { title: string; items: string[] }[] } {
+  const groups = GROUPS.map((g) => ({ title: g.title, items: a.parts.filter((p) => p.kind === g.kind).map((p) => p.text).slice(0, SEND_LIMITS.items) }))
+    .filter((g) => g.items.length > 0);
+  return { title: nameOf(a), groups };
+}
+
 /**
  * "Put on a board": the app's name as the title, the person's first ask under it, and a frame each for its headings, buttons
  * and fields (those it has), a sticky note per part in the order they appear.
  */
 export function toCanvas(a: AppSummary, id: string, at: number): ToCanvas {
-  const groups = GROUPS.map((g) => ({ title: g.title, items: a.parts.filter((p) => p.kind === g.kind).map((p) => p.text).slice(0, SEND_LIMITS.items) }))
-    .filter((g) => g.items.length > 0);
+  const { title, groups } = canvasOutline(a);
   const about = cut(lines(a.ask), SEND_LIMITS.about);
   return {
     handoff: {
-      v: 1, id, at, from: "builder", title: nameOf(a), ...(about ? { about } : {}),
+      v: 1, id, at, from: "builder", title, ...(about ? { about } : {}),
       groups: groups.length ? groups : [{ title: "Headings and buttons", items: [] }], ...backOf(a),
     },
   };

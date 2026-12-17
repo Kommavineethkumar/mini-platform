@@ -173,6 +173,47 @@ that already carries the mark, from this device or another, counts as done and i
 - **Lab off.** As for `notes`: an app whose `labsTrail` is off does not serve the link, so nothing is marked; Builder with the
   lab off shows no notes and asks nothing. A mark already written stays on the thread or card for everyone.
 
+## Keeping the board in step
+
+An app put on a board keeps changing in Builder, while the board still shows it as it was sent: people comment on parts that are
+gone and never see new ones. So when the app was put on a board and what it would put there now (its name and the words of its
+headings, buttons and fields) differs from what was sent last time, its working screen shows one quiet line under the feedback
+line: "The board shows an older version." with a button, **Update the board**. Nothing shows when the app was never put on a
+board, when it has not changed since, or with the lab off.
+
+Update brings that board up to date in place, as one change on the board:
+
+- A part still in the app keeps its sticky exactly as it is: where it sits, its colour, its comments and any words people wrote
+  over it.
+- A new part becomes a sticky at the end of its frame (the frame grows to fit, laid out as the arrival was); a group the app did
+  not have before gets its own frame beside the others. New stickies light up briefly and fade; with reduced motion (the Settings
+  choice, else the system's), or in a hidden frame, they simply appear.
+- A part no longer in the app is never deleted: its sticky is dimmed and says "Not in the app now" (also read out in Layers). If
+  the part comes back, the mark goes.
+- The app's name on the board changes with it, unless someone wrote over it.
+- The person on that board sees "Updated from Builder: 3 new, 1 not in the app now" with **Undo**, which takes all of it back in
+  one step. Everyone else just sees the board change.
+
+Back in Builder the line says "Board updated: 3 new, 1 not in the app now." for a few seconds and goes. When Canvas is not open,
+or is older, it says "Canvas isn't open. Open it and try again."; when Canvas would not (a board that is view only for this
+person, looking at the board's history, presenting), it says so, and nothing changes on the board.
+
+- **How it asks.** `work.feedback` 1.2 adds a third call on `work.feedback.canvas`, `update`, with exactly `{ project, outline }`
+  where the outline is `{ title, groups: [{ title, items }] }`: words only, the title at most 120 characters, at most 8 groups
+  and 40 items each, every item cut to fit (`parseWorkFeedbackUpdate`). Builder cuts the words further when the whole call would
+  not fit the link (`fitWorkOutline`), and Canvas matches a cut item by its start. The answer is `{ ok, added, gone }`, counts
+  only. A provider says it has the call with the link feature `update`; Builder keeps `^1.0.0` and asks only a Canvas that says
+  so, so an older Canvas is simply "not open".
+- **Which board.** Canvas changes only the newest arrival from that Builder app on the shared board, found in Trail's book. It
+  keeps, on this device, which stickies it put down for each arrival and their words (`mini.canvas.instep.v1`, ids and the app's
+  own words, newest 20 arrivals), so a sticky someone added to the frame is never taken for one of the app's.
+- **Where the mark is kept.** One field on the sticky, as the "Changed in Builder" mark is kept on a thread: `notInApp: { at }`,
+  when and nothing else; the board's validator refuses a mark with any other key. Taken back, the field is gone.
+- **Kept in Builder.** What was last put on a board, per app, on this device (`mini.builder.boards.v1`, the outline only, newest
+  20 apps). Put on a board and a successful update both set it.
+- **Lab off.** Canvas with its `labsTrail` off does not serve the link and changes nothing; Builder with the lab off shows no line,
+  keeps nothing and asks nothing.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -187,11 +228,13 @@ that already carries the mark, from this device or another, counts as done and i
 `apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; `sdk/js/src/workHere.ts` (the `work.here` link);
 `sdk/js/src/workFeedback.ts` (the `work.feedback` link), `apps/canvas/src/feedbackLink.ts`, `apps/creative/src/feedbackLink.ts`,
 `apps/builder/src/core/feedback.ts` and `ui/FeedbackHome.tsx` (Feedback comes home, and Closing the loop with
-`apps/canvas/src/ChangedMark.tsx` and `apps/creative/src/ChangedMark.tsx`); the Labs
+`apps/canvas/src/ChangedMark.tsx` and `apps/creative/src/ChangedMark.tsx`); `apps/canvas/src/boardInStep.ts`,
+`apps/builder/src/core/inStep.ts` and `ui/BoardInStep.tsx` (Keeping the board in step); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
 for Feedback comes home `sdk/js/test/workFeedback.test.ts`, `apps/canvas/test/feedbackLink.test.tsx`,
-`apps/creative/test/feedbackLink.test.tsx`, `apps/builder/test/feedback.test.tsx` and `ui/shell/src/state/workFeedbackMixed.test.ts`.
+`apps/creative/test/feedbackLink.test.tsx`, `apps/builder/test/feedback.test.tsx` and `ui/shell/src/state/workFeedbackMixed.test.ts`;
+for Keeping the board in step `apps/canvas/test/boardInStep.test.tsx` and `apps/builder/test/inStep.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

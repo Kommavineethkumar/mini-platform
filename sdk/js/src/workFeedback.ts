@@ -12,6 +12,11 @@
 // off). The answer is `{ ok }` and nothing else. A note that carries the mark comes back with `answered: true`. A 1.0 provider
 // does not know the call and answers nothing, which Builder reads as not marked: its own Done still holds.
 //
+// 1.2 ("Keeping the board in step") adds `update` with `{ project, outline }`: the app as it is now in Builder (its name and its
+// headings, buttons and fields, as "Put on a board" sends them), so the board that shows an older version can catch up. Canvas
+// adds the new parts, dims the ones no longer in the app and never deletes anything. The answer is `{ ok, added, gone }`, counts
+// only. Only Canvas serves it (feature `update`); a 1.0 or 1.1 provider answers nothing, which Builder reads as "not open".
+//
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
 //
@@ -27,7 +32,7 @@
 import type { LinkConsumer, LinkProvider, LinkStatus, MiniLink } from "./link";
 import { LINK_LIMITS } from "./link";
 
-export const WORK_FEEDBACK_VERSION = "1.1.0";
+export const WORK_FEEDBACK_VERSION = "1.2.0";
 export const WORK_FEEDBACK_RANGE = "^1.0.0";
 /** The link each providing app serves. */
 export const WORK_FEEDBACK_LINKS = { canvas: "work.feedback.canvas", creative: "work.feedback.creative" } as const;
@@ -39,6 +44,10 @@ export const WORK_FEEDBACK_CALL = "notes";
 export const WORK_FEEDBACK_ANSWER_CALL = "answered";
 /** The feature a 1.1 provider that marks notes says it has. */
 export const WORK_FEEDBACK_ANSWER_FEATURE = "answered";
+/** 1.2: the call that brings a board up to date with the app as it is now. */
+export const WORK_FEEDBACK_UPDATE_CALL = "update";
+/** The feature a 1.2 provider that updates a board says it has. */
+export const WORK_FEEDBACK_UPDATE_FEATURE = "update";
 /** How often a consumer asks while the app's working screen is on screen and focused. */
 export const WORK_FEEDBACK_POLL_MS = 60_000;
 /** How long one ask may take (the shell answers a provider's command within the same time). */
@@ -156,6 +165,106 @@ export function feedbackNoteId(...parts: readonly string[]): string {
   return `n${fnv(0x811c9dc5)}${fnv(0x2f6b1a3d)}`;
 }
 
+// ------------------------------------------------------------------ 1.2: keeping the board in step
+
+/**
+ * What `update` may carry: the app's name (120 characters, as the hand-off's title), at most 8 groups ("Headings", "Buttons",
+ * "Fields") named in 80 characters, 40 items a group (as the hand-off), each item's words on one line and cut to 120, and the
+ * whole call within the link's call size (`LINK_LIMITS.callArgsChars`).
+ */
+export const WORK_OUTLINE_LIMITS = { title: 120, groups: 8, groupTitle: 80, items: 40, item: 120, argsChars: LINK_LIMITS.callArgsChars } as const;
+/** The most a provider may say it added or dimmed: more than a board takes from one hand-off is not believed. */
+const COUNT_MAX = 1000;
+
+/** The app as it is now: its name and its parts by group, in the order they appear. Text only. */
+export interface WorkOutline { title: string; groups: { title: string; items: string[] }[] }
+/** What `update` carries. */
+export interface WorkOutlineUpdate { project: string; outline: WorkOutline }
+/** What a provider did: how many parts it added (or brought back) and how many it marked as no longer in the app. */
+export interface WorkUpdateCounts { added: number; gone: number }
+
+const exactly = (o: Record<string, unknown>, keys: readonly string[]) => {
+  const own = Object.keys(o);
+  return own.length === keys.length && keys.every((k) => own.includes(k));
+};
+
+/** An outline, read strictly: exactly `{ title, groups }`, each group exactly `{ title, items }`, words cut. Null otherwise. */
+export function parseWorkOutline(v: unknown): WorkOutline | null {
+  try {
+    const o = rec(v);
+    if (!o || !exactly(o, ["title", "groups"]) || typeof o.title !== "string" || !Array.isArray(o.groups)) return null;
+    const title = cut(line(o.title), WORK_OUTLINE_LIMITS.title);
+    if (!title || o.groups.length > WORK_OUTLINE_LIMITS.groups) return null;
+    const groups: WorkOutline["groups"] = [];
+    for (const raw of o.groups) {
+      const g = rec(raw);
+      if (!g || !exactly(g, ["title", "items"]) || typeof g.title !== "string" || !Array.isArray(g.items)) return null;
+      if (g.items.length > WORK_OUTLINE_LIMITS.items || !g.items.every((i) => typeof i === "string")) return null;
+      const gt = cut(line(g.title), WORK_OUTLINE_LIMITS.groupTitle);
+      if (!gt || groups.some((x) => x.title === gt)) return null;
+      groups.push({ title: gt, items: (g.items as string[]).map((i) => cut(line(i), WORK_OUTLINE_LIMITS.item)).filter((i) => i !== "") });
+    }
+    return { title, groups };
+  } catch {
+    return null;
+  }
+}
+
+/** The `update` call's args, as a provider reads them: exactly `{ project, outline }`, within the call size. Null otherwise. */
+export function parseWorkFeedbackUpdate(args: unknown): WorkOutlineUpdate | null {
+  const o = rec(args);
+  if (!o || !exactly(o, ["project", "outline"]) || jsonLen(o) > WORK_OUTLINE_LIMITS.argsChars) return null;
+  const { project } = o;
+  if (typeof project !== "string" || !PROJECT.test(project)) return null;
+  const outline = parseWorkOutline(o.outline);
+  return outline ? { project, outline } : null;
+}
+
+/**
+ * The outline a consumer sends, cut so the call fits the link with any project id: words on one line and cut to the limits;
+ * when that is still too big, each item's words are cut shorter, step by step, down to 16 characters, and only then the last
+ * items of the biggest group are left out. Pure and stable, so the same app always gives the same outline.
+ */
+export function fitWorkOutline(o: WorkOutline): WorkOutline {
+  const title = cut(line(o.title), WORK_OUTLINE_LIMITS.title) || "Untitled app";
+  const seen = new Set<string>();
+  const groups = o.groups.slice(0, WORK_OUTLINE_LIMITS.groups).map((g) => ({
+    title: cut(line(g.title), WORK_OUTLINE_LIMITS.groupTitle) || "Group",
+    items: g.items.slice(0, WORK_OUTLINE_LIMITS.items).map((i) => cut(line(i), WORK_OUTLINE_LIMITS.item)).filter((i) => i !== ""),
+  })).filter((g) => !seen.has(g.title) && seen.add(g.title));
+  const fits = (x: WorkOutline) => jsonLen({ project: "p".repeat(80), outline: x }) <= WORK_OUTLINE_LIMITS.argsChars;
+  let out: WorkOutline = { title, groups };
+  for (const max of [96, 80, 64, 48, 40, 32, 24, 16]) {
+    if (fits(out)) return out;
+    out = { title, groups: groups.map((g) => ({ title: g.title, items: g.items.map((i) => cut(i, max)) })) };
+  }
+  const left = out.groups.map((g) => ({ title: g.title, items: [...g.items] }));
+  while (!fits({ title, groups: left })) {
+    const big = left.reduce((a, b) => (b.items.length > a.items.length ? b : a));
+    if (!big.items.length) break;
+    big.items.pop();
+  }
+  return { title, groups: left };
+}
+
+/** Whether two outlines say the same thing (same name, same groups, same items in the same order). */
+export const sameWorkOutline = (a: WorkOutline | null | undefined, b: WorkOutline | null | undefined): boolean =>
+  !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
+
+/** What came of an `update`: done (with counts), refused by the board, or no answer (Canvas not open, or older). */
+export type WorkBoardUpdate = { state: "updated"; added: number; gone: number } | { state: "refused" } | { state: "absent" };
+
+const count = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= COUNT_MAX ? v : null);
+
+/** A provider's reply to `update`, as the consumer reads it: counts only, and anything it cannot trust is no answer. */
+export function parseWorkFeedbackUpdated(v: unknown): WorkBoardUpdate {
+  const o = rec(v);
+  if (!o || typeof o.ok !== "boolean") return { state: "absent" };
+  if (!o.ok) return { state: "refused" };
+  const added = count(o.added), gone = count(o.gone);
+  return added === null || gone === null ? { state: "absent" } : { state: "updated", added, gone };
+}
+
 export interface ServeOptions {
   /** How long a call waits for a fresh answer before it answers with the last one (or nothing). Below the shell's 2.5 s. */
   deadlineMs?: number;
@@ -169,6 +278,12 @@ type NotesAnswer = (project: string) => WorkFeedback | null | Promise<WorkFeedba
 export interface WorkFeedbackHandlers {
   notes: NotesAnswer;
   answered?: (a: FeedbackAnswer) => boolean | Promise<boolean>;
+  /**
+   * 1.2: bring the board up to date with `u.outline`. Counts when it did (or found nothing to change), null when it would not
+   * (no board from that project here, a view-only board, its history open, presenting). It must not change anything once
+   * `until` (ms, by `now`) has passed: the call has already been answered "not done" by then.
+   */
+  update?: (u: WorkOutlineUpdate, until: number) => WorkUpdateCounts | null | Promise<WorkUpdateCounts | null>;
 }
 
 /**
@@ -184,6 +299,7 @@ export function serveWorkFeedback(
 ): LinkProvider {
   const answer = typeof handlers === "function" ? handlers : handlers.notes;
   const mark = typeof handlers === "function" ? undefined : handlers.answered;
+  const bring = typeof handlers === "function" ? undefined : handlers.update;
   const deadlineMs = o.deadlineMs ?? 2000, freshMs = o.freshMs ?? 5000, now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; value: WorkFeedback | null }>();
   const reading = new Map<string, Promise<WorkFeedback | null>>();
@@ -210,11 +326,27 @@ export function serveWorkFeedback(
     if (ok) kept.delete(a.project);
     return { ok };
   };
+  const updated = async (args: unknown): Promise<{ ok: boolean; added: number; gone: number }> => {
+    const no = { ok: false, added: 0, gone: 0 };
+    const u = parseWorkFeedbackUpdate(args);
+    if (!u || !bring) return no;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), deadlineMs); });
+    const out = await Promise.race([Promise.resolve().then(() => bring(u, now() + deadlineMs)).catch(() => null), late]);
+    clearTimeout(timer);
+    const added = count(out?.added), gone = count(out?.gone);
+    if (added === null || gone === null) return no;
+    // What was kept for this project no longer says the truth about the board.
+    kept.delete(u.project);
+    return { ok: true, added, gone };
+  };
+  const features = [...(mark ? [WORK_FEEDBACK_ANSWER_FEATURE] : []), ...(bring ? [WORK_FEEDBACK_UPDATE_FEATURE] : [])];
   return link.provide(WORK_FEEDBACK_LINKS[app], {
     version: WORK_FEEDBACK_VERSION,
-    ...(mark ? { features: [WORK_FEEDBACK_ANSWER_FEATURE] } : {}),
+    ...(features.length ? { features } : {}),
     onCall: async (name, args) => {
       if (name === WORK_FEEDBACK_ANSWER_CALL) return marked(args);
+      if (name === WORK_FEEDBACK_UPDATE_CALL) return bring ? updated(args) : null;
       if (name !== WORK_FEEDBACK_CALL) return null;
       const project = parseWorkFeedbackAsk(args);
       if (!project) return null;
@@ -240,6 +372,11 @@ export interface WorkFeedbackSource {
    * false for no provider, a 1.0 provider, a note it no longer finds, an error or a timeout. Never throws.
    */
   answer(project: string, app: WorkFeedbackApp, id: string, done: boolean): Promise<boolean>;
+  /**
+   * 1.2: ask Canvas to bring the board this project was put on up to date with `outline` (sent as `fitWorkOutline` makes it).
+   * "absent" for no provider, an older Canvas, an error or a timeout; "refused" when Canvas would not; never throws.
+   */
+  update(project: string, outline: WorkOutline): Promise<WorkBoardUpdate>;
   /** Close the links, until the next ask opens them again. */
   rest(): void;
 }
@@ -291,6 +428,21 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         return parseWorkFeedbackAnswered(await held.c.call(WORK_FEEDBACK_ANSWER_CALL, { project, id, done: done === true }, timeoutMs));
       } catch {
         return false;
+      }
+    },
+    async update(project, outline) {
+      const absent: WorkBoardUpdate = { state: "absent" };
+      if (!PROJECT.test(project)) return absent;
+      try {
+        const held = consumer("canvas");
+        if (!held) return absent;
+        await held.known;
+        const st = held.c.status;
+        // A provider that says what it has and does not have `update` is older: nothing to ask.
+        if (st.state !== "up" || (st.peer && !st.peer.features.includes(WORK_FEEDBACK_UPDATE_FEATURE))) return absent;
+        return parseWorkFeedbackUpdated(await held.c.call(WORK_FEEDBACK_UPDATE_CALL, { project, outline: fitWorkOutline(outline) }, timeoutMs));
+      } catch {
+        return absent;
       }
     },
     rest() {

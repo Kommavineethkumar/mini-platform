@@ -2,12 +2,13 @@
 // already work fully and start on; "Experiments" holds the rest, which start off. The list and the switches live in
 // state/labs.ts; this page only shows them.
 import { Fragment } from "preact";
-import { useRef, useState } from "preact/hooks";
-import { Toggle } from "@mini/kit";
-import { api } from "../../api/client";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Toggle } from "@mini/kit";
+import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
 import { LABS, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
 import { apps, boot, readSetting } from "../../state/store";
+import { recentUpdates, refreshUpdates, startUpdate, updateOffers, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
@@ -50,6 +51,14 @@ async function readSwitches(installed: ReadonlySet<string> | null): Promise<Swit
   return out;
 }
 
+/**
+ * The host refuses a setting the installed copy's manifest does not declare ("Unknown setting <key>.", apps.rs). For a lab
+ * switch that means the copy is older than the lab, so the answer is an update, not an error.
+ */
+export function appTooOld(e: unknown): boolean {
+  return e instanceof HostError && e.code === "invalid_input" && /^Unknown setting\b/.test(e.message);
+}
+
 function availableApps() {
   // An app lab whose app is not installed has no switch to read or turn: say which app it needs instead. The app list
   // only answers that once the shell has loaded it (an empty list is then a real answer: nothing is installed).
@@ -64,6 +73,10 @@ export function Labs(props: PageProps) {
   // core switches can share one nested settings object, so each read-modify-write must see the previous save.
   const pending = useRef(new Map<Lab, boolean>());
   const [failed, setFailed] = useState<Partial<Record<LabId, string>>>({});
+  // Labs whose app is installed at a version older than the lab: the switch is not one that copy knows, so it needs an update.
+  const [stale, setStale] = useState<Partial<Record<LabId, true>>>({});
+  // Labs to turn on once their app's update lands, by app id, with when it was asked (an older update does not count).
+  const afterUpdate = useRef(new Map<string, { lab: Lab; at: number }>());
 
   const flip = async (lab: Lab, on: boolean) => {
     const queue = pending.current;
@@ -78,14 +91,41 @@ export function Labs(props: PageProps) {
         await setLab(item, next, saveSetting);
         await load.reload();
         props.toast(next ? `${item.name} is on. Look in ${item.where}.` : `${item.name} is off.`);
+        setStale((prev) => ({ ...prev, [item.id]: undefined }));
       } catch (e) {
-        const text = `${item.name} is still ${next ? "off" : "on"}. ${humanError(e)}`;
-        setFailed((prev) => ({ ...prev, [item.id]: text }));
+        if (item.switch.kind === "app" && appTooOld(e)) {
+          // Not a failure to show as an error: the row offers the update instead (refreshed now, so the button is there).
+          setStale((prev) => ({ ...prev, [item.id]: true }));
+          void refreshUpdates();
+        } else {
+          setFailed((prev) => ({ ...prev, [item.id]: `${item.name} is still ${next ? "off" : "on"}. ${humanError(e)}` }));
+        }
         await load.reload();
       } finally {
         queue.delete(item);
       }
     }
+  };
+
+  // An update that lands (straight away, or after its permission review) turns on the lab that asked for it.
+  const updated = recentUpdates.value;
+  useEffect(() => {
+    for (const [appId, want] of afterUpdate.current) {
+      const done = updated[appId];
+      if (!done || done.at < want.at) continue;
+      afterUpdate.current.delete(appId);
+      setStale((prev) => ({ ...prev, [want.lab.id]: undefined }));
+      void flip(want.lab, true);
+    }
+  }, [updated]);
+
+  const update = async (lab: Lab, appId: string) => {
+    const offer = updateOffers.value[appId];
+    if (!offer) return;
+    afterUpdate.current.set(appId, { lab, at: Date.now() });
+    const r = await startUpdate(appId, offer);
+    // "review" waits for the person's answer in the review dialog; the effect above finishes it.
+    if (r === "failed" || r === "unconfirmed") afterUpdate.current.delete(appId);
   };
 
   const row = (lab: Lab) => {
@@ -99,11 +139,21 @@ export function Labs(props: PageProps) {
       : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
       : on ? `On${lab.defaultOn ? " by default" : ""}.` : "Off.";
     const quiet = on ? quietDays(lab.id, true) : null;
+    const owner = lab.switch.kind === "app" && stale[lab.id] ? lab.switch.app : null;
+    const offer = owner ? updateOffers.value[owner] : undefined;
+    const ownerName = offer?.name ?? apps.value.find((a) => a.id === owner)?.manifest.name ?? "its app";
+    const updating = !!owner && updatingApps.value.has(owner);
     const sub = (
       <>
         {state} Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
         {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
         {failed[lab.id] && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed[lab.id]}</span>}
+        {owner && (
+          <span role="status" class="lab-update">
+            {offer ? `This needs ${ownerName} ${offer.to}. You have ${offer.from}.` : `This needs a newer ${ownerName}. Mini found no update yet.`}
+            {offer && <Button size="sm" kind="primary" busy={updating} disabled={updating} onClick={() => void update(lab, owner)}>{updating ? "Updating…" : `Update ${ownerName}`}</Button>}
+          </span>
+        )}
       </>
     );
     return (
