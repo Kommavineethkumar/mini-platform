@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
+import { applyMotion } from "@mini/kit";
 import { DEFAULT_SETTINGS, type Settings } from "../core/types";
 import type { Article } from "../core/reader";
 
@@ -59,6 +60,44 @@ it("offers Back to top once the reader is more than a screen down", async () => 
   await act(async () => { el.dispatchEvent(new Event("scroll")); await new Promise((r) => setTimeout(r, 40)); });
   expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   expect(top()).toBeUndefined();
+});
+
+it("uses Mini's current motion preference for Back to top, falling back to the system", async () => {
+  const doc = root.ownerDocument;
+  const motion = doc.documentElement.getAttribute("data-motion");
+  const before = motion === "full" ? "full" : motion === "reduced" ? (doc.documentElement.hasAttribute("data-motion-off") ? "off" : "reduced") : "system";
+  const media = vi.spyOn(globalThis, "matchMedia");
+  try {
+    await act(async () => { render(h(ReaderView, { article, prefs: DEFAULT_READER }), root); });
+    const scroller = root.querySelector<HTMLElement>(".reader");
+    if (!scroller) throw new Error("Expected the Reader.");
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 3000 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 500 });
+    scroller.scrollTop = 900;
+    await act(async () => { scroller.dispatchEvent(new Event("scroll")); await new Promise((r) => setTimeout(r, 40)); });
+    const button = root.querySelector<HTMLButtonElement>(".reader-top");
+    if (!button) throw new Error("Expected Back to top.");
+    const top = vi.fn();
+    Object.defineProperty(scroller, "scrollTo", { configurable: true, value: top });
+
+    const cases = [
+      ["reduced", false, "auto"],
+      ["off", false, "auto"],
+      ["full", true, "smooth"],
+      ["system", true, "auto"],
+      ["system", false, "smooth"],
+    ] as const;
+    for (const [pref, systemReduced, behavior] of cases) {
+      media.mockReturnValue({ matches: systemReduced } as MediaQueryList);
+      applyMotion(pref, doc);
+      await act(() => { button.click(); });
+      expect(top).toHaveBeenLastCalledWith({ top: 0, behavior });
+    }
+    expect(top).toHaveBeenCalledTimes(cases.length);
+  } finally {
+    media.mockRestore();
+    applyMotion(before, doc);
+  }
 });
 
 it.each([

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { reducedMotion } from "@mini/kit";
 import { minutesLeft, readProgress } from "./reader-progress";
 import "./ReaderProgress.css";
 
@@ -44,7 +45,7 @@ export function ReaderProgress({ target, minutes, focusStart }: { target(): HTML
     // The pill disappears near the top. Continue keyboard reading at the title rather than dropping focus to the page.
     const doc = el.ownerDocument;
     if (e.detail === 0 && doc.hasFocus() && doc.activeElement === e.currentTarget) focusStart();
-    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const still = reducedMotion();
     if (typeof el.scrollTo === "function") el.scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
     else el.scrollTop = 0;
   };
