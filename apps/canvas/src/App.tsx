@@ -45,9 +45,9 @@ import { usePointerInput } from "./usePointerInput";
 import { useViewport, ZOOM_MAX, ZOOM_MIN } from "./useViewport";
 import { useOverview } from "./Overview";
 import type { Effect, Mode, Tool, Viewport } from "./tools";
-import { alignOps, distributeOps, } from "./align";
+import { alignOps, distributeOps, tidyTargets } from "./align";
 import { createSnapper } from "./snap";
-import { useBoardKeys, useSnapKeys, useTidyKeys, type ZoomKey } from "./keymap";
+import { useBoardKeys, useLineUpKey, useSnapKeys, useTidyKeys, type ZoomKey } from "./keymap";
 import type { TidyAction } from "./Tidy";
 import { annotateLab, queueKey, target } from "./annotate";
 import { dropletLab } from "./SelectionDroplet";
@@ -109,6 +109,8 @@ import { askBoardRoom } from "./askLink";
 import { arrivalRecord, INSTEP_KEY, inStepPlan, inStepWords, keepInStep, readInStep } from "./boardInStep";
 import { sketchInStepPlan } from "./screenSketch";
 import { MadeMarks, useMadeMarks } from "./MadeMark";
+import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, putBackOps, LINE_UP_MAX, type LineUpPlan, type LineUpWay } from "./lineup";
+import type { LineUpNoteProps } from "./LineUpNote";
 import { heldSketch } from "./sketchMade";
 import { madeInOf, madeInOps, markInRoom } from "./madeIn";
 import {
@@ -346,6 +348,14 @@ export function App() {
   const voteTaking = useRef(false);
   const voteDrawn = useRef<readonly VoteMark[] | null>(null);
   const voteAct = useRef({ start: () => {}, show: () => {}, end: () => {}, clear: () => {}, running: (): boolean => false, mine: (): boolean => false, shown: (): boolean => false });
+  // Line up (Labs, lineup.ts): the plan of the last line-up and the way in use, while its note shows.
+  const [lineUpOn, setLineUpOn] = useState(() => { try { return lineUpLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const lineUpOnRef = useRef(lineUpOn);
+  lineUpOnRef.current = lineUpOn;
+  const [lined, setLined] = useState<{ plan: LineUpPlan; way: LineUpWay | "back" } | null>(null);
+  const linedRef = useRef(lined);
+  linedRef.current = lined;
+  const lineUpAct = useRef({ run: (_way: LineUpWay) => {}, can: (_way: LineUpWay): boolean => false });
   const [myTimer, setMyTimer] = useState<LiveTimer | null>(null);
   const myTimerRef = useRef(myTimer);
   myTimerRef.current = myTimer;
@@ -565,6 +575,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => setCheerOn(cheerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setPeekOn(peekLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setVoteOn(voteLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => setLineUpOn(lineUpLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = focusLab(s); setFocusOn(on); if (!on && focusedRef.current) focusAct.current.leave(); }), []);
   useEffect(() => mini.on("settings", (s) => setTimerOn(timerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setFacesOn(facesLab(s))), []);
@@ -758,6 +769,10 @@ export function App() {
       commands.register({ id: "vote.show", label: "Show the votes", keywords: ["vote", "reveal", "results"], enabled: () => voteOnRef.current && voteAct.current.mine() && !voteAct.current.shown(), run: () => voteAct.current.show() }),
       commands.register({ id: "vote.end", label: "End the vote", keywords: ["vote", "stop", "finish"], enabled: () => voteOnRef.current && voteAct.current.mine(), run: () => voteAct.current.end() }),
       commands.register({ id: "vote.clear", label: "Take back my dots", keywords: ["vote", "clear", "undo dots"], enabled: () => voteOnRef.current && voteAct.current.running() && !voteAct.current.shown() && !!myPicksRef.current?.picks.length, run: () => voteAct.current.clear() }),
+      // Line up (Labs): the grid from the selection; the other ways when they apply.
+      commands.register({ id: "lineup.grid", label: "Line up in a grid", shortcut: "Alt+G", keywords: ["line up", "tidy up", "grid", "arrange", "neat", "sort"], enabled: (ctx) => lineUpOnRef.current && !ctx.presenting && lineUpAct.current.can("grid"), run: () => lineUpAct.current.run("grid") }),
+      commands.register({ id: "lineup.colour", label: "Line up by colour", keywords: ["line up", "group by colour", "group by color", "affinity", "cluster", "sort"], enabled: (ctx) => lineUpOnRef.current && !ctx.presenting && lineUpAct.current.can("colour"), run: () => lineUpAct.current.run("colour") }),
+      commands.register({ id: "lineup.votes", label: "Line up by votes", keywords: ["line up", "rank", "most votes", "dot vote", "sort"], enabled: (ctx) => lineUpOnRef.current && !ctx.presenting && lineUpAct.current.can("votes"), run: () => lineUpAct.current.run("votes") }),
       commands.register({ id: "timer.stop", label: "Stop the timer", keywords: ["timer", "countdown", "cancel"], enabled: () => timerOnRef.current && !!myTimerRef.current, run: () => timerAct.current.stop() }),
       commands.register({ id: "cheer.open", label: "React on the board", keywords: ["reaction", "emoji", "thumbs up", "celebrate", "quick reactions"], enabled: (ctx) => cheerOnRef.current && !!roomRef.current && roomRef.current.scope.kind !== "personal" && !ctx.presenting, run: () => { requestAnimationFrame(() => { cheerHandle.current?.open(); }); } }),
       // Spotlight (Labs): one entry that asks everyone to follow me, and ends it.
@@ -1145,6 +1160,55 @@ export function App() {
     voteSaid.current = running.key;
     say(resultWords(marks, shapeWords));
   }, [running?.shown, running?.key]);
+  // Line up (Labs, lineup.ts): read the selection once, then each way (or Put back) is one glide and one undo step.
+  const voteCounts = running?.shown && marks ? new Map(marks.map((m) => [m.id, m.count])) : null;
+  const samePlan = (plan: LineUpPlan, ids: readonly ShapeId[]) => {
+    const want = new Set(plan.order);
+    const got = tidyTargets(store.current, ids);
+    return got.length === want.size && got.every((id) => want.has(id));
+  };
+  const planNow = (): LineUpPlan | null => {
+    const was = linedRef.current?.plan;
+    return was && samePlan(was, selRef.current) ? was : planLineUp(store.current, selRef.current);
+  };
+  const lineUp = (way: LineUpWay | "back") => {
+    if (!lineUpOnRef.current || readOnly || mode.current.kind !== "idle") return;
+    if (tidyTargets(store.current, selRef.current).length > LINE_UP_MAX) { setToast(`Line up moves ${LINE_UP_MAX} shapes at most. Select fewer and try again.`); return; }
+    const plan = planNow();
+    if (!plan) return;
+    const layout = store.current;
+    const ops = way === "back" ? putBackOps(layout, plan) : lineUpOps(layout, plan, way, voteCounts ?? undefined);
+    if (ops.length) { glide(ops.map((op) => op.id)); if (!commit(ops)) return; }
+    setLined({ plan, way });
+    say(lineUpNoteWords(plan, way));
+  };
+  const lineUpNoteWords = (plan: LineUpPlan, way: LineUpWay | "back") => {
+    const live = plan.order.filter((id) => store.current.doc.has(id));
+    const notes = live.every((id) => store.current.doc.get(id)?.kind === "sticky");
+    return lineUpWords(live.length, way, colourCount(store.current, plan), notes);
+  };
+  const lineUpWays = (plan: LineUpPlan): Set<LineUpWay> => {
+    const ways = new Set<LineUpWay>(["grid"]);
+    if (colourCount(store.current, plan) > 1) ways.add("colour");
+    if (anyVotes(plan, voteCounts)) ways.add("votes");
+    return ways;
+  };
+  lineUpAct.current = {
+    run: (way) => lineUp(way),
+    can: (way) => {
+      if (readOnly) return false;
+      const plan = planNow();
+      return !!plan && lineUpWays(plan).has(way);
+    },
+  };
+  useLineUpKey(() => lineUp("grid"), (t) => lineUpOnRef.current && (!t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t)));
+  // The note goes once the selection is something else, the board turns read only, or the switch goes off.
+  useEffect(() => { setLined((l) => (l && !samePlan(l.plan, selection) ? null : l)); }, [selection]);
+  useEffect(() => { if (!lineUpOn || readOnly) setLined(null); }, [lineUpOn, readOnly]);
+  const lineUpNote: LineUpNoteProps | null = lined && lineUpOn ? {
+    words: lineUpNoteWords(lined.plan, lined.way), way: lined.way, ways: lineUpWays(lined.plan),
+    onWay: (w) => lineUp(w), onBack: () => lineUp("back"), onDismiss: () => setLined(null),
+  } : null;
   /** Mod+Enter in my bubble: the words become a sticky note where my pointer is, on a board I can change. */
   const keepSay = (text: string, at: { x: number; y: number }): boolean => {
     if (readOnly || mode.current.kind !== "idle") return false;
@@ -2012,6 +2076,8 @@ export function App() {
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       cheer={cheerOn && room && room.scope.kind !== "personal" ? <><CheerBursts peers={rs.peers} vp={vp} handle={burstHandle} /><CheerPicker handle={cheerHandle} canvasRef={canvasRef} send={cheerSend} /></> : null}
       focusNote={focusOn && focused ? <FocusPill name={frameName(focused.id)} people={(() => { const b = store.current.bounds(focused.id); return b && room && room.scope.kind !== "personal" ? peopleIn(rs.peers, b) : []; })()} onDone={finishFocus} /> : null}
+      lineUpNote={lineUpNote}
+      lineUp={lineUpOn && !readOnly ? () => lineUp("grid") : null}
       voteNote={running ? <VotePill run={running} mine={myDots.length} voted={votedCount(votedBy)} onShow={() => voteAct.current.show()} onEnd={() => voteAct.current.end()} onClear={() => voteAct.current.clear()} /> : null}
       timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}
       peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}

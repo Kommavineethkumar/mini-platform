@@ -175,6 +175,22 @@ export function useTidyKeys(onAction: (a: TidyAction) => void, accepts: (target:
   }, []);
 }
 
+/** Line up (Labs): `Alt+G` lines the selection up in a grid, by physical key so macOS's Option glyphs do not matter. */
+export function useLineUpKey(onKey: () => void, accepts: (target: HTMLElement | null) => boolean): void {
+  const live = useRef({ onKey, accepts });
+  live.current = { onKey, accepts };
+  useEffect(() => {
+    const onDown = (e: KeyboardEvent) => {
+      if (!e.altKey || e.shiftKey || e.metaKey || e.ctrlKey || e.code !== "KeyG" || e.repeat) return;
+      if (!live.current.accepts(e.target as HTMLElement | null)) return;
+      e.preventDefault();
+      live.current.onKey();
+    };
+    window.addEventListener("keydown", onDown);
+    return () => window.removeEventListener("keydown", onDown);
+  }, []);
+}
+
 /** The keys held that change snapping: Cmd/Ctrl (grid only) and backtick (off). Read it at each pointer move. */
 export function useSnapKeys(): { readonly current: SnapKeys } {
   const keys = useRef<SnapKeys>({ mod: false, off: false });
