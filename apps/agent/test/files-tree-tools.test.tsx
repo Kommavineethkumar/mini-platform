@@ -31,3 +31,21 @@ it("collapses every folder and refreshes the listing", async () => {
   expect(listed.length).toBe(before + 1);
   expect(rows()).toEqual(["src"]);
 });
+
+it("moves between rows with the arrow keys", async () => {
+  const tree: Record<string, unknown> = { "": ok([{ name: "src", kind: "dir" }, { name: "a.md", kind: "file" }, { name: "b.md", kind: "file" }]) };
+  const c = { mini: { invoke: async (_: string, i: { path?: string }) => tree[i.path ?? ""] } } as never;
+  await act(() => { render(<FilesTree c={c} />, root); });
+  await settle();
+  const box = root.querySelector<HTMLElement>(".ag-tree");
+  const key = (k: string) => act(() => { (document.activeElement ?? box)?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
+  box?.focus();
+  await key("ArrowDown");
+  expect(document.activeElement?.textContent).toBe("src");
+  await key("ArrowDown");
+  expect(document.activeElement?.textContent).toBe("a.md");
+  await key("End");
+  expect(document.activeElement?.textContent).toBe("b.md");
+  await key("ArrowUp");
+  expect(document.activeElement?.textContent).toBe("a.md");
+});
