@@ -1,3 +1,4 @@
+import { surfaceNotes } from "../core/app/surfaces";
 import { Button, MenuItem, Popover, ToastStack, type StackToast } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SmokeResult } from "../core/app/smoke";
@@ -213,7 +214,7 @@ export function PublishMenu(p: PublishMenuProps) {
         ? "Checking the app first…"
         : p.busy
           ? "Wait for the change to finish."
-          : "Install it here so it opens like any other app.";
+          : ["Install it here so it opens like any other app.", ...(p.draft.app ? surfaceNotes(p.draft.app) : [])].join(" ");
   const shareNote = !p.draft.app
     ? "Only an app you described can be shared for now."
     : phase.kind === "checking"

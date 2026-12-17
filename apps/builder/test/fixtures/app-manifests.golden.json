@@ -1,0 +1,457 @@
+{
+  "app/plain": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.tasks",
+    "name": "Tasks",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Tasks",
+        "slots": [
+          "pane",
+          "full-page",
+          "window"
+        ],
+        "default": "pane"
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your settings and what you add."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "app/widget": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.tasks",
+    "name": "Tasks",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Tasks",
+        "slots": [
+          "pane",
+          "full-page",
+          "window"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "com.acme.tasks.widget.v1",
+        "title": "Tasks widget",
+        "description": "Widget data: the summary Tasks last saved.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object"
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      }
+    ],
+    "widgets": [
+      {
+        "id": "summary",
+        "title": "Tasks",
+        "description": "A glance at Tasks",
+        "action": "com.acme.tasks.widget.v1",
+        "sizes": [
+          "s",
+          "m"
+        ],
+        "defaultSize": "s",
+        "refreshSec": 60,
+        "placements": [
+          "dashboard",
+          "sidebar"
+        ],
+        "preview": {
+          "kind": "metric",
+          "title": "Tasks",
+          "value": "12",
+          "caption": "Sample"
+        },
+        "detail": {
+          "view": "main"
+        },
+        "needs": [
+          "storage.kv"
+        ]
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your settings and what you add."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "app/inbox": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.tasks",
+    "name": "Tasks",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Tasks",
+        "slots": [
+          "pane",
+          "full-page",
+          "window"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "com.acme.tasks.add.v1",
+        "title": "Add to Tasks",
+        "description": "Hands one line of text to Tasks. It shows up there the next time Tasks is open.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "What to add to Tasks"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            },
+            "waiting": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your settings and what you add."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "app/reminders": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.tasks",
+    "name": "Tasks",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Tasks",
+        "slots": [
+          "pane",
+          "full-page",
+          "window"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "com.acme.tasks.reminders.v1",
+        "title": "Send Tasks reminders",
+        "description": "Shows a notification for each reminder of Tasks that is due.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "sent": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      }
+    ],
+    "background": {
+      "triggers": [
+        {
+          "id": "start",
+          "on": "startup",
+          "action": "com.acme.tasks.reminders.v1"
+        },
+        {
+          "id": "reminders",
+          "on": "interval",
+          "action": "com.acme.tasks.reminders.v1",
+          "everySec": 300
+        }
+      ],
+      "budget": {
+        "timeMs": 10000,
+        "cpuMs": 500,
+        "memoryMb": 16
+      },
+      "capabilities": [
+        "storage.kv",
+        "notify"
+      ]
+    },
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your settings and what you add."
+      },
+      {
+        "id": "notify",
+        "reason": "Tell you when something needs your attention."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "app/all": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.tasks",
+    "name": "Tasks",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Tasks",
+        "slots": [
+          "pane",
+          "full-page",
+          "window"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "com.acme.tasks.widget.v1",
+        "title": "Tasks widget",
+        "description": "Widget data: the summary Tasks last saved.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object"
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.add.v1",
+        "title": "Add to Tasks",
+        "description": "Hands one line of text to Tasks. It shows up there the next time Tasks is open.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "What to add to Tasks"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            },
+            "waiting": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.reminders.v1",
+        "title": "Send Tasks reminders",
+        "description": "Shows a notification for each reminder of Tasks that is due.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "sent": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      }
+    ],
+    "widgets": [
+      {
+        "id": "summary",
+        "title": "Tasks",
+        "description": "A glance at Tasks",
+        "action": "com.acme.tasks.widget.v1",
+        "sizes": [
+          "s",
+          "m"
+        ],
+        "defaultSize": "s",
+        "refreshSec": 60,
+        "placements": [
+          "dashboard",
+          "sidebar"
+        ],
+        "preview": {
+          "kind": "metric",
+          "title": "Tasks",
+          "value": "12",
+          "caption": "Sample"
+        },
+        "detail": {
+          "view": "main"
+        },
+        "needs": [
+          "storage.kv"
+        ]
+      }
+    ],
+    "background": {
+      "triggers": [
+        {
+          "id": "start",
+          "on": "startup",
+          "action": "com.acme.tasks.reminders.v1"
+        },
+        {
+          "id": "reminders",
+          "on": "interval",
+          "action": "com.acme.tasks.reminders.v1",
+          "everySec": 300
+        }
+      ],
+      "budget": {
+        "timeMs": 10000,
+        "cpuMs": 500,
+        "memoryMb": 16
+      },
+      "capabilities": [
+        "storage.kv",
+        "notify"
+      ]
+    },
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your settings and what you add."
+      },
+      {
+        "id": "notify",
+        "reason": "Tell you when something needs your attention."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  }
+}

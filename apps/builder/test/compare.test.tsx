@@ -102,7 +102,7 @@ describe("the stage's Compare", () => {
     expect(frames).toHaveLength(2);
     const before = root.querySelector<HTMLIFrameElement>(".bd-compare-before");
     expect(before?.getAttribute("srcdoc")).toContain("Old");
-    expect(before?.getAttribute("sandbox")).toBe("allow-scripts allow-modals");
+    expect(before?.getAttribute("sandbox")).toBe("allow-scripts allow-modals allow-downloads");
     const line = root.querySelector<HTMLElement>('[role="slider"]');
     expect(line?.getAttribute("aria-valuenow")).toBe("50");
     await act(async () => { line?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });

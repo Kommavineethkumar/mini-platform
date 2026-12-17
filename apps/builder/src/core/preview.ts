@@ -4,6 +4,7 @@
 import { deriveCaps } from "./app/permissions";
 import { appBootSource } from "./app/runtime";
 import { runnableScript, sanitize } from "./app/sanitize";
+import { surfacesOf } from "./app/surfaces";
 import { blueprint, partsOf } from "./blueprints";
 import { appCapabilities, draftToManifest } from "./generate";
 import { bootPointer } from "./point";
@@ -134,8 +135,12 @@ export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = ""
   ].join("\n");
 }
 
-/** The preview iframe's sandbox. An html app may use `alert` / `confirm` / `prompt`, so it also gets `allow-modals`. */
-export const previewSandbox = (d: Pick<Draft, "app">): string => (d.app ? "allow-scripts allow-modals" : "allow-scripts");
+/**
+ * The preview iframe's sandbox. An html app may use `alert` / `confirm` / `prompt`, so it also gets `allow-modals`, and it may
+ * save a file it made itself (a Blob behind `a[download]`), so it gets `allow-downloads` as the installed frame does. Nothing
+ * here lets it navigate, open a window or reach the network: the CSP below still has `default-src 'none'`.
+ */
+export const previewSandbox = (d: Pick<Draft, "app">): string => (d.app ? "allow-scripts allow-modals allow-downloads" : "allow-scripts");
 
 export interface AppPreviewOptions {
   theme: "light" | "dark";
@@ -174,7 +179,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const words = o.words && !o.smoke ? `\n(${inScript(bootWords.toString())})(window, ${asJson({ channel, max: MAX_WORDS })});` : "";
   const look = o.look && !o.smoke ? `\n(${inScript(bootLook.toString())})(window, ${asJson({ channel })});` : "";
   const fit = o.fit && !o.smoke ? `\n(${inScript(bootFit.toString())})(window, ${asJson({ channel, phone: o.fit.phone, minTap: MIN_TAP, maxWords: MAX_PART_WORDS })});` : "";
-  const boot = `${inScript(appBootSource())}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${fit}`;
+  const boot = `${inScript(appBootSource(surfacesOf(page)))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${fit}`;
   return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n<script>${boot}</script>\n`);
 }
 

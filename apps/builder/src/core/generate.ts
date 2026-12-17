@@ -1,6 +1,7 @@
 // From a Draft to a runnable Mini app: the manifest, and the whole folder (manifest, package.json, src/main.tsx, src/styles.css, README…).
 import { partsOf } from "./blueprints";
 import { deriveCaps } from "./app/permissions";
+import { FALLBACK_ICON, surfaceManifest } from "./app/surfaces";
 import { defaultReason, review, toManifestCapability } from "./capabilities";
 import { CAPABILITY_RULES, GUIDE_POINTER, capabilityBrief } from "./capabilityBrief";
 import { introOf } from "./intro";
@@ -58,7 +59,7 @@ export function appCapabilities(app: AppDraft): CapDraft[] {
 /** The manifest for a draft, as the object that goes into manifest.json. */
 export function draftToManifest(d: Draft): Record<string, unknown> {
   const m: Record<string, unknown> = {};
-  // An html app is one page: one view, no worker, no actions or widgets (build plan E12).
+  // An html app is one page: one view, and no worker, actions or widgets (build plan E12) unless its script uses a convention below.
   if (d.app) m.views = [{ id: "main", title: d.name, slots: ["pane", "full-page", "window"], default: "pane" }];
   else for (const p of partsOf(d)) {
     merge(m, "views", p.views);
@@ -81,6 +82,13 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
       m.widgets=[{id:"visual",title:d.name,action:"studio.widget.v1",sizes:["s","m"],defaultSize:"m",refreshSec:60}];
     }
   }
+  // What the app's own script switches on (app/surfaces.ts): a widget, an "Add to" action, reminders. None: no worker.
+  const extra = d.app ? surfaceManifest(d, d.app, appCapabilities(d.app).map((c) => c.id)) : null;
+  if (extra) {
+    m.actions = extra.actions;
+    if (extra.widgets) m.widgets = extra.widgets;
+    if (extra.background) m.background = extra.background;
+  }
   if (!d.app) applyWidgetDesign(m, d);
   const hasView = Array.isArray(m.views) && (m.views as unknown[]).length > 0;
   const out: Record<string, unknown> = {
@@ -92,7 +100,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     description: d.description,
     icon: "icon.svg",
     category: "developer",
-    entry: { ...(hasView ? { ui: "ui/index.html" } : {}), ...(d.app ? {} : { worker: "worker.js" }) },
+    entry: { ...(hasView ? { ui: "ui/index.html" } : {}), ...(d.app && !extra ? {} : { worker: "worker.js" }) },
   };
   for (const k of ["views", "actions", "widgets", "skills", "background", "topbar"]) if (m[k] !== undefined) out[k] = m[k];
   out.capabilities = (d.app ? appCapabilities(d.app) : d.capabilities).map(toManifestCapability);
@@ -106,8 +114,8 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
 
 export const manifestJson = (d: Draft) => JSON.stringify(draftToManifest(d), null, 2) + "\n";
 
-/** The package icon (the header's icon name is not drawn yet). */
-export const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1.2"/></svg>\n';
+/** The starter icon. An html app's package draws the icon its header names instead (app/surfaces.ts `appIcon`). */
+export const ICON = FALLBACK_ICON;
 
 function readme(d: Draft): string {
   const slug = slugify(d.name);
