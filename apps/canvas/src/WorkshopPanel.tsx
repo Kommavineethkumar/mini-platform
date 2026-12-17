@@ -97,6 +97,27 @@ function WorkshopPane(p: WorkshopProps) {
 
   const closed = useRef(false);
   const isOpen = () => !closed.current && visibleNow.current && (room?.status === "live" || room?.status === "offline") && room.capabilities.canRead;
+  const voting = useRef<HTMLElement>(null);
+  const results = useRef<HTMLHeadingElement>(null);
+  const previousVote = useRef<{ room: WorkshopRoom; session: string; scope: string; role: CollabScope["role"]; actor: string }>();
+  const previous = previousVote.current;
+  const doc = voting.current?.ownerDocument;
+  const focused = doc?.hasFocus() ? doc.activeElement : null;
+  // A facilitator can close voting while a participant is still on a vote control.
+  const moveToResults = room && session?.stage === "decide" && previous?.room === room &&
+    previous.session === session.id && previous.scope === room.scope.key && previous.role === room.scope.role &&
+    previous.actor === me.id && room.scope.self?.id === previous.actor && !!focused && voting.current?.contains(focused);
+  useLayoutEffect(() => {
+    previousVote.current = room && workshopVisible && state.status === "live" && session?.stage === "vote" && room.scope.self?.id === me.id
+      ? { room, session: session.id, scope: room.scope.key, role: room.scope.role, actor: me.id } : undefined;
+    const heading = results.current;
+    if (!moveToResults || !room || !session || !doc || !focused || focused.isConnected || !heading?.isConnected ||
+      !doc.hasFocus() || heading.ownerDocument !== doc || doc.activeElement !== doc.body || !isOpen() || room.status !== "live" ||
+      room.scope.self?.id !== previous?.actor || room.scope.role !== previous?.role || room.scope.key !== previous?.scope) return;
+    const row = room.get(sessionId(session.facilitator.id));
+    const frozen = row && !row.pending && Number.isSafeInteger(row.seq) && row.seq > 0 ? ownSession(row) : undefined;
+    if (frozen?.id === session.id && frozen.stage === "decide") heading.focus();
+  });
   const unfinishedTitle = useRef<HTMLInputElement>(null);
   const unfinishedIdea = useRef<HTMLTextAreaElement>(null);
   // This pane alone keeps the form after Decide unmounts, for the exact open workshop and author.
@@ -250,9 +271,9 @@ function WorkshopPane(p: WorkshopProps) {
               {localDraftKey && room.capabilities.canRead && p.kv && p.storageWorkspace &&
                 <EarlierDrafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} kv={p.kv} workspace={p.storageWorkspace}
                   scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} isOpen={isOpen} />}
-              {session.stage === "vote" && <Vote isOpen={isOpen} room={room} state={state} session={session} me={me} readOnly={readOnly} onProblem={setProblem} />}
+              {session.stage === "vote" && <Vote isOpen={isOpen} room={room} state={state} session={session} me={me} readOnly={readOnly} onProblem={setProblem} section={voting} />}
               {(session.stage === "decide" || session.stage === "published") && <>
-                <Results session={session} />
+                <Results session={session} heading={results} />
                 {room.scope.self?.id === me.id && room.capabilities.canRead &&
                   state.status !== "access-removed" && state.status !== "closed" &&
                   <SavedBallot isOpen={isOpen} session={session} state={state} me={me} room={room} request={p.roomRequest} />}
@@ -698,7 +719,7 @@ const confirmedVoteIdea = (entry: Stored<WorkshopEntry> | undefined, session: st
   !!entry && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0 &&
   entry.value.kind === "idea" && entry.value.session === session;
 
-function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; readOnly: boolean; onProblem(s: string | null): void }) {
+function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; readOnly: boolean; onProblem(s: string | null): void; section: { current: HTMLElement | null } }) {
   const { session: s, me } = p;
   const ideas = visibleIdeas(p.state.entries, s);
   const confirmedIdeas = new Set(p.state.entries.filter(entry => confirmedVoteIdea(entry, s.id)).map(entry => entry.id));
@@ -736,7 +757,7 @@ function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; 
     }
   };
   return (
-    <section class="wk-section" aria-labelledby="wk-ideas">
+    <section ref={p.section} class="wk-section" aria-labelledby="wk-ideas">
       <h3 id="wk-ideas">Ideas</h3>
       <p class="chat-note" role="status">{p.readOnly ? "" : `${left > 0 ? `${plural(left, "vote")} left` : "All your votes are used"}; `}{tallyNote}</p>
       {showTotals && ideas.length === 0 && <p class="chat-note">No ideas have been shared yet.</p>}
@@ -759,11 +780,11 @@ function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; 
   );
 }
 
-function Results({ session: s }: { session: Session }) {
+function Results({ session: s, heading }: { session: Session; heading: { current: HTMLHeadingElement | null } }) {
   const r = s.results ?? [];
   return (
     <section class="wk-section" aria-labelledby="wk-results">
-      <h3 id="wk-results">Results</h3>
+      <h3 ref={heading} id="wk-results" tabIndex={-1}>Results</h3>
       <p class="chat-note">{plural(r.length, "idea")}; {plural(s.voters ?? 0, "teammate")} voted. Frozen when voting closed.</p>
       <ol class="wk-list" aria-label="Results">
         {r.map((x) => (

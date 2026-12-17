@@ -1516,6 +1516,42 @@ describe("a facilitated workshop", () => {
     await vi.waitFor(() => expect(a.text()).toContain(action === "remove" ? "0 teammates voted so far" : "1 teammate voted so far"));
   });
 
+  it.each(["vote", "header", "parked", "new participant"] as const)("puts the participant at this round’s results only for a focused vote (%s)", async focusAt => {
+    const net = relay();
+    const { a, b, board } = await startWorkshop(net);
+    const topic = "Confirm the customer migration plan";
+    await a.addIdea(topic);
+    await a.click("Open review and vote");
+    const name = `Vote for: ${topic}`;
+    await vi.waitFor(() => expect(b.button(name)).not.toBeNull());
+    const button = must(b.button(name), "Ben’s vote");
+    const elsewhere = must(b.button("Close workshop"), "the still-visible header control");
+    const focus = focusAt === "header" ? elsewhere : button;
+    await act(() => focus.focus());
+    expect(document.activeElement).toBe(focus);
+    expect(document.hasFocus()).toBe(true);
+
+    const workshop = net.room(WORKSHOP_ROOM), id = must(sessionIn(net)).id;
+    const before = workshop.log.length;
+    // Simulate a parked document retaining its own DOM active element.
+    if (focusAt === "parked") vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    if (focusAt === "new participant") {
+      const key = b.room.scope.key, role = b.room.scope.role;
+      await act(() => { b.setScope(teamScope("member", vera)); });
+      expect(b.room.scope).toMatchObject({ key, role, self: vera });
+    }
+    await a.click("Close voting");
+    await vi.waitFor(() => expect(readSession(b.room.entries())).toMatchObject({ id, stage: "decide" }));
+    const result = must(b.host.querySelector<HTMLHeadingElement>("#wk-results"), "this round's results");
+    expect(result.textContent).toBe("Results");
+    expect(b.host.querySelector('[aria-label="Results"]')?.textContent).toContain(topic);
+    expect(button.isConnected).toBe(false);
+    expect(document.activeElement).toBe(focusAt === "vote" ? result : focusAt === "header" ? elsewhere : document.body);
+    expect(workshop.log).toHaveLength(before + 1);
+    expect(workshop.log.at(-1)).toMatchObject({ op: "set", id: sessionId(asha.id), by: asha.id });
+    expect(board.writes()).toBe(0);
+  });
+
   it("cannot vote from a retained control after closing the workshop", async () => {
     const net = relay();
     const { a, b } = await startWorkshop(net);
