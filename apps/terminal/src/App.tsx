@@ -2,7 +2,7 @@ import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Spinner, textPx } from "@mini/kit";
-import { cmdPill, type CmdRun } from "./cmdStatus";
+import { cmdPill, commandAlert, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY, HistoryFeed } from "./history";
@@ -140,6 +140,7 @@ export function App() {
   const [bells, setBells] = useState<Set<string>>(new Set());
   // The focused session's command: running now (with a clock) or how the last one ended. Per session, from OSC 133 C and D.
   const [cmdRuns, setCmdRuns] = useState<Record<string, CmdRun>>({});
+  const cmdRunsRef = useRef<Record<string, CmdRun>>({});
   const [clock, setClock] = useState(() => Date.now());
   const [{ listed: agent, checked: agentCatalogueChecked }, setAgentCatalogue] =
     useState<{ listed: boolean | null; checked: boolean | null }>({ listed: null, checked: null });
@@ -337,9 +338,17 @@ export function App() {
     onActivity: () => activityRefresh(),
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => setCmdRuns((r) => ({ ...r, [id]: { since: Date.now() } })),
+    onCommandStart: (id) => { cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); },
     onCommandDone: (exitCode, id) => {
-      setCmdRuns((r) => { const run = r[id]; return run && run.took === undefined ? { ...r, [id]: { ...run, took: Date.now() - run.since, exit: exitCode } } : r; });
+      const run = cmdRunsRef.current[id], now = Date.now();
+      if (run && run.took === undefined) {
+        cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: now - run.since, exit: exitCode } };
+        setCmdRuns(cmdRunsRef.current);
+        // A long command that finished while you were elsewhere (another session, or away from Terminal). Agents alert on their own.
+        const s = sessionsRef.current.find((x) => x.id === id);
+        const alert = s?.agent ? null : commandAlert(run, exitCode, now, lookingRef.current && activeRef.current === id, s?.title ?? "Terminal");
+        if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
+      }
       metaRefresh();
     },
     onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
