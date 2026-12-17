@@ -309,6 +309,43 @@ describe("local drafts in the Inbox list", () => {
   });
 });
 
+it("distinguishes removable same-name Mail recipients by their existing exact chip addresses", async () => {
+  seedTeam();
+  const directory = fake.portal["/workspaces/ws1/board"] as { people: unknown[] };
+  directory.people.push(
+    { id: "cal-east", name: "Cal", email: "east@fixture.invalid", role: "member" },
+    { id: "cal-west", name: "Cal", email: "west@fixture.invalid", role: "member" },
+  );
+  const mailCalls = sdk.mini.messages.mail.send.mock.calls.length;
+  await mount(TEAM);
+  await click(btn("New"));
+  const dialog = need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
+  await click([...dialog.querySelectorAll('[role="tab"]')].find(t => t.textContent?.trim() === "Mail"));
+  const to = need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to"));
+  await focus(to);
+  await type(to, "Cal");
+  expect(dialog.querySelectorAll('[role="option"]')).toHaveLength(2);
+  await key(to, "ArrowDown");
+  await key(to, "Enter");
+  await type(to, "Cal");
+  await key(to, "Enter");
+  await type(to, "Priya");
+  await key(to, "Enter");
+  const chips = () => [...dialog.querySelectorAll<HTMLElement>(".tb-in-chip")];
+  const actions = () => chips().map(chip => [chip.title, chip.querySelector("button")?.getAttribute("aria-label")]);
+  expect(actions()).toEqual([
+    ["user:cal-west", "Remove Cal (user:cal-west)"], ["user:cal-east", "Remove Cal (user:cal-east)"], [PRIYA, "Remove Priya Raman"],
+  ]);
+  const body = need(dialog.querySelector("textarea"));
+  await type(body, "Still only an unsent draft.");
+  await click(dialog.querySelector('button[aria-label="Remove Cal (user:cal-east)"]'));
+  expect(actions()).toEqual([["user:cal-west", "Remove Cal"], [PRIYA, "Remove Priya Raman"]]);
+  expect(body.value).toBe("Still only an unsent draft.");
+  expect(sdk.mini.messages.mail.send.mock.calls).toHaveLength(mailCalls);
+  expect(fake.sent).toEqual([]);
+  expect(fake.created).toEqual([]);
+});
+
 describe("the list", () => {
   it.each(["search", "Unread", "Drafts"] as const)("clears local Inbox filters from an empty %s view without opening or writing", async attention => {
     seedTeam();

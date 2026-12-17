@@ -956,6 +956,8 @@ function RecipientPicker({ r, label, id, hint }: { r: Recipients; label: string;
   const [focused, setFocused] = useState(false);
   const options = focused && r.text.trim() ? suggest(r.people.filter((p) => !r.chips.some((c) => c.address === p.address)), r.text) : [];
   const listId = `${id}-list`;
+  const labelCounts = new Map<string, number>();
+  for (const chip of r.chips) labelCounts.set(chip.label, (labelCounts.get(chip.label) ?? 0) + 1);
   useEffect(() => () => { r.composing.current = false; }, [r.composing]);
   const onKey = (e: KeyboardEvent) => {
     if (r.composing.current || e.isComposing || e.keyCode === 229) {
@@ -979,12 +981,19 @@ function RecipientPicker({ r, label, id, hint }: { r: Recipients; label: string;
     <div class="tb-in-field">
       <label class="lbl" for={id}>{label}</label>
       <div class="tb-in-chips inp" data-error={r.error ? "" : undefined}>
-        {r.chips.map((c) => { const host = addressParts(c.address)?.host; return (
-          <span key={c.address} class="tb-in-chip" title={c.address}>
-            {c.label}{host ? <span class="muted">@{host}</span> : null}
-            <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}`} onClick={() => r.remove(c.address)}><Icon name="x" size={11} /></button>
-          </span>
-        ); })}
+        {r.chips.map(c => {
+          const address = addressParts(c.address);
+          // Repeat only the exact address already in this chip's tooltip.
+          const identity = address && (labelCounts.get(c.label) ?? 0) > 1 ? c.address : undefined;
+          const host = address?.host;
+          return (
+            <span key={c.address} class="tb-in-chip" title={c.address}>
+              {c.label}{identity ? <span class="muted ell">· {identity}</span> : host ? <span class="muted">@{host}</span> : null}
+              <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`}
+                onClick={() => r.remove(c.address)}><Icon name="x" size={11} /></button>
+            </span>
+          );
+        })}
         <input id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
           aria-activedescendant={options.length ? `${listId}-${active}` : undefined} aria-invalid={r.error ? true : undefined} aria-describedby={`${id}-hint`}
           placeholder={r.chips.length && r.o.single ? "" : "Name, email or address"}
