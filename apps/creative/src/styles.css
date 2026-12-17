@@ -744,3 +744,43 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-time[data-tone="low"] .session-time-clock { animation: creative-breathe var(--dur-loop) ease-in-out infinite alternate; }
 @media (prefers-reduced-motion: reduce) { .creative-app .session-time[data-tone="low"] .session-time-clock { animation: none; } }
 :root[data-motion="reduced"] .creative-app .session-time[data-tone="low"] .session-time-clock { animation: none; }
+
+/* Light up (Labs, lightUp.ts). Cards glow with their votes in the session's own kind colour, so the light follows the
+   theme; four steps against the board's most-voted card, which is always fully lit. The count stays in words beside
+   it, so colour is never the only sign. Kept at the card's own weight (:where), so the card on screen, a landing and
+   the keyboard ring still win over the glow. */
+.creative-app :where(.lanes.lit) > .lane > ul { padding: var(--sp-3) var(--sp-15) var(--sp-15); margin: calc(-1 * var(--sp-3)) calc(-1 * var(--sp-15)) calc(-1 * var(--sp-15)); }
+.creative-app .card:where([data-heat]) { position: relative; transition: border-color var(--dur-slow) var(--ease), box-shadow var(--dur-slow) var(--ease), background-color var(--dur-slow) var(--ease), opacity var(--dur-slow) var(--ease), transform var(--dur-fast) var(--ease); }
+.creative-app .card:where([data-heat="1"]) { --heat-fill: 5%; --heat-edge: 30%; --glow: 0 0 0 1px color-mix(in srgb, var(--k) 16%, transparent); }
+.creative-app .card:where([data-heat="2"]) { --heat-fill: 9%; --heat-edge: 45%; --glow: 0 0 0 1px color-mix(in srgb, var(--k) 26%, transparent); }
+.creative-app .card:where([data-heat="3"]) { --heat-fill: 13%; --heat-edge: 62%; --glow: 0 0 0 2px color-mix(in srgb, var(--k) 22%, transparent), 0 4px 14px -6px color-mix(in srgb, var(--k) 45%, transparent); }
+.creative-app .card:where([data-heat="4"]) { --heat-fill: 18%; --heat-edge: 80%; --glow: 0 0 0 3px color-mix(in srgb, var(--k) 26%, transparent), 0 6px 20px -6px color-mix(in srgb, var(--k) 60%, transparent); }
+.creative-app .card:where([data-heat]:not([data-heat="0"])) { background: color-mix(in srgb, var(--k) var(--heat-fill), var(--ground)); border-color: color-mix(in srgb, var(--k) var(--heat-edge), var(--hair)); box-shadow: var(--glow); }
+@media (hover: hover) { .creative-app .card:where([data-heat]:not([data-heat="0"])):hover { box-shadow: var(--glow), var(--hover-shadow); } }
+/* A vote that lands flicks the card once, like a bulb coming on: a soft light from the top edge, on and off twice. */
+.creative-app .card-flick { position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; opacity: 0; background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--k) 32%, transparent), transparent 70%); }
+.creative-app .card-flick:not([data-in]) { animation: creative-flick calc(var(--dur-slow) * 3) var(--ease-linear, linear) both; }
+@keyframes creative-flick { 0% { opacity: 0; } 12% { opacity: 1; } 28% { opacity: .35; } 44% { opacity: .9; } 100% { opacity: 0; } }
+/* Who voted, as small faces pressed onto the card's top edge in the colour each person has in the header; each one
+   tipped a little, as by hand, and the rest counted in "+N". Pictures only: the vote button says the names. */
+.creative-app .vote-stickers { position: absolute; top: calc(-1 * var(--sp-25)); inset-inline-end: var(--sp-25); display: flex; pointer-events: none; }
+.creative-app .vote-sticker { box-sizing: border-box; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding-inline: var(--sp-05); border: 1.5px solid var(--ground); border-radius: var(--r-pill); background: var(--peer); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat); transform: rotate(var(--tilt, 0deg)); }
+.creative-app .vote-sticker + .vote-sticker { margin-inline-start: calc(-1 * var(--sp-1)); }
+.creative-app .vote-sticker.more { background: var(--raised); color: var(--muted); border-color: var(--hair); }
+.creative-app .vote-sticker:not([data-in]) { animation: creative-stick var(--dur-enter) var(--ease-pop, var(--ease)) both; }
+@keyframes creative-stick { from { opacity: 0; transform: translateY(-3px) rotate(calc(var(--tilt, 0deg) * 3)) scale(.5); } to { opacity: 1; transform: rotate(var(--tilt, 0deg)); } }
+/* "Dim cards without votes" (More): the house lights go down on this screen, so only the lit cards stand out. A dim
+   card comes back to full strength under the pointer or the keyboard, and the card on screen is never dimmed. */
+.creative-app .lanes.dim-cold .card[data-heat="0"]:not(.on, :hover, :focus-within) { opacity: .45; }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-flick { display: none; } .creative-app .vote-sticker { animation: none; } .creative-app .card:where([data-heat]) { transition: none; } }
+:root[data-motion="reduced"] .creative-app .card-flick { display: none; }
+:root[data-motion="reduced"] .creative-app .vote-sticker { animation: none; }
+:root[data-motion="reduced"] .creative-app .card:where([data-heat]) { transition: none; }
+/* High contrast: the glow and the tint are dropped by the system, so a lit card keeps an edge that thickens with its
+   light, and a face keeps a plain outline. */
+@media (forced-colors: active) {
+  .creative-app .card:where([data-heat="1"], [data-heat="2"]) { outline: 1px solid CanvasText; outline-offset: -2px; }
+  .creative-app .card:where([data-heat="3"], [data-heat="4"]) { outline: 2px solid CanvasText; outline-offset: -3px; }
+  .creative-app .vote-sticker { border: 1px solid CanvasText; }
+  .creative-app .card-flick { display: none; }
+}
