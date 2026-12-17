@@ -407,7 +407,7 @@ export type TabAction =
   /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
   | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; autoNamed?: true; now?: number }
   | { type: "closePrivate" }
-  | { type: "openMany"; items: readonly { id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; sleeping?: boolean; now: number }[]; activateLast?: boolean }
+  | { type: "openMany"; items: readonly { id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; sleeping?: boolean; profile?: string; now: number }[]; activateLast?: boolean }
   | { type: "replace"; state: TabsState };
 
 const bump = (s: TabsState, patch: Partial<TabsState>): TabsState => ({ ...s, ...patch, rev: s.rev + 1 });
@@ -708,6 +708,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
         };
         if (it.agent) tab.control = "agent";
         if (it.sleeping) tab.sleeping = true;
+        if (it.profile && !tab.private && !tab.agent) tab.profile = it.profile;
         added.push(settleHome(tab));
       }
       if (added.length === 0) return s;

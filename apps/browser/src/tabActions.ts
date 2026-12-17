@@ -333,6 +333,23 @@ export const tidyTabs = (ids: readonly string[]) => closeBatch(ids, (cur, was, a
   cur.id !== activeId && !cur.pinned && !cur.group && !cur.snoozedUntil && cur.lastActive === was.lastActive);
 
 /** Close unpinned tabs: the tab in front may go (`batchCloseActions` picks where focus lands); a tab pinned or snoozed since it was picked stays. */
+/**
+ * Open tabs the person chose from an import file: one write, asleep (nothing loads until they click one), in the profile a new tab
+ * would use, at the end of the strip with the current tab left in front. Returns the ids that really appear afterwards.
+ */
+export async function openImportedTabs(tabsIn: readonly { url: string; title: string; pinned: boolean }[]): Promise<{ ids: string[] }> {
+  if (!tabsIn.length) return { ids: [] };
+  const now = Date.now();
+  const profile = profileField(newTabIdentity.value);
+  const items = tabsIn.map((t) => ({ id: uid("t"), url: t.url, title: t.title, pinned: t.pinned, sleeping: true, now, ...(profile ? { profile } : {}) }));
+  await dispatch({ type: "openMany", items, activateLast: false });
+  const wanted = new Set(items.map((i) => i.id));
+  return { ids: tabs.value.tabs.filter((t) => wanted.has(t.id) && t.openedAt === now).map((t) => t.id) };
+}
+
+/** Undo for `openImportedTabs`: imported tabs may be pinned, so the pinned rule of the other batch closers does not apply. */
+export const closeImportedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.private && !cur.agent);
+
 export const closeUnpinnedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent);
 
 /** Close group: as above, and a tab moved out of the group since it was picked stays open. */
