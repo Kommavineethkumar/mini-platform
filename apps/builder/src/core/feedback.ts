@@ -33,6 +33,8 @@ export interface HomeNote {
   at: number;
   /** Where it was written: its name there and, when Builder would open it, the way back, checked by Builder's own rule. */
   place: { title: string; back?: Back };
+  /** Ask the session (core/ask.ts): the id of the question this note answers, as the review session gave it. */
+  answers?: string;
 }
 
 const NOTE_KEY = /^(canvas|creative):[A-Za-z0-9._:-]{1,64}$/;
@@ -62,7 +64,7 @@ export function homeNotes(back: Partial<WorkFeedbackBack>, hidden: ReadonlySet<s
       const key = `${from}:${n.id}`;
       if (n.resolved || (n.answered && !undone.has(key)) || hidden.has(key) || seen.has(key)) continue;
       seen.add(key);
-      out.push({ key, from, text: n.text, ...(n.part ? { part: n.part } : {}), at: n.at, place });
+      out.push({ key, from, text: n.text, ...(n.part ? { part: n.part } : {}), at: n.at, place, ...(from === "creative" && n.answers ? { answers: n.answers } : {}) });
     }
   }
   return out.sort((a, b) => b.at - a.at);
