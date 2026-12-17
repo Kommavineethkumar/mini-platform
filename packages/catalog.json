@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.20.2",
-    "sha256": "ebaf7494ea2edcc2ad923039bf9d1808d33c4491dcbe3ab092a606c3b6d55cfe",
-    "size": 1483126,
+    "version": "1.21.0",
+    "sha256": "5e67424d424845a91e362728cf58909c23dbc12312540d2feec46ff6bb68546b",
+    "size": 1956426,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.20.2",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5226,14 +5226,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.10.2",
-    "sha256": "d7e5af962a10b5861e3d16f7124dae4f333ba481ac216427c706ea75aed621bc",
-    "size": 680626,
+    "version": "1.11.0",
+    "sha256": "547b57a3bdf52f3fae27d6524fa3e7cc335b1ae33835775463db665645e078d1",
+    "size": 941057,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.10.2",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -8762,8 +8762,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "fb08f5cf636e82a8511991530e3ae02939bdd9835d6522efedfbb05359df78f3",
-    "size": 490378,
+    "sha256": "a18ac410aa3cb7470ea6a746ec1053bb0ccb0d6cfd48fe624ee847805f1bfb12",
+    "size": 511666,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -9083,8 +9083,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "d67346413373ebf338fab0d1afb7f2dd2717aad9e88f0cfd183b0a8b61556ae4",
-    "size": 449661,
+    "sha256": "6c9da0a77af4198a2922c2e360576bfee17bbd6f35586989ffa822b83ca61cad",
+    "size": 465919,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -9639,8 +9639,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.1",
-    "sha256": "39c3edbea92daec234d7df6f98170e167ef959702647b02d831ca5c79979c210",
-    "size": 170850,
+    "sha256": "8fa2fd1a437f49ae8d8fac39047da4d9c02b9fc16e54842a2d2db5be3d6277d4",
+    "size": 172576,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -10469,8 +10469,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.1",
-    "sha256": "69db059f9bbabd0f359da25524fc761a1d07b7b381e069b4c4e2738bb99c2e21",
-    "size": 172450,
+    "sha256": "f307523afdba1ceeffda706ebd5105e934a22c6bf010205d7a58edcc998a3771",
+    "size": 173701,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -10845,8 +10845,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "b6eb9629bd72ec0e9184ba2527b120a75b5f4036ae3d9703a197b2b97de2503e",
-    "size": 197279,
+    "sha256": "47fff1ada218664eb7f9f619e602d1a0ccd63da5ccead74167f6a2f18e8654a2",
+    "size": 208061,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -10906,8 +10906,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.5.0",
-    "sha256": "cbd7549233407c02f8d4d3a641c20cf530e882995f300d63ac76a45d69ea2f52",
-    "size": 337695,
+    "sha256": "efdbac80a3473d0504c55913bd37d3059ac4b64193a5b86430834a68eb060e8a",
+    "size": 343459,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -11349,8 +11349,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.2.0",
-    "sha256": "aa7ef70c464f9b594a3854e0e574300072d275e6c344c1dcba58ca5d90739b9f",
-    "size": 533409,
+    "sha256": "c471b8910a11a7fe066507b385389ffdf4fd30d9e864faa9f6d44348a90e4f3c",
+    "size": 537610,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -11976,8 +11976,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "95d805be38d8f375bac970484cb5acc256af1329ff54e0f33ada6aa20142104a",
-    "size": 147720,
+    "sha256": "3729f3df38910dbfc5e781d70d25dd7042c4e9b4a98fdff23d921cb239d41026",
+    "size": 148919,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -12069,8 +12069,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.1.0",
-    "sha256": "33392f9b078ef2322e8bab7eb57201ae5ba139c5d89c49a98ba50b6dc444981a",
-    "size": 198427,
+    "sha256": "e6453afc3efb63624d02607c8ddeee1b75b0b2c2a69ea998f72834af843ba5e0",
+    "size": 199627,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -12776,8 +12776,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "c96fd904ad683a08c0d8308fabe1e6646bf76fb4741fe39bffe793ffe0f62ed5",
-    "size": 157976,
+    "sha256": "82687b3d4a0af774d65365c8446d235a1a54326d59f92815f7dc24ac3516fbb4",
+    "size": 159163,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -13242,8 +13242,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "4fc5e1a1f099c36a9b3d78734c3f5b2b6a61165b79bf7dee95799f4300831668",
-    "size": 159006,
+    "sha256": "d571751666455e7128fd91bcc8ee0906b7f1786d72b8ab277138d7db900fb03d",
+    "size": 160185,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -13327,8 +13327,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.3.2",
-    "sha256": "a876c9db3edc61b2722d097f3e4cf7afba0aa0bac856498d7a3dece33485a9c4",
-    "size": 349589,
+    "sha256": "f008a1c6f7b965eed55530e21ffc1344b505c046a6a7c41a2dd2cff64c8bd614",
+    "size": 356411,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -13955,8 +13955,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.6.0",
-    "sha256": "38764e1ca6c00c181bd651fa76de24ced124dce9c25b7a3e60bcbc44335695da",
-    "size": 354289,
+    "sha256": "bba8a33ed3c84c3ddab7120fc9bec7f1ec711bb9976c5b5020ad1e2d5b8ef602",
+    "size": 356416,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -15016,8 +15016,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.4.1",
-    "sha256": "4d9bca4afdaf93862d81673458510c508503edb462c00ce209ae9ebe362aff45",
-    "size": 1106303,
+    "sha256": "55b60acc491bd05003ed9be4b59a670e6366dd33dd6900bf45146fb005cafb71",
+    "size": 1135700,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -15488,8 +15488,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.2.1",
-    "sha256": "621fe8be67e324563028d5039ceb22a07ceff9c7ed93de976651923cf8841f55",
-    "size": 845099,
+    "sha256": "f68a41d8863a99c299bb2a6aca1b7165f27c9cc5909e5820875263e1b2ca7907",
+    "size": 850828,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -16191,14 +16191,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.4.1",
-    "sha256": "4f80138bd0b6bf30241223c8cf3cbb3dc933311222c28cbd00225a8bc5f632e8",
-    "size": 219228,
+    "version": "1.5.0",
+    "sha256": "17d01b96351426d58ceca50f04de015de7929c90956fdefa20c78bd35326af02",
+    "size": 220498,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.4.1",
+      "version": "1.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17445,8 +17445,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "121ed3628e35740449e8050a763a324479f279e85290962915d3f8fcc632854e",
-    "size": 376399,
+    "sha256": "056c31909c6ec855a117bb61dfdb98c92b233a2f147581e9baf00424befdc56e",
+    "size": 381263,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -17775,14 +17775,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.2.1",
-    "sha256": "a24e79fcff67541263df0bbc8bcba259ad2446d9bda2f32a4ca983fc4ab04fe1",
-    "size": 197248,
+    "version": "0.3.0",
+    "sha256": "ee7587f1475c1fecdcd21971333716decf397476d3df92542097bfbad6963cc0",
+    "size": 208453,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18022,8 +18022,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "1377fbfc8991e98403854fac6598c9857b4ea83badeeb6fecbd4ad775a892874",
-    "size": 215534,
+    "sha256": "0ad7d71272427b18d633fb357195baa6a437ff310e235a37457b2524f5aa1af4",
+    "size": 216741,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -18393,8 +18393,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.2",
-    "sha256": "480d3490793e20f6c58634e02bd1f7a929b2381dc9934d4417e9970452e9b965",
-    "size": 465906,
+    "sha256": "87f34c80dc0d3ba6bfb1d2e6f0124116dbd4c676274a692b959ad448760307c7",
+    "size": 475290,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -19208,8 +19208,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "40a9e5897ef0df8b7375e75f279f29fed4dbb4896894e75630d81e0aa2b98f0b",
-    "size": 467893,
+    "sha256": "fb1d95bb12b21eb332cca03764713d040fa192626520c78352b1acae8e3376ce",
+    "size": 473642,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -20120,8 +20120,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.2.0",
-    "sha256": "22d65355a1e5be0494815fa01a370d6096acd7fd03a55d7d2f7d31bfde6dac70",
-    "size": 163694,
+    "sha256": "4f0e75a54586bb7cbbbc1151f47f991b1e261d5fd9416c28d0179aec7579509d",
+    "size": 164875,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -20286,8 +20286,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "63c29576c97c267c5ee915ce59c718e788c1967801ab97109d600420093961e7",
-    "size": 230972,
+    "sha256": "8f93171a4298f578ebd6df0291c6ffb9f45eda0dd31808ae37b48639c258b400",
+    "size": 233963,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
