@@ -625,6 +625,6 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 ## print-and-pdf — a command-bar entry for the Browser's Print
 
 - **From:** close6/print-and-pdf (Dia close-out).
-- **Status:** done on dia/integration (2026-12-18), made by the Dia integrator for the owner's review.
+- **Status:** done on close6/print-and-pdf (2026-12-18), made by the Dia integrator for the owner's review; it reaches dia/integration when that branch merges.
 - **Why:** The Browser's print entry (More menu row and ⌘P, from main's CR IDE3) had no command-bar entry, so searching "print", "pdf" or "save page as pdf" showed only unrelated actions. The wave 2 package that had one (palette actions) was reverted in e517cb7ee because main shipped its own print, and the revert took the command-bar route with it. docs/dev/SIMPLE_FIRST.md asks that every feature stays reachable by search, route and shortcut.
 - **Needs:** Owner of `ui/shell/src/frame/commands.ts`: `COMMANDS["browser.savePdf"]` (sends the command to the Browser in front, like `browser.agentStorage`) and a `PALETTE_COMMANDS` row "Print page or save as PDF", listed only while the Browser is in front, with no key shown. Test: `ui/shell/src/frame/browserPrint.ui.test.ts`. The Browser side (`apps/browser/src/printPage.ts` `printFromCommand`, `ui/Main.tsx`) is the Browser's own and needed no request.
