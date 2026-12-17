@@ -56,3 +56,12 @@ it("wraps long Mail subjects without clipping the thread reader", () => {
   expect(subject).toContain("overflow-wrap: anywhere");
   expect(subject).not.toMatch(/white-space:\s*nowrap|text-overflow:\s*ellipsis/);
 });
+
+it("keeps the narrow message field full width when send feedback appears", () => {
+  const messages = readFileSync(new URL("./sections/messages.css", import.meta.url), "utf8");
+  const row = messages.match(/\.msg-root\[data-narrow\] \.msg-compose-row\s*\{([^}]*)\}/)?.[1] ?? "";
+  const actions = messages.match(/\.msg-root\[data-narrow\] \.msg-compose-actions\s*\{([^}]*)\}/)?.[1] ?? "";
+  expect(row).toContain("flex-direction: column");
+  expect(row).toContain("align-items: stretch");
+  expect(actions).toContain("justify-content: flex-end");
+});
