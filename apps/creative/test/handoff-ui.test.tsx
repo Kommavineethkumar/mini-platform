@@ -233,3 +233,64 @@ describe("into Creative", () => {
     expect(root.textContent).toContain("That was sent a while ago, so Creative did not offer it. Try again from Canvas.");
   });
 });
+
+it.each(["More", "Recap", "Closed and reopened"] as const)("retires a pending Canvas handoff from %s after leaving its Creative session", async via => {
+  const index = fakeRoom([
+    { id: "s-first", value: { title: "Planning", kind: "brainstorm", by, at: 1 } },
+    { id: "s-next", value: { title: "Planning", kind: "brainstorm", by, at: 2 } },
+  ]);
+  const first = fakeRoom([{ id: "c1", value: { t: "card", text: "First fixture card", lane: "ideas", by, at: 1 } }]);
+  const next = fakeRoom([{ id: "c2", value: { t: "card", text: "Next fixture card", lane: "ideas", by, at: 2 } }]);
+  fx.rooms.set("sessions", index);
+  fx.rooms.set("s.s-first", first);
+  fx.rooms.set("s.s-next", next);
+  await act(() => render(<App />, root));
+  const visit = async (session: string, word: string) => {
+    await act(async () => { await fx.params?.({ session, title: "Planning", kind: "brainstorm" }); });
+    await vi.waitFor(() => expect(root.querySelector("main.session")?.textContent).toContain(word));
+  };
+  const offerCanvas = async () => {
+    if (via !== "Recap") {
+      await openMore();
+      const action = item("Put on a board");
+      if (!action) throw new Error("Missing Canvas handoff action");
+      await act(() => action.click());
+    } else {
+      const toggle = root.querySelector<HTMLButtonElement>(".recap-toggle");
+      if (!toggle) throw new Error("Missing Recap");
+      await act(() => toggle.click());
+      const action = [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find(b => b.textContent?.trim() === "Put on a board");
+      if (!action) throw new Error("Missing Canvas Recap action");
+      await act(() => action.click());
+    }
+  };
+  await visit("s-first", "First fixture card");
+  const installed = fx.apps;
+  let release!: (apps: unknown) => void;
+  fx.apps = new Promise(resolve => { release = resolve; });
+  await offerCanvas();
+  expect(fx.openView).not.toHaveBeenCalled();
+  if (via === "Closed and reopened") {
+    const back = root.querySelector<HTMLButtonElement>('button[aria-label="All sessions"]');
+    if (!back) throw new Error("Missing Creative session Back control");
+    await act(() => back.click());
+    expect(root.querySelector("main.session")).toBeNull();
+    await visit("s-first", "First fixture card");
+  } else await visit("s-next", "Next fixture card");
+  fx.apps = installed;
+  await act(() => release(installed));
+  await flush();
+  expect(fx.openView).not.toHaveBeenCalled();
+  if (via === "Closed and reopened") await visit("s-next", "Next fixture card");
+  expect(root.querySelector("main.session")?.textContent).toContain("Next fixture card");
+
+  await offerCanvas();
+  await vi.waitFor(() => expect(fx.openView).toHaveBeenCalledOnce());
+  expect(sent()?.app).toBe("dev.mini.canvas");
+  expect(sent()?.params.handoff.back).toEqual({ session: "s-next", title: "Planning", kind: "brainstorm" });
+  expect(JSON.stringify(sent())).toContain("Next fixture card");
+  expect(JSON.stringify(sent())).not.toContain("First fixture card");
+  expect(index.update).not.toHaveBeenCalled();
+  expect(first.update).not.toHaveBeenCalled();
+  expect(next.update).not.toHaveBeenCalled();
+});

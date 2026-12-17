@@ -2351,9 +2351,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const sessionBack = () => ({ session: opening.session, title: opening.title, kind });
   const handedOff = (sent: { ok: true } | { ok: false; message: string }) => { if (!sent.ok) { setNotice({ tone: "error", text: sent.message }); } };
   const putOnBoard = async () => {
-    if (!canCopy()) return;
+    if (!room || !canCopy()) return;
+    const epoch = addEpoch.current, scope = room.scope.key, session = opening.session, author = me.id;
+    const current = () => addEpoch.current === epoch && ctxRef.current.room === room && ctxRef.current.session === session &&
+      ctxRef.current.me.id === author && canCopy() && mini.collab.scope().key === scope;
     const read = boardOf(rs.entries, kind, me.id);
-    handedOff(await sendTo("canvas", withTrail(toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now()), trail), handoffHost));
+    const sent = await sendTo("canvas", withTrail(toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now()), trail), {
+      ...handoffHost,
+      // The catalogue may finish after Creative has left this session. Ignore the abandoned open and its result.
+      openView: options => { if (current()) handoffHost.openView(options); },
+    });
+    if (current()) handedOff(sent);
   };
   const makeApp = async (card: CardView | null) => {
     if (!canCopy()) return;
