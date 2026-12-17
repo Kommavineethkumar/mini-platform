@@ -429,6 +429,20 @@ it("an_outside_tab_link_for_a_tab_another_window_holds_is_routed_to_that_window"
   expect(ownerOfTab("b")).toBe("pop_win_3");
 });
 
+it("the_closed_tab_notice_offers_the_tab_the_person_was_in_before_this_one", async () => {
+  const before = tabs.peek();
+  // "c" is open now; "a" was in front a minute ago and "b" an hour ago.
+  tabs.value = { activeId: "c", tabs: [["a", 60_000], ["b", 3_600_000], ["c", 0]].map(([id, ago]) => ({ id, url: `https://${id}.example/`, lastActive: Date.now() - (ago as number) })) };
+  try {
+    const w = popWindow({ tab: "t_closed" });
+    await w.load();
+    expect(say).toHaveBeenCalledTimes(1);
+    say.mock.calls[0][1].run();
+    expect(activate).toHaveBeenCalledTimes(1);
+    expect(activate).toHaveBeenCalledWith("a"); // never the tab that is already open
+  } finally { tabs.value = before; }
+});
+
 it("an_outside_tab_link_for_a_closed_tab_says_so_and_still_answers_the_hand_off", async () => {
   const w = popWindow({ tab: "t_closed" });
   await w.load();
