@@ -1067,7 +1067,7 @@
   ".mini-switch[aria-checked=\"true\"]:not(:disabled):hover{background-color: color-mix(in srgb, var(--ok-fill), #000 10%);}",
   ".mini-switch[aria-checked=\"true\"]:not(:disabled):active{background-color: color-mix(in srgb, var(--ok-fill), #000 20%);}",
   ".mini-switch:disabled{opacity: var(--op-disabled);}",
-  ".mini-switch .thumb{position: absolute;left: 2px;top: 2px;width: 14px;height: 14px;border-radius: var(--r-round);background: #fff;box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25);transition: transform var(--dur-base) var(--ease);}",
+  ".mini-switch .thumb{position: absolute;left: 2px;top: 2px;width: 14px;height: 14px;border-radius: var(--r-round);background: #fff;box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25);transition: transform var(--dur-base) var(--ease), width var(--dur-base) var(--ease);}",
   ".mini-switch[aria-checked=\"true\"] .thumb{transform: translateX(12px);}",
   ".mini-radio > .box{border-radius: var(--r-round);box-shadow: inset 0 0 0 1.5px var(--hair3);transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease);}",
   ".mini-radio > .box[data-checked]{box-shadow: inset 0 0 0 5px var(--accent);}",
