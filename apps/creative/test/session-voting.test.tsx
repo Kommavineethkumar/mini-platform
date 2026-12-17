@@ -337,3 +337,26 @@ describe("the shortcuts sheet in a scrolled session", () => {
     expect(rule).toMatch(/ backwards; \}$/);
   });
 });
+
+it.each([false, true])("returns Voting Back to its exact row when votes are hidden=%s", async hidden => {
+  const room = await open([card("a"), card("b"), ...(hidden ? [rules(3, true)] : [])]);
+  const trigger = must(more(), "session options button");
+  await act(() => { trigger.focus(); });
+  await click(trigger);
+  const voting = must(item("Voting"), "main Voting row");
+  await act(() => { voting.focus(); });
+  await click(voting);
+  const back = must(item("Back"), "Voting Back row");
+  expect(document.activeElement).toBe(back);
+  await click(back);
+  const returned = must(item("Voting"), "current Voting row");
+  expect(document.activeElement).toBe(returned);
+  await click(returned);
+  expect(item("Hide votes until I show them")).toBeTruthy();
+  await key(document.activeElement ?? document.body, "Escape");
+  expect(items()).toHaveLength(0);
+  expect(document.activeElement).toBe(trigger);
+  expect(room.update).not.toHaveBeenCalled();
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(room.batch).not.toHaveBeenCalled();
+});

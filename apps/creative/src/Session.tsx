@@ -2669,13 +2669,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const t = setTimeout(() => setRevealing(false), REVEAL_MS);
     return () => clearTimeout(t);
   }, [revealing]);
-  // The session menu's voting choices open in place of its rows, as a card's labels do.
+  // The voting choices replace the menu rows. Returning from them keeps the keyboard on the Voting row.
   const [menuView, setMenuView] = useState<"main" | "voting">("main");
+  const votingRow = useRef<HTMLSpanElement>(null);
   const menuSwitched = useRef(false);
   useLayoutEffect(() => {
     if (!menuSwitched.current || !menu) return;
     menuSwitched.current = false;
-    document.querySelector<HTMLElement>('[role="menu"][aria-label="Session options"] button[role="menuitem"]:not(:disabled)')?.focus();
+    const returned = menuView === "main" ? votingRow.current?.closest<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') : null;
+    (returned ?? document.querySelector<HTMLElement>('[role="menu"][aria-label="Session options"] button[role="menuitem"]:not(:disabled)'))?.focus();
   }, [menuView, menu]);
   const showMenuView = (v: "main" | "voting") => () => { menuSwitched.current = true; setMenuView(v); };
   // The keyboard shortcuts: `?` anywhere outside a field, or More. From the menu the sheet opens once the menu has handed
@@ -2768,7 +2770,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {live && (
             <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>
           )}
-          {canRun && <MenuItem icon="sliders" sub={rulesSummary(rules)} onClick={showMenuView("voting")}>Voting</MenuItem>}
+          {canRun && <MenuItem icon="sliders" sub={rulesSummary(rules)} onClick={showMenuView("voting")}><span ref={votingRow}>Voting</span></MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
