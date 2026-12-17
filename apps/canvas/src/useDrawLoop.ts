@@ -12,8 +12,9 @@ import { tellGlide } from "./glideSignal";
 import { fingerOf, hoverOf } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
 import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
+import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
 import { readPalette } from "./palette";
-import { draw, selectionBounds, type Departed, type Ghost, type Palette, type Scene } from "./render";
+import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type Palette, type Scene } from "./render";
 import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
@@ -57,6 +58,10 @@ export interface DrawLoopHost {
   afterPaint?: () => void;
   /** What the markers depend on besides the picture: they are placed again, before they show, when any of it changes. */
   deps: readonly unknown[];
+  /** Follow the flow (Labs): on, the selection shows where it leads (flow.ts). */
+  flowRef?: { current: boolean };
+  /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
+  sayFlow?: (text: string) => void;
 }
 
 export interface DrawLoopApi {
@@ -459,6 +464,30 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     }
     return { lift, sway: angle, easing: k !== null || swaying };
   };
+  // Follow the flow (Labs): the flow is worked out again only when the doc or the selection changes; it ripples out from
+  // the selection a step at a time, then its dots travel for a few seconds and come to rest, so an idle board goes quiet.
+  const flowSeen = useRef<{ doc: Doc; sel: readonly ShapeId[]; flow: Flow; t0: number } | null>(null);
+  const flowNow = (t: number, m: Mode, doc: Doc): { look: FlowLook | null; easing: boolean } => {
+    const sel = selRef.current;
+    if (!host.flowRef?.current || !sel.length || (m.kind !== "idle" && m.kind !== "editingText")) { flowSeen.current = null; return { look: null, easing: false }; }
+    let seen = flowSeen.current;
+    if (!seen || seen.sel !== sel) {
+      const flow = followFlow(doc, sel), said = flowSummary(flow);
+      seen = flowSeen.current = { doc, sel, flow, t0: t };
+      if (said) host.sayFlow?.(said);
+    } else if (seen.doc !== doc) {
+      seen.flow = followFlow(doc, sel); seen.doc = doc;
+    }
+    const { flow } = seen;
+    if (!flow.out.size && !flow.in.size) return { look: null, easing: false };
+    const still = reduced(), age = t - seen.t0;
+    const reach = still ? Infinity : age / FLOW_STEP_MS, running = !still && age < FLOW_RUN_MS;
+    // At rest the dots sit halfway between where they set off and the next gap.
+    const phase = still ? 0.5 : (Math.min(age, FLOW_RUN_MS) / FLOW_TRAVEL_MS) % 1;
+    const hush = hushAt(age, still);
+    // Keep painting until a frame has drawn the board at full strength again, so no faint hush is left behind.
+    return { look: { out: flow.out, in: flow.in, steps: flow.steps, phase, reach, ...(hush > 0 ? { hush } : {}) }, easing: running || hush > 0 };
+  };
   const paint = () => {
     frameReq.current = 0;
     if (!dirty.current) return;
@@ -485,7 +514,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const grown = growing(t, doc), growingNow = grown.parts, settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
     const gone = ghosts(t, doc), guides = guidesNow(t, m.kind === "idle");
     const look = handleLook(t, m), group = groupBoxNow(t, selRef.current, placed, m.kind === "idle" || m.kind === "editingText");
-    const held = liftNow(t, m, doc), flat = printing();
+    const held = liftNow(t, m, doc), flat = printing(), flowing = flat ? { look: null, easing: false } : flowNow(t, m, doc);
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
     // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
     lastDraft.current = drafted;
@@ -504,6 +533,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       guides: guides.guides,
       grid: true,
       ...(flat ? {} : { depth: true }),
+      ...(flowing.look ? { flow: flowing.look } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
       ...(gone.length ? { leaving: gone } : {}),
@@ -517,7 +547,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing) invalidate();
+    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);

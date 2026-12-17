@@ -836,6 +836,20 @@ Other messages:
 
 Nothing is written to the board in any of these cases.
 
+## Follow the flow
+
+Follow the flow is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Follow the flow`; the Canvas also lists it under its own settings as `Labs: Follow the flow`.
+
+When it is on, select a shape that has arrows. For about four seconds, small dots travel down every line that leads away from it, and they keep going until they reach the last shape the arrows lead to. Each shape on the way gets a small round number showing how many steps away it is; nearer shapes light up first. Lines that lead into the selection show quieter dots moving towards it. The Canvas also says, for screen readers, where the shape leads, for example `Leads to 3 shapes in 3 steps; 1 line comes in.`
+
+While the dots run, everything off the path steps back to a fainter shade, so the path reads first; the shapes that feed in stay at full strength. The board comes back to full strength by the time the dots rest.
+
+- An arrowhead sets the direction. A line with no arrowheads, or with one at each end, counts both ways.
+- Loops stop at the first visit, so a shape keeps the smallest number of steps.
+- It follows 12 steps and 200 shapes at most, and it rests while you drag or draw.
+- With reduced motion, the dots stand still, half way along each line, every number shows at once and nothing fades.
+- It changes nothing on the board and nothing is saved; printing and exports do not show it.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

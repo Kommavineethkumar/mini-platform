@@ -129,6 +129,13 @@
       "default": false
     },
     {
+      "key": "labsFlow",
+      "type": "boolean",
+      "title": "Labs: Follow the flow",
+      "description": "Select a shape in a diagram to see where it leads: dots travel down its arrows for a few seconds, each shape it reaches shows how many steps away it is, and the lines that lead in show quieter dots. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsDiagram",
       "type": "boolean",
       "title": "Labs: Describe a diagram",
