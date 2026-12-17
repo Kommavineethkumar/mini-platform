@@ -8,7 +8,7 @@ import { createPortal } from "preact/compat";
 import type { RefObject } from "preact";
 import { Button, Checkbox, Chip, Dialog, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Segmented, formatShortcut, listStep, useTooltip } from "@mini/kit";
 import { PILL_ICON_ONLY, TAB_SEARCH_PREFIX, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
-import { addressPalette, setAddressPalette, addressRequest, horizontalTabApps, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
+import { addressPalette, setAddressPalette, addressRequest, horizontalTabApps, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, pasteIntoBar, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
 import { BROWSER_APP_ID } from "../state/startPage";
 import { occlude } from "../state/occlusion";
@@ -218,6 +218,8 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
   }, [openFor, open]);
   const setOpen = (on: boolean) => setOpenFor(on ? viewTabKey : null);
   const [selectRequest, setSelectRequest] = useState(0);
+  // Right-click on the pill: Paste and go, and Copy link. It belongs to the tab it was opened on.
+  const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const pillRef = useRef<HTMLDivElement>(null);
   const seen = useRef(addressRequest.peek());
   const req = addressRequest.value;
@@ -265,7 +267,8 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
               <Icon name="warn" size={14} />
             </button>
           )}
-          <button type="button" class="bb-text" aria-label={`Address: ${label}${showLock ? ", not secure" : ""}${s.title && !blank ? `, ${s.title}` : ""}. Search or type an address`} aria-expanded={open} title={[s.url, ...unsaid].filter(Boolean).join(" · ") || undefined} onClick={() => setOpen(true)}>
+          <button type="button" class="bb-text" aria-label={`Address: ${label}${showLock ? ", not secure" : ""}${s.title && !blank ? `, ${s.title}` : ""}. Search or type an address`} aria-expanded={open} title={[s.url, ...unsaid].filter(Boolean).join(" · ") || undefined} onClick={() => setOpen(true)}
+            onContextMenu={(e) => { e.preventDefault(); setMenu({ ...menuAt(e), key: viewTabKey }); }}>
             {showIndicator && <span class="bb-ic" aria-hidden="true">{indicator}</span>}
             {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
             {title && <><span class="bb-rule" aria-hidden="true" /><span class="bb-title">{title}</span></>}
@@ -280,6 +283,7 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
       {/* Keyed on the tab and on `web`: another tab starts a fresh line, and a page that turns into a built-in one mid-load drops its line at once. */}
       {part !== "nav" && <LoadLine key={`${viewTabKey}:${s.web ? "web" : "built-in"}`} on={s.loading && s.web} />}
       {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} openWidth={snug ? pillW : 0} selectRequest={selectRequest} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
+      {menu?.key === viewTabKey && !open && <AddressMenu view={view} at={menu} copy={s.web && !blank} onClose={() => setMenu(null)} />}
     </>
   );
 }
@@ -403,6 +407,23 @@ function addressGeometry(pill: HTMLElement | null, pane?: HTMLElement | null, op
   return { field: { top: Math.max(4, r.top + (r.height - 36) / 2), left: Math.max(12, Math.min(r.left, innerWidth - width - 12)), width } };
 }
 
+/** Where a context menu opens: at the pointer, or at the element's bottom-left when it came from the keyboard (the Menu key, Shift+F10). */
+function menuAt(e: MouseEvent): { x: number; y: number } {
+  if (e.clientX !== 0 || e.clientY !== 0) return { x: e.clientX, y: e.clientY };
+  const r = (e.currentTarget as Element).getBoundingClientRect();
+  return { x: r.left, y: r.bottom };
+}
+
+/** The address bar's small menu: Paste and go, and Copy link while the bar shows the page's own address on a web page. */
+function AddressMenu({ view, at, copy, onClose, onPick }: { view: BandView; at: { x: number; y: number }; copy: boolean; onClose: () => void; onPick?: () => void }) {
+  return (
+    <Popover x={at.x} y={at.y} width={200} label="Address bar menu" onClose={onClose}>
+      <MenuItem onClick={() => { onPick?.(); onClose(); void pasteIntoBar(view.itemId, view.state.tabId); }}>Paste and go</MenuItem>
+      {copy && <MenuItem onClick={() => { onPick?.(); onClose(); press(view, "menu:copyLink"); }}>Copy link</MenuItem>}
+    </Popover>
+  );
+}
+
 function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view: BandView; pill: RefObject<HTMLElement>; openWidth: number; selectRequest: number; onClose: (focusPage: boolean) => void }) {
   const s = view.state;
   const blank = !s.url || s.url === "mini://newtab";
@@ -420,6 +441,10 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
   const suggestedFor = useRef<string>();
   const pendingTabEnter = useRef(false);
   const closed = useRef(false);
+  // The field's own menu (right-click): while it is up it holds focus, which is not the person leaving.
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const menuUp = useRef(false);
+  menuUp.current = menu !== null;
   const moved = useRef(false);
   const seq = useRef(0);
   const centered = addressPalette.value;
@@ -494,9 +519,9 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
     return () => clearTimeout(t);
   }, [text, edited, composingText]);
   useLayoutEffect(() => {
-    const down = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) close(false); };
+    const down = (e: PointerEvent) => { if (!menuUp.current && box.current && !box.current.contains(e.target as Node)) close(false); };
     // A click inside an app frame or a native Browser surface is not a pointer event in the shell document.
-    const blur = () => close(false);
+    const blur = () => { if (!menuUp.current) close(false); };
     document.addEventListener("pointerdown", down, true);
     window.addEventListener("blur", blur);
     const stopNativeFocus = onNativeFocus(blur);
@@ -512,13 +537,13 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
   const canSearchTabs = view.appId === BROWSER_APP_ID && !!s.tabStrip && !s.agent;
   const searchingTabs = canSearchTabs && edited && TAB_SEARCH_PREFIX.test(text);
   const noMatches = searchingTabs && suggestedFor.current === text && !rows.length;
-  const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean }) => {
+  const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean; shift?: boolean }) => {
     if (closed.current || composing.current || (row && suggestedFor.current !== currentText.current)) return;
     if (noMatches) return;
     const text = currentText.current;
     close(false);
     void toolbarCall(view.itemId, "toolbar.commit", {
-      text, row, alt: !!mods.alt, meta: !!mods.meta, ...(s.tabId !== undefined ? { tabId: s.tabId } : {}),
+      text, row, alt: !!mods.alt, meta: !!mods.meta, ...(mods.shift ? { shift: true } : {}), ...(s.tabId !== undefined ? { tabId: s.tabId } : {}),
     });
   };
   const onKey = (e: KeyboardEvent, fromSuggestions = false) => {
@@ -548,7 +573,9 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
         else pendingTabEnter.current = suggestedFor.current !== currentText.current;
         return;
       }
-      commit(moved.current ? active[selection.current] ?? null : null, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
+      const ask = e.metaKey || e.ctrlKey;
+      // Shift+Return searches the text itself: the highlighted row is not looked at.
+      commit(moved.current && !(e.shiftKey && !ask) ? active[selection.current] ?? null : null, { alt: e.altKey, meta: ask, shift: e.shiftKey });
     } else if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
@@ -562,15 +589,17 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
     <>
     {/* Under the panel, over the page, never over the band. A press on it closes through the document's pointer-down handler above. */}
     <div class="bb-shield" aria-hidden="true" data-testid="band-shield" style={shield} onWheel={() => close(false)} />
+    {menu && <AddressMenu view={view} at={menu} copy={s.web && !blank && !edited} onPick={() => close(false)} onClose={() => { setMenu(null); if (!closed.current) input.current?.focus(); }} />}
     {centered && s.url === "mini://newtab" && geo?.pane && <div class="bb-start-cover" data-strip={horizontalTabApps.value.has(view.appId) || undefined} aria-hidden="true" style={geo.pane} />}
     <div ref={box} class={`bb-addr nodrag${centered ? " centered" : ""}`} style={geo?.field} data-testid="band-address"
-      onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) close(false); }}>
+      onFocusOut={(e) => { if (!menuUp.current && !box.current?.contains(e.relatedTarget as Node | null)) close(false); }}>
       <div class={`bb-field${s.private ? " private" : ""}${s.agent ? " agent" : ""}`}>
         <span class="bb-ic" aria-hidden="true"><Icon name={s.private ? "eyeoff" : "search"} size={14} /></span>
         <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={rows.length > 0} aria-controls={rows.length > 0 ? "bb-list" : undefined} aria-autocomplete="list"
           aria-activedescendant={rows.length && sel >= 0 ? `bb-sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
           placeholder={s.private ? "Private tab: search or type an address" : "Search or type an address"} value={text}
           onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey}
+          onContextMenu={(e) => { if (closed.current || composing.current) return; e.preventDefault(); setMenu(menuAt(e)); }}
           onCompositionStart={() => {
             composing.current = true;
             pendingTabEnter.current = false;

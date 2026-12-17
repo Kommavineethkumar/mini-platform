@@ -18,8 +18,10 @@ vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>
 
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
-import { bookmarks, boot, history, tabs } from "../state";
+import { bookmarks, boot, history, searchChoice, tabs } from "../state";
+import { searchUrl } from "../core/url";
 import { toasts } from "../live";
+import { PASTE_MAX } from "../core/omnibox";
 
 const handlers = new Map<string, (input: any) => any>();
 function must<T>(x: T | null | undefined): T {
@@ -303,7 +305,7 @@ it.each(["before clicking Copy link", "after a pending clipboard write"] as cons
 });
 
 it("answers the band's commands", () => {
-  for (const n of ["toolbar.hosted", "toolbar.item", "toolbar.suggest", "toolbar.commit"]) expect(handlers.has(n), n).toBe(true);
+  for (const n of ["toolbar.hosted", "toolbar.item", "toolbar.suggest", "toolbar.commit", "toolbar.paste"]) expect(handlers.has(n), n).toBe(true);
 });
 
 it("steps its own bar and tab strip aside while the shell carries them, and takes them back after", async () => {
@@ -739,6 +741,40 @@ it.each([
 it("Return in the band's field opens what was typed in the current tab", async () => {
   await call("toolbar.commit", { text: "https://typed.example/", row: null, alt: false, meta: false });
   expect(tabs.value.tabs.some((t) => t.url.startsWith("https://typed.example"))).toBe(true);
+});
+
+it("Shift+Return in the band's field searches what was typed even when it looks like an address", async () => {
+  await call("toolbar.commit", { text: "typed-shift.example", row: null, alt: false, meta: false, shift: true });
+  expect(tabs.value.tabs.some((t) => t.url === searchUrl("typed-shift.example", searchChoice.value))).toBe(true);
+  expect(tabs.value.tabs.some((t) => t.url.startsWith("https://typed-shift.example"))).toBe(false);
+});
+
+it("Paste and go from the band opens a pasted address, and searches pasted words, in the current tab", async () => {
+  const { openTab } = await import("../tabActions");
+  let id = "";
+  await act(async () => { id = await openTab("https://paste-start.invalid/"); });
+  expect(await call("toolbar.paste", { text: "  https://pasted.example/page \n", tabId: id })).toEqual({ ok: true });
+  expect(tabs.value.tabs.find((t) => t.id === id)?.url).toBe("https://pasted.example/page");
+  expect(await call("toolbar.paste", { text: "mini roadmap notes", tabId: id })).toEqual({ ok: true });
+  expect(tabs.value.tabs.find((t) => t.id === id)?.url).toBe(searchUrl("mini roadmap notes", searchChoice.value));
+});
+
+it.each([
+  ["has nothing but spaces", "  \n ", "The clipboard has no text to open."],
+  ["is huge", "x".repeat(PASTE_MAX + 1), "The clipboard has too much text to open or search."],
+])("Paste and go from the band opens nothing and says so when the clipboard %s", async (_what, text, words) => {
+  const before = tabs.value.tabs.map((t) => t.url);
+  expect(await call("toolbar.paste", { text })).toEqual({ ok: false });
+  expect(tabs.value.tabs.map((t) => t.url)).toEqual(before);
+  expect(toasts.value.some((t) => t.text === words)).toBe(true);
+});
+
+it("Paste and go from the band does nothing when the tab it was pressed on is no longer current, or the text is not a string", async () => {
+  const before = tabs.value.tabs.map((t) => t.url);
+  expect(await call("toolbar.paste", { text: "https://stale.example/", tabId: "gone" })).toEqual({ ok: false });
+  expect(await call("toolbar.paste", { text: 42 })).toEqual({ ok: false });
+  expect(await call("toolbar.paste", {})).toEqual({ ok: false });
+  expect(tabs.value.tabs.map((t) => t.url)).toEqual(before);
 });
 
 it("⌘L opens the band's field while it carries the bar, the pane's own otherwise", async () => {

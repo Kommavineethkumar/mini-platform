@@ -5,6 +5,7 @@ import { computed, signal } from "@preact/signals";
 import type { Tab } from "../core/types";
 import { PASTE_MAX } from "../core/omnibox";
 import { parseInput } from "../core/url";
+import { formatShortcut } from "@mini/kit";
 
 // Only the address bar is real; state, tab actions and the site tile are stubs.
 const tabs = signal<unknown>({ tabs: [], groups: [] });
@@ -696,7 +697,7 @@ describe("Omnibox paste and go", () => {
     await focusField();
     const e = await rightClick();
     expect(e.defaultPrevented).toBe(true);
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Paste and go"]);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Paste and go"]); // no way to copy is given, so no Copy link
   });
 
   it("leaves a right-click on an unfocused field alone", async () => {
@@ -1009,5 +1010,109 @@ describe("Omnibox middle-click", () => {
     if (ask) await middle(ask);
     expect(behind).not.toHaveBeenCalled();
     expect(go).not.toHaveBeenCalled();
+  });
+});
+
+describe("Omnibox Shift+Enter and Copy link", () => {
+  const tabOf = (url: string) => ({ id: "a", url, title: "A", lastActive: 1 }) as unknown as Tab;
+  const spies = () => ({ onGo: vi.fn(), onBeside: vi.fn(), onAsk: vi.fn(), onSwitch: vi.fn() });
+  const mount = async (s: ReturnType<typeof spies>, url = "https://example.com/here", extra: Record<string, unknown> = {}) => {
+    await act(async () => render(h(Omnibox, { tab: tabOf(url), ...s, onSite: noop, ...extra }), root));
+    await act(async () => { input().focus(); });
+  };
+  const press = (init: KeyboardEventInit) => act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
+  const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const rightClick = async () => { await act(async () => { input().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); };
+  const labels = () => items().map((i) => i.textContent?.trim());
+  const SEARCH = "https://duckduckgo.com/?q=";
+  beforeEach(() => { settings.value = { searchEngine: "duckduckgo" }; history.value = []; });
+  afterEach(() => { settings.value = { searchEngine: "web" }; history.value = []; });
+
+  it("searches address-like text on Shift+Enter", async () => {
+    const s = spies();
+    await mount(s);
+    await type("github.com");
+    await press({ key: "Enter", shiftKey: true });
+    expect(s.onGo).toHaveBeenCalledExactlyOnceWith(`${SEARCH}github.com`);
+  });
+
+  it("goes to the address on plain Enter for the same text", async () => {
+    const s = spies();
+    await mount(s);
+    await type("github.com");
+    await press({ key: "Enter" });
+    expect(s.onGo).toHaveBeenCalledExactlyOnceWith("https://github.com/");
+  });
+
+  it("ignores the highlighted suggestion on Shift+Enter", async () => {
+    history.value = [{ url: "https://github.com/org/repo", title: "A repo", visitedAt: 2000, by: "you" }];
+    const s = spies();
+    await mount(s);
+    await type("github");
+    expect(shownRows()).toContain("A repo");
+    await press({ key: "ArrowDown" });
+    await press({ key: "Enter", shiftKey: true });
+    expect(s.onGo).toHaveBeenCalledExactlyOnceWith(`${SEARCH}github`);
+  });
+
+  it("opens the search beside on Alt+Shift+Enter", async () => {
+    const s = spies();
+    await mount(s);
+    await type("github.com");
+    await press({ key: "Enter", shiftKey: true, altKey: true });
+    expect(s.onBeside).toHaveBeenCalledExactlyOnceWith(`${SEARCH}github.com`);
+    expect(s.onGo).not.toHaveBeenCalled();
+  });
+
+  it("still asks Mini on Command+Shift+Enter", async () => {
+    const s = spies();
+    await mount(s);
+    await type("what is this");
+    await press({ key: "Enter", shiftKey: true, metaKey: true });
+    expect(s.onAsk).toHaveBeenCalledExactlyOnceWith("what is this");
+    expect(s.onGo).not.toHaveBeenCalled();
+  });
+
+  it("does nothing on Shift+Enter in an empty field", async () => {
+    const s = spies();
+    await mount(s, "mini://newtab");
+    await press({ key: "Enter", shiftKey: true });
+    expect(s.onGo).not.toHaveBeenCalled();
+    expect(s.onBeside).not.toHaveBeenCalled();
+  });
+
+  it("lists Shift+Enter in the footer's tooltip only", async () => {
+    await mount(spies());
+    await type("github.com/org/repo");
+    const foot = root.querySelector<HTMLElement>(".sug-foot");
+    expect(foot?.title).toContain(`${formatShortcut("Shift+Enter")} search`);
+    expect(foot?.textContent).not.toContain("search");
+  });
+
+  it("offers Copy link under Paste and go while the field shows the page's own address", async () => {
+    const copy = vi.fn();
+    await mount(spies(), "https://example.com/here", { onCopyLink: copy });
+    await rightClick();
+    expect(labels()).toEqual(["Paste and go", "Copy link"]);
+    await act(async () => { items()[1]?.click(); });
+    expect(copy).toHaveBeenCalledTimes(1);
+    expect(items()).toEqual([]);
+  });
+
+  it.each([
+    ["after typing", "https://example.com/here", true],
+    ["on a page that is not on the web", "mini://newtab", false],
+    ["on an internal page", "mini://history", false],
+  ])("does not offer Copy link %s", async (_name, url, typed) => {
+    await mount(spies(), url, { onCopyLink: vi.fn() });
+    if (typed) await type("something");
+    await rightClick();
+    expect(labels()).toEqual(["Paste and go"]);
+  });
+
+  it("does not offer Copy link when the parent gives no way to copy", async () => {
+    await mount(spies());
+    await rightClick();
+    expect(labels()).toEqual(["Paste and go"]);
   });
 });

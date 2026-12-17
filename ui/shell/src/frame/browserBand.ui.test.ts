@@ -11,7 +11,8 @@ import { bindShellHooks, handleNativePageFocus } from "../state/menusCore";
 import { apps, focusedId, layout, sidebarCollapsed, winW } from "../state/store";
 import { entries, lensFor, sidebarEntries, sidebarLayoutEntries } from "../state/sidebar";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
-import { addressPalette, addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
+import { PASTE_MAX_SHELL, addressPalette, addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
+import { toasts } from "../state/store";
 import { PILL_ICON_ONLY, parseToolbarState } from "@mini/types/toolbar";
 import { backdropHeld, occlusionReasons } from "../state/occlusion";
 import { readFileSync } from "node:fs";
@@ -1532,5 +1533,168 @@ describe("the address strip drags the window", () => {
 
   it("the press area above and below the address is marked no-drag itself, since it sticks out of the button's no-drag box", () => {
     expect(css).toMatch(/\.bb-pill\.snug \.bb-text::after \{[^}]*inset: -8px 0;[^}]*-webkit-app-region: no-drag;/);
+  });
+});
+
+// ------------------------------------------------------------------ address gestures: Shift+Return, Paste and go, Copy link
+describe("address gestures", () => {
+  const PASTE_FAIL = "Mini could not read the clipboard. Paste into the address field yourself.";
+  const clip = (readText: () => Promise<string>) => { Object.defineProperty(navigator, "clipboard", { value: { readText }, configurable: true }); };
+  const menuItems = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const labels = () => menuItems().map((i) => i.textContent?.trim());
+  const item = (label: string) => must(menuItems().find((i) => i.textContent?.trim() === label));
+  const said = (text: string) => toasts.value.some((t) => t.text === text);
+  const rightClick = (el: Element) => { const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 20 }); act(() => { el.dispatchEvent(e); }); return e; };
+  const press = async (label: string) => { await act(async () => { item(label).click(); await Promise.resolve(); await Promise.resolve(); }); };
+  const openField = () => { act(() => must(q<HTMLButtonElement>(".bb-text")).click()); return must(q<HTMLInputElement>('[data-testid="band-address"] input')); };
+  const key = (el: Element, init: KeyboardEventInit) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
+  const type = (input: HTMLInputElement, value: string) => act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  beforeEach(() => { toasts.value = []; show({ mode: 1, items: [web] }); });
+  afterEach(() => { Reflect.deleteProperty(navigator, "clipboard"); toasts.value = []; });
+
+  describe("Shift+Return", () => {
+    it("sends shift, and no row, even after arrowing to a suggestion", async () => {
+      publish("b1");
+      const input = openField();
+      suggestRows = [{ kind: "history", title: "GitHub", url: "https://github.com/", label: "History", top: true }];
+      await type(input, "github.com");
+      await tick();
+      await key(input, { key: "ArrowDown" });
+      await key(input, { key: "Enter", shiftKey: true });
+      expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: "github.com", row: null, alt: false, meta: false, shift: true });
+      expect(q('[data-testid="band-address"]')).toBeNull();
+    });
+
+    it("keeps Alt with it for a new tab beside, and Command for Ask Mini", async () => {
+      publish("b1");
+      let input = openField();
+      await type(input, "github.com");
+      await key(input, { key: "Enter", shiftKey: true, altKey: true });
+      expect(must(calls("toolbar.commit").at(-1)).args).toMatchObject({ alt: true, shift: true });
+      input = openField();
+      await type(input, "what is this");
+      await key(input, { key: "Enter", shiftKey: true, metaKey: true });
+      expect(must(calls("toolbar.commit").at(-1)).args).toMatchObject({ meta: true });
+    });
+
+    it("sends no shift field on plain Return", async () => {
+      publish("b1");
+      const input = openField();
+      await type(input, "github.com");
+      await key(input, { key: "Enter" });
+      expect(must(calls("toolbar.commit").at(-1)).args).not.toHaveProperty("shift");
+    });
+  });
+
+  describe("the pill's menu", () => {
+    it("opens on right-click with Paste and go and Copy link, and cancels the native menu", () => {
+      publish("b1");
+      const e = rightClick(must(q(".bb-text")));
+      expect(e.defaultPrevented).toBe(true);
+      expect(labels()).toEqual(["Paste and go", "Copy link"]);
+    });
+
+    it("has only Paste and go on a page that is not on the web", () => {
+      publish("b1", state({ url: "mini://newtab", text: "", web: false }));
+      rightClick(must(q(".bb-text")));
+      expect(labels()).toEqual(["Paste and go"]);
+    });
+
+    it("reads the clipboard only on the press and sends the text, with the tab it was pressed on", async () => {
+      publish("b1", state({ tabId: "t4" }));
+      const read = vi.fn(async () => "  github.com/mini \n");
+      clip(read);
+      rightClick(must(q(".bb-text")));
+      expect(read).not.toHaveBeenCalled();
+      await press("Paste and go");
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(must(calls("toolbar.paste").at(-1)).args).toEqual({ text: "  github.com/mini \n", tabId: "t4" });
+      expect(menuItems()).toEqual([]);
+    });
+
+    it.each([
+      ["cannot be read", async () => { throw new Error("denied"); }, PASTE_FAIL],
+      ["is not offered at all", undefined, PASTE_FAIL],
+      ["is empty", async () => "  \n ", "The clipboard has no text to open."],
+      ["holds too much text", async () => "x".repeat(PASTE_MAX_SHELL + 1), "The clipboard has too much text to open or search."],
+    ])("says so and sends nothing when the clipboard %s", async (_what, read, words) => {
+      publish("b1");
+      if (read) clip(read); else Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+      rightClick(must(q(".bb-text")));
+      await press("Paste and go");
+      expect(calls("toolbar.paste")).toHaveLength(0);
+      expect(said(words)).toBe(true);
+    });
+
+    it("sends the most the shell allows", async () => {
+      publish("b1");
+      clip(async () => "y".repeat(PASTE_MAX_SHELL));
+      rightClick(must(q(".bb-text")));
+      await press("Paste and go");
+      expect(calls("toolbar.paste")).toHaveLength(1);
+    });
+
+    it("copies the link through the app's own Copy link item", async () => {
+      publish("b1");
+      rightClick(must(q(".bb-text")));
+      await press("Copy link");
+      expect(must(calls("toolbar.item").at(-1)).args).toMatchObject({ id: "menu:copyLink" });
+      expect(menuItems()).toEqual([]);
+    });
+  });
+
+  describe("the open field's menu", () => {
+    it("replaces the native menu, and offers Copy link only while the address is untouched", async () => {
+      publish("b1");
+      const input = openField();
+      expect(rightClick(input).defaultPrevented).toBe(true);
+      expect(labels()).toEqual(["Paste and go", "Copy link"]);
+      await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      await type(input, "git");
+      rightClick(input);
+      expect(labels()).toEqual(["Paste and go"]);
+    });
+
+    it("keeps the field open while the menu is used, and goes with the pasted text", async () => {
+      publish("b1", state({ tabId: "t4" }));
+      clip(async () => "mini roadmap");
+      const input = openField();
+      await type(input, "git");
+      rightClick(input);
+      act(() => { item("Paste and go").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); item("Paste and go").focus(); });
+      expect(q('[data-testid="band-address"]')).not.toBeNull();
+      await press("Paste and go");
+      expect(must(calls("toolbar.paste").at(-1)).args).toEqual({ text: "mini roadmap", tabId: "t4" });
+      expect(calls("toolbar.commit")).toHaveLength(0);
+      expect(q('[data-testid="band-address"]')).toBeNull();
+    });
+
+    it("leaves the right-click alone while composing text", () => {
+      publish("b1");
+      const input = openField();
+      act(() => { input.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+      expect(rightClick(input).defaultPrevented).toBe(false);
+      expect(menuItems()).toEqual([]);
+    });
+
+    it("copies the link from the field's menu", async () => {
+      publish("b1");
+      const input = openField();
+      rightClick(input);
+      await press("Copy link");
+      expect(must(calls("toolbar.item").at(-1)).args).toMatchObject({ id: "menu:copyLink" });
+    });
+
+    it("leaves the field open and the draft as it was when the menu is dismissed", async () => {
+      publish("b1");
+      const input = openField();
+      await type(input, "git");
+      rightClick(input);
+      act(() => { document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); window.dispatchEvent(new PointerEvent("pointerup")); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 220)); }); // the menu's backdrop lets go of the press a moment after the release
+      expect(menuItems()).toEqual([]);
+      expect(q('[data-testid="band-address"]')).not.toBeNull();
+      expect(input.value).toBe("git");
+    });
   });
 });
