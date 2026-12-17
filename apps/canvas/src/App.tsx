@@ -21,7 +21,7 @@ import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
-  DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isKnown, moveOps, newClientId, removeOps, reorder, toLocal,
+  DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isKnown, moveOps, newClientId, removeOps, reorder, toLocal,
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
 import { DEFAULT_SIZE, TOOL_ENTRIES, } from "./kinds";
@@ -57,6 +57,8 @@ import { loopsLab } from "./loops";
 import { talliesLab } from "./tallies";
 import { gapsLab } from "./gaps";
 import { sproutLab } from "./sprout";
+import { turnLab, wrap, type Corner } from "./turn";
+import { turnOf } from "./transform";
 import { portsLab } from "./ports";
 import { sentKey } from "./agentReplies";
 import { boardPicture } from "./boardPicture";
@@ -255,6 +257,9 @@ export function App() {
   // Sprout (Labs): "+" buttons round one selected shape; the one under the pointer shows where the next shape lands.
   const sproutRef = useRef((() => { try { return sproutLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const sproutHot = useRef<Dir | null>(null);
+  // Turn (Labs): a drag just outside a corner of one selected shape turns it; the corner under the pointer shows an arrow.
+  const turnRef = useRef((() => { try { return turnLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
+  const turnHot = useRef<{ id: ShapeId; corner: Corner } | null>(null);
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
   const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -407,7 +412,7 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
-    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot,
+    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
@@ -416,6 +421,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = talliesLab(s); if (on !== talliesRef.current) { talliesRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { gapsRef.current = gapsLab(s); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = sproutLab(s); if (on !== sproutRef.current) { sproutRef.current = on; sproutHot.current = null; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = turnLab(s); if (on !== turnRef.current) { turnRef.current = on; turnHot.current = null; invalidate(); } }), []);
 
   const setSelection = (ids: ShapeId[]) => {
     selRef.current = ids;
@@ -529,6 +535,14 @@ export function App() {
   };
   const resizeTo = (id: ShapeId, rect: Rect, final: boolean) => {
     const wrote = commit([{ op: "update", id, patch: round(localRect(id, rect)) }], gesture.current);
+    gesture.current = !final && (gesture.current || wrote);
+  };
+  /** Turn (Labs): `rot` is the angle on the canvas; the shape keeps its own, under whatever frame holds it. */
+  const turnShape = (id: ShapeId, rot: number, final: boolean) => {
+    const layout = store.current, s = layout.doc.get(id);
+    if (!isBox(s)) return;
+    const own = Math.round(wrap(rot - turnOf(layout.space(s.parent.id))) * 1e6) / 1e6;
+    const wrote = commit([{ op: "update", id, patch: { rot: own } }], gesture.current);
     gesture.current = !final && (gesture.current || wrote);
   };
   const nextId = () => `${client.current.id}:${++client.current.n}` as ShapeId;
@@ -645,7 +659,7 @@ export function App() {
   const { dispatch, finishText, keepRemovedText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
-    sproutRef, sproutHot, sprout: (dir) => quickAdd(dir),
+    sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape,
     connectorChanged: () => setToast("Someone moved this connector end. Drag it again from its current position."),
     resizeInterrupted: () => {
       gesture.current = false;

@@ -136,6 +136,13 @@
       "default": false
     },
     {
+      "key": "labsTurn",
+      "type": "boolean",
+      "title": "Labs: Turn by a corner",
+      "description": "Just outside each corner of one selected shape, the pointer shows a small curved arrow: drag there to turn the shape about its centre. The angle shows beside the pointer, the shape settles on upright or a quarter turn when it comes within a few degrees, and holding Shift turns it in 15 degree steps. Escape puts it back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsSprout",
       "type": "boolean",
       "title": "Labs: Sprout",
