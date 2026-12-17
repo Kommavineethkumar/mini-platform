@@ -36,6 +36,9 @@ const MAX_RESULT_TEXT: usize = 200 * 1024;
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const MAX_TIMEOUT_MS: u64 = 300_000;
 const CONSENT_WAIT_MS: u64 = 120_000;
+/// The reserved tool name of the "connect" action of a server that is set up but not started. A real server tool
+/// with this name is skipped, so a server can never shadow it.
+pub const CONNECT_TOOL: &str = "mini_connect";
 const PROTOCOL: &str = "2025-06-18";
 /// Servers also get XDG_RUNTIME_DIR, which some of them use for sockets.
 const EXTRA_ENV: &[&str] = &["XDG_RUNTIME_DIR"];
@@ -984,7 +987,7 @@ impl McpHub {
     // ---- actions
 
     fn tool_def(cfg: &ServerCfg, t: &Value) -> Option<ActionDef> {
-        let tool = t["name"].as_str().filter(|n| valid_tool_name(n))?;
+        let tool = t["name"].as_str().filter(|n| valid_tool_name(n) && *n != CONNECT_TOOL)?;
         let mut side = cfg.side_effect.unwrap_or(SideEffect::External);
         if cfg.side_effect.is_none() && t["annotations"]["destructiveHint"].as_bool() == Some(true) {
             side = SideEffect::Destructive;
@@ -1008,6 +1011,44 @@ impl McpHub {
             card: None,
             preview: None,
         })
+    }
+
+    /// The "connect" action of a server that is set up but not started. Calling it makes the host ask the person to
+    /// allow the server once (the request is raised by [`McpHub::prepare`]) and then starts it. Its side effect is
+    /// none: the host's own consent request is the one ask, a second action-level ask would be two prompts for one
+    /// decision. The text names only the person's own server; nothing in it comes from the server.
+    fn connect_def(cfg: &ServerCfg) -> ActionDef {
+        ActionDef {
+            id: format!("mcp.{}.{CONNECT_TOOL}", cfg.name),
+            title: format!("Connect the {} tool", cfg.name),
+            description: format!(
+                "The {} tool is set up but not started. Calling this asks the person to allow it once, then starts it. Its own tools are added to this chat straight after. It takes no input.",
+                cfg.name
+            ),
+            input: json!({ "type": "object", "properties": {} }),
+            output: json!({ "type": "object" }),
+            side_effect: SideEffect::None,
+            handler: Handler::Worker,
+            timeout_ms: Some(cfg.timeout_ms),
+            view: None,
+            reads: None,
+            card: None,
+            preview: None,
+        }
+    }
+
+    /// The "connect" action of every enabled server that has no cached tools (never started, or its configuration
+    /// changed since). Not part of [`McpHub::actions`]: only a caller that asks for it (the Agent app) sees it, so
+    /// the palette, rules and external agents never list a way to start a server.
+    pub fn connect_actions(&self, state: &HostState) -> Vec<ActionInfo> {
+        let mut out = Vec::new();
+        for cfg in self.load_arc(state).values() {
+            if cfg.disabled || self.cached_tools_arc(state, cfg).is_some() {
+                continue;
+            }
+            out.push(ActionInfo { app_id: APP_ID.into(), app_name: format!("MCP · {}", cfg.name), def: Self::connect_def(cfg) });
+        }
+        out
     }
 
     /// Tool actions of every enabled server whose tools are cached for the current configuration.
@@ -1035,6 +1076,11 @@ impl McpHub {
         let cfg = servers.get(server)?.clone();
         if cfg.disabled {
             return None;
+        }
+        if tool == CONNECT_TOOL {
+            // Found before the cache check: `prepare` starts the server and fills the cache first.
+            let def = Self::connect_def(&cfg);
+            return Some((cfg, json!({ "name": CONNECT_TOOL }), def));
         }
         let (tools, _) = self.cached_tools_arc(state, &cfg)?;
         let t = tools.iter().find(|t| t["name"].as_str() == Some(tool))?.clone();
@@ -1623,14 +1669,14 @@ impl McpHub {
                 let req = match existing {
                     Some(r) => r,
                     None => {
-                        let (risk, what) = match &cfg.kind {
-                            Kind::Stdio { .. } => (Risk::High, "run a program on this Mac"),
-                            Kind::Http { .. } => (Risk::Medium, "connect to a remote service"),
+                        let risk = match &cfg.kind {
+                            Kind::Stdio { .. } => Risk::High,
+                            Kind::Http { .. } => Risk::Medium,
                         };
                         let mut detail = json!({
                             "server": server, "hash": hash, "transport": cfg.transport(), "op": "start",
                             "envNames": cfg.env.keys().collect::<Vec<_>>(), "headerNames": cfg.headers.keys().collect::<Vec<_>>(),
-                            "explanation": format!("MCP server {server} will {what}. Its tools become actions that still ask before they run."),
+                            "explanation": consent_sentence(&cfg),
                         });
                         match &cfg.kind {
                             Kind::Stdio { command, args, cwd } => {
@@ -1649,7 +1695,7 @@ impl McpHub {
                             Some(APP_ID),
                             Some("cap:mcp.start"),
                             Some("mcp"),
-                            format!("{} wants to start the MCP server {server}", actor.label()),
+                            format!("{} wants to start the {server} tool", actor.label()),
                             detail,
                             risk,
                             match actor {
@@ -1669,7 +1715,7 @@ impl McpHub {
                     RequestStatus::Allowed => {}
                     RequestStatus::Pending => return Ok(Prepared::Pending(decided)),
                     RequestStatus::Denied => {
-                        return Err(MiniError::new(ErrorCode::RequestDenied, format!("Starting the MCP server {server} was denied.")).with_detail(json!({ "request": decided.id })))
+                        return Err(MiniError::new(ErrorCode::RequestDenied, format!("Starting the {server} tool was denied.")).with_detail(json!({ "request": decided.id })))
                     }
                     RequestStatus::Expired => {
                         return Err(MiniError::new(ErrorCode::RequestExpired, "Nobody answered the request in time.").with_detail(json!({ "request": decided.id })))
@@ -1683,10 +1729,24 @@ impl McpHub {
         Ok(Prepared::Ready)
     }
 
+    /// The result of the connect action. Nothing in it comes from the server (tool names are not echoed: the agent
+    /// reads them from the refreshed tool list), so it has no untrusted block.
+    fn connect_result(server: &str, tools: usize) -> Value {
+        let text = match tools {
+            0 => format!("Connected the {server} tool, but it offers no tools."),
+            1 => format!("Connected the {server} tool. 1 tool is ready."),
+            n => format!("Connected the {server} tool. {n} tools are ready."),
+        };
+        json!({ "isError": false, "text": text, "content": [{ "type": "text", "text": text }], "truncated": false })
+    }
+
     /// Run a tool and return the wrapped (untrusted) result.
     pub async fn call(&self, state: &S, action: &str, input: Value, actor: &Actor, ctx: Option<&Context>) -> MiniResult<Value> {
         let (cfg, tool, _) = self.lookup(state, action).ok_or_else(|| MiniError::not_found(format!("No MCP tool {action}.")))?;
         let conn = self.ensure_conn_as(state, &cfg, actor, ctx).await?;
+        if tool["name"].as_str() == Some(CONNECT_TOOL) {
+            return Ok(Self::connect_result(&cfg.name, self.cached_tools_arc(state, &cfg).map_or(0, |(t, _)| t.len())));
+        }
         let args = if input.is_object() { input } else { json!({}) };
         let name = tool["name"].as_str().unwrap_or_default().to_string();
         let replay_safe = Self::tool_def(&cfg, &tool).is_some_and(|d| d.side_effect == SideEffect::None);
@@ -1841,6 +1901,16 @@ fn read_file(path: &Path) -> (BTreeMap<String, ServerCfg>, Option<String>) {
 }
 
 // ---------------------------------------------------------------- results
+
+/// What starting a server does, in the words Settings uses (`consentText` in the shell): "Mini will run <command
+/// args>." or "Mini will connect to <url>.", then what happens to its tools. Shown on the consent request.
+pub fn consent_sentence(cfg: &ServerCfg) -> String {
+    let what = match &cfg.kind {
+        Kind::Stdio { command, args, .. } => format!("run {}", std::iter::once(command.as_str()).chain(args.iter().map(String::as_str)).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ")),
+        Kind::Http { url } => format!("connect to {url}"),
+    };
+    format!("Mini will {what}. Its tools can then be used in Chat. Each one still asks before it changes anything, and what it returns is treated as untrusted text.")
+}
 
 /// `tools/call` result -> the untrusted envelope the Agent fences (CONTRACT § 3.10).
 pub fn wrap_result(server: &str, tool: &str, r: &Value, secrets: &[String]) -> Value {

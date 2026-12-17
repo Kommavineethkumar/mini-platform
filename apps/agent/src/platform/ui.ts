@@ -117,7 +117,8 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     },
     async listTools() {
       try {
-        return asActions(await mini.cap("actions.invoke", "list", {}));
+        // `connect`: also list the "connect" action of a tool that is set up but not started (the host asks the person).
+        return asActions(await mini.cap("actions.invoke", "list", { connect: true }));
       } catch {
         return asActions(await mini.actions.list());
       }

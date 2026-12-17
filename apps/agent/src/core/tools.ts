@@ -52,6 +52,8 @@ export const RECALL_TOOLS = new Set(["agent.conversations.search.v1", "agent.con
  */
 export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1", ...RECALL_TOOLS]);
 export const PROGRESSIVE_TOOL_THRESHOLD = 48;
+/** The reserved tool name the host gives to the connect action (`mini_connect` in `mcp_client.rs`). */
+export const CONNECT_TOOL = "mini_connect";
 
 export interface ToolFilter {
   mode: Mode;
@@ -69,6 +71,14 @@ export interface ToolFilter {
 export function matchesAllowedAction(a: ActionInfo, allowed: string[]): boolean {
   const toolName = sanitizeToolName(a.id);
   return allowed.some((rule) => rule.endsWith("*") ? a.id.startsWith(rule.slice(0, -1)) : rule === a.id || rule === toolName);
+}
+
+/**
+ * The host's "connect" action of an MCP server that is set up but not started (`mcp.<server>.mini_connect`). Calling it
+ * makes the host ask the person once, with the exact command or address, and then start the server.
+ */
+export function isConnectAction(a: ActionInfo): boolean {
+  return a.appId === "mcp" && a.id.startsWith("mcp.") && a.id.endsWith(`.${CONNECT_TOOL}`);
 }
 
 export function actionNamespace(a: ActionInfo): string {
@@ -134,6 +144,42 @@ export function activateToolNamespaces(offered: ActionInfo[], allTools: ToolMap,
   return loaded;
 }
 
+/**
+ * Replace the loop's tool lists with a fresh listing, in place (the loop holds these objects). The actions of a server
+ * that was just connected, and any other new namespace, are loaded straight away so the model does not need a second
+ * `activate_tools` round trip; ids that no longer exist are dropped.
+ */
+export function refreshTools(offered: ActionInfo[], allTools: ToolMap, tools: ToolMap, activeActionIds: Set<string>, activatedNamespaces: Set<string>, fresh: ActionInfo[], filter: ToolFilter, progressive: boolean): void {
+  const known = new Set(offered.map((a) => a.id));
+  // A namespace that had only its connect action before is a server that has just started.
+  const had = new Set(offered.filter((a) => !isConnectAction(a)).map(actionNamespace));
+  offered.splice(0, offered.length, ...filterActions(fresh, filter));
+  const built = buildTools(offered, filter);
+  allTools.specs = built.specs;
+  allTools.byName = built.byName;
+  allTools.nameOf = built.nameOf;
+  const live = new Set(offered.map((a) => a.id));
+  for (const id of [...activeActionIds]) if (!live.has(id)) activeActionIds.delete(id);
+  for (const a of offered) {
+    if (known.has(a.id)) continue;
+    const namespace = actionNamespace(a);
+    if (progressive && had.has(namespace)) continue;
+    activeActionIds.add(a.id);
+    if (progressive) activatedNamespaces.add(namespace);
+  }
+  if (tools === allTools) return;
+  tools.byName = new Map();
+  tools.nameOf = new Map();
+  for (const a of offered) {
+    const name = allTools.nameOf.get(a.id);
+    if (name && activeActionIds.has(a.id)) {
+      tools.byName.set(name, a);
+      tools.nameOf.set(a.id, name);
+    }
+  }
+  tools.specs = allTools.specs.filter((s) => tools.byName.has(s.name));
+}
+
 /** Which actions the model may see. Read mode offers only `sideEffect: "none"`. */
 export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[] {
   const exclude = new Set(f.excludeApps ?? [AGENT_APP_ID]);
@@ -144,6 +190,12 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
       const recallOk = (f.memory !== false && f.recall !== false) || !RECALL_TOOLS.has(a.id);
       const ownTool = a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && memoryOk && recallOk;
       if (!ownTool) return false;
+    }
+    if (isConnectAction(a)) {
+      // Starting a program is not a read, and its side effect is "none" only because the host asks the person itself.
+      // So read mode never offers it and an allowlist has to name it, or a bot or mail run would get it for free.
+      if (f.mode === "read") return false;
+      return f.allowedActions === undefined || matchesAllowedAction(a, f.allowedActions);
     }
     if (f.mode === "read" && a.sideEffect !== "none") return false;
     if (f.allowedActions !== undefined && a.sideEffect !== "none" && !matchesAllowedAction(a, f.allowedActions)) return false;
