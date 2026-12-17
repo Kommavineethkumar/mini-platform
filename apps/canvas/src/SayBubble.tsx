@@ -1,7 +1,7 @@
 // Cursor chat (Labs, cursorSay.ts): the bubble you type beside your own pointer, and the ones others on the board are
 // typing beside theirs. Both live in the stage, over the board, and take no pointer: the board stays in reach under them.
 import type { JSX } from "preact";
-import { useEffect, useImperativeHandle, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useImperativeHandle, useRef, useState } from "preact/hooks";
 import type { CollabPeer } from "@mini/types";
 import { SAY_FADE_MS, SAY_LINGER_MS, SAY_MAX, cleanSay, liveSay } from "./cursorSay";
 
@@ -39,6 +39,8 @@ export interface SayComposerProps {
 
 /** Your own bubble: a one-line field that rides beside your pointer while you type, then lingers and fades once sent. */
 export function SayComposer({ handle, canvasRef, hue, send, keep }: SayComposerProps): JSX.Element | null {
+  const disclosure = useId();
+  const instructions = useId();
   const [say, setSay] = useState<{ text: string; done: boolean } | null>(null);
   const [at, setAt] = useState<Pt | null>(null);
   const pointer = useRef<Pt | null>(null), shown = useRef(false), typing = useRef(false), linger = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -85,19 +87,24 @@ export function SayComposer({ handle, canvasRef, hue, send, keep }: SayComposerP
     linger.current = setTimeout(() => { linger.current = null; setSay(null); sendRef.current(null); }, SAY_LINGER_MS + SAY_FADE_MS);
     canvasRef.current?.focus();
   };
+  const cueStyle = { transform: `translate(${at.x + SAY_OFFSET.x}px, calc(${at.y + SAY_OFFSET.y}px - 100% - var(--sp-1)))`, fontSize: "var(--fs-meta)" };
   return (
-    <input key="typing" class="say-bubble say-input" data-peer-hue={hue % 8} style={style} aria-label="Say something to everyone on this board" placeholder="Say something…"
-      maxLength={SAY_MAX} value={say.text} autoComplete="off" spellcheck={false} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
-      onInput={(e) => { const text = cleanSay(e.currentTarget.value); setSay({ text, done: false }); sendRef.current(text.trim() ? { text, done: false } : null); }}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape") { e.preventDefault(); close(); canvasRef.current?.focus(); return; }
-        if (e.key !== "Enter" || e.isComposing) return;
-        e.preventDefault();
-        const text = say.text.trim();
-        if ((e.metaKey || e.ctrlKey) && text && keep(text, at)) { close(); canvasRef.current?.focus(); return; }
-        letGo();
-      }}
-      onBlur={() => { if (typing.current) close(); }} />
+    <>
+      <small id={disclosure} class="say-bubble say-draft-cue" data-peer-hue={hue % 8} style={cueStyle}>Shared as you type</small>
+      <span id={instructions} class="sr-only">Escape hides the bubble but does not take back words already seen. Ctrl+Enter or Command+Enter tries to keep a sticky note.</span>
+      <input key="typing" class="say-bubble say-input" data-peer-hue={hue % 8} style={style} aria-label="Say something to the board" aria-describedby={`${disclosure} ${instructions}`} placeholder="Say something…"
+        maxLength={SAY_MAX} value={say.text} autoComplete="off" spellcheck={false} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
+        onInput={(e) => { const text = cleanSay(e.currentTarget.value); setSay({ text, done: false }); sendRef.current(text.trim() ? { text, done: false } : null); }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Escape") { e.preventDefault(); close(); canvasRef.current?.focus(); return; }
+          if (e.key !== "Enter" || e.isComposing) return;
+          e.preventDefault();
+          const text = say.text.trim();
+          if ((e.metaKey || e.ctrlKey) && text && keep(text, at)) { close(); canvasRef.current?.focus(); return; }
+          letGo();
+        }}
+        onBlur={() => { if (typing.current) close(); }} />
+    </>
   );
 }
