@@ -558,9 +558,16 @@ or the focus leaving it, takes the ring away; so do closing the list, Change thi
   sketch and a session's screen were made from: one line, cut to 60 with "…"), and compared exactly. An app that repeats a label
   has each one outlined. A note whose part the app no longer has shows nothing extra: the note already says what it was about.
   A paragraph that happens to say "Save" is not a part and is never outlined.
-- **Calm.** The ring only appears and goes; when the part is off screen the app scrolls it into view, smoothly only when motion
+- **Calm.** The ring appears, goes or glides; when the part is off screen the app scrolls it into view, smoothly only when motion
   is allowed (Settings, else the system, and the frame's own system setting too). Nothing is added to the note's row: the "On
   Save" it already shows is enough (Simple first).
+- **The outline stays on the part.** While a note points, the frame watches the app (a MutationObserver on the body, a
+  ResizeObserver on the matched parts) and re-finds and re-places the outline on the next frame, at most once a frame, so a
+  re-render, a reflow or a replaced button never leaves it in the wrong place. Changes inside Mini's own overlays are ignored, so
+  it never feeds on itself. A part that goes away fades out (simply goes, without motion) and comes back with its words; a part
+  that is not there yet appears when it does. Moving from one note to the next while an outline shows, or within 300 ms of it
+  going, the first outline glides to the new part (transform and opacity only, 150 ms ease-out) and any others appear; without
+  motion it simply moves. Clearing, or the next note, disconnects every observer.
 - **Not while building.** While a change is being written the stage shows its own progress, and no ring is drawn or kept.
 - **What crosses into the app's frame.** One command on the preview's channel, `point-at`, with exactly the part's words (or
   none, to clear), whether smooth scrolling is allowed, and Mini's accent as a checked colour (`#rgb`, `#rrggbb` or `rgb(r, g, b)`).

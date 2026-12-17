@@ -112,52 +112,179 @@ export function readPointAt(d: unknown): PointAt | null {
 /**
  * Serialised into an html app's preview (`buildAppDoc` with `pointAt`). On `point-at` from the parent, on its own channel, it
  * outlines every shown part with those words, scrolls the first into view only when none is in view (smoothly only when the
- * command allows it and the system does not ask for less motion), and keeps the outlines on their parts as the page scrolls.
- * A `point-at` with no words, or one that matches nothing, takes the outlines away. It must not close over anything.
+ * command allows it and the system does not ask for less motion), and keeps the outlines on their parts: as the page scrolls
+ * or resizes, and, while a part is pointed at, as the app changes (a MutationObserver on the body and a ResizeObserver on the
+ * parts, at most one re-find and re-place per frame, changes inside Mini's own overlays ignored). A part that goes away fades
+ * out and comes back with its words. Moving from one note to the next while an outline shows, or just after it went, the first
+ * outline glides to the new part (transform only) when motion is allowed, else simply moves. A `point-at` with no words takes
+ * the outlines away and disconnects the observers. It must not close over anything.
  */
 export function bootPointAt(win: Window, cfg: { channel: string }, wordsOf: (el: Element) => string | null,
   read: (d: unknown) => { words: string | null; smooth: boolean; accent?: string } | null,
   find: (doc: Document, words: string, wordsOf: (el: Element) => string | null) => Element[]) {
   const doc = win.document;
+  // Mini's own overlays, as findParts leaves them out: changes inside them never re-place the outline.
+  const MINE = "[data-mini-pointat],[data-mini-watch],[data-mini-where],[data-mini-point],[data-mini-words],[data-mini-look]";
+  const FADE = "opacity .15s ease-out"; // style-ok: the kit's 150 ms, inside the sandboxed app, which has no kit tokens
+  const GLIDE = "transform .15s ease-out,opacity .15s ease-out"; // style-ok: the kit's 150 ms, inside the sandboxed app
+  const GLIDE_AFTER = 300; // ms after a clear within which the next note's outline still glides from the last one
+  type Box = [number, number, number, number];
+  type Ring = { g: HTMLElement; el: Element | null; b: Box | null };
+  const obs = win as unknown as { MutationObserver?: typeof MutationObserver; ResizeObserver?: typeof ResizeObserver };
+  const frame = (f: () => void) => { if (win.requestAnimationFrame) win.requestAnimationFrame(f); else setTimeout(f, 16); };
   let layer: HTMLElement | null = null;
-  let lit: [HTMLElement, Element][] = [];
-  const place = (g: HTMLElement, el: Element) => {
+  let rings: Ring[] = [];
+  let on: { words: string; fade: boolean } | null = null;
+  let gen = 0;
+  let queued = false;
+  let mo: MutationObserver | null = null;
+  let ro: ResizeObserver | null = null;
+  let watched: Element[] = [];
+  let leaving: { l: HTMLElement; t: ReturnType<typeof setTimeout> } | null = null;
+  let last: { b: Box; at: number } | null = null;
+  const boxOf = (el: Element): Box => {
     const r = el.getBoundingClientRect();
-    g.style.left = `${Math.round(r.left - 4)}px`;
-    g.style.top = `${Math.round(r.top - 4)}px`;
-    g.style.width = `${Math.round(r.width + 8)}px`;
-    g.style.height = `${Math.round(r.height + 8)}px`;
+    return [Math.round(r.left - 4), Math.round(r.top - 4), Math.round(r.width + 8), Math.round(r.height + 8)];
+  };
+  const put = (g: HTMLElement, b: Box) => {
+    g.style.transform = `translate(${b[0]}px,${b[1]}px)`;
+    g.style.width = `${b[2]}px`;
+    g.style.height = `${b[3]}px`;
+  };
+  const shown = (): Ring | undefined => rings.find((r) => r.b && r.el && r.g.style.opacity !== "0");
+  const unwatch = () => {
+    mo?.disconnect();
+    ro?.disconnect();
+    mo = null;
+    ro = null;
+    watched = [];
+  };
+  const drop = () => {
+    gen++;
+    queued = false;
+    unwatch();
+    if (leaving) { clearTimeout(leaving.t); leaving.l.remove(); leaving = null; }
   };
   const clear = () => {
-    if (layer) layer.remove();
+    const was = shown();
+    last = was?.b ? { b: was.b, at: Date.now() } : null;
+    const l = layer;
+    const fade = on?.fade === true;
+    drop();
+    if (l && fade) {
+      // It fades rather than blinks, so a next note's outline can glide out of it.
+      l.style.transition = FADE;
+      l.style.opacity = "0";
+      leaving = { l, t: setTimeout(() => { l.remove(); if (leaving?.l === l) leaving = null; }, 160) };
+    } else l?.remove();
     layer = null;
-    lit = [];
+    rings = [];
+    on = null;
   };
-  const follow = () => { if (layer) for (const [g, el] of lit) place(g, el); };
+  // Re-finds the parts and puts an outline on each; `from` is the box the first outline glides from.
+  const sync = (from: Box | null, accent?: string): Element[] => {
+    if (!on) return [];
+    const fade = on.fade;
+    const els = find(doc, on.words, wordsOf).filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+    const same = els.length === watched.length && els.every((el, i) => el === watched[i]);
+    if (!same) {
+      watched = els;
+      if (ro) { ro.disconnect(); for (const el of els) ro.observe(el); }
+    }
+    if (!els.length) {
+      // The part went away: its outline fades out, and comes back with it.
+      for (const r of rings) { r.el = null; r.g.style.opacity = "0"; }
+      return els;
+    }
+    if (!layer) {
+      const l = doc.createElement("div");
+      l.setAttribute("data-mini-pointat", "");
+      l.setAttribute("aria-hidden", "true");
+      l.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483645;"; // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
+      // A colour Builder checked, set as a value, never as text in a style sheet.
+      l.style.setProperty("--mp", accent ?? "var(--accent,#4f6bed)"); // style-ok: the app's own accent, else a plain blue, inside the sandboxed app
+      doc.documentElement.append(l);
+      layer = l;
+    }
+    const next: Ring[] = [];
+    els.forEach((el, i) => {
+      const b = boxOf(el);
+      const had = rings[i];
+      if (had) {
+        put(had.g, b);
+        if (had.g.style.opacity === "0") had.g.style.opacity = fade ? "1" : "";
+        next.push({ g: had.g, el, b });
+        return;
+      }
+      const g = doc.createElement("div");
+      g.setAttribute("data-mini-pointat", "");
+      g.style.cssText = `position:fixed;left:0;top:0;transform-origin:0 0;border-radius:8px;box-shadow:0 0 0 2px var(--mp),0 0 0 6px color-mix(in srgb,var(--mp) 22%,transparent);${fade ? `opacity:0;transition:${FADE};` : ""}`; // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
+      (layer as HTMLElement).append(g);
+      next.push({ g, el, b });
+      if (i === 0 && from && fade) {
+        // Glide: start on the last part's box (the new size, scaled to the old), then move to the new one.
+        put(g, b);
+        g.style.transform = `translate(${from[0]}px,${from[1]}px) scale(${from[2] / b[2]},${from[3] / b[3]})`;
+        g.style.opacity = "1";
+        void g.offsetWidth;
+        g.style.transition = GLIDE;
+        put(g, b);
+        const k = gen;
+        setTimeout(() => { if (k === gen) g.style.transition = FADE; }, 160);
+        return;
+      }
+      put(g, b);
+      if (fade) frame(() => { g.style.opacity = "1"; });
+    });
+    for (const r of rings.slice(els.length)) r.g.remove();
+    rings = next;
+    return els;
+  };
+  const schedule = () => {
+    if (!on || queued) return;
+    queued = true;
+    const k = gen;
+    frame(() => { if (k !== gen) return; queued = false; sync(null); });
+  };
+  const ours = (n: Node | null): boolean => {
+    const e = n ? (n.nodeType === 1 ? (n as Element) : n.parentElement) : null;
+    return !!e?.closest?.(MINE);
+  };
+  const mine = (r: MutationRecord): boolean => {
+    if (ours(r.target)) return true;
+    if (r.type !== "childList") return false;
+    const ns = [...Array.from(r.addedNodes), ...Array.from(r.removedNodes)];
+    return ns.length > 0 && ns.every(ours);
+  };
+  const watch = () => {
+    if (obs.MutationObserver && doc.body) {
+      mo = new obs.MutationObserver((recs) => { if (recs.some((r) => !mine(r))) schedule(); });
+      mo.observe(doc.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    }
+    if (obs.ResizeObserver) {
+      ro = new obs.ResizeObserver(() => schedule());
+      for (const el of watched) ro.observe(el);
+    }
+  };
+  const follow = () => {
+    for (const r of rings) if (r.el) { r.b = boxOf(r.el); put(r.g, r.b); }
+  };
   win.addEventListener("scroll", follow, { capture: true, passive: true });
   win.addEventListener("resize", follow, { passive: true });
   const show = (words: string, smooth: boolean, accent?: string) => {
-    clear();
-    const els = find(doc, words, wordsOf).filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
-    if (!els.length) return;
     const reduce = win.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
     const fade = smooth && !reduce;
-    const l = doc.createElement("div");
-    l.setAttribute("data-mini-pointat", "");
-    l.setAttribute("aria-hidden", "true");
-    l.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483645;"; // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
-    // A colour Builder checked, set as a value, never as text in a style sheet.
-    l.style.setProperty("--mp", accent ?? "var(--accent,#4f6bed)"); // style-ok: the app's own accent, else a plain blue, inside the sandboxed app
-    layer = l;
-    for (const el of els) {
-      const g = doc.createElement("div");
-      g.setAttribute("data-mini-pointat", "");
-      g.style.cssText = `position:fixed;border-radius:8px;box-shadow:0 0 0 2px var(--mp),0 0 0 6px color-mix(in srgb,var(--mp) 22%,transparent);${fade ? "opacity:0;transition:opacity .15s ease-out;" : ""}`; // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
-      place(g, el);
-      l.append(g);
-      lit.push([g, el]);
-    }
-    doc.documentElement.append(l);
+    const was = shown();
+    const from: Box | null = was?.b ?? (last && Date.now() - last.at <= GLIDE_AFTER ? last.b : null);
+    drop();
+    layer?.remove();
+    layer = null;
+    rings = [];
+    last = null;
+    on = { words, fade };
+    const els = sync(from, accent);
+    watch();
+    if (!els.length) return;
     const H = win.innerHeight || doc.documentElement.clientHeight;
     const W = win.innerWidth || doc.documentElement.clientWidth;
     const inView = els.some((el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < H && r.right > 0 && r.left < W; });
@@ -165,7 +292,6 @@ export function bootPointAt(win: Window, cfg: { channel: string }, wordsOf: (el:
       try { els[0]?.scrollIntoView({ block: "center", inline: "nearest", behavior: fade ? "smooth" : "auto" }); } catch { /* old engine */ }
       follow();
     }
-    if (fade) win.requestAnimationFrame?.(() => { for (const [g] of lit) g.style.opacity = "1"; });
   };
   win.addEventListener("message", (e: MessageEvent) => {
     const d = e.data;

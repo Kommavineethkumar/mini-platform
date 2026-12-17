@@ -123,7 +123,7 @@ describe("Point at the part: the overlay inside the preview", () => {
   });
 
   // Boots the frame script from the very text the preview document carries, so what runs in the frame is what is tested.
-  function boot(html: string, still = false) {
+  function boot(html: string, still = false, more: Record<string, unknown> = {}) {
     document.body.innerHTML = html;
     const parent = { postMessage: vi.fn() };
     const win = {
@@ -131,6 +131,7 @@ describe("Point at the part: the overlay inside the preview", () => {
       matchMedia: () => ({ matches: still }),
       requestAnimationFrame: (f: () => void) => { f(); return 1; },
       addEventListener: window.addEventListener.bind(window),
+      ...more,
     } as unknown as Window;
     const doc = buildAppDoc("<!doctype html><html><body><p>x</p></body></html>", { theme: "light", pointAt: true }, "c1");
     const at = doc.indexOf("(function bootPointAt");
@@ -203,6 +204,195 @@ describe("Point at the part: the overlay inside the preview", () => {
     expect(layer()).toBeNull();
     window.dispatchEvent(new MessageEvent("message", { data: { mini_preview_cmd: 1, channel: "other", type: POINT_AT, words: "Save", smooth: false } }));
     expect(layer()).toBeNull();
+  });
+
+  // The frame's observers, as stubs the test fires by hand, and frames that run only when flushed.
+  function live() {
+    const mos: { cb: MutationCallback; on: boolean; target: Node | null }[] = [];
+    const ros: { cb: () => void; on: boolean; seen: Element[] }[] = [];
+    class MO {
+      rec: (typeof mos)[number];
+      constructor(cb: MutationCallback) { this.rec = { cb, on: false, target: null }; mos.push(this.rec); }
+      observe(t: Node) { this.rec.on = true; this.rec.target = t; }
+      disconnect() { this.rec.on = false; }
+    }
+    class RO {
+      rec: (typeof ros)[number];
+      constructor(cb: () => void) { this.rec = { cb, on: true, seen: [] }; ros.push(this.rec); }
+      observe(el: Element) { this.rec.on = true; this.rec.seen.push(el); }
+      disconnect() { this.rec.on = false; this.rec.seen = []; }
+    }
+    let frames: (() => void)[] = [];
+    const flush = () => { const f = frames; frames = []; for (const x of f) x(); return f.length; };
+    const mutate = (rec: Partial<MutationRecord>) => {
+      for (const m of mos) if (m.on) m.cb([{ type: "childList", target: document.body, addedNodes: [] as unknown as NodeList, removedNodes: [] as unknown as NodeList, ...rec } as MutationRecord], {} as MutationObserver);
+    };
+    const more = { MutationObserver: MO, ResizeObserver: RO, requestAnimationFrame: (f: () => void) => { frames.push(f); return frames.length; } };
+    return { mos, ros, flush, mutate, more, pending: () => frames.length };
+  }
+  const at = (g: HTMLElement | undefined) => g?.style.transform;
+
+  it("keeps the outline on its part as the app changes, at most once a frame, and re-finds a replaced part", () => {
+    const o = live();
+    const { cmd } = boot("<h1>Habits</h1><button>Save</button>", false, o.more);
+    cmd(pointAtMessage("Save", { smooth: false }));
+    expect(at(rings()[0])).toBe("translate(6px,36px)");
+    expect(o.mos[0]?.target).toBe(document.body);
+    expect(o.ros[0]?.seen.map((e) => e.textContent)).toEqual(["Save"]);
+    top = 120;
+    o.mutate({ type: "attributes", target: document.body });
+    o.mutate({ type: "characterData", target: document.querySelector("h1")?.firstChild as Node });
+    o.ros[0]?.cb();
+    expect(o.pending()).toBe(1);
+    o.flush();
+    expect(at(rings()[0])).toBe("translate(6px,116px)");
+    // The app re-renders: the button is a new element with the same words.
+    document.body.innerHTML = "<h1>Habits</h1><p>New</p><button>Save</button>";
+    const fresh = document.querySelector("button");
+    o.mutate({ target: document.body });
+    o.flush();
+    expect(rings()).toHaveLength(1);
+    expect(o.ros[0]?.seen).toEqual([fresh]);
+  });
+
+  it("fades the outline out when the part goes away, and brings it back when the part returns", () => {
+    const o = live();
+    const { cmd } = boot("<button>Save</button>", false, o.more);
+    cmd(pointAtMessage("Save", { smooth: true }));
+    o.flush();
+    expect(rings()[0]?.style.opacity).toBe("1");
+    document.body.innerHTML = "<p>Loading</p>";
+    o.mutate({ target: document.body });
+    o.flush();
+    expect(rings()).toHaveLength(1);
+    expect(rings()[0]?.style.opacity).toBe("0");
+    expect(rings()[0]?.style.transition).toContain("opacity");
+    document.body.innerHTML = "<button>Save</button><button>Cancel</button>";
+    o.mutate({ target: document.body });
+    o.flush();
+    expect(rings()[0]?.style.opacity).toBe("1");
+    // Without motion it simply goes and comes back.
+    cmd(pointAtMessage("Save", { smooth: false }));
+    document.body.innerHTML = "";
+    o.mutate({ target: document.body });
+    o.flush();
+    expect(rings()[0]?.style.opacity).toBe("0");
+    document.body.innerHTML = "<button>Save</button>";
+    o.mutate({ target: document.body });
+    o.flush();
+    expect(rings()[0]?.style.opacity).toBe("");
+  });
+
+  it("disconnects every observer when cleared or replaced, and a frame queued before then does nothing", () => {
+    const o = live();
+    const { cmd } = boot("<button>Save</button><h1>Habits</h1>", false, o.more);
+    cmd(pointAtMessage("Save", { smooth: false }));
+    cmd(pointAtMessage("Habits", { smooth: false }));
+    expect(o.mos.map((m) => m.on)).toEqual([false, true]);
+    expect(o.ros.map((r) => r.on)).toEqual([false, true]);
+    o.mutate({ target: document.body });
+    expect(o.pending()).toBe(1);
+    cmd(pointAtMessage(null, { smooth: false }));
+    expect(o.mos.some((m) => m.on) || o.ros.some((r) => r.on)).toBe(false);
+    o.flush();
+    expect(layer()).toBeNull();
+    o.mutate({ target: document.body });
+    expect(o.pending()).toBe(0);
+  });
+
+  it("never reacts to changes inside Mini's own overlays, its own included", () => {
+    const o = live();
+    const { cmd } = boot("<button>Save</button>", false, o.more);
+    cmd(pointAtMessage("Save", { smooth: true }));
+    o.flush();
+    o.mutate({ type: "attributes", target: rings()[0] as Node });
+    o.mutate({ target: layer() as Node, addedNodes: [document.createElement("div")] as unknown as NodeList });
+    const where = document.createElement("div");
+    where.setAttribute("data-mini-where", "");
+    document.body.append(where);
+    o.mutate({ target: document.body, addedNodes: [where] as unknown as NodeList });
+    o.mutate({ type: "characterData", target: where.appendChild(document.createTextNode("x")) });
+    expect(o.pending()).toBe(0);
+    // A re-place changes nothing the observers see, so it does not ask for another.
+    o.mutate({ target: document.body, addedNodes: [document.createElement("p")] as unknown as NodeList });
+    expect(o.flush()).toBe(1);
+    expect(o.pending()).toBe(0);
+  });
+
+  describe("moving from one note to the next", () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const page = "<button>Save</button><h1>Habits</h1>";
+    const byWords = () => rect.mockImplementation(function (this: Element) {
+      const y = this.textContent === "Habits" ? 300 : 40;
+      return { left: 10, top: y, width: this.textContent === "Habits" ? 200 : 100, height: 20, right: 0, bottom: y + 20, x: 10, y, toJSON: () => ({}) } as DOMRect;
+    });
+
+    it("glides the outline from the last part to the next when motion is allowed, then follows the page as before", () => {
+      byWords();
+      const o = live();
+      const { cmd } = boot(page, false, o.more);
+      cmd(pointAtMessage("Save", { smooth: true }));
+      o.flush();
+      cmd(pointAtMessage("Habits", { smooth: true }));
+      const g = rings()[0];
+      expect(rings()).toHaveLength(1);
+      expect(g?.style.transition).toContain("transform");
+      expect(g?.style.opacity).toBe("1");
+      expect(at(g)).toBe("translate(6px,296px)");
+      expect(g?.style.width).toBe("208px");
+      vi.advanceTimersByTime(200);
+      expect(g?.style.transition).not.toContain("transform");
+    });
+
+    it("glides from the outline that just went, but not from one long gone", () => {
+      byWords();
+      const o = live();
+      const { cmd } = boot(page, false, o.more);
+      cmd(pointAtMessage("Save", { smooth: true }));
+      o.flush();
+      cmd(pointAtMessage(null, { smooth: false }));
+      expect(layer()?.style.opacity).toBe("0");
+      vi.advanceTimersByTime(100);
+      cmd(pointAtMessage("Habits", { smooth: true }));
+      expect(document.documentElement.querySelectorAll(":scope > [data-mini-pointat]")).toHaveLength(1);
+      expect(rings()[0]?.style.transition).toContain("transform");
+      cmd(pointAtMessage(null, { smooth: false }));
+      vi.advanceTimersByTime(400);
+      expect(layer()).toBeNull();
+      cmd(pointAtMessage("Save", { smooth: true }));
+      expect(rings()[0]?.style.transition).not.toContain("transform");
+    });
+
+    it("simply moves, with no transition, when motion is not allowed", () => {
+      byWords();
+      const o = live();
+      const { cmd } = boot(page, false, o.more);
+      cmd(pointAtMessage("Save", { smooth: false }));
+      cmd(pointAtMessage("Habits", { smooth: false }));
+      expect(rings()[0]?.style.transition).toBe("");
+      expect(at(rings()[0])).toBe("translate(6px,296px)");
+      const still = live();
+      const r = boot(page, true, still.more);
+      r.cmd(pointAtMessage("Save", { smooth: true }));
+      r.cmd(pointAtMessage("Habits", { smooth: true }));
+      expect(rings()[0]?.style.transition).toBe("");
+    });
+
+    it("with several parts, glides the first and the others appear", () => {
+      byWords();
+      const o = live();
+      const { cmd } = boot("<h1>Habits</h1><button>Save</button><button>Save</button>", false, o.more);
+      cmd(pointAtMessage("Habits", { smooth: true }));
+      o.flush();
+      cmd(pointAtMessage("Save", { smooth: true }));
+      const [first, second] = rings();
+      expect(first?.style.transition).toContain("transform");
+      expect(second?.style.transition).not.toContain("transform");
+      expect(second?.style.opacity).toBe("0");
+      o.flush();
+      expect(second?.style.opacity).toBe("1");
+    });
   });
 
   it("is in the preview only when asked, and never in the smoke run", () => {
