@@ -90,3 +90,38 @@ it("two successive approvals deliver each exact request once", async () => {
     { from: origin.appId, intent: "share.url", data: { title: "Second reference", url: "https://fixture.invalid/second" }, handler: "agent" },
   ]);
 });
+
+
+it.each([["ArrowDown", 1], ["ArrowUp", 2]] as const)(
+  "moves %s from the focused app, not a different hovered app", async (direction, expected) => {
+    fetchMock.mockImplementationOnce(async (_url, init) => {
+      expect(init.method).toBe("GET");
+      return { ok: true, json: async () => ({ handlers: [...handlers, {
+        id: "tasks", appId: "dev.mini.teamboard", appName: "Team Board", title: "Send to Team Board",
+        intent: "share.url", kind: "view", icon: "/teamboard.svg",
+      }] }) };
+    });
+    const request = send("hover-and-arrow", "Shared reference");
+    const row = (i: number) => root.querySelector<HTMLButtonElement>(`#ic-${i}`);
+    try {
+      await vi.waitFor(() => {
+        expect(row(0)).not.toBeNull();
+        expect(document.activeElement).toBe(row(0));
+      });
+      await act(() => { row(1)?.dispatchEvent(new MouseEvent("mouseenter")); });
+      expect(row(1)?.getAttribute("aria-selected")).toBe("true");
+      expect(document.activeElement).toBe(row(0));
+      await key(direction);
+      expect(document.activeElement).toBe(row(expected));
+      expect(row(expected)?.getAttribute("aria-selected")).toBe("true");
+      expect(delivered).toEqual([]);
+    } finally {
+      await key("Escape");
+      await request;
+    }
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+      re: "hover-and-arrow", status: "cancelled",
+    }), "*");
+    expect(delivered).toEqual([]);
+  },
+);
