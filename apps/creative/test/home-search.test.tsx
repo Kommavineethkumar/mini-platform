@@ -160,3 +160,16 @@ it("shows a / key hint in the empty search, and each section's count beside its 
   expect(root.querySelector("search .search-key")).toBeNull();
   expect(root.querySelector('section[aria-label="Earlier"] .section-count')?.textContent).toBe("11");
 });
+
+it("narrows the list to one kind with the chips beside the search, and All brings every kind back", async () => {
+  await show(many());
+  const chip = (name: string) => [...root.querySelectorAll<HTMLButtonElement>(".filter-chip")].find((b) => b.textContent?.startsWith(name));
+  expect(chip("All")?.getAttribute("aria-pressed")).toBe("true");
+  expect(chip("All")?.querySelector(".n")?.textContent).toBe("22");
+  await act(() => chip("Review")?.click());
+  expect(chip("Review")?.getAttribute("aria-pressed")).toBe("true");
+  expect(titles("Coming up")).toEqual(["Design review"]);
+  expect(root.querySelector('section[aria-label="Earlier"]')).toBeNull();
+  await act(() => chip("All")?.click());
+  expect(titles("Earlier")).toHaveLength(8);
+});
