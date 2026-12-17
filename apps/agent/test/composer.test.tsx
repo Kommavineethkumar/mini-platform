@@ -144,6 +144,46 @@ it.each(["stay on review", "move to Cancel"] as const)("keeps project Retry keyb
   } finally { complete(destination); }
 });
 
+it.each(["not current", "error", "move later", "not focused"] as const)("preserves focus for the current project confirmation (%s)", async scenario => {
+  const destination = { account: "Fixture account", organisation: "Team", project: "Roadmap", author: "Sam" };
+  let complete!: (ok: boolean) => void;
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<boolean>((resolve, reject) => { complete = resolve; refuse = reject; });
+  const read = vi.fn().mockResolvedValue(destination);
+  const prepare = vi.fn().mockReturnValue(pending);
+  const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+  try {
+    await act(() => render(<ProjectDraftChoice c={{ reviewCurrentProjectDraft: read, prepareCurrentProjectDraft: prepare }} />, root));
+    const opener = button("Use current project…")!;
+    await act(() => { opener.focus(); opener.click(); });
+    await vi.waitFor(() => expect(button("Use this project")).toBeDefined());
+    const confirm = button("Use this project")!;
+    const close = button("Close")!;
+    const review = root.querySelector('[aria-label="Project draft review"]');
+    expect(review?.textContent).toContain("Team / Roadmap");
+    await act(() => {
+      if (scenario === "not focused") close.focus();
+      else confirm.focus();
+      confirm.click();
+      confirm.click();
+    });
+    expect(confirm.disabled).toBe(true);
+    if (scenario === "move later") close.focus();
+    await act(async () => {
+      if (scenario === "error") refuse(new Error("Fixture temporarily unavailable"));
+      else complete(false);
+      await pending.catch(() => undefined);
+    });
+    expect(review?.querySelector('[role="alert"]')?.textContent).toContain("Your message was not sent.");
+    expect(button("Use this project")).toBeUndefined();
+    expect(button("Check project again")).toBeDefined();
+    expect(document.activeElement).toBe(scenario === "move later" || scenario === "not focused" ? close : review);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(destination);
+  } finally { complete(false); }
+});
+
+
 describe("composer drafts", () => {
   it("appends a hand-off to the current draft and saves both", async () => {
     let draft = "";
