@@ -404,7 +404,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
   - `fellBackFrom` on the `create` response (C23).
   - Events `contextMenu`, `fullscreen`, `focus` and `certError` (C21, C35, C38, C53), and the `create` flags `contextMenu: true`, `fullscreen: true` and `shellKeys: true`. The host emits `contextMenu`, `fullscreen` and `focus` only when `create` asked for them.
 - **Not part of this row:** `ack`, `evalResult` and `cdp` are messages on the private socket between `crates/mini-host/src/engines/cef.rs` and the helper. They are not part of the app contract and need no entry.
-- **Status:** open
+- **Status:** partly done 2026-12-17 (close-out): `features.page` and its flags are in `docs/CONTRACT.md` and `sdk/types/engines.ts`. Still open: `features.media`, `features.sandbox`, `fellBackFrom`, the `certError` event and the `create` flags `contextMenu`, `fullscreen` and `shellKeys` are not in the code yet, so they are not documented.
 
 ## cef-C2 — the Browser can keep a Chromium (CEF) tab out of hibernation, and hears when one is hibernated
 
