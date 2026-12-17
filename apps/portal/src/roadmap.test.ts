@@ -293,3 +293,52 @@ it("keeps one logical Roadmap tab stop when dates are re-ordered", async () => {
     loadMilestones.mockReset();
   }
 });
+
+it("opens a known project target before its milestone read finishes", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const open = vi.fn();
+  let finish!: (list: Milestone[]) => void;
+  const held = new Promise<Milestone[]>(resolve => { finish = resolve; });
+  loadMilestones.mockReset().mockReturnValue(held);
+  const mark = (word: RegExp) => [...root.querySelectorAll<HTMLButtonElement>(".portal-roadmap-mark")]
+    .find(b => word.test(b.getAttribute("aria-label") ?? ""));
+  try {
+    await act(() => render(h(Roadmap, { rows: rows.filter(r => r.key === "p_a"), today: TODAY, onOpen: open }), root));
+    const target = must(mark(/target date/i), "known project target during milestone loading");
+    expect(root.textContent).toContain("Showing project target dates while milestones load");
+    expect(root.textContent).not.toContain("No project here");
+    expect(root.textContent).not.toContain("Not on the roadmap yet");
+    await act(() => target.click());
+    expect(open.mock.calls).toEqual([["p_a", "overview"]]);
+    await act(async () => { finish([ms("release review", "2027-01-08")]); await held; });
+    const milestone = must(await vi.waitFor(() => { const m = mark(/RELEASE REVIEW/); expect(m).toBeDefined(); return m; }), "fresh milestone");
+    expect(mark(/target date/i)).toBeDefined();
+    expect(root.textContent).not.toContain("while milestones load");
+    await act(() => milestone.click());
+    expect(open.mock.calls).toEqual([["p_a", "overview"], ["p_a", "milestones"]]);
+    expect(loadMilestones.mock.calls).toEqual([["p_a"]]);
+  } finally {
+    finish([]); await act(() => render(null, root)); root.remove(); loadMilestones.mockReset();
+  }
+});
+
+it("does not present a previously empty roadmap as still empty during a fresh milestone check", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let finish!: (list: Milestone[]) => void;
+  const held = new Promise<Milestone[]>(resolve => { finish = resolve; });
+  loadMilestones.mockReset().mockResolvedValueOnce([]).mockReturnValueOnce(held);
+  try {
+    await act(() => render(h(Roadmap, { rows: rows.filter(r => r.key === "p_c"), today: TODAY, onOpen: vi.fn() }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("No project here has a target date"));
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } })); });
+    await vi.waitFor(() => expect(loadMilestones).toHaveBeenCalledTimes(2));
+    expect(root.textContent).not.toContain("No project here has a target date");
+    expect(root.textContent).not.toContain("Not on the roadmap yet");
+    expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+    await act(async () => { finish([ms("new milestone", "2027-02-03")]); await held; });
+    await vi.waitFor(() => expect(root.querySelector('[aria-label*="NEW MILESTONE"]')).not.toBeNull());
+    expect(loadMilestones.mock.calls).toEqual([["p_c"], ["p_c"]]);
+  } finally {
+    finish([]); await act(() => render(null, root)); root.remove(); loadMilestones.mockReset();
+  }
+});

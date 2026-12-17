@@ -44,6 +44,8 @@ export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: st
   };
   const map = useMemo(() => buildRoadmap(rows, res.data?.milestones ?? new Map(), today), [rows, res.data, today]);
   // An absent milestone result is not a confirmed undated project.
+  const checkingMilestones = !res.error && (res.loading || res.data === undefined);
+  const targetsOnly = checkingMilestones && res.data === undefined && map.lanes.length > 0;
   const confirmedUnplaced = res.loading || res.error ? []
     : map.unplaced.filter(row => row.projectId && res.data?.milestones.has(row.projectId));
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -56,7 +58,8 @@ export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: st
         Could not load every project’s milestones. The roadmap may be incomplete.{" "}
         <Button size="sm" disabled={res.loading} onClick={retry}>{res.loading ? "Checking milestones…" : "Retry milestones"}</Button>
       </Note>}
-      {res.data === undefined && !res.error ? <LoadingRows rows={4} />
+      {targetsOnly && <span class="muted" role="status">Showing project target dates while milestones load.</span>}
+      {map.lanes.length === 0 && checkingMilestones ? <LoadingRows rows={4} />
         : map.lanes.length === 0 ? (res.data?.incomplete || res.error ? null : <Note icon="cal">No project here has a target date or a dated milestone yet. Set one under Details › Edit project or Milestones.</Note>)
         : narrow ? <Agenda map={map} today={today} onOpen={onOpen} /> : <Timeline map={map} today={today} onOpen={onOpen} />}
       {confirmedUnplaced.length > 0 && (
