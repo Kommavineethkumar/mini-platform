@@ -1,7 +1,9 @@
-import { useEffect, useState } from "preact/hooks";
-import { Banner, Button, Chip, IconButton, TextArea } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Banner, Button, Chip, ChipGroup, Dialog, IconButton, MenuItem, Popover, Skeleton, TextArea, ago } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
-import { EXAMPLES } from "../core/examples";
+import { MAX_NAME } from "../core/draftCreate";
+import { STARTERS } from "../core/examples";
+import type { ProjectInfo } from "../core/persist";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
 import { useEnterSend } from "./useEnterSend";
@@ -10,6 +12,15 @@ import { useEnterSend } from "./useEnterSend";
 export function hasRecentWork(d: Draft): boolean {
   if (d.projectId !== undefined || d.app || d.visual) return true;
   return JSON.stringify(d) !== JSON.stringify(draftOf(d.blueprint));
+}
+
+/** The name a kept app is shown with: its own, or "Untitled app" when the first change never named it. */
+export const appName = (p: Pick<ProjectInfo, "name">): string => p.name.trim() || "Untitled app";
+
+/** "Edited 5 min ago", "Edited yesterday", "Edited Dec 3", from the kit's `ago`. */
+export function editedAgo(at: number, now = Date.now()): string {
+  const when = ago(at, now);
+  return `Edited ${/^[A-Z][a-z]+ \d/.test(when) ? when : when.charAt(0).toLowerCase() + when.slice(1)}`;
 }
 
 export interface StartScreenProps {
@@ -25,10 +36,20 @@ export interface StartScreenProps {
   onChooseModel?: () => void;
   /** Builder's page in the Library, where its model grant lives. Absent outside Mini. */
   onOpenPermissions?: () => void;
+  /** The person's other kept apps, newest first; null while they are read. Absent: the "Your apps" list is not shown. */
+  apps?: readonly ProjectInfo[] | null;
+  onOpenApp?: (id: string) => void;
+  onRenameApp?: (id: string, name: string) => void;
+  onDeleteApp?: (id: string) => void;
+  /** Opens the template picker (the studio's "What are you making?" sheet). */
+  onTemplate?: () => void;
+  /** A problem with the list (opening, renaming or deleting an app), in plain words. */
+  notice?: string;
 }
 
-/** The first screen (build plan §2 Start): one question, one box, three examples. */
-export function StartScreen({ initial = "", recent, model, onSend, onContinue, onChooseModel, onOpenPermissions }: StartScreenProps) {
+/** The first screen (build plan §2 Start): one question, one box, a few starters, and the apps the person already made. */
+export function StartScreen(p: StartScreenProps) {
+  const { initial = "", recent, model, onSend, onContinue, onChooseModel, onOpenPermissions } = p;
   const [text, setText] = useState(initial);
   const send = () => {
     const ask = text.trim();
@@ -45,10 +66,15 @@ export function StartScreen({ initial = "", recent, model, onSend, onContinue, o
   return (
     <main class="bd-start" aria-labelledby="bd-start-h">
       <div class="bd-start-col">
-        <h1 id="bd-start-h" class="bd-start-h">What do you want to make?</h1>
+        <div class="bd-start-intro">
+          <h1 id="bd-start-h" class="bd-start-h">What do you want to make?</h1>
+          <p class="bd-start-sub muted">Describe it in a sentence. Builder makes a first version you can try, then you change it by chatting.</p>
+        </div>
         {model?.access === "none" && (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."
-            action={onChooseModel && <Button size="sm" onClick={onChooseModel}>Choose a model</Button>} />
+            action={onChooseModel && <Button size="sm" onClick={onChooseModel}>Choose a model</Button>}>
+            Pick one in Settings, then come back here.
+          </Banner>
         )}
         {model?.access === "denied" && (
           <Banner tone="warn" role="status" title="Builder isn't allowed to use a model yet."
@@ -57,21 +83,119 @@ export function StartScreen({ initial = "", recent, model, onSend, onContinue, o
           </Banner>
         )}
         <div class="bd-start-box" ref={boxRef}>
-          <TextArea ariaLabel="Describe your app" placeholder="A habit tracker with streaks and a weekly view" rows={3}
+          <TextArea ariaLabel="Describe your app" placeholder="For example, a habit tracker with streaks and a weekly view" rows={3}
             value={text} onInput={setText} />
-          <div class="bd-start-send">
-            <IconButton icon="send" label="Make it" onClick={send} disabled={!text.trim()} />
+          <div class="bd-start-foot">
+            <span class="muted small bd-start-hint">Enter to make it, Shift+Enter for a new line</span>
+            <Button kind="primary" size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
           </div>
         </div>
-        <div class="bd-start-chips">
-          {EXAMPLES.slice(0, 3).map((ex) => (
+        <ChipGroup class="bd-start-chips" label="Starters">
+          {STARTERS.map((ex) => (
             <Chip key={ex.label} title={ex.text} onClick={() => fill(ex.text)}>{ex.label}</Chip>
           ))}
+        </ChipGroup>
+        <div class="bd-start-alt">
+          {recent !== undefined && (
+            <Button kind="ghost" class="bd-start-continue" onClick={onContinue}>Continue {recent}</Button>
+          )}
+          {p.onTemplate && <Button kind="ghost" icon="layers" onClick={p.onTemplate}>Start from a template</Button>}
         </div>
-        {recent !== undefined && (
-          <Button kind="ghost" class="bd-start-continue" onClick={onContinue}>Continue {recent}</Button>
-        )}
+        {p.apps !== undefined && <YourApps {...p} />}
       </div>
     </main>
+  );
+}
+
+const MENU_WIDTH = 200;
+
+/** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Rename and Delete are in its menu. */
+function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice }: StartScreenProps) {
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<ProjectInfo | null>(null);
+  const list = apps ?? null;
+  return (
+    <section class="bd-apps" aria-labelledby="bd-apps-h">
+      <h2 id="bd-apps-h" class="bd-apps-h">Your apps</h2>
+      {notice && <Banner tone="warn" role="status" title={notice} />}
+      {list === null ? (
+        <div class="bd-apps-grid" role="status" aria-label="Loading your apps">
+          <Skeleton height={56} />
+          <Skeleton height={56} />
+        </div>
+      ) : list.length === 0 ? (
+        <p class="bd-apps-empty muted">{recent !== undefined
+          ? "Your other apps show up here."
+          : "Apps you make are kept here, so you can come back and change them any time."}</p>
+      ) : (
+        <ul class="bd-apps-grid">
+          {list.map((a) => (
+            <li key={a.id} class="bd-app">
+              {renaming === a.id ? (
+                <RenameField name={appName(a)} onDone={(name) => {
+                  setRenaming(null);
+                  if (name && name !== a.name) onRenameApp?.(a.id, name);
+                }} />
+              ) : (
+                <button type="button" class="bd-app-open" onClick={() => onOpenApp?.(a.id)}>
+                  <span class="bd-app-mark" aria-hidden="true">{appName(a).charAt(0).toUpperCase()}</span>
+                  <span class="bd-app-text">
+                    <span class="bd-app-name ell">{appName(a)}</span>
+                    <span class="bd-app-when muted small">{editedAgo(a.updatedAt)}</span>
+                  </span>
+                </button>
+              )}
+              {(onRenameApp || onDeleteApp) && renaming !== a.id && (
+                <IconButton icon="more" label={`More for ${appName(a)}`} haspopup="menu" expanded={menu?.id === a.id}
+                  onClick={(e) => {
+                    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                    setMenu(menu?.id === a.id ? null : { id: a.id, x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
+                  }} />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {menu && (
+        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="App" onClose={() => setMenu(null)}>
+          {onRenameApp && <MenuItem icon="edit" onClick={() => { setRenaming(menu.id); setMenu(null); }}>Rename</MenuItem>}
+          {onDeleteApp && (
+            <MenuItem icon="trash" danger onClick={() => { setDeleting(list?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>
+          )}
+        </Popover>
+      )}
+      {deleting && (
+        <Dialog title={`Delete ${appName(deleting)}?`} width={420} alert onClose={() => setDeleting(null)}
+          footer={(
+            <>
+              <Button onClick={() => setDeleting(null)}>Cancel</Button>
+              <Button kind="danger" onClick={() => { const id = deleting.id; setDeleting(null); onDeleteApp?.(id); }}>Delete app</Button>
+            </>
+          )}>
+          <p>This deletes the app and every version of it from Builder. It can't be undone. If you added it to your Mini, that copy stays.</p>
+        </Dialog>
+      )}
+    </section>
+  );
+}
+
+/** The name as a field: Enter or leaving it keeps the new name, Escape keeps the old one. */
+function RenameField({ name, onDone }: { name: string; onDone: (name: string) => void }) {
+  const field = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => { field.current?.focus(); field.current?.select(); }, []);
+  const close = (keep: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(keep ? (field.current?.value.trim() ?? "") : "");
+  };
+  return (
+    <input ref={field} class="inp bd-app-rename" aria-label="App name" defaultValue={name} maxLength={MAX_NAME}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") { e.preventDefault(); close(true); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(false); }
+      }}
+      onBlur={() => close(true)} />
   );
 }

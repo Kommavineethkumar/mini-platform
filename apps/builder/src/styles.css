@@ -52,16 +52,37 @@
 .bd-me small { display: block; color: var(--muted); }
 .bd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); padding: var(--sp-3); box-sizing: border-box; }
 .bd-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: 0 var(--sp-1); }
-/* Start (plan §2): one centred column, one question, one box with its send button beside it, at the bottom. */
-.bd-start { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: flex-start; padding: var(--sp-8) var(--sp-3) var(--sp-3); box-sizing: border-box; }
-.bd-start-col { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: var(--sp-3); }
-.bd-start-h { margin: 0; text-align: center; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
-/* The send button sits inside the box's bottom-right corner, as a composer's does, not loose beside it. */
-.bd-start-box { position: relative; }
-.bd-start-box textarea { padding-right: calc(var(--hit) + var(--sp-3)); padding-bottom: var(--sp-2); }
-.bd-start-send { position: absolute; right: var(--sp-15); bottom: var(--sp-15); }
+/* Start (plan §2): one centred column, one question, one box with its send row at the bottom, the starters, then the person's
+   own apps. The column is wider than the box so the apps grid has room for two or three cards. */
+.bd-start { flex: 1; min-width: 0; min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: var(--sp-12) var(--sp-4) var(--sp-8); box-sizing: border-box; }
+.bd-start-col { width: 100%; max-width: 640px; margin: auto 0; display: flex; flex-direction: column; gap: var(--sp-4); }
+.bd-start-intro { display: flex; flex-direction: column; gap: var(--sp-1); text-align: center; }
+.bd-start-h { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.bd-start-sub { font-size: var(--fs-body); }
+/* The box and its send row read as one field: the row sits inside the field's frame, under the text. */
+.bd-start-box { display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
+.bd-start-box:focus-within { border-color: var(--focus-ring); }
+.bd-start-box textarea { border: 0; background: none; resize: none; field-sizing: content; min-height: calc(var(--sp-12) + var(--sp-6)); max-height: 40vh; font-size: var(--fs-lead); }
+/* The frame around the box shows focus (above); the field inside draws no ring or edge of its own. */
+.bd-start-box textarea.inp, .bd-start-box textarea.inp:hover, .bd-start-box textarea.inp:focus { outline: none; box-shadow: none; }
+.bd-start-foot { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-2) var(--sp-3); }
+.bd-start-hint { flex: 1; min-width: 0; }
 .bd-start-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
+.bd-start-alt { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+.bd-start-alt:empty { display: none; }
 .bd-start-continue { align-self: center; }
+/* Your apps: a grid of cards, each one button that opens the app and a More button for Rename and Delete. */
+.bd-apps { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--hair); }
+.bd-apps-h { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.bd-apps-empty { font-size: var(--fs-body); }
+.bd-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-2); }
+.bd-app { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
+.bd-app:hover { background-color: var(--hover); }
+.bd-app-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.bd-app-mark { width: var(--sp-8); height: var(--sp-8); flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-in); background: var(--fill2); color: var(--ink); font-weight: var(--fw-semibold); }
+.bd-app-text { min-width: 0; display: flex; flex-direction: column; }
+.bd-app-name { font-weight: var(--fw-semibold); }
+.bd-app-rename { flex: 1; min-width: 0; margin: var(--sp-1); }
 /* Thread (build plan §2): the chat beside the app. The log scrolls; the composer stays at the bottom. */
 .bd-thread { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .bd-thread-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); }
@@ -71,11 +92,19 @@
 .bd-turn-say { overflow-wrap: anywhere; }
 /* No colour here: .mini-shimmer paints the text (muted, with a lighter sweep) and must not be overridden. */
 .bd-turn-progress { font-size: var(--fs-sm); }
-.bd-turn-problem, .bd-turn-cap { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
-.bd-turn-problem { color: var(--warn-ink); }
+.bd-turn-problem, .bd-turn-cap { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
+.bd-turn-line { display: flex; align-items: flex-start; gap: var(--sp-15); }
+.bd-turn-mark { flex: none; display: inline-flex; padding-top: var(--sp-05); }
+.bd-turn-mark.warn { color: var(--warn-ink); }
+.bd-turn-mark.agent { color: var(--agent); }
+.bd-turn > .muted.small { font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.bd-turn[aria-current="step"] > .muted.small { color: var(--ink); }
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.bd-turn-next { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* The box grows with what is typed (field-sizing), up to a third of the window; then it scrolls. */
 .bd-thread-composer { display: flex; align-items: flex-end; gap: var(--sp-15); padding: var(--sp-2); border-top: 1px solid var(--hair); }
 .bd-thread-composer > :first-child { flex: 1; min-width: 0; }
+.bd-thread-composer textarea { field-sizing: content; max-height: 33vh; resize: none; }
 .bd-thread-send { flex: none; }
 /* Working screen (build plan §2): the chat on the left at --bd-thread-w (300–480 px, dragged by the split), the live app on the
    right. Under 720 px (.bd-narrow, set from the window width) it is one column: the app on top, the chat under it, and the
@@ -88,7 +117,7 @@ button.bd-work-name { max-width: 100%; padding: var(--sp-05) var(--sp-1); margin
 button.bd-work-name:hover { background: var(--hover); }
 .bd-work-name-in { flex: 0 1 320px; }
 /* "For developers" over the More menu's last rows (the menu is in a portal, so this is not under .bd). */
-.bd-menu-cap { padding: var(--sp-1) var(--sp-2) var(--sp-05); }
+.bd-menu-cap { padding: var(--sp-1) var(--sp-2) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
 .bd-last > summary { padding: var(--sp-15) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .bd-last > summary:hover { color: var(--ink); }
 .bd-last > pre { max-height: 240px; overflow: auto; margin: 0; }
@@ -100,9 +129,38 @@ button.bd-work-name:hover { background: var(--hover); }
 .bd-work-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: var(--sp-2) var(--sp-3) var(--sp-3); box-sizing: border-box; }
 .bd-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .bd-stage-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.bd-stage-view { flex: 1; min-height: 360px; display: flex; justify-content: center; border-radius: var(--r-in); border: 1px solid var(--hair); background: var(--field); overflow: hidden; }
+.bd-stage-view { flex: 1; min-height: 360px; display: flex; justify-content: center; border-radius: var(--r-in); border: 1px solid var(--hair); background: var(--fill); overflow: hidden; }
+.bd-stage-view.phone, .bd-stage-view.tablet { padding: var(--sp-4); }
 .bd-stage-frame { display: block; width: 100%; height: 100%; min-height: 360px; border: 0; background: var(--ground); }
-.bd-stage-view.phone .bd-stage-frame { max-width: 390px; border-left: 1px solid var(--hair); border-right: 1px solid var(--hair); }
+.bd-stage-view.phone .bd-stage-frame, .bd-stage-view.tablet .bd-stage-frame { border: 1px solid var(--hair); border-radius: var(--r-lg); }
+.bd-stage-view.phone .bd-stage-frame { max-width: 390px; }
+.bd-stage-view.tablet .bd-stage-frame { max-width: 768px; }
+.bd-stage-size { white-space: nowrap; }
+.bd-stage-busy { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-in); background: var(--wash); color: var(--ink); font-size: var(--fs-sm); }
+/* The stage before there is an app: the checklist card over a still outline of one. Nothing here moves; the kit's skeleton
+   shimmer is the only motion, and it stops under reduced motion. */
+.bd-build { flex: 1; min-height: 360px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-4); padding: var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-in); background: var(--field); box-sizing: border-box; }
+.bd-build-card { width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: var(--sp-25); }
+.bd-build-h { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.bd-build-ghost { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: var(--sp-2); opacity: 0.6; }
+.bd-build-rows { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-2); }
+.bd-steps { display: flex; flex-direction: column; gap: var(--sp-15); }
+.bd-step { display: grid; grid-template-columns: var(--sp-5) minmax(0, 1fr); align-items: center; column-gap: var(--sp-2); color: var(--muted); }
+.bd-step[data-state="now"], .bd-step[data-state="done"] { color: var(--ink); }
+.bd-step[data-state="now"] { font-weight: var(--fw-semibold); }
+.bd-step-mark { display: inline-flex; align-items: center; justify-content: center; }
+.bd-step[data-state="done"] .bd-step-mark { color: var(--ok-ink); }
+.bd-step-dot { width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--hair); }
+.bd-step-detail { grid-column: 2; font-weight: var(--fw-regular); overflow-wrap: anywhere; }
+.bd-loading { display: flex; align-items: center; gap: var(--sp-2); }
+/* Keyboard shortcuts and What changed (WorkingSheets.tsx). */
+.bd-keys { display: flex; flex-direction: column; margin: 0; }
+.bd-keys-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); }
+.bd-keys-row:last-child { border-bottom: 0; }
+.bd-keys-key { margin: 0; }
+.bd-changes-ask { margin: 0 0 var(--sp-1); overflow-wrap: anywhere; }
+.bd-changes-say { margin: 0 0 var(--sp-2); }
+.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0 0 var(--sp-2); padding-left: var(--sp-4); list-style: disc; }
 .bd-narrow.bd-working { height: auto; min-height: 100vh; }
 .bd-narrow .bd-work { display: flex; flex-direction: column; }
 .bd-narrow .bd-work-stage { order: -1; padding: var(--sp-2); }
@@ -265,7 +323,7 @@ select.inp { padding-right: var(--sp-2); }
 .issue.error .sev { color: var(--danger-ink); }
 .issue.warn .sev { color: var(--warn-ink); }
 .files { display: grid; gap: 0; border-radius: var(--r-in); border: 1px solid var(--hair); }
-.files li { display: flex; justify-content: space-between; gap: var(--sp-2); padding: 5px var(--sp-25); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.files li { display: flex; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-25); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .files li + li { border-top: 1px solid var(--hair); }
 .budget { display: grid; gap: var(--sp-1); padding: 0 var(--sp-25); font-variant-numeric: tabular-nums; }
 .budget progress { width: 100%; height: 6px; }

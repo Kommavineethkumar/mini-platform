@@ -1,20 +1,25 @@
 import { useEffect, useRef } from "preact/hooks";
 
 /** What a working-screen shortcut does (build plan §2 Shortcuts). */
-export type Shortcut = "save" | "undo" | "redo";
+export type Shortcut = "save" | "undo" | "redo" | "focus" | "help";
 
 export interface ShortcutHandlers {
   save: () => void;
   undo: () => void;
   redo: () => void;
+  /** `/`: put the cursor in the chat box. */
+  focus?: () => void;
+  /** `?`: show the keyboard shortcuts. */
+  help?: () => void;
 }
 
 /**
- * ⌘S saves, ⌘Z undoes a turn and ⇧⌘Z redoes (Ctrl on Windows and Linux). Anything else, Alt combinations
- * and keys typed while an input method is composing are not shortcuts.
+ * ⌘S saves, ⌘Z undoes a turn and ⇧⌘Z redoes (Ctrl on Windows and Linux); `/` goes to the chat box and `?` lists the shortcuts.
+ * Anything else, Alt combinations and keys typed while an input method is composing are not shortcuts.
  */
 export function shortcutOf(e: KeyboardEvent): Shortcut | null {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.isComposing) return null;
+  if (e.altKey || e.isComposing) return null;
+  if (!(e.metaKey || e.ctrlKey)) return e.key === "/" ? "focus" : e.key === "?" ? "help" : null;
   const key = e.key.toLowerCase();
   if (key === "s" && !e.shiftKey) return "save";
   if (key === "z") return e.shiftKey ? "redo" : "undo";
@@ -45,9 +50,10 @@ export function useShortcuts(enabled: boolean, handlers: ShortcutHandlers): void
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || ownedByField(e.target)) return;
       const shortcut = shortcutOf(e);
-      if (!shortcut) return;
+      const run = shortcut ? latest.current[shortcut] : undefined;
+      if (!run) return;
       e.preventDefault();
-      latest.current[shortcut]();
+      run();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

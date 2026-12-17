@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Chip, Icon, IconButton, ListRow, Segmented, Tabs } from "@mini/kit";
 import { draftToManifest, skillName } from "../core/generate";
@@ -83,7 +84,9 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
 
 /** What the app's storage holds at start: nothing, or a few records from the last smoke run (§1.10). */
 export type StageData = "empty" | "sample";
-export type StageWidth = "phone" | "wide";
+export type StageWidth = "phone" | "tablet" | "wide";
+/** What the size label beside the device switch says for each width. Phone and tablet are the widths the frame is held to. */
+export const STAGE_SIZE: Record<StageWidth, string> = { phone: "390 px wide", tablet: "768 px wide", wide: "Full width" };
 
 export interface AppStageProps {
   /** A draft with an html app (`draft.app`). */
@@ -95,23 +98,30 @@ export interface AppStageProps {
   onWidth: (w: StageWidth) => void;
   /** The "With sample data" records, keyed as the app names them. Undefined until a smoke run has seen the app save. */
   sample?: Record<string, string>;
+  /** Shown over the app while a change to it runs (BuildProgress.tsx StageBusy). */
+  busy?: ComponentChildren;
 }
 
 /**
- * The working screen's stage (build plan §2): the html app, live, under a toolbar of two controls. It has no theme switch (the app
- * follows Mini's), no tabs and no call log: an html app talks to no pretend SDK.
+ * The working screen's stage (build plan §2): the html app, live, under a toolbar of four controls: the data, the device size
+ * with a label of its width, and Reload. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
+ * talks to no pretend SDK.
  */
-export function AppStage({ draft, theme, data, onData, width, onWidth, sample }: AppStageProps) {
+export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy }: AppStageProps) {
   const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined);
   return (
     <section class="bd-stage" aria-label="Your app">
       <div class="bd-stage-bar">
         <Segmented label="Data" value={data} onChange={onData}
           items={[{ value: "empty", label: "Empty" }, { value: "sample", label: "With sample data" }]} />
-        <Segmented label="Width" value={width} onChange={onWidth}
-          items={[{ value: "phone", label: "Phone" }, { value: "wide", label: "Wide" }]} />
+        <span class="grow" />
+        <span class="bd-stage-size muted small num" aria-live="polite">{STAGE_SIZE[width]}</span>
+        <Segmented label="Device size" value={width} onChange={onWidth}
+          items={[{ value: "phone", label: "Phone" }, { value: "tablet", label: "Tablet" }, { value: "wide", label: "Wide" }]} />
+        <IconButton icon="refresh" label="Reload the app" onClick={p.reload} />
       </div>
-      <div class={`bd-stage-view${width === "phone" ? " phone" : ""}`}>
+      {busy}
+      <div class={`bd-stage-view${width === "wide" ? "" : ` ${width}`}`}>
         {/* Opaque origin, scripts and the app's dialogs only: the app cannot reach Builder or the real Mini. */}
         <iframe ref={p.frame} title="Your app" sandbox={previewSandbox(draft)} srcDoc={p.doc} class="bd-stage-frame" onLoad={p.loaded} />
       </div>

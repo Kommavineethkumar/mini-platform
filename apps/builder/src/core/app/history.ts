@@ -100,6 +100,11 @@ export const canRedo = (app: AppDraft): boolean => nextHead(app, 1) >= 0;
 export const undo = (app: AppDraft): AppDraft => moveTo(app, nextHead(app, -1));
 /** Forward one turn after an undo. */
 export const redo = (app: AppDraft): AppDraft => moveTo(app, nextHead(app, 1));
+/** Whether the app can go back to turn `i`'s version: an earlier turn whose source is still kept. */
+export const canGoTo = (app: AppDraft, i: number): boolean =>
+  i >= 0 && i < app.head && app.snapshots[app.turns[i]?.sha ?? ""] !== undefined;
+/** Back to turn `i`'s version, as that many undos would: the later turns stay, undone, so Redo can bring them back. */
+export const goTo = (app: AppDraft, i: number): AppDraft => (canGoTo(app, i) ? moveTo(app, i) : app);
 
 /**
  * Keep the history inside its limits: at most MAX_TURNS turns (the first and the newest), only the

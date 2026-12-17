@@ -1,4 +1,4 @@
-import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { Button, IconButton, MenuItem, MenuSep, Popover, shortcutTitle } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MAX_NAME } from "../core/draftCreate";
@@ -15,7 +15,7 @@ export interface MoreScope {
 }
 
 /** Where a More row goes: a Builder pane, or the Start screen for another app. */
-export type MoreTarget = Pane | "start";
+export type MoreTarget = Pane | "start" | "keys";
 export interface MoreRow { label: string; to: MoreTarget; dev?: true }
 
 /** The More menu (build plan §2): rows that do not apply are left out, never shown disabled. At most 10 rows. */
@@ -28,9 +28,9 @@ export function moreRows(scope: MoreScope): MoreRow[] {
     { label: "What it can access", to: "problems" },
     { label: "Export a copy", to: "ship" },
     scope.org && { label: "Share with my team", to: "workshop" },
+    // Templates and the older ways to start (plan review item 12b) are on the Start screen, one row away from here.
     { label: "Start another app", to: "start" },
-    // Templates and the older ways to start (plan review item 12b) stay one row away.
-    { label: "Start from a template", to: "compose" },
+    { label: "Keyboard shortcuts", to: "keys" },
     { label: "Code", to: "code", dev: true },
   ];
   return rows.filter((r): r is MoreRow => r !== false);
@@ -51,7 +51,10 @@ export interface HeaderProps {
   publish: ComponentChildren;
 }
 
-/** The working screen's header: the app name, Undo, Redo, More and Publish. Five controls, Publish the only filled one. */
+/**
+ * The working screen's header: the app name, Undo, Redo, More and Publish. Five controls, Publish the only filled one. Undo and
+ * Redo are words, not arrows: arrows read as back and forward, and the kit's curved arrows are the Reload glyph.
+ */
 export function Header(p: HeaderProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const rows = moreRows(p.scope);
@@ -62,8 +65,8 @@ export function Header(p: HeaderProps) {
     <header class="bd-work-head">
       <AppName name={p.name} onRename={p.onRename} />
       <span class="grow" />
-      <IconButton icon="left" label="Undo" disabled={!p.canUndo} onClick={p.onUndo} />
-      <IconButton icon="right" label="Redo" disabled={!p.canRedo} onClick={p.onRedo} />
+      <Button kind="ghost" size="sm" label="Undo" title={shortcutTitle("Undo the last change", "Mod+Z")} disabled={!p.canUndo} onClick={p.onUndo}>Undo</Button>
+      <Button kind="ghost" size="sm" label="Redo" title={shortcutTitle("Redo", "Shift+Mod+Z")} disabled={!p.canRedo} onClick={p.onRedo}>Redo</Button>
       <IconButton icon="more" label="More" haspopup="menu" expanded={Boolean(menu)}
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -78,7 +81,7 @@ export function Header(p: HeaderProps) {
               <MenuSep />
               {/* biome-ignore lint/a11y/useSemanticElements: a group of menu items is ARIA's menu pattern; a fieldset is for form fields */}
               <div role="group" aria-label="For developers">
-                <div class="cap bd-menu-cap" aria-hidden="true">For developers</div>
+                <div class="bd-menu-cap" aria-hidden="true">For developers</div>
                 {dev.map((r) => <MenuItem key={r.label} onClick={pick(r.to)}>{r.label}</MenuItem>)}
               </div>
             </>
