@@ -838,6 +838,10 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
         // An older host without detail.bind binds a task yes to a site only for an action whose `where` is that site
         // (allow_task_site, H6b).
         if (!bind && s.whereKind === "site" && s.where) { bound = s.where; boundIsSite = true; }
+      } else if (/^browser\.tabs\./.test(r.action ?? "")) {
+        // An action on the person's own tabs (tidy them into groups) is about no one site, so nothing is missing from the card.
+        where = cell("Browser · your open tabs");
+        narrow = true;
       } else { where = cell("Browser · site not shown", undefined, { unknown: true }); narrow = true; }
       const verbs = wordsOf(r.action ?? "").slice(1);
       const submits = verbs.some((w) => w === "submit" || w === "click" || w === "type" || w === "fill");
