@@ -10,15 +10,16 @@ import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, Spinner,
+  AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, Spinner,
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
   boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, RULES_ID, rulesOf,
   spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, voteId, votesLeft, votesLeftText, votesUsed,
-  cardCount, voteCount, votedBy, type Board, type Card, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
+  cardCount, voteCount, votedBy, reactId, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
 import { KEYS, SESSION_SHORTCUTS } from "./shortcuts";
+import { reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL } from "./reactions";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
@@ -42,6 +43,7 @@ type Order = "written" | "votes";
 export const START_FAILED = "Could not start the session. Try again.";
 const VOTE_FAILED = "Your vote was not counted";
 const UNVOTE_FAILED = "Your vote could not be taken back";
+const REACT_FAILED = "Your reaction did not go through";
 const DELETE_FAILED = "The card was not deleted";
 const LABEL_FAILED = "The label was not changed";
 const RULES_FAILED = "The voting rules were not changed";
@@ -63,6 +65,24 @@ type MenuAt = { x: number; y: number };
 const menuAt = (e: MouseEvent): MenuAt => {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
   return { x: r.right - MENU_WIDTH, y: r.bottom + 4 };
+};
+
+/** Card reactions: the row of reactions opens under the React button, its right edge lined up. */
+const reactMenuAt = (e: MouseEvent): MenuAt => {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  return { x: r.right - REACT_WIDTH, y: r.bottom + 4 };
+};
+/** The reactions sit in one row, so Left and Right move along it too (the menu itself answers Up, Down, Home and End). */
+const rowKeys = (e: KeyboardEvent) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const here = e.currentTarget as HTMLElement;
+  const row = [...(here.parentElement?.querySelectorAll<HTMLElement>("button") ?? [])];
+  const i = row.indexOf(here);
+  if (i < 0) return;
+  e.preventDefault();
+  const rtl = getComputedStyle(here).direction === "rtl";
+  const step = (e.key === "ArrowRight") !== rtl ? 1 : -1;
+  row[(i + step + row.length) % row.length]?.focus();
 };
 
 /** For a failed change to a card, the change (`what`) and the card (`of`): doing it again to that card puts the line away. */
@@ -90,6 +110,8 @@ interface CardActions {
   vote(c: CardView, said?: boolean): void;
   /** Gives the card one label, or takes it off (null). */
   label(c: CardView, label: Label | null): void;
+  /** Card reactions (Labs): adds this person's reaction of that kind, or takes it back when it is already theirs. */
+  react(c: CardView, kind: ReactionKind): void;
   move(c: CardView, lane: string): void;
   /** Settles true once the new text is stored, false when it was not (the board says why). */
   rewrite(c: CardView, text: string): Promise<boolean>;
@@ -247,13 +269,18 @@ interface CardProps {
   mark?: string;
   /** Catch up: the walk has just reached this card (a new number each time, so the card glows again). */
   pulse?: number;
+  /** Card reactions (Labs): the card's reactions; left out while the lab is off, so no React button shows. */
+  reactions?: readonly ReactionView[];
+  /** Card reactions: this person, to say "you" in a reaction's names. */
+  meId?: string;
 }
 const NO_HUES: ReadonlyMap<string, number> = new Map();
+const NO_REACTS: readonly ReactionView[] = [];
 /** Light up: a flick or a sticker that has played is marked, so a move in the page (votes reordering the lane) does not
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "" }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -352,6 +379,9 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const label = isLabel(card.label) ? card.label : null;
   // Each row closes the menu first, then acts.
   const pick = (run: () => void) => () => { setMenu(null); run(); };
+  // Card reactions (Labs): the row of reactions to pick from, under the card's React button.
+  const [reactAt, setReactAt] = useState<MenuAt | null>(null);
+  const reactPick = (k: ReactionKind) => () => { setReactAt(null); act.react(view, k); };
   // The menu's label choices open in place of its rows ("Label"), and "Back" returns; the keyboard goes to the first row.
   const [menuView, setMenuView] = useState<"main" | "label">("main");
   const openMenu = (at: MenuAt | null) => { setMenuView("main"); setMenu(at); };
@@ -455,6 +485,22 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           <Button size="sm" onClick={stopEdit}>Cancel</Button>
         </form>
       )}
+      {reactions && reactions.length > 0 && (
+        <ul class="card-reacts" aria-label={`Reactions to ${short}`}>
+          {reactions.map((r) => (
+            <li key={r.kind}>
+              <button
+                type="button" class="react-pill" aria-pressed={r.mine} disabled={readonly}
+                aria-label={reactionLabel(r, meId, veiled)} title={reactWho(r, meId, veiled)}
+                onClick={() => act.react(view, r.kind)} onAnimationEnd={settled}
+              >
+                <span class="react-glyph" aria-hidden="true">{LIVE_REACTION_MARKS[r.kind].glyph}</span>
+                {!veiled && <span key={r.count} class="react-n">{r.count}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div class="card-foot">
         <span class="by">{card.by.name}</span>
         {onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
@@ -467,6 +513,11 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         <span class="grow" />
         {/* The vote and the menu stay together: in a narrow lane on touch they move to their own line as one. */}
         <span class="card-acts">
+          {reactions && !readonly && draft === null && (
+            <span class="card-react">
+              <IconButton icon="plus" label={`${REACT_LABEL} ${short}`} haspopup="menu" expanded={reactAt !== null} onClick={(e) => setReactAt(reactAt ? null : reactMenuAt(e))} />
+            </span>
+          )}
           <button
             type="button" class={`vote${held ? " spent" : ""}${veiled ? " veiled" : ""}`} aria-pressed={view.mine} disabled={readonly} aria-disabled={held ? "true" : undefined}
             aria-label={`${view.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
@@ -485,6 +536,20 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           )}
         </span>
       </div>
+      {reactAt && reactions && (
+        <Popover x={reactAt.x} y={reactAt.y} width={REACT_WIDTH} label={`${REACT_LABEL} ${short}`} onClose={() => setReactAt(null)}>
+          <div class="react-pick">
+            {REACTIONS.map((k) => (
+              <button
+                key={k} type="button" role="menuitemcheckbox" class="react-choice" aria-checked={reactions.some((r) => r.kind === k && r.mine)}
+                aria-label={REACTION_NAME[k]} title={REACTION_NAME[k]} onClick={reactPick(k)} onKeyDown={rowKeys}
+              >
+                <span aria-hidden="true">{LIVE_REACTION_MARKS[k].glyph}</span>
+              </button>
+            ))}
+          </div>
+        </Popover>
+      )}
       {menu && menuView === "label" && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
           <MenuItem icon="left" onClick={showMenu("main")}>Back</MenuItem>
@@ -557,6 +622,9 @@ interface LaneProps {
   hues?: ReadonlyMap<string, number>;
   /** Catch up (Labs): each marked card's words, and the card the walk has just reached. */
   marks?: ReadonlyMap<string, string>;
+  /** Card reactions (Labs): each card's reactions, by card id; left out while the lab is off. */
+  reacts?: ReadonlyMap<string, readonly ReactionView[]>;
+  meId?: string;
   pulse?: { id: string; n: number } | null;
 }
 const NO_AWAY: ReadonlyMap<string, string> = new Map();
@@ -570,7 +638,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
@@ -761,6 +829,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
               onDrag={readonly ? undefined : onDrag} dragged={drag?.id === c.id} away={away.get(c.id)}
               veiled={veiled} spent={spent} reveal={revealing ? i : undefined} most={most} hues={hues}
               mark={marks?.get(c.id)} pulse={pulse?.id === c.id ? pulse.n : undefined}
+              reactions={reacts ? reacts.get(c.id) ?? NO_REACTS : undefined} meId={meId}
             />
           ))}
           {lineY !== null && <li class="drop-line" aria-hidden="true" style={{ transform: `translateY(${lineY}px)` }} />}
@@ -1801,6 +1870,21 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         if (ok) setSaid(label ? `Labelled ${short} as ${LABEL_TEXT[label]}` : `Took the label off ${short}`);
       });
     },
+    react(c, kind) {
+      const { room: r, entries, me: self } = ctxRef.current;
+      if (!r || r.readOnly) return;
+      const short = oneLine(c.card.text, 40);
+      // Every one of mine of this kind on the card, in case another client stored one under a different id.
+      const mine = entries.filter((e) => e.value.t === "react" && e.value.card === c.id && e.value.kind === kind && e.value.by.id === self.id);
+      setSaid("");
+      if (mine.length === 0) {
+        track(r.update(reactId(c.id, self.id, kind), { t: "react", card: c.id, kind, by: self, at: Date.now() }))
+          .then(() => { retried(c.id, REACT_FAILED); setSaid(`Reacted ${REACTION_NAME[kind]} to ${short}`); }, failed(REACT_FAILED, c.id));
+        return;
+      }
+      track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id }))))
+        .then(() => { retried(c.id, REACT_FAILED); setSaid(`Took back your ${REACTION_NAME[kind]} on ${short}`); }, failed(REACT_FAILED, c.id));
+    },
     move(c, lane) {
       if (lane === c.card.lane) return;
       movedByMe.current = c.id;
@@ -2062,6 +2146,19 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setLaneAt(to);
   }, [at, laneCount]);
   useSwipe(lanesRef, narrow && room !== null, (step) => showLane(laneStep(at, laneCount, step)));
+
+  // Card reactions (Labs): each card's reactions, kept card by card so a reaction re-renders only its own card. While
+  // the votes are hidden, each person sees only their own reactions: other people's would give a favourite away.
+  const [reactOn, setReactOn] = useState(() => { try { return reactionsLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setReactOn(reactionsLab(s))); } catch { return undefined; } }, []);
+  const lastReacts = useRef<ReadonlyMap<string, readonly ReactionView[]> | undefined>(undefined);
+  const reacts = useMemo(() => {
+    if (!reactOn) { lastReacts.current = undefined; return undefined; }
+    const from = veiled ? rs.entries.filter((e) => e.value.t !== "react" || e.value.by.id === me.id) : rs.entries;
+    const out = reactionsOf(from, me.id, lastReacts.current);
+    lastReacts.current = out;
+    return out;
+  }, [reactOn, rs.entries, me.id, veiled]);
 
   // Catch up (Labs): the first time the board has loaded on this visit, what came in from other people since this
   // person was last here (on this device) is read once and kept for the visit; things that come in while the session
@@ -2414,7 +2511,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={hues}
-                marks={marks} pulse={pulse}
+                marks={marks} pulse={pulse} reacts={reacts} meId={me.id}
                 veiled={veiled} spent={spent} revealing={revealing}
               />
             ))}

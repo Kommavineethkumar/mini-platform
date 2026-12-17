@@ -113,7 +113,20 @@ export interface Vote { t: "vote"; card: string; by: Person; at: number }
  * whether the counts stay hidden until they are shown. One entry under `RULES_ID`; a room without it votes freely.
  */
 export interface Rules { t: "rules"; votes: number; hidden: boolean; by: Person; at: number }
-export type Item = Card | Vote | Rules;
+/**
+ * Card reactions (Labs): a quick feeling about a card, apart from the votes. The same five marks as a live session's
+ * reactions (the kit's LIVE_REACTION_MARKS), so Mini has one set of reactions, not two. One entry per person, card and
+ * kind, so two people reacting at once never collide and pressing the same one again takes yours back.
+ */
+export const REACTIONS = ["agree", "applause", "love", "laugh", "unsure"] as const;
+export type ReactionKind = (typeof REACTIONS)[number];
+/** Each reaction's name, as the kit's live reactions name it. */
+export const REACTION_NAME: Record<ReactionKind, string> = { agree: "Agree", applause: "Applause", love: "Love", laugh: "Laugh", unsure: "Not sure" };
+export const isReaction = (x: unknown): x is ReactionKind => typeof x === "string" && (REACTIONS as readonly string[]).includes(x);
+export interface CardReaction { t: "react"; card: string; kind: ReactionKind; by: Person; at: number }
+export const reactId = (card: string, person: string, kind: ReactionKind): string => `r:${card}:${person}:${kind}`;
+
+export type Item = Card | Vote | Rules | CardReaction;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -151,6 +164,7 @@ export function itemProblem(x: unknown): string | null {
   if (!isRecord(x)) return "This is not a card.";
   if (!isPerson(x.by) || !isTime(x.at)) return "The card does not say who wrote it.";
   if (x.t === "vote") return isText(x.card, LIMITS.id) ? null : "The vote does not say which card it is for.";
+  if (x.t === "react") return isText(x.card, LIMITS.id) && isReaction(x.kind) ? null : "Choose one of the reactions for a card.";
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -269,12 +283,13 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
+/** What goes with each card when it is deleted: its votes and its reactions, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
   let idx = votesByCardCache.get(entries);
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote") {
+    if (e.value.t === "vote" || e.value.t === "react") {
       let list = idx.get(e.value.card);
       if (!list) {
         list = [];
@@ -483,10 +498,11 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
+    // Its votes, and its reactions (Labs), go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if (e.value.t === "vote" && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react") && e.value.card === card) ops.push({ op: "del", id: e.id });
   return ops;
 }
 
@@ -624,4 +640,56 @@ export function cardIdsOf(board: Board): Set<string> {
   const out = new Set<string>();
   for (const l of board.lanes) for (const c of l.cards) out.add(c.id);
   return out;
+}
+
+// ---------------------------------------------------------------- card reactions (Labs)
+
+/** One reaction on one card: how many, whether one is this person's, and who (oldest first). */
+export interface ReactionView { kind: ReactionKind; count: number; mine: boolean; people: Person[] }
+const NO_REACTIONS: readonly ReactionView[] = [];
+
+/**
+ * Each card's reactions, in the order of REACTIONS, from the room's entries. The same person's same reaction counts
+ * once, however many entries say it. A card whose reactions did not change keeps the same list, so its view can skip
+ * a render.
+ */
+export function reactionsOf(entries: Iterable<Entry<Item>>, me: string, last?: ReadonlyMap<string, readonly ReactionView[]>): Map<string, readonly ReactionView[]> {
+  const by = new Map<string, Map<ReactionKind, { at: number; id: string; name: string }[]>>();
+  for (const e of entries) {
+    const v = e.value;
+    if (v.t !== "react") continue;
+    let kinds = by.get(v.card);
+    if (!kinds) { kinds = new Map(); by.set(v.card, kinds); }
+    let list = kinds.get(v.kind);
+    if (!list) { list = []; kinds.set(v.kind, list); }
+    if (!list.some((p) => p.id === v.by.id)) list.push({ at: v.at, id: v.by.id, name: v.by.name });
+  }
+  const out = new Map<string, readonly ReactionView[]>();
+  for (const [card, kinds] of by) {
+    const views: ReactionView[] = [];
+    for (const kind of REACTIONS) {
+      const list = kinds.get(kind);
+      if (!list || list.length === 0) continue;
+      list.sort((a, b) => a.at - b.at);
+      views.push({ kind, count: list.length, mine: list.some((p) => p.id === me), people: list.map((p) => ({ id: p.id, name: p.name })) });
+    }
+    const was = last?.get(card);
+    out.set(card, was && sameReactions(was, views) ? was : views.length ? views : NO_REACTIONS);
+  }
+  return out;
+}
+function sameReactions(a: readonly ReactionView[], b: readonly ReactionView[]): boolean {
+  return a.length === b.length && a.every((x, i) => { const y = b[i]; return y !== undefined && x.kind === y.kind && x.count === y.count && x.mine === y.mine && x.people.map((p) => p.id).join("\n") === y.people.map((p) => p.id).join("\n"); });
+}
+
+/** What a reaction pill says to a screen reader: "Agree: 3, from Asha, Ben and you. Press to take yours back." */
+export function reactionLabel(r: ReactionView, me: string, veiled = false): string {
+  if (veiled) return `${REACTION_NAME[r.kind]}: you reacted. Other reactions are hidden until the votes are shown. Press to take yours back.`;
+  const who = r.people.filter((p) => p.id !== me).map((p) => p.name);
+  if (r.mine) who.push("you");
+  const list = who.length <= 3 ? joinNames(who) : `${who.slice(0, 2).join(", ")} and ${who.length - 2} others`;
+  return `${REACTION_NAME[r.kind]}: ${r.count}, from ${list}. ${r.mine ? "Press to take yours back." : "Press to add yours."}`;
+}
+function joinNames(n: readonly string[]): string {
+  return n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
 }
