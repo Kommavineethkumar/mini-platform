@@ -241,6 +241,15 @@ export interface TodoItem {
   blockedReason?: string;
   owner?: string;
   updatedAt?: number;
+  /**
+   * When the item first appeared on the checklist, when it was first worked on, and when it was marked done (`now()` in the
+   * loop, core/todoTimes.ts). `planned` marks an item that was on the run's first checklist, not added along the way.
+   * Read by "How the plan went" (Labs, ui/planActualModel.ts). Absent on items saved before these fields.
+   */
+  addedAt?: number;
+  startedAt?: number;
+  doneAt?: number;
+  planned?: true;
 }
 
 export interface GoalCriterion {

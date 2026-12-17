@@ -17,8 +17,8 @@ describe("todo (H19)", () => {
     const p = new FakePlatform({ script: [[tool("t1", "todo", { items }), done("tool_use")], [text("On it."), done()]] });
     const r = await runTurn(p, { text: "Do three things", options: opts() });
     expect(p.invocations).toEqual([]);
-    expect(r.run.todo).toEqual(items);
-    expect(r.conversation.todo).toEqual(items);
+    expect(r.run.todo).toMatchObject(items); // How the plan went adds times to each item (core/todoTimes.ts)
+    expect(r.conversation.todo).toMatchObject(items);
     expect(result(p.requests[1].messages.at(-1)!).content).toBe("Checklist saved: 1 of 3 done; now: Summarize them.");
     expect(toolNames(p)).toContain("todo");
     // the saved record has it too, so a reload shows the list above the composer

@@ -6,6 +6,8 @@ import type { ChangeSet } from "../core/change-set";
 import type { Conversation, Step, TodoItem, TodoStatus } from "../core/types";
 import type { Controller, UiState } from "./controller";
 import { tookWords } from "./agents/family";
+import type { PlanActual, PlanRow } from "./planActualModel";
+import { spoken } from "./timeSplitModel";
 
 export function useCtl(c: Controller): UiState {
   const [, force] = useState(0);
@@ -253,7 +255,11 @@ export function todoSummary(p: TodoProgress): string {
  * The checklist the model keeps for the task. Shown above the composer (where it can be folded) and, `expanded`, in the
  * inspector and the run view with every note and owner in full.
  */
-export function TodoList({ items, expanded }: { items: TodoItem[]; expanded?: boolean }) {
+/**
+ * The checklist. `plan` (How the plan went, labs; ui/planActualModel.ts) adds what each item took, marks the items added
+ * along the way and puts one line under the list; one row of `plan.rows` per item, in order.
+ */
+export function TodoList({ items, expanded, plan }: { items: TodoItem[]; expanded?: boolean; plan?: PlanActual | null }) {
   const [open, setOpen] = useState(true);
   if (!items.length) return null;
   const p = todoProgress(items);
@@ -280,11 +286,25 @@ export function TodoList({ items, expanded }: { items: TodoItem[]; expanded?: bo
                 {i.note && <span class="todo-note">{i.note}</span>}
               </span>
               <span class="visually-hidden">{TODO_SPOKEN[i.status] ?? "to do"}</span>
+              {plan?.rows[n] && <PlanMarks row={plan.rows[n]} />}
             </li>
           ))}
         </ul>
       )}
+      {open && plan?.words && <p class="todo-plan">{plan.words}</p>}
     </section>
+  );
+}
+
+/** What one checklist item took, and whether it was added along the way (How the plan went, labs). */
+function PlanMarks({ row }: { row: PlanRow }) {
+  if (row.took === undefined && !row.added) return null;
+  return (
+    <span class="todo-took" data-longest={row.longest ? "" : undefined}>
+      {row.added && <span class="todo-added">added</span>}
+      {row.took !== undefined && <span class="num">{spoken(row.took)}{row.going ? " so far" : ""}</span>}
+      {row.added && <span class="visually-hidden"> along the way</span>}
+    </span>
   );
 }
 

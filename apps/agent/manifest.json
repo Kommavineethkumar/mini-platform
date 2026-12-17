@@ -4307,6 +4307,13 @@
       "default": 4
     },
     {
+      "key": "labsPlanActual",
+      "type": "boolean",
+      "title": "Labs: How the plan went",
+      "description": "In a run's details, each checklist item shows how long it took, items added after the first plan are marked, and one line says how the plan went. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTimeSplit",
       "type": "boolean",
       "title": "Labs: Where the time went",
