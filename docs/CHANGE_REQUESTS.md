@@ -425,6 +425,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** sdk-apps (branch for the Agent's memory privacy: `memoryNeverHosts`).
 - **Why:** the Library's app settings card (`ui/shell/src/pages/library/AppSettings.tsx`, `SettingField`) lists every `settings` row of a manifest in one flat card, in manifest order. The Agent declares about sixty, about fifteen of them for memory, so one more plain row ("Sites to never remember from") lands in a card already far over the six-row budget in `docs/dev/SIMPLE_FIRST.md`. The Agent cannot hide it itself: a manifest setting has no `advanced` or `group` field, and the shell is not the Agent's area.
 - **Needs:** Shell (library page): an optional field on a manifest setting (for example `"advanced": true`, additive in `crates/mini-contract`, `sdk/types`, `docs/CONTRACT.md`) that puts the row under a `MoreOptions` fold ("More options") in `AppSettings.tsx`, rows still in the DOM so settings search finds them. Then the Agent marks its rarely changed memory rows (`memoryNeverHosts`, `memoryMaxSavesPerRun`, `memoryEpisodeDays`, `memoryKeptDays`, `memoryFactDays`, `memoryFading`, `memoryDreamModel`, `memoryOnePagerTokens`, `memoryDigestWeeklyDays`) with it.
+- **Close-out audit (2026-12-17):** the Browser's page no longer repeats the seven tab rows (they live in Settings › Tabs) and keeps four rarely used rows under More options, by a list in `ui/shell/src/pages/library/labKeys.ts`. That is a stopgap for one app: the general field on a manifest setting is still wanted.
 - **Status:** open
 
 ## chat-links-peek — `open.url` carries an optional `peek`
@@ -446,6 +447,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** browser (branch `browser/recent-tabs-switcher`).
 - **Why:** the Browser now opens a list of your last five tabs on Ctrl+Tab and lands when Control is let go. When the shell frame has the keyboard (sidebar, rail, palette), `ui/shell/src/frame/browserKeys.ts` turns Ctrl+Tab into `browser.nextTab` and `browser.prevTab` with no key-up signal, so there Ctrl+Tab still steps one tab along the strip.
 - **Needs:** Shell (frame): send Control down, Tab and Control up to the Browser as one switch (new commands such as `browser.recentTabBack` plus a release message), or forward Ctrl+Tab, Ctrl+Shift+Tab and the Control release to the Browser's own window so its listener handles them. The Browser needs no further change for the second option.
+- **Close-out audit (2026-12-17):** confirmed from the code. Until this and `recent-tabs-C-DESKTOP` land, Ctrl+Tab opens the list only while the Browser's own window has the keyboard; in the shell it steps one tab, and on a native page it does nothing. Land both halves together so the key does one thing everywhere. Nothing in help or the shortcuts sheet promises the list.
 - **Status:** open
 
 ## recent-tabs-C-DESKTOP — Ctrl+Tab from a focused native page
@@ -453,6 +455,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** browser (branch `browser/recent-tabs-switcher`).
 - **Why:** a native page that has the keyboard does not pass Ctrl+Tab to the Browser: `PAGE_SHELL_KEYS` in `crates/mini-desktop/src/autostate.rs` has no Tab combo. This was read from the code and not confirmed by running the app, so the recent tabs list may not open while a page has focus.
 - **Needs:** Desktop: add Ctrl+Tab and Ctrl+Shift+Tab to the keys a focused page hands to the shell, and also hand over the Control key release, so the Browser can land the switch.
+- **Close-out audit (2026-12-17):** same gap seen again from the code (`PAGE_SHELL_KEYS` has 8 entries and no Tab); still not run in the real app.
 - **Status:** open
 
 ## tab-tools-B3b — the parity row for the agent's tab group tools
@@ -477,6 +480,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
   - Integrator (`sdk/types/shellKeys.ts`, `sdk/js/src/shellKeys.ts`): add a bare `F11` to the keys an app frame forwards, with no modifier and Windows and Linux only.
   - Desktop (`crates/mini-desktop/src/autostate.rs`, `PAGE_SHELL_KEYS`): add F11 to the keys a focused page hands to the shell, on Windows and Linux only.
   - Shell: `receiveShellKey` then runs `toggleFullScreen`; no further shell change is expected.
+- **Close-out audit (2026-12-17):** Settings › Shortcuts now says these keys work while the sidebar or Mini's own window has the keyboard, not yet inside an app or a page. Remove that sentence when this lands.
 - **Status:** open
 
 ## tabs-export-copy-SF — Copy on a tab export answer copies a short summary, not the markdown
@@ -546,6 +550,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** shell-frame (branch `shell/shell-shortcuts`).
 - **Why:** "Make a stack from the picked tabs" (⌃⌘N on a Mac, Ctrl+Shift+S elsewhere) and the jumps to workspace 1 to 9 (Ctrl+1 to 9 on a Mac, Alt+1 to 9 elsewhere) are shell commands bound through the key system, so they run when the shell frame has the keyboard. While an app frame or a native page has it, the chord never reaches the shell: the SDK forwards only `SHELL_KEYS`, `LAB_KEYS` and Hyper (`sdk/types/shellKeys.ts`, `sdk/js/src/shellKeys.ts`, `crates/mini-desktop/src/macos.rs`, `assets/automation/page-peek.js`). With the Browser in front the keys do nothing for now.
 - **Needs:** SDK and desktop owners: a way to forward the person's own and the platform-default run chords (the ones `dispatchFor` answers "run" for) from an app frame and a native page to the shell. Same gap as `recent-tabs-C-SHELL`.
+- **Close-out audit (2026-12-17):** the same sentence in Settings › Shortcuts covers the workspace jumps and Make a stack (also full screen). Remove it when the forwarding lands. The palette now has "Go to workspace…" for anyone who forgets the number.
 - **Status:** open
 
 ## shell-shortcuts-C-HINT — a key hint on a sidebar action
