@@ -29024,3 +29024,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Task:** Run the existing exact package and data-eligibility checks before stopping work when they can already decide a refusal using current app and migration locking. Keep or repeat the guarded checks at the destructive boundary. Do not relax grants, required-app rules, stop failures, migration journaling, or rollback success handling. Make no promise about avoiding a stop if the conflicting change is only detectable after that boundary.
 
 **Acceptance:** Use inert synthetic stores and a stop spy. Pre-known newer/incompatible data, changed migration digest and sibling in-use refusals must produce no stop, worker call or write. A valid rollback still stops work exactly once. Concurrent data or sibling changes must not be overwritten. Verify current-version readback, existing required-app and failure cases, and no real rollback or deployment during this proof.
+
+## Prompt 3450: Select a Browser region without dragging
+
+**Status:** Proposed, not implemented. Begin with a synthetic already-prepared page preview and current keyboard reproduction; do not change how the screenshot is obtained.
+
+**Why:** Browser's Select part of the page command is reachable by keyboard, but Region Lasso currently needs pointer drag to set the rectangle. Prompts 2025 and 2901 protect focus before and after preparation; they do not let a keyboard-only or non-drag pointer user choose the region.
+
+**Task:** Keep the existing drag. In the same prepared preview, add named controls to set, move, and resize a bounded rectangle by keyboard and an equivalent two-corner click or tap option. Describe the selection and provide a separate, explicit Review region action that uses the current region validation and review surface. Leaving the originating tab, visit, or preview retires unconfirmed geometry. Do not start a new capture, select the whole page by default, publish, run OCR, write to the clipboard, or send anything from selection controls; existing deliberate review actions remain separate.
+
+**Acceptance:** Start with the same inert preview at narrow and wide widths. Verify pointer drag, two-corner selection, and keyboard controls can reach the same exact normalized rectangle, including reverse corners, bounds and minimum size. Before Review, prove zero extra capture, OCR, clipboard, share or persistence calls. Escape, tab switch, preview replacement and a newer focus owner must not review stale geometry or steal focus. Confirm current drag, action card, access rules and both existing focus prompts remain unchanged. Report hosted Chromium and native evidence separately.
