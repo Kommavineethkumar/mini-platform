@@ -225,3 +225,24 @@ describe("the slide counter", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe("the Slides chooser", () => {
+  it("distinguishes same-title frames by their board numbers without changing slide titles or the target", () => {
+    const skip = vi.fn();
+    const names = new Map([[F1, "Layout"], [F2, "Layout"], [F3, "Confirm"]]);
+    const number = new Map([[F1, "Frame 1"], [F2, "Frame 4"], [F3, "Frame 7"]]);
+    act(() => render(<PresentMode order={[F1, F2, F3]} skipped={new Set()} onSkip={skip}
+      name={id => names.get(id) ?? ""} deckFrameName={id => number.get(id) ?? ""} onSlide={() => {}} onExit={() => {}} />, el));
+    const toggle = el.querySelector<HTMLButtonElement>('button[aria-label="Slides"]');
+    if (!toggle) throw new Error("Missing Slides chooser");
+    act(() => toggle.click());
+    const inputs = [...el.querySelectorAll<HTMLInputElement>("input[data-slide]")];
+    expect(inputs.map(row => row.getAttribute("aria-label"))).toEqual(["Show Frame 1: Layout", "Show Frame 4: Layout", "Show Confirm"]);
+    expect(inputs.map(row => row.closest("label")?.textContent?.trim())).toEqual(["Frame 1 · Layout", "Frame 4 · Layout", "Confirm"]);
+    expect(el.querySelector(".canvas-present-bar .canvas-present-title")?.textContent).toBe("Layout");
+    const target = inputs.find(row => row.dataset.slide === F2);
+    if (!target) throw new Error("Missing exact second frame");
+    act(() => target.click());
+    expect(skip).toHaveBeenCalledExactlyOnceWith(F2, true);
+  });
+});

@@ -16,6 +16,8 @@ export interface PresentModeProps {
   onSkip?: ((id: ShapeId, skip: boolean) => void) | undefined;
   skipPending?: { has(id: ShapeId): boolean };
   name: (id: ShapeId) => string;
+  /** The board’s numbered frame label, used only for ambiguous titles in the Slides chooser. */
+  deckFrameName?: (id: ShapeId) => string;
   /** Where to begin, when that frame is in the deck. */
   from?: ShapeId | null;
   /**
@@ -40,7 +42,7 @@ const canFullscreen = (el: HTMLElement | null): el is HTMLElement => {
   return !!el && !!doc && doc.fullscreenEnabled === true && typeof el.requestFullscreen === "function";
 };
 
-export function PresentMode({ order, skipped, onSkip, skipPending, name, from = null, follow, onSlide, onExit }: PresentModeProps) {
+export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFrameName, from = null, follow, onSlide, onExit }: PresentModeProps) {
   // The presenter's own, and written nowhere: where the show stands.
   const [state, setState] = useState<PresentState>(() => ({ slide: from, index: 0 }));
   const [deckOpen, setDeckOpen] = useState(false);
@@ -85,6 +87,13 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, from = 
   const stood: PresentState = state.slide !== null && order.includes(state.slide) ? state : { slide: null, index: 0 };
   const here = follow ? followSlide(order, slides, follow.state, stood) : slideAt(slides, state);
   const led = !!follow;
+  const deckTitleCounts = new Map<string, number>();
+  if (!led && deckOpen && deckFrameName) {
+    for (const id of order) {
+      const title = name(id);
+      deckTitleCounts.set(title, (deckTitleCounts.get(title) ?? 0) + 1);
+    }
+  }
   const live = useRef({ slides, onExit, led });
   live.current = { slides, onExit, led };
 
@@ -187,12 +196,14 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, from = 
       {deckOpen && (
         <ul ref={deck} class="canvas-present-deck" aria-label="Slides">
           {order.map((id) => {
-            const on = !skipped.has(id);
+            const on = !skipped.has(id), title = name(id);
+            const number = (deckTitleCounts.get(title) ?? 0) > 1 ? deckFrameName?.(id) : undefined;
+            const distinguish = number && number !== title;
             return (
               <li key={id} data-current={id === here.slide ? "" : undefined}>
                 <label>
-                  <input type="checkbox" data-slide={id} checked={on} disabled={!onSkip || skipPending?.has(id)} aria-label={`Show ${name(id)}`} aria-describedby={onSkip ? undefined : "canvas-present-fixed"} onChange={(e) => onSkip?.(id, !e.currentTarget.checked)} />
-                  <span>{name(id)}</span>
+                  <input type="checkbox" data-slide={id} checked={on} disabled={!onSkip || skipPending?.has(id)} aria-label={`Show ${distinguish ? `${number}: ` : ""}${title}`} aria-describedby={onSkip ? undefined : "canvas-present-fixed"} onChange={(e) => onSkip?.(id, !e.currentTarget.checked)} />
+                  <span>{distinguish ? `${number} · ` : ""}{title}</span>
                 </label>
                 {skipPending?.has(id) ? <span class="canvas-present-skipped" role="status">Waiting for Canvas to confirm</span>
                   : !on && <span class="canvas-present-skipped">Skipped</span>}
