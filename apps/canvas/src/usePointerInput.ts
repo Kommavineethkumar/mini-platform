@@ -15,6 +15,7 @@ import { lender } from "./borrow";
 import { sameView as sameLiveView, type LiveView } from "./follow";
 import type { LiveSpot } from "./spotlight";
 import type { LiveCheer } from "./cheer";
+import type { LiveTimer } from "./timer";
 import { LASER_FADE_MS, boxOf, closesLoop, ringed, sendOf, strokeAdd, type LiveLaser, type Stroke } from "./laser";
 import type { Dir } from "./connectorOps";
 import { boxAtPoint, endAt, handleAt, hitTest, ownBox, within, type Layout } from "./spatial";
@@ -154,6 +155,8 @@ export interface PointerApi {
   spotlight(spot: LiveSpot | null): void;
   /** Quick reactions (Labs): my latest reaction, or null to take it down. Sent at once. */
   cheer(c: LiveCheer | null): void;
+  /** Board timer (Labs): my running timer, or null to take it down. Sent at once. */
+  timer(t: LiveTimer | null): void;
   onPointerDown(e: PointerEvent): void;
   onPointerMove(e: PointerEvent): void;
   onPointerUp(e: PointerEvent): void;
@@ -187,7 +190,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     room: null, last: 0, timer: null, pending: null,
   });
   // Presence replaces `live` whole, so a drag in flight and a running presentation are always sent together.
-  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null; spot: LiveSpot | null; cheer: LiveCheer | null }>({ drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null });
+  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null; spot: LiveSpot | null; cheer: LiveCheer | null; timer: LiveTimer | null }>({ drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null });
   const liveThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null }>({
     room: null, last: 0, timer: null,
   });
@@ -201,7 +204,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       cancelLive();
       live.room = room;
       live.last = 0;
-      liveParts.current = { drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null };
+      liveParts.current = { drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null };
     }
     return room;
   };
@@ -281,6 +284,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const cheer = (c: LiveCheer | null) => {
     const room = bindLive();
     liveParts.current.cheer = c;
+    sendLiveNow(room);
+  };
+  /** Board timer (Labs): my running timer, sent at once; null takes it down. */
+  const timer = (t: LiveTimer | null) => {
+    const room = bindLive();
+    liveParts.current.timer = t;
     sendLiveNow(room);
   };
   const present = (state: PresentState | null) => {
@@ -774,5 +783,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); }
   };
 
-  return { dispatch, finishText, keepRemovedText, local, sendCursor, present, say, shareView, spotlight, cheer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { dispatch, finishText, keepRemovedText, local, sendCursor, present, say, shareView, spotlight, cheer, timer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }

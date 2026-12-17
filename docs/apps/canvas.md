@@ -1082,6 +1082,16 @@ Board peek is a Labs feature and is off by default. Turn it on in Settings › L
 - While it is up, the board's other keys wait, so nothing is drawn or changed out of sight. It works on a board you can only read, because it changes nothing.
 - It does nothing while presenting, or when the whole board already fits on your screen. With reduced motion the view moves without easing.
 
+## Board timer
+
+Board timer is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Board timer`; the Canvas also lists it under its own settings as `Labs: Board timer`.
+
+- Open the command menu (`/`) and choose `Start a 3 minute timer`, `Start a 5 minute timer` or `Start a 10 minute timer`. A small clock counts down in the board's top right corner, with a ring that empties as the time runs.
+- On a shared board everyone with the switch on sees it, with the name of whoever started it. If several people run one, the clock shows the one that ends first.
+- Your own timer has `+1` (add a minute) and `Stop` beside it, and the command menu has `Add a minute to the timer` and `Stop the timer`. A timer runs an hour at most.
+- When the time is up the clock says so for a few seconds, then goes. Nothing is kept on the board: the timer travels with your presence, so it also goes if you leave the board. Each person's clock counts by their own computer's time, so two clocks can differ by a second or two.
+- A screen reader hears when a timer starts, when under a minute is left and when the time is up.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

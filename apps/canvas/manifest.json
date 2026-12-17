@@ -213,6 +213,13 @@
       "default": false
     },
     {
+      "key": "labsTimer",
+      "type": "boolean",
+      "title": "Labs: Board timer",
+      "description": "Keep a round to time. Start a 3, 5 or 10 minute timer from the command menu and a small clock counts down in the corner of the board, for you and for everyone on a shared board. Add a minute or stop it from the clock. Nothing is kept on the board. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTurn",
       "type": "boolean",
       "title": "Labs: Turn by a corner",

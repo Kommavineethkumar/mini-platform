@@ -64,6 +64,8 @@ import { CHEER_GAP_MS, CHEER_HOLD_MS, cheerLab } from "./cheer";
 import { CheerBursts, CheerPicker, type BurstHandle, type CheerHandle } from "./CheerLayer";
 import { peekLab } from "./peek";
 import { PeekLayer, type PeekHandle } from "./PeekLayer";
+import { addMinute, newTimer, TIMER_CHOICES, TIMER_UP_MS, timerLab, type LiveTimer } from "./timer";
+import { TimerPill } from "./TimerPill";
 import { SayComposer, type SayHandle } from "./SayBubble";
 import { laserLab } from "./laser";
 import { centredOn, edgeLab } from "./edgeMarks";
@@ -306,6 +308,14 @@ export function App() {
   const peekOnRef = useRef(peekOn);
   peekOnRef.current = peekOn;
   const peekHandle = useRef<PeekHandle | null>(null);
+  // Board timer (Labs, timer.ts): a countdown in the corner of the board, shared with the room through presence.
+  const [timerOn, setTimerOn] = useState(() => { try { return timerLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const timerOnRef = useRef(timerOn);
+  timerOnRef.current = timerOn;
+  const [myTimer, setMyTimer] = useState<LiveTimer | null>(null);
+  const myTimerRef = useRef(myTimer);
+  myTimerRef.current = myTimer;
+  const timerAct = useRef({ start: (_minutes: number) => {}, add: () => {}, stop: () => {} });
   const cheerSent = useRef<{ last: number; s: number; timer: ReturnType<typeof setTimeout> | null }>({ last: 0, s: 0, timer: null });
   // Laser (Labs, laser.ts): whether the switch is on, and whether the laser is in hand (K, the command menu, Stop).
   const [laserLabOn, setLaserLabOn] = useState(() => { try { return laserLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -513,6 +523,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => setRollOn(rollLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setCheerOn(cheerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setPeekOn(peekLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => setTimerOn(timerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setFacesOn(facesLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = hopLab(s); setHopOn(on); if (!on) setHop(null); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = followLab(s); setFollowOn(on); if (!on) { setFollowing(null); setFollowOffer(null); } }), []);
@@ -694,6 +705,9 @@ export function App() {
       // Cursor chat (Labs): after the menu has closed and given the board its focus back, so the bubble keeps it.
       commands.register({ id: "say.open", label: "Say something to the board", keywords: ["cursor chat", "chat", "message", "bubble", "say"], enabled: (ctx) => sayOnRef.current && !ctx.presenting, run: () => { requestAnimationFrame(() => { sayHandle.current?.open(); }); } }),
       // Quick reactions (Labs): after the menu has closed, so the row of reactions takes the focus.
+      ...TIMER_CHOICES.map((m) => commands.register({ id: `timer.start:${m}`, label: `Start a ${m} minute timer`, keywords: ["timer", "countdown", "timebox", "board timer"], enabled: (ctx) => timerOnRef.current && !ctx.presenting, run: () => timerAct.current.start(m) })),
+      commands.register({ id: "timer.add", label: "Add a minute to the timer", keywords: ["timer", "countdown", "more time"], enabled: () => timerOnRef.current && !!myTimerRef.current, run: () => timerAct.current.add() }),
+      commands.register({ id: "timer.stop", label: "Stop the timer", keywords: ["timer", "countdown", "cancel"], enabled: () => timerOnRef.current && !!myTimerRef.current, run: () => timerAct.current.stop() }),
       commands.register({ id: "cheer.open", label: "React on the board", keywords: ["reaction", "emoji", "thumbs up", "celebrate", "quick reactions"], enabled: (ctx) => cheerOnRef.current && !!roomRef.current && roomRef.current.scope.kind !== "personal" && !ctx.presenting, run: () => { requestAnimationFrame(() => { cheerHandle.current?.open(); }); } }),
       // Spotlight (Labs): one entry that asks everyone to follow me, and ends it.
       commands.register({ id: "spotlight.toggle", label: "Spotlight: ask everyone to follow me", keywords: ["spotlight", "follow me", "present", "lead", "everyone", "bring everyone"], enabled: () => spotOnRef.current && !!roomRef.current, run: () => spotAct.current() }),
@@ -854,7 +868,7 @@ export function App() {
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
   };
-  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
     sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom,
@@ -978,6 +992,20 @@ export function App() {
     c.timer = setTimeout(() => { c.timer = null; sendCheer(null); }, CHEER_HOLD_MS);
   };
   useEffect(() => () => { const t = cheerSent.current.timer; if (t !== null) clearTimeout(t); }, []);
+  /** Board timer (Labs): set or take down my timer, here and in presence. */
+  const setTimer = (t: LiveTimer | null) => { myTimerRef.current = t; setMyTimer(t); sendTimer(t); };
+  timerAct.current = {
+    start: (m) => setTimer(newTimer(m, Date.now())),
+    add: () => { const t = myTimerRef.current; if (t) setTimer(addMinute(t, Date.now())); },
+    stop: () => setTimer(null),
+  };
+  // A timer goes a moment after it runs out, and at once when the switch is turned off.
+  useEffect(() => {
+    if (!myTimer) return;
+    if (!timerOn) { timerAct.current.stop(); return; }
+    const id = setTimeout(() => timerAct.current.stop(), Math.max(0, myTimer.end + TIMER_UP_MS - Date.now()));
+    return () => clearTimeout(id);
+  }, [myTimer, timerOn]);
   /** Mod+Enter in my bubble: the words become a sticky note where my pointer is, on a board I can change. */
   const keepSay = (text: string, at: { x: number; y: number }): boolean => {
     if (readOnly || mode.current.kind !== "idle") return false;
@@ -1800,6 +1828,7 @@ export function App() {
       laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => setLaserOn(false) } : null}
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       cheer={cheerOn && room && room.scope.kind !== "personal" ? <><CheerBursts peers={rs.peers} vp={vp} handle={burstHandle} /><CheerPicker handle={cheerHandle} canvasRef={canvasRef} send={cheerSend} /></> : null}
+      timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}
       peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       landed={landed && {
