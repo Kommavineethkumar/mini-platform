@@ -987,6 +987,19 @@ When it is on, a shared board lets you say a few words where you are pointing, w
 - A bubble holds up to 80 characters. Nothing is kept: the words travel with your pointer and are gone when the bubble closes.
 - It shows only on a board shared with others. `/` still opens the command menu.
 
+## Laser
+
+Laser is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Laser`; the Canvas also lists it under its own settings as `Labs: Laser`.
+
+When it is on, you can point at things on the board for everyone without changing anything.
+
+- Press `K`, or choose `Laser pointer` in the command menu. A note at the bottom of the board says the laser is on.
+- Drag on the board. A bright trail in your colour follows the pointer, and everyone on the board sees it fade behind you within a second.
+- Draw a loop around some shapes. The shapes inside it glow in your colour for everyone for a moment. A frame around what you circled is left out.
+- The laser changes nothing, so it works on a board you can only read.
+- Press `K` again, `Escape`, or `Stop` on the note to put it down.
+- Nothing is kept. Two fingers still pinch to zoom.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.
