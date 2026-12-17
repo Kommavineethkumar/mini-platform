@@ -164,6 +164,16 @@ export function App() {
     return items.length >= 3 || cat !== "all" ? items : [];
   }, [d.recipes, cat]);
 
+  // How many recipes each category chip holds, shown quietly beside its name.
+  const counts = useMemo(() => {
+    const m: Record<string, number> = { all: d.recipes?.length ?? 0 };
+    for (const r of d.recipes ?? []) {
+      m[r.category] = (m[r.category] ?? 0) + 1;
+      if (!r.builtin) m.mine = (m.mine ?? 0) + 1;
+    }
+    return m;
+  }, [d.recipes]);
+
   const find = (id: string) => d.recipes?.find((r) => r.id === id);
   // The shell names the app; the title reports what is open: the recipe or routine in a panel, else the tab.
   const activeTitle = activeContext(panel, tab, d.recipes ?? [], d.routines ?? []);
@@ -219,7 +229,7 @@ export function App() {
           {tab === "recipes" ? (
             <>
               <div ref={barRef} class="rc-bar" data-mini-region="toolbar" data-mini-region-label="Category and search">
-                {filters.length > 0 && <Segmented label="Category" value={cat} onChange={setCat} items={filters.map((c) => ({ value: c.value, label: c.label }))} />}
+                {filters.length > 0 && <Segmented label="Category" value={cat} onChange={setCat} items={filters.map((c) => ({ value: c.value, label: <>{c.label}{counts[c.value] ? <span class="rc-sub rc-n"> {counts[c.value]}</span> : null}</> }))} />}
                 <span class="grow" />
                 <div class="rc-search" title="Press / to search">
                   <Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width={compact ? "100%" : 220}
