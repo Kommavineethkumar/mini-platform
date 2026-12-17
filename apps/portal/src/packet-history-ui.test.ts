@@ -427,6 +427,52 @@ it("compares two explicitly chosen revisions from different pages and clears a r
   expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
 });
 
+it.each(["keyboard", "opener without focus", "focus moved", "revision unavailable", "pointer close"] as const)(
+  "handles comparison Close focus after %s without adding reads", async (scenario) => {
+    latestReadable = true;
+    const request = fixtureRequest();
+    let hideOpener = false;
+    fx.request.mockImplementation(async (...args) => args[2] === history && hideOpener
+      ? { packetId: packet, revisions: [item(2, true), item(1, false)], nextBefore: null } : request(...args));
+    const onOpen = vi.fn();
+    document.body.append(root);
+    try {
+      await act(() => render(h("div", {}, h("button", { type: "button" }, "Outside history"),
+        h(PacketHistory, { account: "reader-account", project: "project", lineage: { packetId: packet, revision: 2 }, opened: "snap_2", onOpen })), root));
+      await waitText("Compare with revision 1");
+      const opener = need(button("Compare with revision 1"), "exact comparison opener");
+      const outside = need(button("Outside history"), "outside focus target");
+      if (scenario === "opener without focus") outside.focus();
+      else opener.focus();
+      await act(() => { opener.click(); });
+      await waitText("Excerpt changed");
+      if (scenario === "revision unavailable") {
+        hideOpener = true;
+        await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
+        await waitText("Unavailable");
+        await waitText("Excerpt changed");
+        expect(opener.isConnected).toBe(false);
+      }
+      const close = need(button("Close comparison"), "comparison Close");
+      close.focus();
+      if (scenario === "focus moved") outside.focus();
+      const readsBeforeClose = fx.request.mock.calls.length;
+      await act(() => {
+        if (scenario === "pointer close") close.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+        else close.click();
+      });
+      expect(root.querySelector('[aria-label="Packet revision comparison"]')).toBeNull();
+      expect(document.activeElement).toBe(scenario === "keyboard" ? opener : scenario === "focus moved" ? outside : document.body);
+      expect(fx.request.mock.calls.length).toBe(readsBeforeClose);
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(fx.openView).not.toHaveBeenCalled();
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
+
 it("describes relative packet order changes even when a matched position stays the same", async () => {
   latestReadable = true;
   const request = fixtureRequest();
