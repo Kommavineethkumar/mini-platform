@@ -61,5 +61,5 @@ export async function printFromCommand(
   tabId: string,
 ): Promise<void> {
   if (canSavePdf(engine, tab, page)) { await savePageAsPdf(tabId); return; }
-  quietToast(tab && isWebUrl(tab.url) && page?.wvId && !page.failed ? PRINT_UNAVAILABLE_TEXT : PRINT_NEEDS_PAGE_TEXT);
+  quietToast(tab && isWebUrl(tab.url) ? PRINT_UNAVAILABLE_TEXT : PRINT_NEEDS_PAGE_TEXT);
 }

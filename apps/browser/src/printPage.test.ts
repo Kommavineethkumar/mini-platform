@@ -94,6 +94,11 @@ describe("Print from the command bar", () => {
     expect(print).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith("Printing isn't available in this view.");
   });
+  it("says the same where the page has no native view of its own (the web shell)", async () => {
+    await printFromCommand(chromium, web, undefined, "t1");
+    expect(print).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith("Printing isn't available in this view.");
+  });
   it("asks for a web page when the tab is not one", async () => {
     await printFromCommand(chromium, { url: "mini://history" }, { wvId: "wv1" }, "t1");
     await printFromCommand(chromium, undefined, undefined, "");
