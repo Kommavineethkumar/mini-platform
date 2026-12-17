@@ -103,7 +103,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   flex: none;
   height: 30px;
   margin: var(--sp-2) var(--sp-2) var(--sp-15);
-  padding: 0 6px 0 12px;
+  padding: 0 var(--sp-15) 0 var(--sp-3);
   cursor: text;
   border-radius: var(--c-field-r, var(--r-pill));
   background: var(--field);
@@ -381,7 +381,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: calc(11.5px * var(--text-scale));
+  font-size: var(--fs-meta);
   font-weight: var(--fw-regular);
   color: var(--muted);
 }
