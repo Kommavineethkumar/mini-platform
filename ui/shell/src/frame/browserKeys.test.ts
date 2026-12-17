@@ -99,6 +99,16 @@ describe("browserShortcutCommand", () => {
   });
 });
 
+it.each(["mac", "desktop"] as const)("opens a private tab only on a deliberate press from the shell (%s)", (platform) => {
+  const first = { ...key("N", "KeyN", { shift: true }), metaKey: platform === "mac", ctrlKey: platform === "desktop" };
+  for (const repeat of [false, true]) {
+    // A repeat must still be recognized so the shell consumes it rather than passing it along.
+    const command = browserShortcutCommand({ ...first, repeat }, true);
+    expect(command).toBe("browser.newPrivateTab");
+    expect(!repeat || !browserKeyOnce(command ?? "")).toBe(!repeat);
+  }
+});
+
 describe("pin or unpin the tab (⇧⌘P)", () => {
   const pin = (extra: Record<string, unknown> = {}, shift = true) => ({ ...key("P", "KeyP", { shift }), ...extra }) as KeyboardEvent;
   it("⇧⌘P pins or unpins, Ctrl+Shift+P does it off a Mac, a non-Latin layout still works", () => {

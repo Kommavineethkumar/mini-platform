@@ -49,4 +49,4 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
 }
 
 /** Commands that must be sent once while a key is held: the frame still consumes the repeats. */
-export const browserKeyOnce = (cmd: string): boolean => cmd === "browser.reopenClosedTab" || cmd === "browser.pinTab";
+export const browserKeyOnce = (cmd: string): boolean => cmd === "browser.newPrivateTab" || cmd === "browser.reopenClosedTab" || cmd === "browser.pinTab";

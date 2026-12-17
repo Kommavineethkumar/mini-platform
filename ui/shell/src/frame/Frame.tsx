@@ -303,7 +303,7 @@ function useGlobalKeys() {
         const cmd = browserShortcutCommand(e, mod);
         if (cmd) {
           stop();
-          // Keep held Reopen and Pin events consumed without asking the Browser to restore or toggle another tab.
+          // Keep held one-shot chords consumed without running the action again.
           if (!e.repeat || !browserKeyOnce(cmd)) void notifyView(focusedItem.id, cmd);
           return;
         }
