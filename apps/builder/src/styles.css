@@ -96,6 +96,7 @@
 .bd-app-text { min-width: 0; display: flex; flex-direction: column; }
 .bd-app-name { font-weight: var(--fw-semibold); }
 .bd-app-hit { background: var(--agent-wash); color: inherit; border-radius: var(--r-xs); }
+.bd-app-pin { flex: none; display: inline-flex; color: var(--muted); }
 .bd-app-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .bd-app-new { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.2; letter-spacing: 0.02em; }
 .bd-app-rename { flex: 1; min-width: 0; margin: var(--sp-1); }

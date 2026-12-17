@@ -164,3 +164,19 @@ describe("Edited time", () => {
     expect(when.title).toMatch(/^Last edited .*2026/);
   });
 });
+
+describe("Pin to top", () => {
+  it("keeps pinned apps first, and remembers them", async () => {
+    const { pinnedFirst } = await import("../src/ui/StartScreen");
+    expect(pinnedFirst(APPS, ["c"]).map((a) => a.id)).toEqual(["c", "a", "b", "d"]);
+    localStorage.removeItem("builder:pinned-apps");
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS, onDeleteApp: vi.fn() }), root); });
+    await act(async () => { root.querySelector<HTMLButtonElement>('[aria-label="More for Recipe box"]')!.click(); });
+    const pin = [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((b) => b.textContent?.trim() === "Pin to top");
+    await act(async () => { pin!.click(); });
+    expect(names()[0]).toBe("Recipe box");
+    expect(root.querySelectorAll(".bd-app-pin")).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem("builder:pinned-apps")!)).toEqual(["b"]);
+    localStorage.removeItem("builder:pinned-apps");
+  });
+});

@@ -207,6 +207,17 @@ export function highlightParts(name: string, query: string): { text: string; hit
   return parts.length ? parts : [{ text: name, hit: false }];
 }
 
+const PINNED_KEY = "builder:pinned-apps";
+/** The apps the person pinned to the top of "Your apps", kept on this device. */
+function savedPins(): string[] {
+  try { const v: unknown = JSON.parse(localStorage.getItem(PINNED_KEY) ?? "[]"); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; } catch { return []; }
+}
+/** Pinned apps first, in the order they already had, then the rest. */
+export function pinnedFirst(apps: readonly ProjectInfo[], pins: readonly string[]): ProjectInfo[] {
+  const on = new Set(pins);
+  return [...apps.filter((a) => on.has(a.id)), ...apps.filter((a) => !on.has(a.id))];
+}
+
 /** Whether a key press happened in a place that takes typing, where "/" is a character and not a shortcut. */
 const typingIn = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -260,7 +271,14 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDele
     setOrderState(o);
     try { localStorage.setItem(ORDER_KEY, o); } catch { /* the order still holds until Start closes */ }
   };
-  const list = all && searchable ? orderApps(matchApps(all, query), order) : all;
+  const [pins, setPinsState] = useState<string[]>(savedPins);
+  const togglePin = (id: string) => {
+    const next = pins.includes(id) ? pins.filter((p) => p !== id) : [...pins, id];
+    setPinsState(next);
+    try { localStorage.setItem(PINNED_KEY, JSON.stringify(next)); } catch { /* pinned until Start closes */ }
+  };
+  const sorted = all && searchable ? orderApps(matchApps(all, query), order) : all;
+  const list = sorted && pins.length ? pinnedFirst(sorted, pins) : sorted;
   // One app's name (or, for another way of an app, its short label), when it was changed, and its More menu.
   const appBody = (a: ProjectInfo, label?: string) => (
     <>
@@ -277,6 +295,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDele
               <span class="bd-app-name ell">{label ?? (query.trim()
                 ? highlightParts(appName(a), query).map((p, i) => p.hit ? <mark key={i} class="bd-app-hit">{p.text}</mark> : p.text)
                 : appName(a))}</span>
+              {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
               {isNewApp(a) && <span class="bd-app-new">New</span>}
             </span>
             <span class="bd-app-when muted small" title={editedOn(a.updatedAt)}>{editedAgo(a.updatedAt)}</span>
@@ -360,6 +379,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDele
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="App" onClose={() => setMenu(null)}>
           {onRenameApp && <MenuItem icon="edit" onClick={() => { setRenaming(menu.id); setMenu(null); }}>Rename</MenuItem>}
+          <MenuItem icon="pin" onClick={() => { togglePin(menu.id); setMenu(null); }}>{pins.includes(menu.id) ? "Unpin" : "Pin to top"}</MenuItem>
           {onDuplicateApp && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
           {onDeleteApp && (
             <MenuItem icon="trash" danger onClick={() => { setDeleting(all?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>
