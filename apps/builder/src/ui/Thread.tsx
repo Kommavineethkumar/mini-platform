@@ -6,6 +6,7 @@ import { capabilityInfo } from "@mini/types";
 import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
 import type { Idea } from "../core/ideas";
 import type { Asked } from "../core/askabout";
+import { holdLine, type LineHold, type LinedUp, MAX_LINED_UP } from "../core/lineUp";
 import type { Turn } from "../core/types";
 import type { BuildStep } from "./BuildProgress";
 import { useEnterSend } from "./useEnterSend";
@@ -61,6 +62,23 @@ export interface ThreadProps {
   top?: ComponentChildren;
   /** Ask without changing (Labs): questions about the app answered in the chat, with no change to it. Absent: the lab is off. */
   ask?: ThreadAsk;
+  /** Line up changes (Labs): changes typed while one runs wait under it and start in turn. Absent: the lab is off. */
+  lineUp?: ThreadLineUp;
+}
+
+/** Line up changes (Labs) as the chat shows it (core/lineUp.ts). */
+export interface ThreadLineUp {
+  waiting: readonly LinedUp[];
+  /** Why the line is held; absent while it moves on its own. */
+  hold?: LineHold;
+  /** True for the turn that started from the line, so it rises into place from where it waited. */
+  lifted?: boolean;
+  onLineUp: (said: string) => void;
+  onRemove: (id: string) => void;
+  onFront: (id: string) => void;
+  onTogether: () => void;
+  onGoOn: () => void;
+  onClear: () => void;
 }
 
 /** Ask without changing (Labs) as the chat shows it. */
@@ -104,6 +122,64 @@ export function capsSentence(ids: readonly string[]): string {
     return s.charAt(0).toLowerCase() + s.slice(1);
   });
   return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+/** How long the turn in flight has run, in words, once it has run a few seconds: "12 s", "1 min 4 s". */
+export function runFor(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+/** A quiet count of how long the change has been running. Starts when it mounts (one per turn), hidden for the first seconds. */
+function RunClock() {
+  const [since] = useState(() => Date.now());
+  const [now, setNow] = useState(since);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  if (now - since < 3000) return null;
+  return <span class="bd-turn-clock" aria-hidden="true">{runFor(now - since)}</span>;
+}
+
+/** The changes waiting their turn (Line up changes, Labs): numbered, each with Do next and Remove, and the hold line. */
+function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
+  const { waiting, hold } = line;
+  if (waiting.length === 0) return null;
+  return (
+    <section class="bd-line" aria-label="Changes lined up">
+      <ol class="bd-line-list">
+        {waiting.map((l, i) => {
+          const about = l.pins.length > 0 ? l.pins.map((p) => pinLabel(p)) : [];
+          return (
+            <li key={l.id} class="bd-line-item">
+              <span class="bd-line-n" aria-hidden="true">{i + 1}</span>
+              <span class="bd-line-words">
+                <span class="bd-line-said">{l.said}</span>
+                {about.length > 0 && <span class="bd-line-about muted small"><Icon name="cursor" size={12} />About {about.join(", ")}</span>}
+              </span>
+              {i > 0 && <Button kind="ghost" size="sm" onClick={() => line.onFront(l.id)} title="Make this the next change">Do next</Button>}
+              <IconButton icon="x" size={12} label={`Remove “${l.said}” from the line`} onClick={() => line.onRemove(l.id)} />
+            </li>
+          );
+        })}
+      </ol>
+      {hold ? (
+        <div class="bd-line-hold" role="status">
+          <p>{holdLine(hold, waiting.length)}</p>
+          <div class="bd-turn-foot">
+            <Button size="sm" onClick={line.onGoOn} disabled={running}>Go on</Button>
+            <Button kind="ghost" size="sm" onClick={line.onClear}>Clear</Button>
+          </div>
+        </div>
+      ) : (
+        <p class="bd-line-note muted small">
+          {running ? "These start one by one when this change is done." : "Starting the next change…"}
+          {waiting.length > 1 && <Button kind="ghost" size="sm" class="bd-line-together" onClick={line.onTogether} title="Make them as one change">Do them together</Button>}
+        </p>
+      )}
+    </section>
+  );
 }
 
 function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother }: {
@@ -155,11 +231,25 @@ function AskedView({ asked, busy, onUse }: { asked: Asked; busy: boolean; onUse:
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask }: ThreadProps) {
+/** The newest thing the person asked for, to bring back into the box; undefined before the first ask. */
+export function lastAsk(turns: readonly Pick<Turn, "ask">[]): string | undefined {
+  for (let i = turns.length - 1; i >= 0; i--) { const a = turns[i]!.ask.trim(); if (a) return a; }
+  return undefined;
+}
+
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask, lineUp }: ThreadProps) {
   const [text, setText] = useState("");
+  const lineFull = (lineUp?.waiting.length ?? 0) >= MAX_LINED_UP;
   const send = () => {
     const ask = text.trim();
-    if (!ask || running) return;
+    if (!ask) return;
+    // Line up changes (Labs): while a change runs, Enter puts the words in line under it instead of waiting for nothing.
+    if (running) {
+      if (!lineUp || lineFull) return;
+      setText("");
+      lineUp.onLineUp(ask);
+      return;
+    }
     setText("");
     onSend(ask);
   };
@@ -179,6 +269,17 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     setText(text.trim() ? `${said}\n${text}` : said);
   };
   const boxRef = useEnterSend(send);
+  // Up in an empty box brings back the last thing asked, to send again or tweak, the way a terminal recalls a command.
+  const recallLast = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowUp" || text || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!(e.target instanceof HTMLTextAreaElement)) return;
+    const last = lastAsk(turns);
+    if (!last) return;
+    e.preventDefault();
+    setText(last);
+    const area = e.target;
+    requestAnimationFrame(() => { area.setSelectionRange(last.length, last.length); });
+  };
   const pinned = pins ?? [];
   // A new pin means the next words are about it, so the box takes focus (without scrolling the page) when one is added.
   const pinCount = pinned.length;
@@ -193,7 +294,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
-  }, [turns.length, running?.progress, running?.approval, problem]);
+  }, [turns.length, running?.progress, running?.approval, problem, lineUp?.waiting.length, lineUp?.hold]);
 
   const lastIndex = turns.length - 1;
   const last = turns[lastIndex];
@@ -254,11 +355,12 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           </ChipGroup>
         )}
         {running && (
-          <article class="bd-turn" aria-busy="true">
+          <article key={running.ask} class={`bd-turn${lineUp?.lifted ? " bd-turn-lifted" : ""}`} aria-busy="true">
             <p class="bd-turn-ask">{splitPointed(running.ask).said}</p>
             <PointedLine names={splitPointed(running.ask).pointed} />
-            {/* The kit's shimmer says "still working" without a spinner; under reduced motion it is plain muted text. */}
-            {running.progress && <p class="bd-turn-progress mini-shimmer">{running.progress}</p>}
+            {/* The kit's shimmer says "still working" without a spinner; under reduced motion it is plain muted text. The clock
+                beside it says the change is alive when one step takes long (affectUI's Thinking State keeps the same count). */}
+            {running.progress && <div class="bd-turn-run"><p class="bd-turn-progress mini-shimmer">{running.progress}</p><RunClock /></div>}
             {running.approval && running.approval.length > 0 && (
               <div class="bd-turn-cap">
                 <p>This change lets the app {capsSentence(running.approval)}.</p>
@@ -270,6 +372,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             )}
           </article>
         )}
+        {lineUp && <LineView line={lineUp} running={running !== undefined} />}
       </div>
       {pinned.length > 0 && (
         <div class="bd-pins">
@@ -307,13 +410,16 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           <Icon name="note" size={12} /><span class="ell">{notes.line}</span>
         </button>
       )}
-      <div class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined}>
-        <TextArea ariaLabel="Ask for a change" placeholder={running ? "Type your next change while this one finishes" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : "Ask for a change"}
+      <div class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined} onKeyDown={recallLast}>
+        <TextArea ariaLabel="Ask for a change" placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type your next change and press Enter to line it up") : "Type your next change while this one finishes") : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : "Ask for a change"}
           rows={2} value={text} onInput={setText} />
         <div class="bd-thread-send">
           {ask && !running && (
             <Button kind="ghost" size="sm" class="bd-ask-btn" onClick={question} disabled={!text.trim() || Boolean(ask.answering)}
               title="Ask about your app without changing it">Ask</Button>
+          )}
+          {running && lineUp && text.trim() && (
+            <Button kind="ghost" size="sm" class="bd-ask-btn" onClick={send} disabled={lineFull} title="Start this change when the one running is done">Line up</Button>
           )}
           {running
             ? <IconButton icon="stop" label="Stop" onClick={stop} />

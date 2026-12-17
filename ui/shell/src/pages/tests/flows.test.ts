@@ -102,10 +102,10 @@ describe("onboarding", () => {
     expect(defaultSelection([e("dashboard"), e("calendar")])).toEqual(["dev.mini.dashboard"]);
   });
   it("preselects the whole first-party starter pack that is not installed yet, in sidebar order", () => {
-    expect(DEFAULT_APPS).toEqual(["dashboard", "browser", "agent", "notes", "editor", "terminal", "files", "sysmon", "recipes", "teamboard", "vault", "builder"]);
+    expect(DEFAULT_APPS).toEqual(["dashboard", "browser", "agent", "notes", "editor", "terminal", "files", "sysmon", "recipes", "teamboard", "vault", "builder", "platform"]);
     const all = [...DEFAULT_APPS].reverse().map((id) => e(id, { installed: id === "notes" })).concat([e("calendar"), e("board", { source: "portal:a" })]);
     const local = localEntries(all);
-    expect(local).toHaveLength(13);
+    expect(local).toHaveLength(14);
     expect(defaultSelection(local)).toEqual(DEFAULT_APPS.filter((x) => x !== "notes").map((x) => `dev.mini.${x}`));
   });
   it("sorts first-party apps in sidebar order", () => {

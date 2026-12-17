@@ -212,11 +212,18 @@ export function RunResult({ run }: { run: RunRecord }) {
   );
 }
 
-function copyText(text: string) {
-  const done = () => mini.ui.toast("Prompt copied");
+/** A recipe's steps as a numbered plain-text list, for "Copy steps": one line each, the agent's part last. */
+export function stepsText(recipe: Recipe): string {
+  const lines = recipe.steps.map((s, i) => `${i + 1}. ${s.label ?? s.action}${s.ask ? " (asks you first)" : ""}`);
+  if (recipe.prompt.trim()) lines.push(`${lines.length + 1}. Mini's agent does the rest`);
+  return lines.length ? `${recipe.title}\n${lines.join("\n")}` : "";
+}
+
+export function copyText(text: string, copied = "Prompt copied") {
+  const done = () => mini.ui.toast(copied);
   if (navigator.clipboard?.writeText) { navigator.clipboard.writeText(text).then(done, () => mini.ui.toastError("Could not copy")); return; }
   const ta = document.createElement("textarea");
   ta.value = text; document.body.append(ta); ta.select();
   const ok = document.execCommand("copy"); ta.remove();
-  ok ? mini.ui.toast("Prompt copied") : mini.ui.toastError("Could not copy");
+  ok ? mini.ui.toast(copied) : mini.ui.toastError("Could not copy");
 }

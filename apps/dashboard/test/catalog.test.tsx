@@ -14,6 +14,7 @@ import { GridCtl, cellAtPoint } from "../src/ui/gridctl";
 import { DOC_KEY } from "../src/core/doc";
 import { insertIndexForCell } from "../src/core/grid";
 import { SETUP_DISMISSED_KEY } from "../src/core/setup";
+import { NEW_WIDGETS_KEY } from "../src/core/newWidgets";
 import type { HostApi } from "../src/client";
 import type { Doc, WidgetDecl } from "../src/core/types";
 
@@ -384,5 +385,48 @@ describe("the catalog search shortcut", () => {
     expect(ev.defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(other);
     other.remove();
+  });
+});
+
+describe("New badges", () => {
+  afterEach(() => localStorage.removeItem(NEW_WIDGETS_KEY));
+  it("shows New on a widget the catalog had not shown before, and not on the others", async () => {
+    const all = catalogEntries({ decls: { value: DECLS }, library: { value: LIB } } as never).filter((e) => e.kind !== "library");
+    localStorage.setItem(NEW_WIDGETS_KEY, JSON.stringify(Object.fromEntries(all.filter((e) => e.key !== "a:dev.mini.agent:runs").map((e) => [e.key, 0]))));
+    await mount();
+    const card = root.querySelector('[data-entry="a:dev.mini.agent:runs"]');
+    expect(card?.querySelector(".cat-new")?.textContent).toBe("New");
+    expect(card?.getAttribute("aria-label")).toContain(", new");
+    expect(root.querySelectorAll(".cat-new").length).toBe(1);
+  });
+});
+
+describe("the New chip", () => {
+  afterEach(() => localStorage.removeItem(NEW_WIDGETS_KEY));
+  it("shows only when something is new, and narrows the list to the new widgets", async () => {
+    await mount();
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent?.startsWith("New"))).toBe(false);
+    render(null, root);
+    const all = catalogEntries({ decls: { value: DECLS }, library: { value: LIB } } as never).filter((e) => e.kind !== "library");
+    localStorage.setItem(NEW_WIDGETS_KEY, JSON.stringify(Object.fromEntries(all.filter((e) => e.key !== "a:dev.mini.agent:runs").map((e) => [e.key, 0]))));
+    await mount();
+    const chip = [...root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("New"))!;
+    expect(chip).toBeTruthy();
+    await act(async () => { chip.click(); });
+    expect([...root.querySelectorAll(".cat-list [data-entry]")].map((c) => c.getAttribute("data-entry"))).toEqual(["a:dev.mini.agent:runs"]);
+  });
+});
+
+describe("clearing the catalog search", () => {
+  it("Escape in the search field clears the words and keeps you editing", async () => {
+    const s = await mount();
+    const inp = root.querySelector<HTMLInputElement>('input[aria-label="Search widgets"]')!;
+    const every = root.querySelectorAll(".cat-list [data-entry]").length;
+    await act(async () => { inp.value = "runs widget"; inp.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.querySelectorAll(".cat-list [data-entry]").length).toBeLessThan(every);
+    await act(async () => { inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(inp.value).toBe("");
+    expect(root.querySelectorAll(".cat-list [data-entry]").length).toBe(every);
+    expect(s.editing.value).toBe(true);
   });
 });

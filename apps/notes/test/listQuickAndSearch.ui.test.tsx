@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-const notes = [{ id: "n_1", text: "First\nbody", title: "First", pinned: false, createdAt: 1, updatedAt: 10 }];
+const notes = [
+  { id: "n_1", text: "First\nbody", title: "First", pinned: false, createdAt: 1, updatedAt: 10 },
+  { id: "n_2", text: "Shop\n- [ ] milk", title: "Shop", pinned: false, createdAt: 1, updatedAt: 9 },
+];
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => [] as any[]), search: vi.fn(async () => [] as any[]), create: vi.fn(), update: vi.fn(), remove: vi.fn(), restore: vi.fn(),
   trash: vi.fn(async () => [] as any[]), revisions: vi.fn(async () => [] as any[]), restoreRevision: vi.fn(),
@@ -45,5 +48,16 @@ describe("the / shortcut for search", () => {
     expect(isTyping(box)).toBe(true);
     expect(isTyping(check)).toBe(false);
     expect(isTyping(document.body)).toBe(false);
+  });
+});
+
+describe("quick filters", () => {
+  it("shows Open tasks with its count, hides Pinned with none, and filters the list", async () => {
+    await act(async () => { render(<App />, host); }); await tick();
+    const group = host.querySelector('[aria-label="Quick filters"]')!;
+    const chips = [...group.querySelectorAll("button")];
+    expect(chips.map((c) => c.textContent)).toEqual(["Open tasks1"]);
+    await act(async () => { chips[0]!.click(); }); await tick();
+    expect([...host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Shop"]);
   });
 });

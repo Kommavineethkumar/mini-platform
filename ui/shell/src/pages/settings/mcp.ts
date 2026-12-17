@@ -58,6 +58,7 @@ export const CORE_TOOLS: { name: string; what: string }[] = [
   { name: "mini_list_apps", what: "The installed apps and their actions" },
   { name: "mini_list_actions", what: "Every action it may call, with its side effect" },
   { name: "mini_recent_activity", what: "Recent activity it may see" },
+  { name: "mini_capabilities", what: "What Mini can do, and which tool fits" },
   { name: "mini_wait_request", what: "Keep waiting for your answer on a request" },
 ];
 

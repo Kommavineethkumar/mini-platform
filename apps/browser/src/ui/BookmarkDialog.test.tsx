@@ -346,3 +346,21 @@ it("does not remove a saved bookmark while its name is being composed", async ()
   });
   expect(onRemove).toHaveBeenCalledTimes(1);
 });
+
+it("suggests the folder the title names, and takes it in one press", async () => {
+  const onSave = vi.fn();
+  await act(async () => { render(h(BookmarkDialog, { title: "Travel insurance", folders, onSave, onClose: vi.fn() }), root); });
+  const chip = must(root.ownerDocument.querySelector<HTMLButtonElement>(".bm-suggest-chip"), "suggestion");
+  expect(chip.getAttribute("aria-label")).toBe("Put it in Travel");
+  await act(async () => { chip.click(); });
+  expect(root.ownerDocument.querySelector(".bm-suggest-chip")).toBeNull();
+  expect((root.ownerDocument.querySelector("select") as HTMLSelectElement).value).toBe("f1");
+  const save = [...root.ownerDocument.querySelectorAll("button")].find((b) => b.textContent === "Save");
+  await act(async () => { save?.click(); });
+  expect(onSave).toHaveBeenCalledWith({ title: "Travel insurance", folder: "f1" });
+});
+
+it("offers no suggestion when editing or when nothing matches", async () => {
+  await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
+  expect(root.ownerDocument.querySelector(".bm-suggest-chip")).toBeNull();
+});

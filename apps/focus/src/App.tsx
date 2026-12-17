@@ -123,6 +123,22 @@ export function minutesShort(min: number): string {
   return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
 }
 
+export const BREAK_MIN = 5;
+
+/** A short break after a block: the dial counts down on this screen only, and the window title shows the time left. */
+function BreakDial(props: { until: number; onEnd: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const stopTick = mini.activeInterval(() => setNow(Date.now()), 1000);
+    const end = setTimeout(props.onEnd, Math.max(0, props.until - Date.now()));
+    return () => { stopTick(); clearTimeout(end); };
+  }, [props.until]);
+  const seconds = Math.max(0, Math.ceil((props.until - now) / 1000));
+  const title = `${clock(seconds)} · Break`;
+  useEffect(() => { setTitle(title); }, [title]);
+  return <Dial state="idle" fraction={seconds / (BREAK_MIN * 60)} time={clock(seconds)} caption="Break" />;
+}
+
 type SetupDraft = { title: string; presetTitle: string; presetMinutes: string; chosen?: Preset };
 const emptySetup: SetupDraft = { title: "", presetTitle: "", presetMinutes: "25" };
 
@@ -144,6 +160,7 @@ export function App() {
   const currentDrafts = useRef(drafts);
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
   const [dayStats, setDayStats] = useState({ minutesToday: 0, streak: 0 });
+  const [breakUntil, setBreakUntil] = useState<number>();
   const workspace = useRef(mini.context?.workspace);
   const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
   const { title, presetTitle, presetMinutes, chosen } = drafts.get(draftWorkspace) ?? emptySetup;
@@ -285,7 +302,7 @@ export function App() {
       // with the same input the action takes (never the workspace guard). The shell keeps it only while recording; it runs nothing.
       if (name === "start") mini.actions?.did?.("focus.session.start.v1", { ...input });
       setError("");
-      if (name === "start") setCelebration("");
+      if (name === "start") { setCelebration(""); setBreakUntil(undefined); }
       setAnnouncement(name === "start" ? "Focus block started." : `Focus block ${name === "complete" ? "complete" : name === "pause" ? "paused" : name === "resume" ? "resumed" : "cancelled"}.`);
       invalidate.current();
     } catch (e) {
@@ -349,7 +366,7 @@ export function App() {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
         setDraftWorkspace(workspace.current);
-        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, streak: 0 }); setPresets([]); setPresetStatus("loading");
+        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, streak: 0 }); setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
         setAnnouncement(""); setCelebration(""); setError(""); setPresetError(""); setStatusError(""); setDigestError(""); setCheckingDigest(false); request();
       }
     });
@@ -368,7 +385,9 @@ export function App() {
   const heading = focusTitle(state);
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
   // While a block runs, the timer keeps the window title (with the time left); otherwise the heading does.
-  useEffect(() => { if (!active) setTitle(heading); }, [heading, active]);
+  useEffect(() => { if (!active && breakUntil === undefined) setTitle(heading); }, [heading, active, breakUntil]);
+  const startBreak = () => { setBreakUntil(Date.now() + BREAK_MIN * 60_000); setAnnouncement(`Break started: ${BREAK_MIN} minutes.`); };
+  const endBreak = (announce: string) => { setBreakUntil(undefined); setAnnouncement(announce); };
   const preferred = presets.findIndex(p => p.minutes === 25);
   const indexFor = (choice?: Preset) => {
     const selected = choice ? presets.findIndex(p => p.title === choice.title && p.minutes === choice.minutes) : -1;
@@ -484,6 +503,7 @@ export function App() {
       <h2 id="focus-setup-h" class="sr-only">Start a block</h2>
       {dryStart
         ? <Dial state="idle" fraction={Math.min(1, dryStart.minutes / 60)} time={clock(dryStart.minutes * 60)} caption="Preview" />
+        : breakUntil !== undefined ? <BreakDial until={breakUntil} onEnd={() => endBreak("Break is over. Ready for the next block.")} />
         : <Dial state="idle" fraction={Math.min(1, minutes / 60)} time={clock(minutes * 60)} caption={completed ? "Block complete" : preset?.title || "Ready"} />}
       <label class="intention">
         <span class="sr-only">Intention (optional)</span>
@@ -500,7 +520,7 @@ export function App() {
           onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && composingIntentionAt.current !== generation.current) { e.preventDefault(); if (!e.repeat) start(); } }} />
       </label>
       {presets.length > 0 && <Durations presets={presets} index={index} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }} />}
-      <button type="button" class="cta" onClick={start} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : `Start ${minutes}m focus`}</button>
+      <button type="button" class="cta" onClick={start} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>
       <details class="custom" open={customOpen} onToggle={e => setCustomOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
@@ -526,7 +546,15 @@ export function App() {
             <button type="button" class="sec-btn" onClick={() => refreshPresets.current()}>Try again</button>
           </div>)}
       </details>
-      {completed && <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>}
+      {breakUntil !== undefined
+        ? <div class="done-row">
+          <p class="done" role="status">On a break until {timeOfDay(breakUntil)}.</p>
+          <button type="button" class="sec-btn quiet" onClick={() => endBreak("Break ended.")}><Icon name="x" size={13} />End break</button>
+        </div>
+        : completed && <div class="done-row">
+          <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>
+          <button type="button" class="sec-btn" onClick={startBreak} disabled={starting}><Icon name="clock" size={13} />Take a {BREAK_MIN} min break</button>
+        </div>}
       {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     </section>}
     {(today > 0 || dayStats.streak > 1) && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">

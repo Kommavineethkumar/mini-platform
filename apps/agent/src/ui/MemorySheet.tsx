@@ -18,7 +18,7 @@ import { plural, type Controller, type UiState } from "./controller";
 import { StainKept } from "./StainKeptList";
 import { StainSent } from "./StainSent";
 import { StainWritten } from "./StainWritten";
-import { Notebook } from "./Notebook";
+import { matchNotebook, Notebook } from "./Notebook";
 import { Confirm } from "./bots/Confirm";
 
 type Tab = "notebook" | "items" | "suggested" | "tasks" | "faded" | "files" | "history";
@@ -325,6 +325,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const [type, setType] = useState<MemoryType>("fact");
   const [scope, setScope] = useState<ScopeKind>("workspace");
   const [kind, setKind] = useState<Kind>("all");
+  const [find, setFind] = useState("");
   const [file, setFile] = useState<string | undefined>();
   const [commit, setCommit] = useState<string | undefined>();
   const [tidyChoice, setTidyChoice] = useState<DreamMode | undefined>();
@@ -387,7 +388,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const items = available ? m.items : [];
   const proposed = items.filter((i) => i.status === "proposed");
   const live = items.filter((i) => i.status === "active" && i.type !== "episode");
-  const shown = kind === "all" ? live : live.filter((i) => i.type === kind);
+  const shown = matchNotebook(kind === "all" ? live : live.filter((i) => i.type === kind), find);
   const tasks = items.filter((i) => i.type === "episode" && i.status !== "proposed");
   const faded = items.filter((i) => i.status === "dormant" || i.status === "superseded");
   // Customs (labs): in a Room, what is typed here is kept in that Room, so the field says so.
@@ -494,7 +495,13 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
               })}
             </fieldset>
           )}
-          {live.length > 0 && shown.length === 0
+          {live.length > 3 && (
+            <Field value={find} onInput={setFind} icon="search" placeholder="Find an item" ariaLabel="Find a remembered item"
+              trailing={find ? <IconButton icon="x" size={12} label="Clear" onClick={() => setFind("")} /> : undefined} />
+          )}
+          {live.length > 0 && shown.length === 0 && find.trim()
+            ? <div class="muted">Nothing here matches “{find.trim()}”. <button type="button" class="ag-look-reset" onClick={() => setFind("")}>Clear the search</button></div>
+            : live.length > 0 && shown.length === 0
             ? <Empty icon="note" title={`No ${KINDS.find((k) => k.value === kind)?.label.toLowerCase()} yet`} sub="Pick All to see everything the agent keeps." />
             : list(shown, "Items", { title: "Nothing remembered yet", sub: "Tell the agent “remember that I prefer…”, or add something above." })}
           <StainSent c={c} />

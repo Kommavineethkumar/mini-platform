@@ -1,0 +1,118 @@
+// @vitest-environment happy-dom
+// Backlog search: a pill field reached with "/", cleared with Escape, and a quiet "3 of 8" count.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" } } }));
+import { BacklogView } from "../src/BacklogView";
+import { isNew, matchesQuery, sortBacklog } from "../src/backlogFind";
+import { categories, type Row } from "../src/core";
+
+const host = document.body.appendChild(document.createElement("div"));
+const noop = () => {};
+const rows: Row[] = [
+  { id: "b1", title: "Ship the deck", minutes: 30, energy: "Low", category: categories[0], status: "open", createdAt: "2026-01-01T00:00:00Z" },
+  { id: "b2", title: "Read paper", minutes: 15, energy: "High", category: categories[1], status: "open", expectedOutput: "Deck notes", createdAt: "2026-01-02T00:00:00Z" },
+  { id: "b3", title: "Write tests", minutes: 60, energy: "Medium", category: categories[1], status: "open", createdAt: "2026-01-03T00:00:00Z" },
+];
+const view = () => <BacklogView backlog={rows} act={async () => true} category={categories[0]} setCategory={noop}
+  energy="Medium" setEnergy={noop} expectedOutput="" setExpected={noop} setIntention={noop} setTab={noop} setPromotion={noop} />;
+const field = () => host.querySelector<HTMLInputElement>('input[type="search"]');
+const titles = () => [...host.querySelectorAll("article strong")].map(s => s.textContent);
+const count = () => host.querySelector(".backlog-count")?.textContent;
+
+afterEach(() => { render(null, host); });
+
+describe("Capital Backlog search", () => {
+  it("matches title or expected output, every word, any case", () => {
+    expect(matchesQuery(rows[0], "deck")).toBe(true);
+    expect(matchesQuery(rows[1], "DECK notes")).toBe(true);
+    expect(matchesQuery(rows[2], "deck")).toBe(false);
+    expect(matchesQuery(rows[2], "  ")).toBe(true);
+  });
+
+  it("filters rows and counts what is shown", async () => {
+    await act(() => render(view(), host));
+    expect(field()?.closest("label")?.textContent).toContain("Search backlog");
+    expect(count()).toBe("3 open");
+    const input = field();
+    if (!input) throw new Error("Expected the search field");
+    await act(() => { input.value = "deck"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(titles()).toEqual(["Read paper", "Ship the deck"]);
+    expect(count()).toBe("2 of 3");
+    await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(input.value).toBe("");
+    expect(titles()).toHaveLength(3);
+  });
+
+  it("focuses the field with / unless typing elsewhere", async () => {
+    await act(() => render(view(), host));
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(field());
+    field()?.blur();
+    const title = [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith("Title"))?.querySelector("input");
+    title?.focus();
+    title?.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(title);
+  });
+});
+
+describe("Capital Backlog chip filters", () => {
+  const chip = (group: string, name: string) => [...host.querySelectorAll<HTMLButtonElement>(`fieldset[aria-label="${group}"] button`)].find(b => b.textContent?.startsWith(name));
+  it("counts each chip, toggles with aria-pressed and narrows the list", async () => {
+    await act(() => render(view(), host));
+    expect(chip("Category filter", categories[1])?.textContent).toBe(`${categories[1]}2`);
+    expect(chip("Category filter", categories[2])).toBeUndefined();
+    const high = chip("Energy filter", "High");
+    if (!high) throw new Error("Expected the High chip");
+    expect(high.getAttribute("aria-pressed")).toBe("false");
+    await act(() => { high.click(); });
+    expect(chip("Energy filter", "High")?.getAttribute("aria-pressed")).toBe("true");
+    expect(titles()).toEqual(["Read paper"]);
+    expect(count()).toBe("1 of 3");
+    expect(chip("Category filter", categories[1])?.textContent).toBe(`${categories[1]}1`);
+    await act(() => { chip("Energy filter", "High")?.click(); });
+    expect(titles()).toHaveLength(3);
+  });
+});
+
+describe("Capital Backlog New badge", () => {
+  it("marks only rows added in the last day", async () => {
+    const now = Date.parse("2026-01-03T12:00:00Z");
+    expect(isNew(rows[2], now)).toBe(true);
+    expect(isNew(rows[1], now)).toBe(false);
+    expect(isNew({ id: "x" }, now)).toBe(false);
+    const fresh: Row = { ...rows[0], id: "b9", title: "Fresh", createdAt: new Date().toISOString() };
+    await act(() => render(<BacklogView backlog={[...rows, fresh]} act={async () => true} category={categories[0]} setCategory={noop}
+      energy="Medium" setEnergy={noop} expectedOutput="" setExpected={noop} setIntention={noop} setTab={noop} setPromotion={noop} />, host));
+    expect([...host.querySelectorAll(".backlog-new")].map(n => n.closest("article")?.querySelector("strong")?.textContent)).toEqual(["Fresh"]);
+  });
+});
+
+describe("Capital Backlog sort", () => {
+  it("orders newest first by default, and by minutes or energy on request", async () => {
+    expect(sortBacklog(rows, "Shortest").map(r => r.id)).toEqual(["b2", "b1", "b3"]);
+    expect(sortBacklog(rows, "Lowest energy").map(r => r.id)).toEqual(["b1", "b3", "b2"]);
+    await act(() => render(view(), host));
+    expect(titles()).toEqual(["Write tests", "Read paper", "Ship the deck"]);
+    const sort = [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith("Sort"))?.querySelector("select");
+    if (!sort) throw new Error("Expected the Sort control");
+    await act(() => { sort.value = "Shortest"; sort.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(titles()).toEqual(["Read paper", "Ship the deck", "Write tests"]);
+  });
+});
+
+describe("Capital Backlog empty search", () => {
+  it("says nothing matches and clears search and filters in one press", async () => {
+    await act(() => render(view(), host));
+    const input = field();
+    if (!input) throw new Error("Expected the search field");
+    await act(() => { input.value = "zebra"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(host.textContent).toContain("Nothing matches your search.");
+    const clear = [...host.querySelectorAll("button")].find(b => b.textContent === "Clear filters");
+    await act(() => { clear?.click(); });
+    expect(field()?.value).toBe("");
+    expect(titles()).toHaveLength(3);
+  });
+});

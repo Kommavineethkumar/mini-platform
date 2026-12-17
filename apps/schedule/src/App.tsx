@@ -11,6 +11,7 @@ import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTim
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
+import { COUNTDOWN_AHEAD, freeLeft, shortLength, startsIn, timeLeft, workDay } from "./lengths";
 import { River } from "./RiverView";
 import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
@@ -599,7 +600,10 @@ export function App() {
   };
   onShortcut.current = open || importReview ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
+    else if (s === "today") goToday();
+    else stepBy(s === "previous" ? -1 : 1);
   };
+  const goToday = () => { portfolio.close(); setAnchor(startOfDay(now)); };
   const viewingRoom = open?.mode === "edit" ? roomFor(open.reviewed.private) : null;
   // The SDK temporarily hides a row while deletion awaits its reply. Keep the reviewed dialog to show any refusal.
   const editing = open?.mode === "edit" && viewingRoom && viewingRoom.capabilities?.canRead !== false
@@ -939,6 +943,13 @@ export function App() {
     catch (e) { setNotice(`Could not open ${OVERLAY_APP.board}: ${explain(e)}`); }
   };
 
+  // The Agenda counts down to the one event that starts next (within COUNTDOWN_AHEAD), on the day it starts.
+  const agendaNextId = view !== "agenda" ? undefined : shown
+    .filter((o) => o.value.start > now && o.value.start - now <= COUNTDOWN_AHEAD)
+    .sort((a, b) => a.value.start - b.value.start)[0]?.id;
+  // Free time left today in working hours (lengths.ts), counted from every event, whatever the search shows.
+  const todayFree = view === "agenda" && days.includes(todayStart)
+    ? freeLeft(occurrences.map((o) => o.value), todayStart, now) : 0;
   const agenda = days
     .map((d) => {
       const on = overlaysOnDay(overlays, d);
@@ -1046,9 +1057,9 @@ export function App() {
     <main class="schedule-app">
       <header class="bar">
         <div class="group">
-          <IconButton icon="left" label={`Previous ${period}`} onClick={() => stepBy(-1)} />
-          <IconButton icon="right" label={`Next ${period}`} onClick={() => stepBy(1)} />
-          {!showsToday && <Button size="sm" onClick={() => { portfolio.close(); setAnchor(startOfDay(now)); }}>Today</Button>}
+          <IconButton icon="left" label={`Previous ${period}`} shortcut="ArrowLeft" onClick={() => stepBy(-1)} />
+          <IconButton icon="right" label={`Next ${period}`} shortcut="ArrowRight" onClick={() => stepBy(1)} />
+          {!showsToday && <Button size="sm" title="Go to today (T)" onClick={goToday}>Today</Button>}
         </div>
         <h1 class="range" aria-live="polite">{view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days)}</h1>
         <span class="grow" />
@@ -1124,7 +1135,7 @@ export function App() {
                   <Marks occ={o} />
                 </button>
                 <div class="card-foot">
-                  {status === "live" ? <Pill kind="ok" dot>Live now</Pill>
+                  {status === "live" ? <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>
                     : <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>}
                   <span class="grow" />
                   {(v.link || v.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
@@ -1162,6 +1173,7 @@ export function App() {
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day">
               <h2>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
+              {g.day === todayStart && todayFree > 0 && <p class="agenda-free">{shortLength(todayFree)} free until {clock(workDay(todayStart).to, hour12)}</p>}
               <ul>
                 {g.allDay.map((it) => (
                   <li key={it.id} class={`row ov ${it.source}`}>
@@ -1193,9 +1205,11 @@ export function App() {
                       <button type="button" class="row-open" onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
                         <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="t">{v.title}</span><Marks occ={o} /></span>
+                        {v.end - v.start < DAY_MS && <span class="row-len">{shortLength(v.end - v.start)}</span>}
                         <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>
                       </button>
-                      {status === "live" && <Pill kind="ok" dot>Live now</Pill>}
+                      {status === "live" && <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>}
+                      {o.id === agendaNextId && g.day === startOfDay(v.start) && <Pill kind="progress">{startsIn(v.start - now)}</Pill>}
                       {(v.link || v.live) && status !== "past" && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
                     </li>
                   );

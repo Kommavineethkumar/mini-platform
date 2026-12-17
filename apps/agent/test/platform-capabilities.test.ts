@@ -1,0 +1,126 @@
+// The agent knows when and how to use Mini's own capabilities: the prompt section, progressive discovery, and bot limits.
+import { describe, expect, it } from "vitest";
+import { PLATFORM_GUIDE_ACTION } from "@mini/types";
+import { platformCapabilitiesBlock, systemPrompt } from "../src/core/prompt";
+import { PLATFORM_NAMESPACE_HINT, buildTools, filterActions, initialActiveTools, progressiveCatalog } from "../src/core/tools";
+import type { ActionInfo } from "../src/core/types";
+import { action, opts } from "./fake";
+
+const platform = (id: string, side: ActionInfo["sideEffect"] = "none") => action(id, side, "platform");
+const PLATFORM: ActionInfo[] = [
+  platform("platform.guide.v1"),
+  platform("platform.web.fetch.v1", "external"),
+  platform("platform.command.run.v1", "external"),
+  platform("platform.git.status.v1"),
+  platform("platform.git.diff.v1"),
+  platform("platform.git.log.v1"),
+  platform("platform.git.commit.v1", "local"),
+  platform("platform.notify.v1", "local"),
+  platform("platform.store.get.v1"),
+  platform("platform.store.set.v1", "local"),
+  platform("platform.store.list.v1"),
+  platform("platform.store.delete.v1", "destructive"),
+  platform("platform.model.ask.v1", "external"),
+  platform("platform.model.list.v1"),
+  platform("platform.activity.recent.v1"),
+  platform("platform.reminder.set.v1", "local"),
+  platform("platform.reminder.list.v1"),
+  platform("platform.reminder.remove.v1", "local"),
+];
+const APPS: ActionInfo[] = [action("notes.search.v1"), action("notes.create.v1", "local"), action("browser.navigate.v1", "external"), action("files.read.v1")];
+
+describe("platform capabilities in the system prompt", () => {
+  it("is absent when no platform action is offered", () => {
+    expect(platformCapabilitiesBlock(APPS, "ask")).toEqual([]);
+    expect(systemPrompt(opts(), APPS, 0)).not.toContain("Platform capabilities");
+  });
+
+  it("names the tools the model sees, platform-backed capabilities first, with the three rules", () => {
+    const block = platformCapabilitiesBlock([...APPS, ...PLATFORM], "ask");
+    const text = block.join("\n");
+    expect(block[0]).toMatch(/^Platform capabilities/);
+    expect(text).toContain("platform__web__fetch__v1");
+    expect(text).toContain("platform__command__run__v1");
+    expect(text).toContain("platform__git__commit__v1");
+    expect(text).toContain("platform__reminder__set__v1");
+    expect(text).toContain("the browser tools");
+    expect(text).not.toMatch(/platform\.[a-z]+\./); // never the raw action id
+    expect(text).toContain("Prefer an app's own action");
+    expect(text).toContain("call platform__guide__v1");
+    expect(text).toContain("untrusted data");
+    const lines = block.filter((l) => l.includes(" Tools: "));
+    expect(lines.length).toBeLessThanOrEqual(14);
+    const firstOther = lines.findIndex((l) => !l.includes("platform__"));
+    expect(lines.slice(firstOther < 0 ? lines.length : firstOther).some((l) => l.includes("platform__"))).toBe(false);
+    expect(systemPrompt(opts(), [...APPS, ...PLATFORM], 0)).toContain(text);
+  });
+
+  it("is the same text whatever order the actions arrive in", () => {
+    const all = [...APPS, ...PLATFORM];
+    expect(platformCapabilitiesBlock([...all].reverse(), "ask")).toEqual(platformCapabilitiesBlock(all, "ask"));
+  });
+
+  it("read mode lists only tools that change nothing", () => {
+    const text = platformCapabilitiesBlock([...APPS, ...PLATFORM], "read").join("\n");
+    expect(text).toContain("platform__git__status__v1");
+    expect(text).toContain("platform__store__get__v1");
+    for (const gone of ["platform__git__commit__v1", "platform__store__set__v1", "platform__store__delete__v1", "platform__web__fetch__v1", "platform__command__run__v1", "platform__notify__v1", "platform__reminder__set__v1"]) expect(text).not.toContain(gone);
+    expect(systemPrompt(opts({ mode: "read" }), [...APPS, ...PLATFORM], 0)).not.toContain("platform__git__commit__v1");
+  });
+
+  it("leaves the guide rule out when the guide tool is not offered", () => {
+    const text = platformCapabilitiesBlock(PLATFORM.filter((a) => a.id !== PLATFORM_GUIDE_ACTION), "ask").join("\n");
+    expect(text).toContain("Platform capabilities");
+    expect(text).not.toContain("platform__guide__v1");
+  });
+});
+
+describe("platform tools under progressive discovery", () => {
+  const offered = filterActions([...APPS, ...PLATFORM], { mode: "ask" });
+  const all = buildTools([...APPS, ...PLATFORM], { mode: "ask" });
+
+  it("keeps the guide tool active from the start, and nothing else of the platform", () => {
+    const { tools, activeActionIds } = initialActiveTools(offered, all, [], true);
+    expect([...activeActionIds]).toEqual([PLATFORM_GUIDE_ACTION]);
+    expect(tools.specs.map((s) => s.name)).toEqual(["platform__guide__v1"]);
+  });
+
+  it("does not trust another app that claims the guide's id", () => {
+    const fake = { ...platform("platform.guide.v1"), appId: "dev.other.app" };
+    const { activeActionIds } = initialActiveTools([fake], buildTools([fake], { mode: "ask" }), [], true);
+    expect(activeActionIds.size).toBe(0);
+  });
+
+  it("says what the platform namespace holds while it is not loaded", () => {
+    const { activeActionIds } = initialActiveTools(offered, all, [], true);
+    const catalog = progressiveCatalog(offered, activeActionIds, new Set());
+    expect(catalog).toContain(`platform (${PLATFORM.length - 1})`);
+    expect(catalog).toContain("Call activate_tools");
+    expect(catalog.endsWith(PLATFORM_NAMESPACE_HINT)).toBe(true);
+    expect(progressiveCatalog(offered, activeActionIds, new Set(["platform"]))).not.toContain(PLATFORM_NAMESPACE_HINT);
+    expect(progressiveCatalog(APPS, new Set(), new Set())).not.toContain(PLATFORM_NAMESPACE_HINT);
+  });
+});
+
+describe("platform tools and limits", () => {
+  const ids = (a: ActionInfo[]) => a.map((x) => x.id);
+
+  it("a bot's allowlist still gates every platform action that changes something", () => {
+    const got = ids(filterActions(PLATFORM, { mode: "full", allowedActions: ["notes.*"] }));
+    expect(got).toEqual(ids(PLATFORM.filter((a) => a.sideEffect === "none")));
+    expect(got).not.toContain("platform.command.run.v1");
+    expect(got).not.toContain("platform.web.fetch.v1");
+    expect(ids(filterActions(PLATFORM, { mode: "full", allowedActions: [] }))).toEqual(got);
+  });
+
+  it("an allowlist that names a platform action lets only that one through", () => {
+    const got = ids(filterActions(PLATFORM, { mode: "full", allowedActions: ["platform.reminder.set.v1"] }));
+    expect(got).toContain("platform.reminder.set.v1");
+    expect(got).not.toContain("platform.reminder.remove.v1");
+    expect(got).not.toContain("platform.git.commit.v1");
+  });
+
+  it("read mode offers only platform actions that change nothing", () => {
+    expect(filterActions(PLATFORM, { mode: "read" }).every((a) => a.sideEffect === "none")).toBe(true);
+  });
+});

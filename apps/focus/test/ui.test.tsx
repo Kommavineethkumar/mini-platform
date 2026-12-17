@@ -88,6 +88,22 @@ describe("Focus chrome", () => {
     expect(stats).toContain("3 days in a row");
   });
 
+  it("offers a short break after a block, counted down on the dial and in the title", async () => {
+    hostInShell(false);
+    mocks.status = { status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "Test", status: "completed" } };
+    await mount();
+    expect(host.querySelector(".cta")?.textContent).toContain("Start another 50m");
+    const take = need([...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Take a 5 min break"), "break button");
+    await act(async () => { take.click(); });
+    expect(host.querySelector(".dial .time")?.textContent).toBe("5:00");
+    expect(host.querySelector(".dial-caption")?.textContent).toBe("Break");
+    expect(mocks.setTitle).toHaveBeenLastCalledWith("5:00 · Break", "Focus");
+    const end = need([...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "End break"), "end break");
+    await act(async () => { end.click(); });
+    expect(host.querySelector(".dial-caption")?.textContent).toBe("Block complete");
+    expect(mocks.setTitle).toHaveBeenLastCalledWith("Block complete", "Focus");
+  });
+
   it("names paused and completed sessions", () => {
     expect(focusTitle({ status: "paused", remainingSeconds: 1, progress: 0, todayCount: 0, session: { title: "", status: "paused" } })).toBe("Focus block · Paused");
     expect(focusTitle({ status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "x", status: "completed" } })).toBe("Block complete");

@@ -135,7 +135,7 @@ describe("the toolbar", () => {
     const zoom = el.querySelector<HTMLButtonElement>('.bar button[aria-label^="Zoom, now"]');
     expect(zoom?.getAttribute("aria-haspopup")).toBe("menu");
     expect(await zoomRow("Zoom to fit", el)).not.toBeNull();
-    expect(menuRows("Zoom").map((r) => r.textContent?.trim())).toEqual(["Zoom to fit", "Zoom to 100%", "Zoom to selection", "Zoom in", "Zoom out"]);
+    expect(menuRows("Zoom").map((r) => r.querySelector(".t")?.textContent?.trim())).toEqual(["Zoom to fit", "Zoom to 100%", "Zoom to selection", "Zoom in", "Zoom out"]);
   });
 
   it("shows Copy link beside Delete while something is selected", async () => {

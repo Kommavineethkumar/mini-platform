@@ -44,6 +44,8 @@ impl ActionGateway for FakeGateway {
                 "notes.purge.v1" => InvokeResponse::Pending { request: "req_9".into(), expires_at: 1_900_000_000_000, invocation: "inv_2".into() },
                 "notes.secret.v1" => InvokeResponse::Denied { error: MiniError::new(ErrorCode::DeniedByRule, "Blocked by your rule"), invocation: "inv_3".into() },
                 "notes.echo.v1" => InvokeResponse::Ok { output: request.input.clone(), invocation: "inv_4".into() },
+                // The Platform tools guide; asking for "gone" stands for a Mini without that app.
+                "platform.guide.v1" if request.input["capability"] != "gone" => InvokeResponse::Ok { output: json!({"guide": "Use platform.web.fetch.v1 for a public API.", "asked": request.input}), invocation: "inv_5".into() },
                 _ => return Err(MiniError::not_found("no such action")),
             })
         })
@@ -134,7 +136,7 @@ async fn tools_list_names_and_schemas() {
     let r = rpc(&s, "tools/list", json!({})).await;
     let tools = r["result"]["tools"].as_array().unwrap();
     let by: HashMap<&str, &Value> = tools.iter().map(|t| (t["name"].as_str().unwrap(), t)).collect();
-    for core in ["mini_list_apps", "mini_list_actions", "mini_recent_activity", "mini_wait_request"] {
+    for core in ["mini_list_apps", "mini_list_actions", "mini_recent_activity", "mini_wait_request", "mini_capabilities"] {
         assert!(by.contains_key(core), "{core}");
     }
     let create = by["notes__create__v1"];
@@ -611,16 +613,60 @@ async fn compact_instructions_describe_search_and_call() {
     let text = r["result"]["instructions"].as_str().unwrap();
     assert!(text.contains("mini_call") && text.contains("mini_list_actions"));
     assert!(!text.contains("Tools are the actions"));
+    assert!(text.contains("mini_capabilities") && text.contains("platform.guide.v1"), "{text}");
     let full = McpServer::new(Arc::new(FakeGateway::default()));
     let r = rpc(&full, "initialize", json!({})).await;
-    assert!(r["result"]["instructions"].as_str().unwrap().contains("Tools are the actions"));
+    let text = r["result"]["instructions"].as_str().unwrap();
+    assert!(text.contains("Tools are the actions"));
+    assert!(text.contains("mini_capabilities") && text.contains("platform__guide__v1"), "{text}");
+}
+
+/// `mini_capabilities` runs the Platform tools guide through the gateway, in both modes, and says so plainly when
+/// that app is not there.
+#[tokio::test]
+async fn capabilities_tool_returns_the_platform_guide() {
+    for (gw, s) in [server(), compact_server()] {
+        let r = call(&s, "mini_capabilities", json!({})).await;
+        assert_eq!(r["isError"], false, "{r}");
+        assert!(r["structuredContent"]["guide"]
+            .as_str()
+            .unwrap()
+            .contains("platform.web.fetch.v1"));
+        assert_eq!(r["structuredContent"]["asked"], json!({}));
+        let r = call(
+            &s,
+            "mini_capabilities",
+            json!({"capability": " net.fetch ", "other": 1}),
+        )
+        .await;
+        assert_eq!(
+            r["structuredContent"]["asked"],
+            json!({"capability": "net.fetch"})
+        );
+        {
+            let calls = gw.calls.lock().unwrap();
+            let (actor, req) = calls.last().unwrap();
+            assert_eq!(actor, &agent());
+            assert_eq!(req.action, "platform.guide.v1");
+            assert_eq!(req.task.as_deref(), Some("mcp_s1"));
+        }
+        let r = call(&s, "mini_capabilities", json!({"capability": "gone"})).await;
+        assert_eq!(r["isError"], true);
+        assert!(
+            r["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Platform tools is not installed in Mini."),
+            "{r}"
+        );
+    }
 }
 
 #[tokio::test]
 async fn compact_lists_core_tools_and_mini_call_only() {
     let (_, s) = compact_server();
     let names = tool_names(&rpc(&s, "tools/list", json!({})).await);
-    assert_eq!(names, ["mini_list_apps", "mini_list_actions", "mini_recent_activity", "mini_wait_request", "mini_call"]);
+    assert_eq!(names, ["mini_list_apps", "mini_list_actions", "mini_recent_activity", "mini_wait_request", "mini_capabilities", "mini_call"]);
     // The default server still lists every action.
     let (_, full) = server();
     assert!(tool_names(&rpc(&full, "tools/list", json!({})).await).contains(&"notes__create__v1".to_string()));
@@ -704,7 +750,7 @@ async fn compact_keeps_direct_tool_names_callable_and_the_list_stable() {
     let r = call(&s, "notes__create__v1", json!({"text": "direct"})).await;
     assert_eq!(r["structuredContent"]["text"], "direct");
     let (_, names) = s.tool_names_if_changed(&agent(), None).await.unwrap();
-    assert_eq!(names.unwrap().len(), 5);
+    assert_eq!(names.unwrap().len(), 6);
 }
 
 // ---------------------------------------------------------------- cancelling a call

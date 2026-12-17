@@ -43,6 +43,25 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
   const [ended, setEnded] = useState<"revoked" | "expired">();
   const sequence = useRef(0);
   const pending = useRef(false);
+  const recipientSummary = useRef<HTMLParagraphElement>(null);
+  const reviewFocus = useRef<{ trigger: HTMLButtonElement; review?: Review; stop: () => void }>();
+  const clearReviewFocus = () => { reviewFocus.current?.stop(); reviewFocus.current = undefined; };
+  const watchReviewFocus = (trigger: HTMLButtonElement) => {
+    const doc = trigger.ownerDocument;
+    if (doc.activeElement !== trigger) return;
+    const move = (event: FocusEvent) => { if (event.target !== trigger && event.target !== doc.body) clearReviewFocus(); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Tab") clearReviewFocus(); };
+    doc.addEventListener("focusin", move, true);
+    doc.addEventListener("keydown", key, true);
+    doc.addEventListener("pointerdown", clearReviewFocus, true);
+    const visit: NonNullable<typeof reviewFocus.current> = { trigger, stop: () => {
+      doc.removeEventListener("focusin", move, true);
+      doc.removeEventListener("keydown", key, true);
+      doc.removeEventListener("pointerdown", clearReviewFocus, true);
+    } };
+    reviewFocus.current = visit;
+    return visit;
+  };
   const readPending = async (seq: number) => {
     try {
       const active = await c.hasPendingAgentProgressSend();
@@ -63,6 +82,7 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
   };
   useLayoutEffect(() => {
     const reset = () => {
+      clearReviewFocus();
       const seq = ++sequence.current;
       pending.current = false;
       setPeople(undefined); setTo(""); setReviewed(undefined); setBusy(false); setError("");
@@ -72,8 +92,17 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
     };
     const off = c.mini.on("context", reset);
     reset();
-    return () => { sequence.current++; currentReview.current = undefined; off(); };
+    return () => { clearReviewFocus(); sequence.current++; currentReview.current = undefined; off(); };
   }, [c, snapshot]);
+  useLayoutEffect(() => {
+    const visit = reviewFocus.current, target = recipientSummary.current;
+    if (!reviewed || visit?.review !== reviewed) return;
+    clearReviewFocus();
+    const doc = visit.trigger.ownerDocument;
+    if (target?.isConnected && currentReview.current === reviewed && !visit.trigger.isConnected && doc.activeElement === doc.body) {
+      target.focus({ preventScroll: true });
+    }
+  }, [reviewed]);
   if (!c.canPreviewTaskGraphProgress()) return null;
   const selected = people?.find(person => person.userId === to);
   const work = async <T,>(read: (active: () => boolean) => Promise<T>, apply: (value: T) => void, check?: typeof pendingCheck) => {
@@ -132,7 +161,7 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
   if (!snapshot) return error ? <p role="alert">{error}</p> : null;
   return <div>
     {reviewed ? <section aria-label="Reviewed progress recipient">
-      <p>Review for {reviewed.recipient.name} ({reviewed.recipient.email}).</p>
+      <p tabIndex={-1} ref={recipientSummary}>Review for {reviewed.recipient.name} ({reviewed.recipient.email}).</p>
       <p role="status">{busy ? "Checking the review and waiting for Portal confirmation…" : "This review is local. No progress was sent."}</p>
       <Button size="sm" disabled={busy} onClick={() => { if (!pending.current) setReviewed(undefined); }}>Change recipient</Button>
       <Button size="sm" kind="primary" disabled={busy} onClick={() => send(reviewed)}>Send progress checkpoint</Button>
@@ -145,9 +174,17 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
         <Select label="Progress recipient" value={to} disabled={busy} onChange={value => { setTo(value); setError(""); }}
           options={[{value: "", label: "Choose a project teammate"},
             ...people.map(p => ({value: p.userId, label: `${p.name} · ${p.email}`}))]} />
-        <Button size="sm" disabled={busy || !selected} onClick={() => {
+        <Button size="sm" disabled={busy || !selected} onClick={event => {
           const recipient = people.find(person => person.userId === currentRecipient.current);
-          if (recipient) void work(() => c.reviewProgressRecipient(snapshot, recipient), () => setReviewed({ snapshot, recipient }));
+          if (!recipient || pending.current) return;
+          const focus = event.detail === 0 && event.currentTarget instanceof HTMLButtonElement ? watchReviewFocus(event.currentTarget) : undefined;
+          void work(() => c.reviewProgressRecipient(snapshot, recipient), () => {
+            const next = { snapshot, recipient };
+            if (focus && reviewFocus.current === focus) focus.review = next;
+            setReviewed(next);
+          }).finally(() => {
+            if (focus && reviewFocus.current === focus && !focus.review) clearReviewFocus();
+          });
         }}>Review recipient</Button>
       </> : <p role="status">No project teammates are available for this review.</p>)}
     </>}

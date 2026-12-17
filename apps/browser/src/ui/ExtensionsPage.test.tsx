@@ -77,3 +77,51 @@ describe("ExtensionsPage", () => {
     expect(text()).toContain("designed but not built");
   });
 });
+
+describe("search and filter chips", () => {
+  const rowsShown = () => root.querySelectorAll('[data-testid="extensions-row"]').length;
+  const chip = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((b) => b.textContent?.startsWith(label));
+  const type = (value: string) => act(() => {
+    const box = root.querySelector('input[aria-label="Search kinds of extension"]') as HTMLInputElement;
+    box.value = value;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("offers chips with counts, All pressed first, and narrows the list by what in Mini does the job", () => {
+    show();
+    const total = insteadRows().length;
+    expect(rowsShown()).toBe(total);
+    expect(chip("All")?.getAttribute("aria-pressed")).toBe("true");
+    expect(chip("All")?.textContent).toContain(String(total));
+    act(() => chip("Not in Mini")?.click());
+    expect(chip("Not in Mini")?.getAttribute("aria-pressed")).toBe("true");
+    expect(rowsShown()).toBe(insteadRows().filter((r) => !r.offers.length).length);
+  });
+
+  it("searches names and answers, says so when nothing matches, and Show all kinds clears it", () => {
+    show();
+    type("password");
+    expect(text()).toContain("Password manager");
+    expect(rowsShown()).toBeLessThan(insteadRows().length);
+    type("zzz-nothing");
+    expect(rowsShown()).toBe(0);
+    expect(root.querySelector('[data-testid="extensions-empty"]')?.textContent).toContain("No kinds of extension match your search.");
+    act(() => [...root.querySelectorAll("button")].find((b) => b.textContent === "Show all kinds")?.click());
+    expect(rowsShown()).toBe(insteadRows().length);
+  });
+
+  it("the / key focuses the search, but not while typing elsewhere", () => {
+    show();
+    const box = root.querySelector('input[aria-label="Search kinds of extension"]') as HTMLInputElement;
+    act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(box);
+    const other = document.createElement("input");
+    document.body.append(other);
+    other.focus();
+    const e = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    act(() => { other.dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+});

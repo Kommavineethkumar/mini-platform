@@ -135,6 +135,12 @@ describe("Start › Your apps", () => {
     await until(() => root.querySelector(".bd-app") === null, "the app to leave the list");
     expect((await store.projects()).some((p) => p.id === "p1")).toBe(false);
     await expect(store.project("p1")).rejects.toThrow();
+    // The toast's Undo puts it back, with its name and its app.
+    await until(() => [...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Undo"), "the Undo toast");
+    expect(document.body.textContent).toContain("Deleted Tally");
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Undo")!.click(); });
+    await until(() => root.querySelector(".bd-app") !== null, "the app to come back");
+    expect((await store.project("p1")).name).toBe("Tally");
   });
 
   it("Start from a template opens the template picker (moved from the More menu)", async () => {

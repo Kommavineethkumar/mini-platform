@@ -24,6 +24,6 @@ describe("capital field styling", () => {
     expect(read("../src/BackupView.tsx")).toContain('<div class="actions">');
     expect(css).toMatch(/\.actions \{ display: flex; flex-wrap: wrap;[^}]*gap: var\(--sp-2\)/);
     // The Share button reads "Sharing…" while it works (since "retire canceled Team board shares"); it stays primary-styled.
-    expect(read("../src/PromoteDialog.tsx")).toMatch(/<button class="primary"[^>]*>\{busy \? "Sharing…" : "Share"\}<\/button>/);
+    expect(read("../src/PromoteDialog.tsx")).toMatch(/<button (?:type="submit" )?class="primary"[^>]*>\{busy \? "Sharing…" : "Share"\}<\/button>/);
   });
 });

@@ -1,4 +1,5 @@
 import { shownRunStatus } from "./childRequests";
+import { TextCount } from "./TextCount";
 import { attachmentDisplayName } from "../core/launch";
 import { takeBack } from "../core/cable";
 import { swapOnce } from "../core/seam-box";
@@ -1758,6 +1759,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             <ModelPicker c={c} s={s} hero={!!hero} />
             </>}
             <span style={{ flex: 1 }} />
+            {!hero && <TextCount text={text} />}
             <ContextMeter c={c} s={s} />
             {dictationTarget && <DictateButton d={dict} onStart={() => dict.begin(text)} />}
             {!compact && !hero && canReview && (

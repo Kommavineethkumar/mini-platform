@@ -103,6 +103,22 @@ describe("recipes tab", () => {
   });
 });
 
+describe("search", () => {
+  it("with no match offers Clear search, and / puts the cursor in the search", async () => {
+    const v = await open("recipes");
+    try {
+      const input = must(v.root.querySelector<HTMLInputElement>('.rc-bar input'));
+      await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })); });
+      expect(document.activeElement).toBe(input);
+      await act(async () => { input.value = "zzzz no such recipe"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(v.root.textContent).toContain("No matches");
+      const clear = [...v.root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Clear search");
+      await click(clear);
+      expect(v.root.textContent).not.toContain("No matches");
+    } finally { await v.close(); }
+  });
+});
+
 describe("routines tab", () => {
   const failed = rec({ status: "partial", summary: "Read folder failed", steps: [{ action: "notes.list.v1", label: "List notes", status: "ok", ms: 3 }, { action: "files.read.v1", label: "Read folder", status: "error", error: "Folder not found", ms: 4 }] });
 

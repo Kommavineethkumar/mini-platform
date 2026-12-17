@@ -198,3 +198,16 @@ it("moves focus to Terminal Find at commit, including when reopening the existin
     previous.remove();
   }
 });
+
+it("shows a magnifier and a keycap hint: Esc while empty, Enter once something is typed", async () => {
+  function Fixture() {
+    const [state, setState] = useState<FindState>({ ...FIND_CLOSED, open: true });
+    return <FindBar state={state} focusTick={0} onStep={() => {}} onClose={() => {}} onChange={(patch) => setState(prev => ({ ...prev, ...patch }))} />;
+  }
+  await act(() => { render(<Fixture />, root); });
+  expect(root.querySelector(".findicon svg, .findicon *")).not.toBeNull();
+  expect(root.querySelector(".findkey")?.textContent).toBe("Esc");
+  const input = root.querySelector("input")!;
+  await act(() => { input.value = "error"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(root.querySelector(".findkey")?.textContent).toBe("Enter");
+});

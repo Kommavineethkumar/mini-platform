@@ -22,4 +22,8 @@ describe("Team board release layout", () => {
   it("leaves an absent presence stack and field lock to the kit (it renders nothing; ui/kit/src/collab.test.tsx), with no app-side :empty patch", () => {
     expect(css).not.toMatch(/presence-stack:empty|collab-field-lock:empty/);
   });
+  it("lifts a card on hover only where motion is welcome and a pointer can hover", () => {
+    const block = css.slice(css.indexOf("@media (hover: hover) and (prefers-reduced-motion: no-preference) {"));
+    expect(block.slice(0, block.indexOf("\n}\n"))).toContain(".task-wrap:not(.dragging):hover { transform: translateY(-2px); }");
+  });
 });

@@ -132,7 +132,7 @@ export function tileView(store: Store, inst: Instance, st: WState, act: Actions,
     ? <WidgetStateLine icon="pause" tone="muted" text={taken} action={{ label: "Open in Library", onClick: () => store.openLibrary() }} />
     : <StateLines st={st} retry={doRetry} diagnose={() => store.openDiagnostics()} />;
   if (st.status === "loading" && st.data === undefined) return { body: <WidgetSkeleton /> };
-  if (st.status === "error" && st.data === undefined) return { body: <Failed message={st.error ?? "Something went wrong."} retry={doRetry} /> };
+  if (st.status === "error" && st.data === undefined) return { body: <Failed message={st.error ?? "Something went wrong. Try again."} retry={doRetry} /> };
   if (inst.ref.t === "builtin") return { body: <BuiltinView inst={inst} state={st} id={inst.ref.id} preview={inst.id === "preview"} />, footer };
   if (inst.ref.t === "action") return { body: <ActionTileView inst={inst} />, footer };
   const privacy = store.decl(inst)?.privacy;
