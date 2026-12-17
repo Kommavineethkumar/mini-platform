@@ -694,6 +694,11 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                         }
                     }
                 }
+                // An action on the person's own tabs (tidy them into groups) is about no one site: nothing is missing.
+                None if action.starts_with("browser.tabs.") => {
+                    where_ = cell("Browser · your open tabs", None, false, 60);
+                    narrow = true;
+                }
                 None => {
                     where_ = cell("Browser · site not shown", None, true, 60);
                     narrow = true;
@@ -1191,6 +1196,17 @@ mod tests {
         // without the paired delete, an edit's undo is only partly known
         let alone = app("Notes", vec![create.clone()]);
         assert_eq!(card_for(&alone, &create, json!({ "title": "x" }), None, None, &Own::default()).undo.state, UndoState::Partly);
+    }
+
+    #[test]
+    fn a_tab_action_is_placed_in_the_open_tabs_not_at_a_missing_site() {
+        let group = def("browser.tabs.group.v1", SideEffect::External, json!({ "groups": { "type": "array" } }), json!(null));
+        let browser = app("Browser", vec![group.clone()]);
+        let c = card_for(&browser, &group, json!({ "groups": [] }), Some("run_1"), None, &Own::default());
+        assert_eq!((c.r#where.text.as_str(), c.r#where.unknown), ("Browser · your open tabs", None), "{c:?}");
+        let click = def("browser.click.v1", SideEffect::External, json!({}), json!(null));
+        let c = card_for(&app("Browser", vec![click.clone()]), &click, json!({}), Some("run_1"), None, &Own::default());
+        assert_eq!(c.r#where.text, "Browser · site not shown");
     }
 
     #[test]
