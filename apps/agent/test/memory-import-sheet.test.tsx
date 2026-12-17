@@ -86,13 +86,13 @@ describe("the Memory sheet's Import form", () => {
     expect(c.closeMemoryImport).toHaveBeenCalledOnce();
   });
 
-  const escape = () => act(() => { (box() ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  const pressEscape = () => act(() => { (box() ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
 
   it("Escape in the paste form leaves the form first and does not close the sheet; the draft stays", async () => {
     const { c, ui } = make({ importing: true });
     await show(ui);
     await type("likes tea");
-    await escape();
+    await pressEscape();
     expect(c.closeMemoryImport).toHaveBeenCalledOnce();
     expect(c.closeMemory).not.toHaveBeenCalled();
     expect(box()?.value).toBe("likes tea");
@@ -101,7 +101,7 @@ describe("the Memory sheet's Import form", () => {
   it("with no form open (the next press), Escape closes the sheet", async () => {
     const { c, ui } = make({ importing: false });
     await show(ui);
-    await escape();
+    await pressEscape();
     expect(c.closeMemory).toHaveBeenCalledOnce();
     expect(c.closeMemoryImport).not.toHaveBeenCalled();
   });
@@ -109,7 +109,7 @@ describe("the Memory sheet's Import form", () => {
   it("Escape does nothing while an import runs", async () => {
     const { c, ui } = make({ importing: true, importBusy: true });
     await show(ui);
-    await escape();
+    await pressEscape();
     expect(c.closeMemoryImport).not.toHaveBeenCalled();
     expect(c.closeMemory).not.toHaveBeenCalled();
   });
