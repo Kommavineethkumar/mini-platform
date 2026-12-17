@@ -1442,19 +1442,21 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     c.openTabs().then((t) => { if (!stale) setOpenTabs(t); }, () => { if (!stale) setOpenTabs([]); });
     return () => { stale = true; };
   }, [mentionOpen, c, convId]);
-  // Visited and bookmarked pages are asked for only once the person has typed two letters (or `@history:`), after a short pause,
+  // Bookmarked pages are asked for once the person has typed two letters, visited pages only for `@history:` (they are private content,
+  // so asking raises an approval request), after a short pause,
   // and an answer to words that were since changed is dropped. Nothing is asked for a bare "@".
   const queryTerm = at && at.start === mentionOpen ? at.query.trim() : "";
   const [pagesFor, setPagesFor] = useState<string>();
-  const wantPages = mentionOpen >= 0 && typeof c.recentPages === "function" && (at?.kind === "history" || queryTerm.length >= 2);
+  const visited = at?.kind === "history";
+  const wantPages = mentionOpen >= 0 && typeof c.recentPages === "function" && (visited || queryTerm.length >= 2);
   useEffect(() => {
     if (!wantPages) { setPages((p) => (p.length ? [] : p)); setPagesFor(undefined); return; }
     let stale = false;
     const t = setTimeout(() => {
-      c.recentPages(queryTerm).then((p) => { if (!stale) { setPages(p); setPagesFor(queryTerm); } }, () => { if (!stale) { setPages([]); setPagesFor(queryTerm); } });
+      c.recentPages(queryTerm, { visited }).then((p) => { if (!stale) { setPages(p); setPagesFor(queryTerm); } }, () => { if (!stale) { setPages([]); setPagesFor(queryTerm); } });
     }, 200);
     return () => { stale = true; clearTimeout(t); };
-  }, [wantPages, queryTerm, c, convId]);
+  }, [wantPages, queryTerm, visited, c, convId]);
   const tabReading = tabRead && s.attaching === "page";
   useEffect(() => {
     setTabSlow(false);

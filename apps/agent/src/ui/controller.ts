@@ -1659,11 +1659,13 @@ export class Controller {
    * The pages the person visited or bookmarked that the composer's "@" list can offer for what was typed: two read-only calls,
    * the Browser's history search (asked for `q`) and its bookmark list (filtered here by the same words), each answering on its
    * own. Nothing is opened or read. A source that is not installed, throws, is denied or waits for a decision gives no rows, and
-   * never an error: the list is only an offer.
+   * never an error: the list is only an offer. Visited pages are private content of another app, so Mini asks the person before
+   * the Agent may read them: they are searched only when the person asked for them (`visited`, from `@history:`), never as a side
+   * effect of typing a word after "@".
    */
-  async recentPages(q: string): Promise<PagePick[]> {
+  async recentPages(q: string, opts: { visited?: boolean } = {}): Promise<PagePick[]> {
     const find = (re: RegExp) => this.state.actions.filter((a) => re.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0];
-    const history = find(/^browser\.history\.search\.v\d+$/);
+    const history = opts.visited ? find(/^browser\.history\.search\.v\d+$/) : undefined;
     const bookmarks = find(/^browser\.bookmarks\.list\.v\d+$/);
     const ask = async (a: { id: string } | undefined, input: Record<string, unknown>, read: (raw: unknown) => PagePick[]): Promise<PagePick[]> => {
       if (!a) return [];

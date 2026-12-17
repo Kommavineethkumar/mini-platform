@@ -53,7 +53,7 @@ describe("@history: the composer", () => {
     expect(c.recentPages).not.toHaveBeenCalled();
     await pause();
     expect(c.recentPages).toHaveBeenCalledTimes(1);
-    expect(c.recentPages).toHaveBeenCalledWith("so");
+    expect(c.recentPages).toHaveBeenCalledWith("so", { visited: false });
     expect(rows()).toEqual(["@Tomato soupBookmark · recipes.example"]);
   });
 
@@ -65,7 +65,7 @@ describe("@history: the composer", () => {
     await type("@sou");
     await pause();
     expect(c.recentPages).toHaveBeenCalledTimes(1);
-    expect(c.recentPages).toHaveBeenCalledWith("sou");
+    expect(c.recentPages).toHaveBeenCalledWith("sou", { visited: false });
   });
 
   it("drops an answer to words that were since changed", async () => {
@@ -85,7 +85,7 @@ describe("@history: the composer", () => {
     await show(c, base());
     await type("@history:");
     await pause();
-    expect(c.recentPages).toHaveBeenCalledWith("");
+    expect(c.recentPages).toHaveBeenCalledWith("", { visited: true });
     expect(rows()).toHaveLength(1);
     await type("");
     expect(rows()).toEqual([]);
