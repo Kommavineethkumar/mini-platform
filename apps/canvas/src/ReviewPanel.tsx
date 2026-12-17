@@ -418,8 +418,15 @@ function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onC
       : conflict ? <div>
       <p class="review-hint" id={statusId} role="status">Board text changed. Your edit was kept.</p>
       <p class="chat-body">{p.value || "The board text is empty."}</p>
-      <Button size="sm" kind="ghost" onClick={() => {
-        if (live.current && !pending.current && boardNow.current === p.value && draft === draftNow.current) reset();
+      <Button size="sm" kind="ghost" onClick={event => {
+        if (!live.current || pending.current || boardNow.current !== p.value || draft !== draftNow.current) return;
+        const source = event.currentTarget;
+        reset();
+        if (!(source instanceof HTMLButtonElement)) return;
+        const doc = source.ownerDocument, target = field.current;
+        // This explicit choice removes its own button. Keep the same editor usable without taking newer focus.
+        if (target?.isConnected && !target.disabled && target.ownerDocument === doc && doc.hasFocus() && doc.activeElement === source)
+          target.focus({ preventScroll: true });
       }}>Use board text</Button>
       <Button size="sm" disabled={p.disabled} onClick={() => {
         if (draft && draft === draftNow.current && field.current) commit(field.current.value, true, draft);

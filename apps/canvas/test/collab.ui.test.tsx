@@ -5688,6 +5688,42 @@ describe("Comments on frames", () => {
     expect(button("Apply my text")).toBeNull();
   });
 
+  it.each([false, true])("keeps typing usable after adopting a teammate's exact board text (newer outside focus: %s)", async outside => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const id = "asha1:3";
+    const shape = rect({ kind: "text", text: "Original shared text", parent: { id: "asha1:1", pos: "V" }, x: 30, y: 30, fill: "none", stroke: "none" });
+    await asha.update(id, shape);
+    await mount(teamScope("member"));
+    await click(await reachButton("Layers"));
+    await waitFor(() => expect(button("Text: Original shared text")).toBeTruthy());
+    await click(button("Text: Original shared text"));
+    await click(await reachButton("Inspect"));
+    const editor = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label="Text"]');
+    await waitFor(() => expect(editor()?.value).toBe("Original shared text"));
+    const input = must(editor());
+    input.focus();
+    await act(() => { input.value = "My never-submitted words"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const accepted = "The teammate's shared wording";
+    await act(async () => { await asha.update(id, { ...shape, text: accepted }); });
+    await waitFor(() => expect(button("Use board text")).toBeTruthy());
+    const choice = must(button("Use board text"));
+    choice.focus();
+    const next = outside ? canvas() : input;
+    if (outside) next.focus();
+    expect(document.hasFocus()).toBe(true);
+    expect(document.activeElement).toBe(outside ? next : choice);
+    const writes = net.log.length;
+    await click(choice); // The browser's activation event for the focused keyboard button.
+    expect(choice.isConnected).toBe(false);
+    expect(editor()).toBe(input);
+    expect(input.value).toBe(accepted);
+    expect(net.log).toHaveLength(writes);
+    expect(asha.get(id)?.value.text).toBe(accepted);
+    expect(document.activeElement).toBe(next);
+  });
+
   it.each([true, false])("deliberately clears an empty Inspect label only after a press (teammate edit: %s)", async teammateEdited => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();
