@@ -186,6 +186,36 @@ describe("with two engines", () => {
     expect(siteRules.value).toEqual({});
   });
 
+  it("keeps the native and drawn check in sync when forgetting the site fails", async () => {
+    await panel();
+    await act(async () => { tick().click(); });
+    await vi.waitFor(() => {
+      expect(tick().checked).toBe(true);
+      expect(root.textContent).not.toContain("Saving site preference…");
+    });
+    let refuse = (_error: Error) => {};
+    saveRule.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { refuse = reject; }));
+    const box = tick();
+    box.focus();
+    await act(async () => { box.click(); });
+    expect(box.checked).toBe(true);
+    expect(document.activeElement).toBe(box);
+    expect(root.textContent).toContain("Saving site preference…");
+    expect(saveRule).toHaveBeenCalledTimes(2);
+    await act(async () => { box.click(); });
+    expect(saveRule).toHaveBeenCalledTimes(2);
+    await act(async () => { refuse(new Error("Not saved")); });
+    await vi.waitFor(() => {
+      expect(quietToast).toHaveBeenCalledWith("Not saved");
+      expect(box.checked).toBe(true);
+      expect(root.textContent).not.toContain("Saving site preference…");
+    });
+    await act(async () => { box.click(); });
+    expect(saveRule.mock.calls).toEqual([["huddle.example", "system"], ["huddle.example", null], ["huddle.example", null]]);
+    expect(box.checked).toBe(false);
+    expect(document.activeElement).toBe(box);
+  });
+
   it("turns a remembered site with the lens, so the next visit opens there too", async () => {
     siteRules.value = { "huddle.example": "system" };
     await panel();

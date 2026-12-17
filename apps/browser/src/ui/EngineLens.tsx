@@ -3,7 +3,8 @@
 // sentence on why this tab uses its engine and what turning to another would change, and a tick to remember it for the site.
 // When fewer than two engines can run on this computer the ring still shows, and the switch and the tick say plainly that they
 // are unavailable instead of pretending.
-import { useState } from "preact/hooks";
+import { useSignal } from "@preact/signals";
+import { useRef, useState } from "preact/hooks";
 import { Button, Checkbox } from "@mini/kit";
 import { currentEngineTab, profileIssue, profileUnconfirmed, type EngineTabContext } from "./engineTabPresentation";
 import { lensChange, lensOptions, lensSite, type LensOption } from "../engines/lens";
@@ -39,6 +40,21 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
   const [focused, setFocused] = useState<string | null>(null);
   const shown = options.find((o) => o.id === (hovered ?? focused));
   const host = view.remembered ?? siteOf(tab.url);
+
+  const rememberCheck = useRef<HTMLInputElement>(null);
+  const remembering = useSignal<ReadonlySet<string>>(new Set());
+  const rememberKey = JSON.stringify([tab.id, tab.openedAt, tab.url, view.here]);
+  const changeRemembered = (on: boolean) => {
+    // A native checkbox toggles before it dispatches change. Show only the rule confirmed by the store.
+    if (rememberCheck.current) rememberCheck.current.checked = !!view.remembered;
+    if (remembering.peek().has(rememberKey)) return;
+    remembering.value = new Set([...remembering.peek(), rememberKey]);
+    void rememberSite(tab, on).catch(report).finally(() => {
+      const pending = new Set(remembering.peek());
+      pending.delete(rememberKey);
+      remembering.value = pending;
+    });
+  };
 
   const change = (): string => {
     if (held) return "The Agent is using this tab. Take it back to change its engine.";
@@ -83,8 +99,11 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
       </div>
       <p class="lens-change" id="lens-change" aria-live="polite" data-testid="lens-change">{change()}</p>
       <div class="lens-site">
-        <Checkbox checked={!!view.remembered} disabled={!site.can} onChange={(on) => void rememberSite(tab, on).catch(report)}
-          label={host ? `Always open ${host} in ${view.name}` : "Always open this site in this engine"} sub={site.can ? undefined : site.note} />
+        <Checkbox checked={!!view.remembered} disabled={!site.can} onChange={changeRemembered}
+          inputRef={(el) => { rememberCheck.current = el; }}
+          label={host ? `Always open ${host} in ${view.name}` : "Always open this site in this engine"}
+          sub={site.can ? undefined : site.note} />
+        <small role="status" class="muted">{site.can && remembering.value.has(rememberKey) ? "Saving site preference…" : ""}</small>
       </div>
       <div class="lens-foot"><Button size="sm" kind="ghost" onClick={onMore}>How Mini browses</Button></div>
     </div>
