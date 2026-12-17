@@ -129,7 +129,9 @@ export function costWords(t: CostSplit, isLive: boolean): string {
   const calls = t.calls.length === 1 ? "1 call" : `${t.calls.length} calls`;
   const about = t.estimated ? "About " : "";
   const shares = costShares(t);
-  const head = `${about}${dollars(t.total)}${isLive ? " so far" : ""} over ${calls}${shares.length > 1 ? `: ${list(shares.map((p) => `${p.pct}% ${COST_WORDS[p.kind]}`))}` : ""}.`;
+  // Do not turn a merely rounded-away share into a claim that one category was the entire cost.
+  const onlyOneKind = shares.length === 1 && COST_ORDER.every((kind) => kind === shares[0]?.kind || t.parts[kind] === 0);
+  const head = `${about}${dollars(t.total)}${isLive ? " so far" : ""} over ${calls}${shares.length > 1 || onlyOneKind ? `: ${list(shares.map((p) => `${p.pct}% ${COST_WORDS[p.kind]}`))}` : ""}.`;
   const grew = t.growth ? ` Each call read the conversation again as it grew, from ${tokensShort(t.growth.from)} to ${tokensShort(t.growth.to)} tokens.` : "";
   const cache = t.saved >= 0.01 || (t.saved > 0 && t.saved >= t.total * 0.1) ? ` The cache saved ${t.estimated ? "about " : ""}${dollars(t.saved)}.` : "";
   const top = t.costliest ? ` Call ${t.costliest.n} cost most: ${dollars(t.costliest.usd)}.` : "";

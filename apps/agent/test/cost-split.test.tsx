@@ -109,6 +109,29 @@ describe("the waterfall", () => {
     expect(second?.style.bottom).not.toBe("0%");
   });
 
+  it.each([
+    ["writing", { inputTokens: 0, outputTokens: 1_000 }, "model", "done"],
+    ["reading", { inputTokens: 20_000, outputTokens: 0 }, "model", "running"],
+    ["reading from the cache", { inputTokens: 8_000, outputTokens: 0, cachedInputTokens: 8_000 }, "model", "done"],
+    ["helpers", { inputTokens: 1_000, outputTokens: 50 }, "tool", "done"],
+  ] as const)("names %s in the text even when the cost has only one category", (name, usage, kind, status) => {
+    const step = call(usage, { kind, ...(kind === "tool" ? { virtual: "delegate" } : {}) });
+    const el = mount(<CostWaterfall run={run([step], { status, cost: { usd: 0.42, unpriced: false } })} />);
+    expect(el.querySelector(".cs-fall")?.getAttribute("aria-hidden")).toBe("true");
+    expect(el.querySelector(".cs-key")).toBeNull();
+    expect(el.querySelector(".cs-words")?.textContent).toContain(
+      "$0.42" + (status === "running" ? " so far" : "") + " over 1 call: 100% " + name + ".",
+    );
+  });
+
+  it("does not describe a split cost as all one category when the smaller share rounds to zero", () => {
+    const fixture = run([call({ inputTokens: 8_000_000, outputTokens: 1 })], { cost: { usd: 0.42, unpriced: false } });
+    expect(split(fixture).parts.writing).toBeGreaterThan(0);
+    const el = mount(<CostWaterfall run={fixture} />);
+    expect(el.querySelector(".cs-words")?.textContent).toBe("$0.42 over 1 call.");
+  });
+
+
   it("draws nothing for a run without tokens", () => {
     expect(mount(<CostWaterfall run={run([])} />).innerHTML).toBe("");
   });
