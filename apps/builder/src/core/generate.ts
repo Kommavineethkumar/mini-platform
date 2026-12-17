@@ -3,6 +3,7 @@ import { partsOf } from "./blueprints";
 import { deriveCaps } from "./app/permissions";
 import { FALLBACK_ICON, surfaceManifest } from "./app/surfaces";
 import { reachReason } from "./app/reach";
+import { invokeCapability } from "./app/crossApp";
 import { defaultReason, review, toManifestCapability } from "./capabilities";
 import { CAPABILITY_RULES, GUIDE_POINTER, capabilityBrief } from "./capabilityBrief";
 import { introOf } from "./intro";
@@ -107,6 +108,8 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
   };
   for (const k of ["views", "actions", "widgets", "skills", "background", "topbar"]) if (m[k] !== undefined) out[k] = m[k];
   out.capabilities = (d.app ? appCapabilities(d.app) : d.capabilities).map(toManifestCapability);
+  // Cross-app data: the exact actions of other apps the page reads from, as the code names them (core/app/crossApp.ts).
+  if (d.app) (out.capabilities as unknown[]).push(...invokeCapability(d.app.html));
   out.roles = ["desktop", "server"];
   out.minHost = "0.1.0";
   // First look (Labs): only once the author has written a note with a title and a body.

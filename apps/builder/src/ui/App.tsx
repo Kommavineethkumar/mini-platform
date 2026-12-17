@@ -40,6 +40,7 @@ import { Versions } from "./Versions";
 import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
+import { readCatalog, usesSentence } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
@@ -632,6 +633,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     outcome.current = null;
     declined.current = false;
     const engine = await loadEngine();
+    const catalog = readCatalog(loadedActions);
     try {
       if (!live()) return;
       const result = await engine.runTurn({
@@ -675,6 +677,21 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           ctl.signal.addEventListener("abort", refuse, { once: true });
           answer.current = settle;
           setRunning((r) => r && { ...r, approval: added });
+        }),
+        // Cross-app data: the other apps' read-only actions on this Mini, and the same Allow / Not now before an app that
+        // reads from them is kept.
+        ...(catalog.length ? { actions: catalog } : {}),
+        approveUses: (added) => new Promise<boolean>((resolve) => {
+          const settle = (ok: boolean) => {
+            answer.current = null;
+            ctl.signal.removeEventListener("abort", refuse);
+            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}) });
+            resolve(ok);
+          };
+          const refuse = () => settle(false);
+          ctl.signal.addEventListener("abort", refuse, { once: true });
+          answer.current = settle;
+          setRunning((r) => r && { ...r, uses: usesSentence(added) });
         }),
         ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),
       });
@@ -1258,7 +1275,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
                     {...(lookLab ? { look: { onKeep: (l: Look) => { void lookApp(l); }, busy: Boolean(running) } } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
-                    busy={running && !running.approval ? <StageBusy step={running.step} /> : undefined} />
+                    busy={running && !running.approval && !running.uses ? <StageBusy step={running.step} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
               : running
                 ? <BuildStage step={running.step} detail={running.progress} />

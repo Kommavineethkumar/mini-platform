@@ -25,7 +25,8 @@ describe("systemPrompt", () => {
   it("carries the house rules the probes showed small models need", () => {
     const prompt = systemPrompt();
     expect(prompt).toContain("Do not add a theme switch");
-    expect(prompt).toContain("--on-accent #ffffff");
+    expect(prompt).toContain("--on-accent (text on accent fills)");
+    expect(prompt).toContain("never redefine them");
     expect(prompt).toContain("Compute every number from one function");
   });
 

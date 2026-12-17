@@ -8,6 +8,10 @@
     {
       "path": "apps/builder/src/core/app/prompt.ts",
       "reason": "The system prompt for generated html apps: its colours are the palette the model is told to write into each app's own :root, not styles Builder itself uses, and the text is pinned verbatim by a snapshot test."
+    },
+    {
+      "path": "apps/builder/src/core/app/kit.ts",
+      "reason": "The stylesheet Mini supplies to generated html apps: it is CSS for those apps' own pages, with the palette names and sizes their prompt has always taught, not styles Builder itself uses."
     }
   ]
 }

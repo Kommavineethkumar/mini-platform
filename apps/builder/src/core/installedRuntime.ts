@@ -219,10 +219,11 @@ export function installedRuntime(
  * until the storage preload is done. The storage shim is bound here to the capability route, and every capability call
  * first waits for a meta CSP that narrows `connect-src` to the one Mini origin that sent the handshake (`'none'` outside
  * Mini): the host's header also allows its WebSocket and the other loopback name, and a meta CSP can only narrow it.
- * Without `storage.kv` in the manifest nothing goes to the host: what the app saves stays in the page.
+ * Without `storage.kv` in the manifest nothing goes to the host: what the app saves stays in the page. `caps.use` is the
+ * list of other apps' actions the manifest names (`mini.use`); absent or empty, the app is not given `mini.use` at all.
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; reach?: { sites: string[]; ask: boolean; live: boolean } }) {
-  const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown }): unknown } }).__mb;
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[] }) {
+  const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean }): unknown } }).__mb;
   if (!mb) return;
   const host = connect();
   let fenced: Promise<void> | null = null;
@@ -238,10 +239,17 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
       cap: async (capability, op, args) => {
         await fence();
         if (capability === "storage.kv" && !caps.kv) return op === "getPrefix" ? { entries: [] } : {};
+        // `mini.use` (core/app/crossApp.ts): only the actions the manifest names go to Mini, over the actions route,
+        // where the host checks the same list and the other app's own rules. Anything else never leaves the page.
+        if (capability === "actions.invoke") {
+          const action = String(args.action);
+          if (op !== "invoke" || !caps.use?.includes(action)) throw Error("This app may not use that.");
+          return { output: await host.call(action, args.input) };
+        }
         return host.cap(capability, op, args);
       },
     },
     // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
-    { notify: caps.notify, reach: caps.reach },
+    { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length },
   );
 }

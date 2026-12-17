@@ -28,6 +28,7 @@ import {
   storedBrief,
 } from "./plan";
 import { splitPointed } from "../point";
+import { type AskedUse, type CatalogAction, addedUses, catalogText, useProblems } from "./crossApp";
 import {
   BRIEF_MAX_TOKENS,
   briefMessages,
@@ -112,6 +113,16 @@ export interface TurnRequest {
   patterns?: boolean;
   /** Called once with the plan this turn was made from (the brief, or a large change's plan), as soon as it is known. */
   onPlan?: (plan: string) => void;
+  /**
+   * Cross-app data (core/app/crossApp.ts): the read-only actions of other apps on this Mini. The planner is shown them,
+   * and an app may `mini.use` only these. Absent: every `mini.use` is a problem the model is asked to take out.
+   */
+  actions?: readonly CatalogAction[];
+  /**
+   * Asked before an app that reads from other apps' actions it did not read from before is kept, a new app included:
+   * true is Allow, false is Not now, which drops the turn. Absent: it is kept (Mini's install review still asks).
+   */
+  approveUses?: (added: readonly AskedUse[]) => Promise<boolean>;
 }
 
 export interface TurnResult {
@@ -270,6 +281,12 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     const caps = deriveCaps(candidate.html, [ask], prev, app ? appSites(app.html) : []);
     const asks = approvalAsks(caps, Boolean(app));
     if (asks.length > 0 && request.approve && !(await request.approve(asks))) return unchanged("stopped");
+    // Cross-app data: an app that still names an action it may not read from is never kept, because the ids in its code
+    // become its manifest. What it newly reads from other apps is put to the person, for a new app too.
+    const refused = useProblems(candidate.html, request.actions);
+    if (refused.length > 0) return unchanged("failed", refused);
+    const uses = addedUses(app?.html, candidate.html, request.actions);
+    if (uses.length > 0 && request.approveUses && !(await request.approveUses(uses))) return unchanged("stopped");
     check(signal);
 
     const status: TurnStatus = problems.length > 0 ? "failed" : "done";
@@ -307,7 +324,7 @@ async function planBrief(request: TurnRequest): Promise<{ brief?: string; questi
   // One question at most, ever: an ask that already carries an answer may not be met with another.
   const mayAsk = Boolean(request.clarify) && !request.answered;
   try {
-    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) });
+    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) }, catalogText(request.actions, request.ask));
     const reply = await stream(request, messages, "", false, BRIEF_MAX_TOKENS, PLANNING_THINKING);
     const question = mayAsk ? planQuestion(reply) : null;
     if (question) return { question };
@@ -452,6 +469,7 @@ async function findProblems(request: TurnRequest, candidate: Candidate): Promise
   const found: RepairProblem[] = checkApp(candidate.html, candidate.header, candidate.fixes)
     .filter((problem) => problem.severity === "error")
     .map(({ severity: _severity, ...problem }) => problem);
+  found.push(...useProblems(candidate.html, request.actions));
   if (found.length > 0 || !request.smoke) return found;
   check(request.signal);
   const smoked = await request.smoke(candidate.html, request.signal);

@@ -5,6 +5,7 @@
 // Pure: no DOM, no Preact.
 import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
 import type { AppHeader } from "./format";
+import { APP_KIT_PROMPT } from "./kit";
 import { notesText } from "../appnotes";
 import { platformPromptLines } from "./platform";
 
@@ -51,6 +52,21 @@ export const SMALL_MEMORY_WINDOW = 16384;
 export const SMALL_MEMORY_SOURCE_BYTES = 12 * 1024;
 export const SMALL_MEMORY_NOTE = "This model has a small memory, so keep apps simple.";
 
+// The size numbers, read together (they were looked at again when the app kit, core/app/kit.ts, took the shared CSS out
+// of every app, and kept):
+//   - A new app is written with an empty source, so its reply budget is MIN_TOKENS. `maxTokens` counts 1.3 tokens per
+//     3 bytes, so 9,000 tokens hold about 20 KB of file after the @@SAY line and the header; a file denser in tokens
+//     (2 bytes each) is cut off near 17.5 KB. The 16 KB target in the prompts is the largest round number that leaves
+//     a margin under both, so it stays. A higher target would need a higher MIN_TOKENS first, and that is the whole
+//     reply a small model can give.
+//   - The kit saves an app about 2.5 KB of palette, card, button, input and empty-state CSS (roughly 15% of the
+//     file), which now goes to behaviour inside the same 16 KB: fuller features, not more of them, so the feature
+//     guidance (three to five) stays too.
+//   - Above 16 KB the checks warn (check.ts SIZE_WARN_BYTES); a whole-file reply is trusted up to 24 KB
+//     (edits.ts FULL_DOCUMENT_WINS_BYTES), which at 1.3 tokens per 3 bytes plus headroom is 12,650 tokens, inside
+//     MAX_TOKENS; 48 KB is the hard error (SIZE_ERROR_BYTES), reachable only by edits, which reply in blocks.
+//   - A small-memory model (under 16,384 tokens of context) holds the prompt, a 12 KB file (about 5,300 tokens) and
+//     its reply, so SMALL_MEMORY_SOURCE_BYTES stays at 12 KB.
 const MIN_TOKENS = 9000;
 const MAX_TOKENS = 14000;
 const REPLY_HEADROOM_TOKENS = 2000;
@@ -61,13 +77,13 @@ OUTPUT FORMAT
 - Optionally first one line: @@SAY <one short sentence for the person about what you made or changed>
 - Then the header block, exactly:
 @@APP
-{"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, note, book, star, clock, tag, folder, kanban, bell, mail, flag, zap, box>","permissions":[<zero or more of "storage.kv","notify">]}
+{"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, note, book, star, clock, tag, folder, kanban, bell, mail, flag, zap, box>","permissions":[<zero or more of "storage.kv","notify","net.fetch","model">]}
 @@END
 - Then the file: start with <!doctype html>, end with </html>. No markdown fences, no explanation before or after.
 - Keep the file under 16 KB. Build the 3-5 features asked for, done well; do not add extras.
 
 HARD RULES
-- Everything inline: one <style>, one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest. Icons are small inline SVGs (stroke="currentColor", 16-20px). No emoji.
+- Everything inline: one <style>, one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest (the only way out is mini.fetch, below). Icons are small inline SVGs (stroke="currentColor", 16-20px). No emoji.
 - Save data with localStorage (key prefix "app:") inside try/catch; load it on start. Seed nothing fake: show a real empty state when there is no data.
 - Every function you write must be called. Every button must work. No placeholder text, no lorem ipsum, no TODO.
 - Put user text on the page with textContent, or escape it before innerHTML.
@@ -76,15 +92,20 @@ HARD RULES
 - Compute every number from one function; totals and balances must add up.
 - Layout from 360px to 1200px; at narrow widths stack rows, never squash inputs (inputs and buttons keep min-height 40px / 36px).
 
+MINI CALLS (use one only when the request or the build brief calls for it; \`mini\` may lack any of them, so test first: if (typeof mini !== "undefined" && mini.notify) ...; the awaited ones can fail, so call them in try/catch and show a plain message)
+- mini.notify("short text"): a notification while the app is open.
+- await mini.fetch("https://site.example/path"): data from the internet; resolves to { ok, status, text(), json() }. Write the https address and site as plain text inside the call. The person is asked to allow each site.
+- await mini.ask("question", { system }): a plain-text answer from the person's AI model. From a button press only, with a "Thinking…" state.
+- await mini.use("<action id>", input): reads from another app, only with an id the brief names.
+- mini.inbox(function (text) { ... }): lines handed to the app from elsewhere in Mini; treat each like typed input.
+- Reminders at a set time: keep localStorage "app:reminders" as [{"at": <ms>, "text": "..."}]; Mini notifies when each is due.
+- Home widget: after every change save localStorage "app:widget" as {"value","label","caption"}.
+- Files: <input type="file"> with FileReader to bring one in; a Blob with URL.createObjectURL and a[download] to save one.
+
 DESIGN BRIEF (calm, modern, spacious)
 - Lead with the person's content: the list/board/result is the main card; the "add" control is a compact single row (or a small form that opens from a primary button), not a tall form.
-- System font stack (system-ui, -apple-system, "Segoe UI", sans-serif). Page title 28px/700, section 16px/600, body 14px/400, muted captions 12px. Tabular numbers for counts.
-- Colours only through CSS variables on :root: --page #f8f8fa, --card #ffffff, --border #e8e8ee, --text #18181b, --muted #71717a, --accent #6d5efc, --accent-soft (accent at 12% opacity), --danger #e5484d, --on-accent #ffffff (text on accent fills).
-- Dark theme: define the same variables for dark (page #0f0f12, card #17171c, border #2a2a33, text #f4f4f5, muted #a1a1aa) BOTH under @media (prefers-color-scheme: dark) { :root:not(.light) {...} } AND under :root.dark, :root[data-theme="dark"] {...}. Never hard-code a colour outside the variables. Do not add a theme switch; Mini sets light and dark.
-- Cards: 14px radius, 1px border, shadow 0 1px 2px rgba(0,0,0,.04), 20-24px padding; 16-24px gaps; centred column max 760px (1040px for boards), 32px page padding (16px under 480px).
-- Buttons 36px high, 10px radius; primary = accent fill, var(--on-accent) text; secondary = card colour with border; one primary button per view; hover, active and :focus-visible states; 150ms transitions.
-- Inputs 40px high, 10px radius, focus ring 3px var(--accent-soft) plus accent border.
-- Every list has an empty state: a 40px inline-SVG icon in a soft circle, one heading line, one help line, and the main action.
+${APP_KIT_PROMPT}
+- One primary button per view. Every list has an empty state.
 - Plain human words in labels and messages. No ids, keys or technical terms on screen.`;
 
 export const EDIT_INSTRUCTION = `Apply this change by editing the current file. Reply ONLY with edit blocks, in exactly this format, and nothing else (you may start with one @@SAY line):
@@ -125,7 +146,7 @@ WHAT MINI GIVES THE APP (the builder can use only this)
 - Shape: one HTML file with one inline <style> and one inline <script>, plain JavaScript, no libraries. It runs inside a Mini pane or window, 360px to 1200px wide. Mini sets light and dark itself.
 ${platformPromptLines().join("\n")}
 - Built into the page and fine to use: dates and times (Date, Intl), number and money formatting, inputs of type date, time, number, range and color, <dialog>, drag and drop, keyboard shortcuts, CSS animation, and charts or pictures drawn by hand with inline SVG or <canvas>.
-- Not there: any way to the internet other than mini.fetch (no fetch, no XMLHttpRequest, no WebSocket, no APIs that need a key or a sign-in, no maps or pictures from a URL), links to websites, accounts, sign-in, several people or devices, sharing and sync, opening a file or folder by its path (only a file the person picks or saves), camera and microphone, any AI other than mini.ask, other apps' data, any work while the app is closed other than the reminders above, emoji, pictures or fonts from a URL.
+- Not there: any way to the internet other than mini.fetch (no fetch, no XMLHttpRequest, no WebSocket, no APIs that need a key or a sign-in, no maps or pictures from a URL), links to websites, accounts, sign-in, several people or devices, sharing and sync, opening a file or folder by its path (only a file the person picks or saves), camera and microphone, any AI other than mini.ask, other apps' data other than mini.use with an action listed for this Mini, any work while the app is closed other than the reminders above, emoji, pictures or fonts from a URL.
 - Usual swaps: live or looked-up data -> mini.fetch from a free public API that needs no key, with the last result saved and shown when a call fails, or the person types the values in when no such API exists; sign-in or a team -> a list of names kept on this computer; AI suggestions, summaries or rewrites -> mini.ask from a button, or rules, templates and ready-made lists when the request never asked for AI; email or share -> the text shown in a box, ready to copy; export or backup -> a file the person saves, import -> a file the person picks; photos -> inline SVG shapes, initials or colour tags; a reminder at a set time -> the "app:reminders" list, which Mini shows even while the app is closed; adding something from elsewhere in Mini -> mini.inbox.
 - Size: the finished file must stay under 16 KB, which is why three to five features is the limit.
 
@@ -198,7 +219,9 @@ export interface BriefAsk {
 }
 
 /** The planning turn before a new app is written: the meta-prompt, then the person's request and notes. */
-export function briefMessages(request: string, notes?: readonly string[], ask: BriefAsk = {}): PromptMessage[] {
+export function briefMessages(request: string, notes?: readonly string[], ask: BriefAsk = {}, catalog?: string): PromptMessage[] {
+  // The other apps' actions this Mini has (`catalogText`, core/app/crossApp.ts), shown when there are any.
+  const others = catalog ? `\n\n${catalog}` : "";
   const rule = ask.answered
     ? `You asked the person: "${ask.answered}" Their answer is the last line of the request above. You may not ask another question: decide everything else yourself.\n\n`
     : ask.mayAsk
@@ -206,7 +229,7 @@ export function briefMessages(request: string, notes?: readonly string[], ask: B
       : "You may not ask a question: decide yourself.\n\n";
   return [
     { role: "system", content: BRIEF_SYSTEM_PROMPT },
-    { role: "user", content: `The person's request:\n${request}${notesText(notes)}\n\n${rule}Write the build brief.` },
+    { role: "user", content: `The person's request:\n${request}${notesText(notes)}${others}\n\n${rule}Write the build brief.` },
   ];
 }
 

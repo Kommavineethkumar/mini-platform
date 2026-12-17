@@ -20,6 +20,8 @@ export interface ThreadRun {
   progress?: string;
   /** Capabilities an edit would add, while the engine waits for Allow or Not now (§1.7). */
   approval?: readonly string[];
+  /** What the app would read from other apps (core/app/crossApp.ts `usesSentence`), while the engine waits for Allow or Not now. */
+  uses?: string;
   /** The step the progress line belongs to (BuildProgress.tsx), for the stage's checklist. */
   step?: BuildStep;
   /** Plan first: the plan this turn is being made from, once it is known. Shown behind "See the plan". */
@@ -336,7 +338,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
-  }, [turns.length, running?.progress, running?.approval, problem, lineUp?.waiting.length, lineUp?.hold, planQuestion?.question]);
+  }, [turns.length, running?.progress, running?.approval, running?.uses, problem, lineUp?.waiting.length, lineUp?.hold, planQuestion?.question]);
 
   const lastIndex = turns.length - 1;
   const last = turns[lastIndex];
@@ -404,6 +406,15 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
                 beside it says the change is alive when one step takes long (affectUI's Thinking State keeps the same count). */}
             {running.progress && <div class="bd-turn-run"><p class="bd-turn-progress mini-shimmer">{running.progress}</p><RunClock /></div>}
             <PlanView plan={running.plan} />
+            {running.uses && (
+              <div class="bd-turn-cap">
+                <p>This lets the app {running.uses}. It can only read, never change anything there.</p>
+                <div class="bd-turn-foot">
+                  <Button size="sm" onClick={onAllow}>Allow</Button>
+                  <Button kind="ghost" size="sm" onClick={onNotNow}>Not now</Button>
+                </div>
+              </div>
+            )}
             {running.approval && running.approval.length > 0 && (
               <div class="bd-turn-cap">
                 <p>{turns.length === 0 ? "This app wants to" : "This change lets the app"} {capsSentence(running.approval)}.{running.approval.some(isReachAsk) ? " Allow it only if that is what you asked for." : ""}</p>

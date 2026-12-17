@@ -5,6 +5,7 @@
 // generated apps starts with a row here, so what the model is told can never drift from what the engine allows.
 // Pure: no DOM, no Preact.
 import type { AppPermission } from "./format";
+import { CROSS_APP_PLATFORM_ROW } from "./crossApp";
 import { INBOX_USE, REMINDERS_KEY, REMINDERS_KEY_USE, SURFACE_LIMITS, WIDGET_KEY } from "./surfaces";
 
 export interface PlatformCapability {
@@ -79,6 +80,8 @@ export const BUILT_IN: readonly PlatformCapability["prompt"][] = [
     label: "Added from Mini",
     text: `mini.inbox(function (text) { ... }) lets the Agent, search and shortcuts hand the app one line of text ("Add to" the app). Mini calls the function once for each waiting line when the app starts and each time it is opened again. Handle the text exactly like something the person typed: make a new item from it, save, redraw, and put it on the page with textContent. Call it once, after the app has loaded its data: if (typeof mini !== "undefined" && mini.inbox) mini.inbox(addFromMini).`,
   },
+  // Reading from other apps (crossApp.ts): the ids in the code become the manifest's `actions.invoke` list, and the person is asked.
+  { label: "Other apps", text: CROSS_APP_PLATFORM_ROW.prompt.replace(/^Other apps' data: /, "") },
   {
     label: "Files",
     text: 'the person can bring a file in and save one out, with no permission. Import: <input type="file"> and FileReader (readAsText). Export: const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = "name.csv"; a.click(). Only a file the person picks or saves; the app cannot open a file or folder by its path.',
