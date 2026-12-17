@@ -274,6 +274,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const boxRef = useEnterSend(send);
   // Up in an empty box brings back the last thing asked, to send again or tweak, the way a terminal recalls a command.
   const recallLast = (e: KeyboardEvent) => {
+    // Esc in the box while a change is being made stops it, as in most chat apps; what was asked comes back into the box.
+    if (e.key === "Escape" && running && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); e.stopPropagation(); stop(); return; }
     if (e.key !== "ArrowUp" || text || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
     if (!(e.target instanceof HTMLTextAreaElement)) return;
     const last = lastAsk(turns);

@@ -20,6 +20,7 @@ export const KEYS: readonly { what: string; keys: string }[] = [
   { what: "Send what you typed", keys: "Enter" },
   { what: "Start a new line", keys: "Shift+Enter" },
   { what: "Bring back the last ask, in an empty box", keys: "↑" },
+  { what: "Stop the change being made", keys: "Esc" },
   { what: "Write a change", keys: "/" },
   { what: "Undo the last change", keys: "Mod+Z" },
   { what: "Redo", keys: "Shift+Mod+Z" },

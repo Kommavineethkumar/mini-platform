@@ -27,3 +27,16 @@ describe("Recall the last ask", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 });
+
+describe("Esc stops a change", () => {
+  it("Esc in the box while a change runs stops it; with nothing running it does nothing", async () => {
+    const onStop = vi.fn();
+    await act(async () => { render(h(Thread, { turns: [], head: -1, running: { ask: "Make it blue" }, onSend: vi.fn(), onStop }), root); });
+    const area = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]')!;
+    await act(async () => { area().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(onStop).toHaveBeenCalledTimes(1);
+    await act(async () => { render(h(Thread, { turns: [], head: -1, onSend: vi.fn(), onStop }), root); });
+    await act(async () => { area().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+});
