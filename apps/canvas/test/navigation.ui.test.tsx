@@ -29,6 +29,7 @@ vi.mock("@mini/sdk", async (actual) => {
 });
 import { createCollabRoom, mini, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
+import { BoardMoreMenu } from "../src/boardMenus";
 import type { CanvasRoom } from "../src/collab";
 import { buildTree, transact, validShape, type BoxShape, type Doc, type DocOp, type Shape } from "../src/model";
 import { boardAction } from "./fixtures/boardMenus";
@@ -1033,4 +1034,46 @@ it.each(["refused", "accepted"] as const)("keeps a late Mermaid clipboard %s res
     if (oldExec) Object.defineProperty(document, "execCommand", oldExec);
     else Reflect.deleteProperty(document, "execCommand");
   }
+});
+
+describe("Canvas More after a daily action changes", () => {
+  it.each(["focused row", "other focused row", "background document"] as const)("only closes a retired action from the foreground: %s", async which => {
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const into = document.createElement("div");
+    document.body.append(into);
+    const handoff = vi.fn(), other = vi.fn();
+    const target = { label: "Make an app from this", icon: "puzzle", run: handoff };
+    const layers = { label: "Layers", icon: "layers", run: other };
+    const menu = { label: "Command menu", icon: "search", run: other };
+    const rest = [{ label: "Keyboard shortcuts", icon: "keyboard", run: other }];
+    const show = (present: boolean) => act(async () => { render(<BoardMoreMenu daily={present ? [target, layers] : [layers]} menu={menu} rest={rest} />, into); });
+    const row = (name: string) => need([...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(r => r.textContent?.trim() === name), name);
+    try {
+      await show(true);
+      const opener = need(into.querySelector<HTMLButtonElement>('button[aria-label="More"]'), "More opener");
+      opener.focus();
+      await act(async () => { opener.click(); });
+      const focused = row(which === "other focused row" ? "Layers" : "Make an app from this");
+      focused.focus();
+      expect(document.activeElement).toBe(focused);
+      if (which === "background document") foreground.mockReturnValue(false);
+      await show(false);
+      if (which === "focused row") {
+        expect(opener.getAttribute("aria-expanded")).toBe("false");
+        expect(document.activeElement).toBe(opener);
+        await act(async () => { opener.click(); });
+        expect(row("Layers").isConnected).toBe(true);
+      } else {
+        expect(opener.getAttribute("aria-expanded")).toBe("true");
+        if (which === "other focused row") expect(document.activeElement).toBe(focused);
+        else expect(document.activeElement).not.toBe(opener);
+      }
+      expect(handoff).not.toHaveBeenCalled();
+      expect(other).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => { render(null, into); });
+      into.remove();
+      foreground.mockRestore();
+    }
+  });
 });

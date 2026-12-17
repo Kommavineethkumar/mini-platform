@@ -1,7 +1,7 @@
 // The board toolbar's three small menus (docs/dev/SIMPLE_FIRST.md): the shape picker beside the tool tabs, Arrange for a
 // selection, and More, the last control, which holds everything a person needs now and then. Nothing here does any work
 // itself: each row calls back into the board, and every row is also a command (Mod+J) and, where it has one, a key.
-import type { ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { hintText } from "./CommandMenu";
@@ -76,15 +76,36 @@ export function BoardMoreMenu({ daily, menu, rest }: { daily: readonly MoreRow[]
     (el as HTMLElement | null)?.focus();
   }, [showAll]);
   const done = () => { close(); setShowAll(false); };
+  // A teammate's change can retire the daily action under the keyboard. Close this exact menu instead of
+  // leaving it over page focus or moving to a different action. The opener is the way into a fresh menu.
+  const opener = useRef<HTMLButtonElement>(null);
+  const menuNode = mark.current?.closest('[role="menu"]');
+  const owner = menuNode?.ownerDocument;
+  const active = owner?.hasFocus() ? owner.activeElement : null;
+  const dailyKey = active?.previousElementSibling?.getAttribute("data-canvas-daily");
+  const retired = active instanceof HTMLButtonElement && menuNode?.contains(active) &&
+    dailyKey !== undefined && dailyKey !== null && !daily.some(d => d.label === dailyKey) ? active : null;
+  useLayoutEffect(() => {
+    if (!at || !retired || retired.isConnected || !owner?.hasFocus() || owner.activeElement !== owner.body ||
+        mark.current?.closest('[role="menu"]') !== menuNode) return;
+    // Restore focus while the same document still owns it. The Kit's ordinary popup cleanup then leaves it alone.
+    const button = opener.current;
+    if (button?.isConnected && button.ownerDocument === owner) button.focus({ preventScroll: true });
+    done();
+  });
   const row = (r: MoreRow) => (
     <MenuItem key={r.label} icon={r.icon} check={r.check} sub={r.sub} shortcut={r.shortcut} disabled={r.disabled} onClick={() => { done(); r.run(); }}>{r.label}</MenuItem>
   );
   return (
     <>
-      <IconButton icon="more" label="More" haspopup="menu" expanded={at !== null} onClick={(e) => { if (at) done(); else toggle(e); }} />
+      <IconButton icon="more" label="More" haspopup="menu" expanded={at !== null} onClick={(e) => {
+        if (at) { done(); return; }
+        if (e.currentTarget instanceof HTMLButtonElement) opener.current = e.currentTarget;
+        toggle(e);
+      }} />
       {at && (
         <Popover x={at.x} y={at.y} width={260} onClose={done} label="More">
-          {daily.map(row)}
+          {daily.map(r => <Fragment key={r.label}><span hidden data-canvas-daily={r.label} />{row(r)}</Fragment>)}
           {daily.length > 0 && <MenuSep />}
           {row(menu)}
           <span ref={mark} hidden />
