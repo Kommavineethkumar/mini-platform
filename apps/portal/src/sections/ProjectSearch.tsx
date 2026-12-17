@@ -173,11 +173,12 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
           {dropped.length === 1 ? "1 result was left out" : `${dropped.length} results were left out`}: {[...new Set(dropped.map(d => d.reason))].join(" ")}
         </div>
       )}
+      {searchingRevision !== undefined && <p role="status">Searching this project…</p>}
       {error ? <EmptyState icon="lock" title="Search not available" sub={error} />
         : !data ? null
         : results.length === 0 && dropped.length ? <EmptyState icon="search" title="No results could be verified" />
-        : results.length === 0 && searchingRevision !== undefined && searchingRevision === resultRevision.current ? <p role="status">Searching this project…</p>
-        : results.length === 0 ? <EmptyState icon="search" title="Nothing found" sub={data.query ? `No shared task, note or packet in ${data.project.name || projectName} matches "${data.query}".` : "Nothing is shared in this project yet."} />
+        : results.length === 0 && searchingRevision !== undefined ? null
+        : results.length === 0 ? <EmptyState icon="search" title="Nothing found" sub={data.query ? `No shared task, note or packet in ${data.project.name || projectName} matches "${data.query}".` : "No shared task titles, published notes or research packets were returned for this project."} />
         : (
           <>
             <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>

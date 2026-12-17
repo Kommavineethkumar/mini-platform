@@ -25,6 +25,38 @@ vi.mock("./host", async original => ({
 }));
 vi.mock("./portal", async original => ({ ...(await original<typeof import("./portal")>()), projectSearch: search }));
 
+it("reports the first project search and limits an empty result to the records it can search", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
+  // Historical Portals may return machine-readable shared objects that this view does not list as notes.
+  const view = normSearch({ project, query: "", results: [
+    { source: "note", id: "record", projectId: "p1", title: "Review envelope", snippet: '{"type":"evidence-review"}' },
+  ] }, "p1");
+  expect(view.results).toHaveLength(0);
+  let finish!: (value: typeof view) => void;
+  const held = new Promise<typeof view>(resolve => { finish = resolve; });
+  search.mockReset().mockReturnValueOnce(held);
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    const button = must([...root.querySelectorAll("button")].find(b => b.textContent === "Search"), "Search");
+    expect(root.querySelector('[role="status"]')).toBeNull();
+    await act(() => { button.click(); button.click(); });
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Searching this project…");
+    expect(root.textContent).not.toContain("Nothing found");
+    await act(async () => { finish(view); await held; });
+    expect(root.textContent).toContain("No shared task titles, published notes or research packets were returned");
+    expect(root.textContent).not.toContain("Nothing is shared in this project");
+    expect(root.textContent).not.toContain("Searching this project…");
+    expect(root.textContent).not.toContain("Review envelope");
+    expect(search.mock.calls.map(([p, q]) => [p, q])).toEqual([["p1", ""]]);
+  } finally {
+    finish(view);
+    await act(() => render(null, root));
+    root.remove();
+    search.mockReset();
+  }
+});
+
 it("searches the exact latest text and discards results after the query changes", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
