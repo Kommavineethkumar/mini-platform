@@ -586,6 +586,49 @@ describe("a thread", () => {
     } finally { finish(); }
   });
 
+  it("names the exact current place after opening two equal-title channels, without borrowing a sibling's project", async () => {
+    world.convs[0].scope = { kind: "project", id: "p-studio", workspaceId: "ws1" };
+    world.convs[0].mine[0].readSeq = 60;
+    world.convs[1] = { ...world.convs[1], title: "design", kind: "channel", scope: { kind: "project", id: "p-field", workspaceId: "ws-field" } };
+    world.convs[2] = { ...world.convs[1], id: "c3", scope: { kind: "project", id: "p-field", workspaceId: "ws1" } };
+    world.messages.c3 = [stored("c3", 1)];
+    const s = session();
+    s.org.workspaces = [
+      { id: "acct/ws1", name: "Studio", role: "member", projects: [{ id: "p-studio", name: "Roadmap", role: "member" }] },
+      { id: "ws-field", name: "Field team", role: "member", projects: [{ id: "acct/p-field", name: "Roadmap", role: "member" }] },
+    ];
+    await mount(s);
+    const header = () => must(root.querySelector(".msg-thread-title .muted"));
+    const pick = async (id: string) => {
+      await act(() => must(root.querySelector<HTMLButtonElement>(`button[data-conversation="${id}"]`)).click());
+      await settle();
+    };
+    await pick("c1");
+    expect(header().textContent).toBe("4 members · Studio › Roadmap");
+    await pick("c2");
+    expect(header().textContent).toBe("2 members · Field team › Roadmap");
+    await pick("c3");
+    expect(header().textContent).toBe("2 members · project");
+    expect(world.calls.filter(([kind]) => kind === "get")).toEqual([["get", "c1"], ["get", "c2"], ["get", "c3"]]);
+    expect(world.calls.some(([kind]) => kind === "send" || kind === "create")).toBe(false);
+  });
+
+  it("retires the old scope label on an exact viewer change without refreshing or guessing a location", async () => {
+    const initial = session({ conversation: "c1" });
+    world.convs[0].scope = { kind: "workspace", id: "ws1" };
+    world.convs[0].mine[0].readSeq = 60;
+    await mount(initial);
+    const title = () => must(root.querySelector(".msg-thread-title .muted")).textContent;
+    expect(title()).toBe("4 members · Studio");
+    const replacement = { ...initial, me: { ...initial.me, user: { ...initial.me.user, id: "another" } },
+      org: { ...initial.org, workspaces: [{ id: "ws1", name: "Different visible tree", role: "member", projects: [] }] } };
+    await mount(replacement);
+    expect(title()).toBe("4 members · workspace");
+    await mount(initial);
+    expect(title()).toBe("4 members · workspace");
+    expect(world.calls.filter(([kind]) => kind === "get")).toEqual([["get", "c1"]]);
+  });
+
   it("pages back to the start of the thread", async () => {
     await mount();
     await open(/^Channel: design/);

@@ -11,7 +11,7 @@ import * as api from "../portal";
 import { mini, plainText, toPortalError } from "../host";
 import { confirmDialog, toast, useWidth } from "../kitx";
 import { useSession, type Session } from "../session";
-import { bare } from "../util";
+import { bare, workspaceDisplayNames } from "../util";
 import { findReference } from "../partnerShare";
 import { ReceivedPartnerProposal } from "./ReceivedPartnerProposal";
 import "./messages.css";
@@ -49,6 +49,31 @@ const KIND_ICON: Record<ConversationKind, string> = { channel: "users", dm: "use
 const conversationFocusKey = (c: Conversation) => JSON.stringify([
   c.org, c.id, c.kind, c.scope.kind, c.scope.id, c.scope.kind === "project" ? c.scope.workspaceId : undefined,
 ]);
+
+/** Name an exact conversation scope using only the current Portal's visible tree, never a same-named neighbor. */
+function conversationPlace(c: Conversation, s: Pick<Session, "account" | "org">): string | undefined {
+  const { scope } = c;
+  if (!s.account || !c.org || c.org.includes("/") || scope.kind === "org" ||
+      (s.org.id !== c.org && s.org.id !== `${s.account}/${c.org}`)) return undefined;
+  const one = <T extends { id: string; name: string }>(rows: readonly T[], raw: string): T | undefined => {
+    if (!raw || raw.includes("/")) return undefined;
+    const exact = rows.filter(row => row.id === raw || row.id === `${s.account}/${raw}`);
+    const row = exact.length === 1 ? exact[0] : undefined;
+    return row && typeof row.name === "string" && row.name.trim() ? row : undefined;
+  };
+  const workspaces = s.org.workspaces ?? [];
+  const workspace = one(workspaces, scope.kind === "project" ? scope.workspaceId : scope.id);
+  if (!workspace) return undefined;
+  const alias = workspaceDisplayNames(workspaces).get(workspace.id);
+  if (!alias && workspaces.some(w => w !== workspace && w.name === workspace.name)) return undefined;
+  const workspaceName = alias ?? workspace.name;
+  if (scope.kind === "workspace") return workspaceName;
+  const projects = workspace.projects ?? [];
+  const project = one(projects, scope.id);
+  if (!project || projects.some(p => p !== project && p.name === project.name)) return undefined;
+  return `${workspaceName} › ${project.name}`;
+}
+
 
 function throughReadMark(c: MailItem, reader: Address, seq: number): MailItem {
   return { ...c, mine: c.mine.map(m => m.address === reader && m.readSeq < seq
@@ -391,7 +416,7 @@ export function Messages() {
   );
 
   const thread = openId ? (
-    <Thread key={openId} id={openId} summary={open} msgs={msgs} me={me} receiptTarget={JSON.stringify([s.account, org, me])}
+    <Thread key={openId} id={openId} summary={open} msgs={msgs} me={me} receiptTarget={JSON.stringify([s.account, org, me])} contextOwner={confirmedReads}
       names={names} learn={learn} directory={directory} focus={focus}
       onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} onDm={dm}
       onLeft={() => { setOpenId(null); void load(); }} onChanged={load} />
@@ -411,12 +436,17 @@ export function Messages() {
 
 // ---------------------------------------------------------------- one thread
 
-function Thread({ id, summary, msgs, me, receiptTarget, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
+function Thread({ id, summary, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
   receiptTarget: string;
+  contextOwner: object;
   id: string; summary?: MailItem; msgs: MiniMessages; me: Address; names: Names; learn: (n?: Names) => void; directory: Person[];
   focus: string | null; onFocused: () => void; onRead: (id: string, seq: number) => void; onBack?: (event: MouseEvent) => void; onDm: (a: Address) => void;
   onLeft: () => void; onChanged: () => void;
 }) {
+  const s = useSession();
+  const displayedOwner = useRef(contextOwner);
+  displayedOwner.current = contextOwner;
+  const placeReceipt = useRef<{ owner: object; key: string }>();
   const [conv, setConv] = useState<Conversation | null>(summary ?? null);
   const [items, setItems] = useState<ChatMessage[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -439,6 +469,8 @@ function Thread({ id, summary, msgs, me, receiptTarget, names, learn, directory,
   useEffect(() => {
     let live = true;
     const h = msgs.open(id);
+    const owner = displayedOwner.current;
+    placeReceipt.current = undefined;
     pausedHistory.current = undefined;
     setOlderFailed(false);
     handle.current = h;
@@ -451,6 +483,7 @@ function Thread({ id, summary, msgs, me, receiptTarget, names, learn, directory,
       try {
         const [c, page] = await Promise.all([msgs.get(id), h.history(undefined, PAGE)]);
         if (!live) return;
+        placeReceipt.current = c.id === id ? { owner, key: conversationFocusKey(c) } : undefined;
         learn(c.names);
         setConv(c);
         setReadSeq(readSeqOf(c, me));
@@ -635,6 +668,8 @@ function Thread({ id, summary, msgs, me, receiptTarget, names, learn, directory,
 
   const title = conv ? conversationTitle(conv as MailItem, names, me) : "";
   const kind = conv?.kind;
+  const place = status === "ready" && conv && placeReceipt.current?.owner === contextOwner &&
+    placeReceipt.current.key === conversationFocusKey(conv) ? conversationPlace(conv, s) : undefined;
   const people = useMemo(() => mentionPeople(conv?.members ?? [], names, directory, me), [conv?.members, names, directory, me]);
   const bots = conv ? conv.mine.filter((x) => x.address !== me).map((x) => whoText(x.address, names)) : [];
 
@@ -645,7 +680,7 @@ function Thread({ id, summary, msgs, me, receiptTarget, names, learn, directory,
         <span class="msg-row-icon" aria-hidden="true"><Icon name={KIND_ICON[kind ?? "channel"]} size={14} /></span>
         <div class="msg-thread-title">
           <h2 class="ell">{kind === "channel" ? `# ${title}` : title || " "}</h2>
-          {conv && <span class="muted ell">{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${conv.scope.kind}` : ""}</span>}
+          {conv && <span class="muted ell" title={place}>{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${place ?? conv.scope.kind}` : ""}</span>}
         </div>
         {conv && kind !== "dm" && (onBack
           ? <IconButton icon="users" label={`Members (${conv.members.length})`} onClick={() => setMembersOpen(true)} haspopup="dialog" />
