@@ -187,6 +187,66 @@ describe("stream view", () => {
     expect(box.value).toBe("");
   });
 
+  it("keeps a confirmed note when an earlier refresh finishes, but honors a fresh removal", async () => {
+    const { ctx } = fakeCtx();
+    ctx.context.workspace = "ws1";
+    const savedNotes = () => notesWorker["notes.list.v1"]({ limit: 200 }, ctx);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let reads = 0;
+    const { mini, calls } = stub({ labsStream: true }, async (action, input) => {
+      if (action === "notes.list.v1") {
+        const read = ++reads;
+        const output = await savedNotes();
+        if (read === 2) await held;
+        return { status: "ok", output, invocation: "i" };
+      }
+      if (action !== "notes.create.v1") throw new Error(`Unexpected Stream action: ${action}`);
+      const output = await notesWorker["notes.create.v1"](input as Parameters<typeof notesWorker["notes.create.v1"]>[0], ctx);
+      return { status: "ok", output, invocation: "i" };
+    });
+
+    let time = at(9, 14);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => time);
+    const refresh = async () => {
+      time += 6_000;
+      await act(() => { window.dispatchEvent(new Event("focus")); });
+      await settle();
+    };
+    const entries = () => [...root.querySelectorAll(".st-text")].map((el) => el.textContent);
+    try {
+      await notesWorker["notes.create.v1"]({ text: "Already in Notes" }, ctx);
+      await act(() => { render(<StreamView mini={mini} now={now} />, root); });
+      await settle();
+      expect(entries()).toEqual(["Already in Notes"]);
+      await refresh();
+      expect(reads).toBe(2);
+
+      const box = need(root.querySelector<HTMLTextAreaElement>("textarea"));
+      await act(() => { box.value = "A just-posted note"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(() => { need(root.querySelector<HTMLButtonElement>("form button[type='submit']")).click(); });
+      await settle();
+      const created = need((await savedNotes()).notes.find((note) => note.text.startsWith("A just-posted note")));
+      expect(entries()).toEqual(["Already in Notes", "A just-posted note"]);
+
+      await act(() => release());
+      await settle();
+      expect(entries()).toEqual(["Already in Notes", "A just-posted note"]);
+      expect(calls.filter((c) => c.action === "notes.create.v1")).toHaveLength(1);
+
+      await refresh();
+      expect(entries()).toEqual(["Already in Notes", "A just-posted note"]);
+
+      await notesWorker["notes.delete.v1"]({ id: created.id }, ctx);
+      await refresh();
+      expect(reads).toBe(4);
+      expect(entries()).toEqual(["Already in Notes"]);
+    } finally {
+      clock.mockRestore();
+      release();
+    }
+  });
+
   it("does not post on IME confirmation or held shortcut repeats", async () => {
     const { mini, calls } = stub({ labsStream: true }, list);
     await act(() => { render(<StreamView mini={mini} now={now} />, root); });

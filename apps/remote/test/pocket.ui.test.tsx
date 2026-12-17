@@ -272,6 +272,37 @@ describe("Pocket Mini on the phone remote", () => {
     }
   });
 
+  it("keeps keyboard Tab inside the modal Search sheet until it closes", async () => {
+    const mockHistory = stubSearchHistory();
+    // The DOM fixture has no layout engine. Mark the modal's rendered controls as visible for the focus scope.
+    const visible = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+    const tab = async (shiftKey = false) => {
+      const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+      await act(() => { document.activeElement?.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    try {
+      await mountWith(quietSearchSnapshot());
+      await click(kk());
+      await click(must(stops().at(-1), "Search stop"));
+      const dialog = must($<HTMLDivElement>(".pocket-sheet"), "Search sheet");
+      const field = must(dialog.querySelector<HTMLInputElement>("input"), "Search field");
+      const forget = must(dialog.querySelector<HTMLButtonElement>(".pocket-use button"), "Forget button");
+      expect(document.activeElement).toBe(field);
+      expect(await tab(true)).toBe(true);
+      expect(document.activeElement).toBe(forget);
+      expect(await tab()).toBe(true);
+      expect(document.activeElement).toBe(field);
+      expect(await tab()).toBe(false); // Internal navigation remains native.
+
+      await key(field, "Escape");
+      expect($(".pocket-sheet")).toBeNull();
+      expect(document.activeElement).toBe(kk());
+      expect(await tab()).toBe(false);
+      expect(sent).toEqual([]);
+    } finally { visible.mockRestore(); mockHistory.restore(); }
+  });
+
   it("Escape closes the search sheet", async () => {
     const mockHistory = stubSearchHistory();
     try {

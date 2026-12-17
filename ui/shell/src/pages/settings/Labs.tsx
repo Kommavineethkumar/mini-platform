@@ -8,7 +8,7 @@ import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
 import { LABS, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
 import { activeContext, apps, boot, readSetting } from "../../state/store";
-import { refreshUpdates, startUpdate, updateOffers, updatingApps } from "../../state/updates";
+import { refreshUpdates, startUpdate, updateFailureFor, updateOffers, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
@@ -149,11 +149,13 @@ export function Labs(props: PageProps) {
     const offer = owner ? updateOffers.value[owner] : undefined;
     const ownerName = offer?.name ?? apps.value.find((a) => a.id === owner)?.manifest.name ?? "its app";
     const updating = !!owner && updatingApps.value.has(owner);
+    const updateFailure = owner ? updateFailureFor(owner, offer) : undefined;
+    const error = failed[lab.id] ?? (updateFailure ? `Couldn’t update ${ownerName}. ${updateFailure}` : undefined);
     const sub = (
       <>
         {state} Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
         {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
-        {failed[lab.id] && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed[lab.id]}</span>}
+        {error && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{error}</span>}
         {owner && (
           <span role="status" class="lab-update">
             {offer ? `This needs ${ownerName} ${offer.to}. You have ${offer.from}.` : `This needs a newer ${ownerName}. Mini found no update yet.`}

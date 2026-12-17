@@ -103,7 +103,7 @@ function useStream(mini: StreamViewMini) {
   const [entries, setEntries] = useState<StreamEntry[]>([]);
   const [capped, setCapped] = useState(false);
   const [state, setState] = useState<LoadState>({ kind: "loading" });
-  const busy = useRef(false);
+  const reading = useRef<StreamEntry[] | null>(null);
   const last = useRef(0);
   const alive = useRef(true);
   // Leaving the view stops following a request Mini is still asking about.
@@ -111,19 +111,27 @@ function useStream(mini: StreamViewMini) {
   useEffect(() => () => { alive.current = false; stop.current.abort(); }, []);
 
   const refresh = useCallback(async (force = false) => {
-    if (busy.current || (!force && Date.now() - last.current < REFRESH_GAP_MS)) return;
-    busy.current = true;
+    if (reading.current || (!force && Date.now() - last.current < REFRESH_GAP_MS)) return;
+    const postedDuringRead: StreamEntry[] = [];
+    reading.current = postedDuringRead;
     last.current = Date.now();
     try {
       const r = await loadEntries(mini, { signal: stop.current.signal, onWaiting: () => { if (alive.current) setState({ kind: "waiting" }); } });
       if (!alive.current) return;
       if (r.kind === "ok") {
-        setEntries(r.value.entries);
+        const notes = r.value.entries;
+        // The read may have taken its snapshot before Notes confirmed a post. Only this in-flight read
+        // carries those entries forward; a later refresh can reflect any edits or removals in Notes.
+        if (postedDuringRead.length) {
+          const ids = new Set(notes.map((e) => e.id));
+          const justPosted = postedDuringRead.filter((e) => !ids.has(e.id));
+          setEntries([...notes, ...justPosted].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)));
+        } else setEntries(notes);
         setCapped(r.value.capped);
         setState({ kind: "ready" });
       } else setState((s) => (r.kind === "failed" && s.kind === "ready" ? s : { kind: r.kind }));
     } finally {
-      busy.current = false;
+      reading.current = null;
     }
   }, [mini]);
 
@@ -139,7 +147,10 @@ function useStream(mini: StreamViewMini) {
     };
   }, [mini, refresh]);
 
-  const add = useCallback((e: StreamEntry) => setEntries((xs) => (xs.some((x) => x.id === e.id) ? xs : [...xs, e])), []);
+  const add = useCallback((e: StreamEntry) => {
+    if (reading.current && !reading.current.some((x) => x.id === e.id)) reading.current.push(e);
+    setEntries((xs) => (xs.some((x) => x.id === e.id) ? xs : [...xs, e]));
+  }, []);
   return { entries, capped, state, refresh, add };
 }
 

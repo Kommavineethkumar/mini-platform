@@ -6,7 +6,7 @@
 // if that needs an approval. Nothing on a card approves anything. The pure part is ../runcard.ts.
 //
 // This is the Companion's web version of the card; the native Live Activity and ongoing notification need a native host.
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import type { RemoteCommandResult } from "../protocol";
 import {
@@ -44,26 +44,30 @@ function Card({ card, online, haptic, last, newId, send }: {
   send(kind: RunCardWire["kind"], cmd: string, chip?: ChipId): Promise<RemoteCommandResult>;
 }) {
   const [panel, setPanel] = useState<Panel>("none");
-  const [note, setNote] = useState("");
-  // This card's newest press from this phone: the Mac's answer shows only for it.
-  const [mine, setMine] = useState("");
+  // Both transport replies and the Mac's digest belong to the newest press from this phone.
+  const [feedback, setFeedback] = useState({ cmd: "", note: "" });
   const pct = percent(card);
   const stopping = card.state === "stopping";
+  const visiblePanel = stopping || (panel === "steer" && !card.steer) ? "none" : panel;
+  // A host update can invalidate the open panel. If controls return, require a fresh press.
+  useLayoutEffect(() => {
+    if (visiblePanel !== panel) setPanel(visiblePanel);
+  }, [panel, visiblePanel]);
   const go = (kind: RunCardWire["kind"], chip?: ChipId) => {
-    if (!online) return;
+    if (!online || stopping || (kind === "steer" && !card.steer)) return;
     haptic?.();
     setPanel("none");
-    setNote(kind === "stop" ? "Asking the Mac to stop the run…" : "Sending to the Mac…");
     const cmd = newId();
-    setMine(cmd);
+    setFeedback({ cmd, note: kind === "stop" ? "Asking the Mac to stop the run…" : "Sending to the Mac…" });
+    const settle = (note: string) => setFeedback((current) => current.cmd === cmd ? { cmd, note } : current);
     void send(kind, cmd, chip).then(
-      (r) => setNote(r.ok ? "" : r.error?.message ?? "The Mac did not take that."),
-      () => setNote("The Mac did not take that. Try again."),
+      (r) => settle(r.ok ? "" : r.error?.message ?? "The Mac did not take that."),
+      () => settle("The Mac did not take that. Try again."),
     );
   };
-  const open = (p: Panel) => { haptic?.(); setNote(""); setPanel(p); };
-  const answer = last && mine && last.cmd === mine ? last : null;
-  const said = answer ? lastLine(answer) : note;
+  const open = (p: Panel) => { haptic?.(); setFeedback((current) => ({ ...current, note: "" })); setPanel(p); };
+  const answer = last && feedback.cmd && last.cmd === feedback.cmd ? last : null;
+  const said = answer ? lastLine(answer) : feedback.note;
   return (
     <article class={`deck-sec rc-card st-${card.state}`} aria-label={`Agent run: ${card.title || headline(card)}`}>
       <div class="rc-head">
@@ -85,13 +89,13 @@ function Card({ card, online, haptic, last, newId, send }: {
         </ol>
       )}
 
-      {panel === "none" && !stopping && (
+      {visiblePanel === "none" && !stopping && (
         <div class="rc-acts">
           {card.steer && <button type="button" class="tb-btn" disabled={!online} onClick={() => open("steer")}>Steer</button>}
           <button type="button" class="tb-btn danger" disabled={!online} onClick={() => open("stop")}><Icon name="stop" size={13} />Stop</button>
         </div>
       )}
-      {panel === "steer" && (
+      {visiblePanel === "steer" && (
         <fieldset class="rc-panel">
           <legend class="sl-note">Steer this run</legend>
           <div class="rc-chips">
@@ -101,7 +105,7 @@ function Card({ card, online, haptic, last, newId, send }: {
           <button type="button" class="tb-btn" onClick={() => setPanel("none")}>Close</button>
         </fieldset>
       )}
-      {panel === "stop" && (
+      {visiblePanel === "stop" && (
         <div class="rc-panel" role="alertdialog" aria-label={stopQuestion(card)}>
           <strong>{stopQuestion(card)}</strong>
           <p class="rc-status">{STOP_BODY}</p>

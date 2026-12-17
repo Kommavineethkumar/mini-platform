@@ -6,9 +6,9 @@
 // Every press goes through the bar's own launcher, so inputs and confirmations work exactly as on the bar. After the pins,
 // the fan's stops go by what this person pressed most for that app on this device (src/ui/pocketUse.ts), and while a run
 // is live for the followed app its Pause and Stop lead the fan, as the strip's own controls.
-import type { Ref } from "preact";
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, useFocusScope } from "@mini/kit";
 import { liveStatus } from "../model";
 import {
   arcPoints, arcRadius, arcStep, matchCommands, normalizePocketPrefs, optionsPoint, pocketCommands, pocketFan, rankCommands,
@@ -213,7 +213,7 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
 
 /** The last stop: every command the bar offers for this app, with a search field that has the keyboard. */
 export function PocketSheet({ dialogRef, appName, commands, feedback, onRun, onClose, ranked = false, onForget }: {
-  dialogRef?: Ref<HTMLDivElement>;
+  dialogRef?: RefObject<HTMLDivElement>;
   appName: string; commands: readonly PocketCommand[]; feedback: RemoteCtl["feedback"]; onRun: (c: PocketCommand) => void; onClose: () => void;
   /** Some presses are counted on this device, so the order follows them. */
   ranked?: boolean;
@@ -222,14 +222,18 @@ export function PocketSheet({ dialogRef, appName, commands, feedback, onRun, onC
 }) {
   const [q, setQ] = useState("");
   const field = useRef<HTMLInputElement>(null);
+  const ownDialog = useRef<HTMLDivElement>(null);
+  const dialog = dialogRef ?? ownDialog;
   useLayoutEffect(() => { field.current?.focus(); }, []);
+  // The sheet owns Tab while open; the existing close paths still decide where focus returns.
+  useFocusScope(dialog, { trap: true, autofocus: false, restore: false });
   const found = matchCommands(commands, q);
   // Enter commits a candidate and Escape cancels one. Some keyboards only report the legacy IME code.
   const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
   return (
     <div class="modal-wrap bottom pocket-sheet-wrap">
       <div class="scrim" aria-hidden="true" onClick={onClose} />
-      <div ref={dialogRef} class="modal pocket-sheet" role="dialog" aria-modal="true" aria-label={`Search ${appName}`}
+      <div ref={dialog} class="modal pocket-sheet" role="dialog" aria-modal="true" aria-label={`Search ${appName}`}
         onKeyDown={(e) => { if (e.key === "Escape" && !composing(e)) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
         <div class="pocket-sheet-head">
           <Icon name="search" size={14} />

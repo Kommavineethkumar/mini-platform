@@ -290,6 +290,44 @@ describe("Settings › Labs", () => {
     }
   });
 
+  it("shows a failed in-row app update, keeps the lab off, and enables it after an explicit retry succeeds", async () => {
+    const real = await vi.importActual<typeof import("../../state/updates")>("../../state/updates");
+    const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
+    const save = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(tooOld);
+    const offer = { appId: TERMINAL_APP, name: "Terminal", from: "1.0.0", to: "1.2.0", added: [], policy: "click" as const, locked: false };
+    vi.mocked(startUpdate).mockImplementationOnce(real.startUpdate).mockImplementationOnce(real.startUpdate);
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [{
+      appId: offer.appId, name: offer.name, installedVersion: offer.from, version: offer.to, permissionsAdded: [],
+      policy: { value: offer.policy, source: "default", locked: offer.locked },
+    }] });
+    const update = vi.spyOn(api, "updateApp")
+      .mockRejectedValueOnce(new HostError(504, { code: "timeout", message: "Update timed out." }))
+      .mockResolvedValueOnce({ status: "updated", app: { version: offer.to } as never });
+    updateOffers.value = { [TERMINAL_APP]: offer };
+    const attempt = async () => {
+      act(() => must(row("copilot").querySelector<HTMLButtonElement>(".lab-update button"), "the update button").click());
+      await settle();
+    };
+    try {
+      await mount();
+      await press("copilot");
+      await attempt();
+      expect(row("copilot").querySelector('[role="alert"]')?.textContent).toBe("Couldn’t update Terminal. That took too long and was stopped.");
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("false");
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledTimes(1);
+      await attempt();
+      expect(row("copilot").querySelector('[role="alert"]')).toBeNull();
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(update).toHaveBeenCalledTimes(2);
+    } finally {
+      real.updateFailures.value = {};
+      updateOffers.value = {};
+      recentUpdates.value = {};
+    }
+  });
+
   it.each([false, true])("only an accepted Labs review turns on a Lab, even if that version is later installed separately (accept %s)", async (accept) => {
     const real = await vi.importActual<typeof import("../../state/updates")>("../../state/updates");
     const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
