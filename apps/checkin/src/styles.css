@@ -80,3 +80,9 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .streak { font-size: var(--fs-sm); }
 /* Search past check-ins: a pill field with a "/" keycap hint. */
 .feed-search .inp { border-radius: var(--r-round); }
+/* Copy as text rests hidden on a past check-in and shows on hover or keyboard focus; touch screens always show it. */
+.entry .entry-head strong { flex: 1; min-width: 0; }
+.entry-copy { display: inline-flex; opacity: 0; transition: opacity var(--t-swap, 0ms); }
+.entry:hover .entry-copy, .entry:focus-within .entry-copy { opacity: 1; }
+@media (hover: none) { .entry-copy { opacity: 1; } }
+@media (forced-colors: active) { .entry-copy { opacity: 1; } }

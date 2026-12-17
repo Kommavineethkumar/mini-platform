@@ -1243,3 +1243,14 @@ it("an empty feed offers one next step that puts the cursor in the form", async 
   await act(() => { must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Write your first check-in"), "start").click(); });
   expect(document.activeElement).toBe(host.querySelector(".composer textarea"));
 });
+
+it("copies a past check-in as text", async () => {
+  const writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), [{ id: "c1", body: "Shipped login", health: "on_track", createdAt: 100 }]);
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Shipped login"));
+  await act(async () => { must(host.querySelector<HTMLButtonElement>('[aria-label="Copy as text"]'), "copy").click(); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Check-in copied."));
+  expect(writeText).toHaveBeenCalledWith("Shipped login");
+});
