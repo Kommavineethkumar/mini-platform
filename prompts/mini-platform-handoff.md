@@ -29172,3 +29172,23 @@ These are additional checks for existing prompts, not new prompt IDs or implemen
 **Task:** Add a discoverable, deliberate keyboard action for an eligible exact note during an active unrevealed vote. Reuse the existing ballot toggle, voter cap and announcements. Keep ordinary selection, typing, navigation, and pointer behavior unchanged. Do not cast on multi-selection, another pane's selection, an ineligible item or a retired vote. No new durable write, permission, presence API or secrecy claim.
 
 **Acceptance:** In the same existing synthetic two-person Canvas fixture, start and navigate by keyboard, choose the exact note among same-title decoys, cast and retract once, test the three-dot cap, then reveal and end. Compare the on-screen votes and announcements to the pointer control. Verify no vote from normal Enter/Space for other controls or text inputs, ineligible items, and stale or ended votes. Only the existing scoped presence changes; there are no board writes. Keep installed and live evidence separate.
+
+## Prompt 3464: Confirm the Canvas sketch link before showing Made in Builder
+
+**Status:** Proposed; reproduced through the existing local association flow with synthetic storage and actual Canvas renderers. Not implemented.
+
+**Why:** Canvas can show “Made in Builder” after its first local association write succeeds but its second is refused. The app may have been built; the problem is that the banner claims a complete sketch link on this device without proof.
+
+**Task:** Mark the exact sketch and Builder project as fully linked only when both required local associations are confirmed for that exact handoff. A partial or uncertain result must not look like a complete link after reload. Keep known build completion separate from the local association result. Preserve existing resolved links and exact targets. No automatic retry or reconciliation, new capability, shared board write, or cross-device availability claim.
+
+**Acceptance:** Use two same-title sketches and a fixed synthetic Builder project. Confirm the healthy pair still shows one local marker, follows the intended peer-moved frame, and opens the exact project via the existing explicit action. Then allow one local association and refuse or withhold the other: the resulting view and a fresh renderer must not show an unqualified complete marker or claim the build failed. The unrelated healthy link and its destination stay unchanged. No extra writes, retries or provider actions.
+
+## Prompt 3465: Keep Builder Before and now tied to one exact project and revision pair
+
+**Status:** Proposed; reproduced in mounted offline Builder with two distinct same-title local projects. Requires P3412 before any App/runtime release.
+
+**Why:** If Before and now is open during a switch, Builder can briefly show the new project's “before” beside the old project's “now,” then leave Compare open in the new project despite no request. Turning the Lab off and back on can also reopen Compare unexpectedly.
+
+**Task:** Tie Compare to a deliberate request, exact active project visit, and a coherent loaded parent/current pair. Never show a mixed pair. Hold the previous complete pair during a transition or hide the overlay; retire it after a true project switch or Lab disable and require a new action to compare again. A same-project reaffirmation is not a switch. Preserve ordinary preview, existing reads, Save, Undo and comparison keyboard controls. Escape should return focus only when the comparison owned it, never from another control or pane.
+
+**Acceptance:** Use two same-title local projects with different exact revision pairs. Delay the second preview and verify that switching never renders a mixed pair, carries the old slider into the new project, or opens a comparison without a fresh request. Verify same-project reaffirmation, explicit Compare and Escape, and Lab disable/enable. Active and idle switching must keep equivalent existing request and write histories and unchanged saved drafts. No automatic save, model call, provider action, or claim of shared-draft support. Verify saved, previewed and installed compatibility separately under P3412 before release.
