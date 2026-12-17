@@ -118,6 +118,42 @@ describe("the icon and its sheet", () => {
     expect(button("Details")).not.toBeUndefined();
   });
 
+  it.each([
+    ["different version", { version: "1.5.1", url: "https://example.invalid/r2" }],
+    ["different release URL", { url: "https://example.invalid/corrected-r" }],
+  ] as const)("requires a new deliberate open for a %s", async (_case, replacement) => {
+    act(() => { appUpdate.value = status(true); });
+    act(() => render(h(AppUpdateBand, {}), root));
+    act(() => { icon()?.click(); });
+    expect(button("Open release page")?.getAttribute("href")).toBe("https://example.invalid/r");
+
+    await act(() => { appUpdate.value = status(true, replacement); });
+    expect(sheet()).toBeNull();
+    const current = () => root.querySelector<HTMLButtonElement>(".tb-update button");
+    expect(current()?.getAttribute("aria-expanded")).toBe("false");
+    act(() => { current()?.click(); });
+    expect(button("Open release page")?.getAttribute("href")).toBe(replacement.url);
+
+    await act(() => { appUpdate.value = status(true); });
+    expect(sheet()).toBeNull();
+    expect(icon()?.getAttribute("aria-expanded")).toBe("false");
+    act(() => { icon()?.click(); });
+    expect(button("Open release page")?.getAttribute("href")).toBe("https://example.invalid/r");
+    expect(openCore).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("refreshes metadata for the same release without closing its details", () => {
+    act(() => { appUpdate.value = status(true); });
+    act(() => render(h(AppUpdateBand, {}), root));
+    act(() => { icon()?.click(); });
+    act(() => { appUpdate.value = status(true, { published: "2026-11-03T10:00:00Z" }); });
+    expect(sheet()?.textContent).toContain("Released Nov 3, 2026");
+    expect(button("Open release page")?.getAttribute("href")).toBe("https://example.invalid/r");
+    expect(icon()?.getAttribute("aria-expanded")).toBe("true");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("goes away with the sheet once the status says none", () => {
     act(() => { appUpdate.value = status(true); });
     act(() => render(h(AppUpdateBand, {}), root));

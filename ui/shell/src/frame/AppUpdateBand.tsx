@@ -33,9 +33,10 @@ export function appUpdatePage(a: Pick<Available, "url">): string {
 
 export function AppUpdateBand() {
   const next = appUpdate.value?.available;
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  // A sheet left open when the status cleared must not come back by itself with the next version.
-  useEffect(() => { if (!next) setAt(null); }, [next]);
+  const [anchor, setAt] = useState<{ x: number; y: number; version: string; url: string } | null>(null);
+  const at = next && anchor?.version === next.version && anchor.url === next.url ? anchor : null;
+  // A different release or destination needs its own deliberate open, even if the old release later reappears.
+  useEffect(() => { if (anchor && !at) setAt(current => current === anchor ? null : current); }, [anchor, at]);
   if (!next) return null;
   const close = () => setAt(null);
   const facts = appUpdateFacts(next);
@@ -46,7 +47,7 @@ export function AppUpdateBand() {
         onClick={(e: MouseEvent) => {
           if (at) { close(); return; }
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          setAt({ x: r.right - 300, y: r.bottom + 6 });
+          setAt({ x: r.right - 300, y: r.bottom + 6, version: next.version, url: next.url });
         }} />
       {at && (
         <Popover x={at.x} y={at.y} width={300} role="dialog" label={`Mini ${next.version}`} onClose={close}>
