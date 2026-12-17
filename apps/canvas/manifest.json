@@ -178,6 +178,13 @@
       "default": false
     },
     {
+      "key": "labsRollCall",
+      "type": "boolean",
+      "title": "Labs: Roll call",
+      "description": "See who is on a shared board, what each person is doing and where. The faces at the top of the board become a button that opens a short list: each person's name, what they are doing (presenting, pointing with the laser, typing a note, editing, quiet) and the frame they are in, with Go to glide to them and, with Follow along on, Follow. Read from presence; nothing is kept. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTurn",
       "type": "boolean",
       "title": "Labs: Turn by a corner",
