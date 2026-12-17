@@ -61,6 +61,7 @@ const LazyRecoveryBanner = lazyModule(() => import("./BotStudio").then((m) => m.
 const LazyResponsibilities = lazyModule(() => import("./BotStudio").then((m) => m.Responsibilities));
 const LazyInspector = lazyModule(() => import("./Inspector").then((m) => m.Inspector));
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
+const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazyPlaybooksPage = lazyModule(() => import("./Playbooks").then((m) => m.PlaybooksPage));
 const LazyTasks = lazyModule(() => import("./Tasks").then((m) => m.Tasks));
 const LazyMailView = lazyModule(() => import("./MailView").then((m) => m.MailView));
@@ -1111,6 +1112,7 @@ export function Chat({ c }: { c: Controller }) {
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
+        {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
         {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}
         {/* The bar knows the pane: a dry run of the command the bar has selected, drawn from what the view holds. */}
         <AgentBarDryRun c={c} />

@@ -44,7 +44,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
-import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pageMatches, fileNameOf, fileSearchQuery, fileSearchSource, openTabsFrom, openPdfError, openPdfName, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, PAGE_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure, type PagePick } from "./composerAdd";
+import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pageMatches, fileNameOf, fileSearchQuery, fileSearchSource, currentPage, openTabsFrom, openPdfError, openPdfName, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, PAGE_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure, type PagePick } from "./composerAdd";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
@@ -647,6 +647,7 @@ export class Controller {
       skills: [],
       compacting: false,
       memory: { open: false, loading: false, items: [], files: [], commits: [], personWide: false, ctx: {} },
+      skillsSheet: { open: false, loading: false, usePage: true },
       contexts: null,
       ensemble: false,
       interactionMode: cfg.interactionMode,
@@ -1980,6 +1981,72 @@ export class Controller {
     if (!skill) return { ok: false, reason: name ? `There is no skill called /${name} in this chat.` : "No skill was named." };
     this.set({ prefill: { text: `/${skill.name} `, n: (this.state.prefill?.n ?? 0) + 1, skill: skill.name } });
     return { ok: true };
+  }
+
+  /**
+   * `palette.skill` from the shell's bar. With `run` (the person typed the skill's whole name) the skill is sent as `/name` at
+   * once, so it expands like any typed skill. Whenever that would be a surprise it only fills the message box, as without
+   * `run`, and `note` says why: the box already has words or chips, a task is running here, or no model is ready.
+   * Never awaits the run: a refusal inside `send` shows as the Agent's own error line.
+   */
+  async runSkillFromPalette(name: string, run: boolean): Promise<{ ok: true; ran: boolean; note?: string } | { ok: false; reason: string }> {
+    if (!(this.state.skills ?? []).length) await this.loadSkills().catch(() => undefined);
+    const skill = usableSkills(this.state.skills ?? []).find((s) => s.name === name);
+    if (!skill) return { ok: false, reason: name ? `There is no skill called /${name} in this chat.` : "No skill was named." };
+    if (!run) return { ...this.startSkill(name), ran: false } as { ok: true; ran: false };
+    const draft = (await this.draftOf(this.state.conv?.id).catch(() => "x")).trim();
+    const note = draft || this.state.attachments.length ? `Your message is still in the box, so /${name} was added to it.`
+      : this.state.session.running ? `A task is running, so /${name} is waiting in the message box.`
+      : !this.state.models.length ? `Choose a model first. /${name} is in the message box.` : "";
+    if (note) { this.startSkill(name); return { ok: true, ran: false, note }; }
+    void this.send(`/${skill.name}`);
+    return { ok: true, ran: true };
+  }
+
+  /** Open the Skills sheet: the skills to try, and the page being viewed when the Browser can name it (no page is read here). */
+  async openSkills() {
+    this.set({ skillsSheet: { open: true, loading: true, usePage: true } });
+    if (!(this.state.skills ?? []).length) await this.loadSkills().catch(() => undefined);
+    const tabs = await this.openTabs().catch(() => []);
+    if (this.disposed || !this.state.skillsSheet.open) return;
+    this.set({ skillsSheet: { ...this.state.skillsSheet, loading: false, page: currentPage(tabs) } });
+  }
+
+  closeSkills() {
+    this.set({ skillsSheet: { open: false, loading: false, usePage: true } });
+  }
+
+  /** The sheet's "Use the page I'm viewing" box. */
+  setSkillsPage(on: boolean) {
+    this.set({ skillsSheet: { ...this.state.skillsSheet, usePage: on } });
+  }
+
+  /**
+   * Try a skill from the sheet: a new chat (a Try never lands in a chat that has content), then `/name` sent, with the page being
+   * viewed as its attachment when the box is ticked. The page is read as "@" reads it; when it cannot be read nothing is sent and
+   * the sheet stays with the reason. The sheet closes only once the message is sent.
+   */
+  async trySkill(name: string): Promise<void> {
+    const sheet = this.state.skillsSheet;
+    const has = () => usableSkills(this.state.skills ?? []).some((s) => s.name === name);
+    if (!sheet.open || sheet.trying) return;
+    if (!has()) {
+      this.set({ skillsSheet: { ...sheet, error: "That skill is no longer available." } });
+      await this.loadSkills().catch(() => undefined);
+      return;
+    }
+    const page = sheet.usePage ? sheet.page : undefined;
+    this.set({ skillsSheet: { ...sheet, trying: name, error: undefined } });
+    this.newChat();
+    await this.loadSkills().catch(() => undefined);
+    if (this.disposed || !this.state.skillsSheet.open) return;
+    if (!has()) {
+      this.set({ skillsSheet: { ...this.state.skillsSheet, trying: undefined, error: `/${name} is not available in a new chat.` } });
+      return;
+    }
+    const sent = page ? await this.sendPage(page, { text: `/${name}` }) : await this.send(`/${name}`);
+    if (sent === true) this.closeSkills();
+    else if (!this.disposed && this.state.skillsSheet.open) this.set({ skillsSheet: { ...this.state.skillsSheet, trying: undefined, error: this.state.error ?? `Could not start /${name}.` } });
   }
 
   /** The skills "/" lists here, for the shell's palette (`palette.skills`); read again when none are known yet. */
