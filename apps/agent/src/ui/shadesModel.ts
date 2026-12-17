@@ -125,8 +125,12 @@ export function withDictation(base: string, heard: string): string {
   return /\s$/.test(base) ? `${base}${h}` : `${base} ${h}`;
 }
 
-/** The key that starts and stops dictation in the message box (⌘⇧H is the shell's own). */
-export const DICTATE_CHORD = "Mod+Shift+U";
+/**
+ * The key that starts and stops dictation in the message box. Not Mod+Shift+U: GTK and IBus take that on Linux to type a
+ * Unicode code point, so it never reached the app there. J is free for the system, the shell, the Browser and text editing on
+ * every platform, so one chord does for all three.
+ */
+export const DICTATE_CHORD = "Mod+Shift+J";
 
 /** `withDictation` for tidied words: a mark or a line break joins straight on ("Fix" and ", then" give "Fix, then"), and a line break said last stays. */
 export function joinDictation(base: string, tidied: string): string {
