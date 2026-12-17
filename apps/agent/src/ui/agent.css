@@ -710,6 +710,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-switch-btn .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-switch-scrim { position: fixed; inset: 0; z-index: 34; }
 .ag-switch-menu { position: absolute; top: calc(100% + 4px); left: 0; width: min(280px, calc(100vw - 24px)); max-height: 360px; overflow: auto; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); z-index: 35; display: flex; flex-direction: column; gap: var(--sp-05); }
+.ag-switch-when { flex: none; padding-left: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); white-space: nowrap; }
 .ag-switch-menu .mrow .l .t { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------------------------------------------------------------- small screens and fingers
