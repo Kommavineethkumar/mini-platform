@@ -942,7 +942,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* Closing the loop (Trail, Labs): "Changed in Builder" in a card's foot. Quiet, shrinks before the card's actions do, and fades
    in once when it arrives while the card is on screen (ChangedMark.tsx sets data-arriving only then). */
-.creative-app .changed-mark { display: inline-flex; align-items: center; gap: var(--sp-05, 3px); flex: 0 1 auto; min-width: 0; max-width: 100%; color: var(--muted); font-size: var(--fs-sm); line-height: 18px; }
+/* One calm line: the same words as the kit's Trail chips (meta size, muted, the chips' spacing), here and on Builder's own card's
+   "From Builder", so a mark from Builder reads the same on a card, on a board and under the app's name in Builder. */
+.creative-app .changed-mark, .creative-app .card-foot .by.from-app { display: inline-flex; align-items: center; gap: var(--sp-1); flex: 0 1 auto; min-width: 0; max-width: 100%; color: var(--muted); font-size: var(--fs-meta); }
 .creative-app .changed-mark[data-arriving] { opacity: 1; transition: opacity var(--dur-slow) var(--ease); }
 @starting-style { .creative-app .changed-mark[data-arriving] { opacity: 0; } }
 :root[data-motion="reduced"] .creative-app .changed-mark[data-arriving], :root[data-frame-hidden] .creative-app .changed-mark[data-arriving] { transition: none; }

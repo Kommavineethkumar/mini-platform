@@ -72,6 +72,9 @@ const both = (to: readonly InStepTo[]) => to.includes("canvas") && to.includes("
 /** The line, by the places that show an older version. */
 export const behindWords = (to: readonly InStepTo[]): string =>
   both(to) ? BOTH_BEHIND_WORDS : to.includes("creative") ? SESSION_BEHIND_WORDS : BEHIND_WORDS;
+/** The same, short, as the strip under the app's name says it (ui/AroundThisApp.tsx): "Older version on the board". */
+export const behindShort = (to: readonly InStepTo[]): string =>
+  both(to) ? "Older version on the board and in the review session" : to.includes("creative") ? "Older version in the review session" : "Older version on the board";
 /** The button's name, by the places it updates. */
 export const updateLabel = (to: readonly InStepTo[]): string =>
   both(to) ? "Update the board and the review session" : to.includes("creative") ? "Update the review session" : "Update the board";
