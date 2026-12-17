@@ -9,7 +9,7 @@ body { overflow: hidden; background: var(--ground); }
 }
 .notes .notes-main { flex: 1; display: flex; min-width: 0; min-height: 0; }
 .notes .notes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: 5px var(--sp-25); border-bottom: 1px solid var(--hair); background: var(--side); }
-.notes .notes-head .collab-pill { border-radius: var(--c-chip-r, var(--r-sm)); min-height: 26px; padding: 0 var(--sp-2); background: var(--c-chip-c, var(--fill2)); font-size: var(--fs-sm); }
+.notes .notes-head .collab-pill { border-radius: var(--c-chip-r, var(--r-sm)); min-height: 26px; padding: 0 var(--sp-2); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); font-size: var(--fs-sm); }
 /* The pill's own border tells its states apart (dashed, double), so it stays; drawn in the chip's hairline weight it no longer
    reads as a second, darker outline around a chip. */
 .notes .notes-head .collab-pill:not([aria-expanded="true"]) { border-color: var(--hair3); }
