@@ -9,7 +9,7 @@ import type { Tab } from "./types";
 export const TAB_LINK_PARAM = "tab";
 export const TAB_LINK_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-export type OutsideTab = null | { ok: true; params: { tabId: string } } | { ok: false; note: string };
+export type OutsideTab = null | { ok: true; params: { tabId: string } } | { ok: false; note: string; next?: "recent" };
 
 /**
  * `null`: the params carry no `tab`, so this is not a link hand-off and the caller goes on as before. Otherwise either the plain
@@ -24,7 +24,7 @@ export function outsideTabOf(
   const id = params[TAB_LINK_PARAM];
   if (typeof id !== "string" || !TAB_LINK_PATTERN.test(id)) return { ok: false, note: "That link's tab is not something the Browser can open." };
   const tab = tabs.find((t) => t.id === id);
-  if (!tab || tab.private) return { ok: false, note: "That tab is closed." };
+  if (!tab || tab.private) return { ok: false, note: "That tab is closed.", next: "recent" };
   if (tab.agent) return { ok: false, note: "Mini can't open that tab from a link." };
   if (tab.snoozedUntil) return { ok: false, note: "That tab is snoozed." };
   return { ok: true, params: { tabId: tab.id } };

@@ -23,7 +23,7 @@ describe("a tab named by a link from outside Mini", () => {
   });
 
   it("a_missing_tab_says_it_is_closed", () => {
-    expect(outsideTabOf({ tab: "t_gone" }, TABS)).toEqual({ ok: false, note: "That tab is closed." });
+    expect(outsideTabOf({ tab: "t_gone" }, TABS)).toEqual({ ok: false, note: "That tab is closed.", next: "recent" });
   });
 
   it("a_private_tab_gets_the_same_answer_as_a_missing_one", () => {
@@ -47,6 +47,6 @@ describe("a tab named by a link from outside Mini", () => {
     expect(outsideTabOf({ tab: "t_open" }, live)).toEqual({ ok: true, params: { tabId: "t_open" } });
     live.length = 0;
     expect(() => outsideTabOf({ tab: "t_open" }, live)).not.toThrow();
-    expect(outsideTabOf({ tab: "t_open" }, live)).toEqual({ ok: false, note: "That tab is closed." });
+    expect(outsideTabOf({ tab: "t_open" }, live)).toEqual({ ok: false, note: "That tab is closed.", next: "recent" });
   });
 });
