@@ -7,8 +7,8 @@ import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../cor
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
 import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
-import { Banner, EmptyPanel, Field, Kbd, Segmented } from "@mini/kit";
-import { filterGroups, isFilterSlash } from "../core/processes";
+import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, Segmented } from "@mini/kit";
+import { filterGroups, isFilterSlash, sortGroups, type ProcSort } from "../core/processes";
 import type { Live } from "../live";
 import { Bars, type BarRow } from "./Bars";
 import { Legend, LineChart } from "./LineChart";
@@ -138,6 +138,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const [manual, setManual] = useState<string | null>(null);
   // The Processes filter. "/" anywhere on Numbers opens Technical details and jumps to it.
   const [procQ, setProcQ] = useState("");
+  // The Processes order: none (as Mini reports it) until a chip is pressed; pressing it again goes back.
+  const [procSort, setProcSort] = useState<ProcSort>(null);
   const filterBox = useRef<HTMLDivElement>(null);
   const [wantFilter, setWantFilter] = useState(false);
   useEffect(() => {
@@ -198,7 +200,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const caches = disk.categories.find((c) => c.id === "caches");
   // While Mini's resource use is not allowed, what would ask for it (Measure disk again, Open cache folder, Clear cache) is not offered.
   const taken = live.taken !== null;
-  const procGroups = filterGroups(snap.groups, procQ, nameOf);
+  const procGroups = sortGroups(filterGroups(snap.groups, procQ, nameOf), procSort, nameOf);
   const connections = snap.health.websockets.events + snap.health.websockets.terminals + snap.health.websockets.helpers;
 
   const run = async (f: () => Promise<string>) => {
@@ -310,6 +312,11 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
               trailing={procQ ? undefined : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
           </div>
         </header>
+        <ChipGroup label="Sort by">
+          {([["cpu", "Processor"], ["memory", "Memory"], ["name", "Name"]] as const).map(([by, label]) => (
+            <Chip key={by} pressed={procSort === by} onClick={() => setProcSort(procSort === by ? null : by)}>{label}</Chip>
+          ))}
+        </ChipGroup>
         {procGroups.length === 0 ? (
           <EmptyPanel size="compact" icon={null} announce title={`Nothing matches "${procQ.trim()}".`} body="Try part of a name, like a browser or terminal." secondary={{ label: "Show all processes", onClick: () => setProcQ("") }} />
         ) : <div class="tbl-wrap">

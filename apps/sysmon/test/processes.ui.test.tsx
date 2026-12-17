@@ -51,3 +51,20 @@ describe("Processes filter", () => {
     expect(groupRows().length).toBe(snapshot({ t: 1 }).groups.length);
   });
 });
+
+describe("Processes sort chips", () => {
+  it("orders parts by Memory, Name or Processor, and back to Mini's order on a second press", async () => {
+    await mount();
+    const chip = (t: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t)!;
+    const before = groupRows();
+    await act(() => { chip("Memory").click(); });
+    expect(chip("Memory").getAttribute("aria-pressed")).toBe("true");
+    expect(groupRows()[0]).toBe("engine:dev.mini.engine.chromium");
+    await act(() => { chip("Name").click(); });
+    expect(groupRows()[0]).toBe("engine:dev.mini.engine.chromium"); // "Browser engine" comes first A to Z
+    await act(() => { chip("Processor").click(); });
+    expect(groupRows()[0]).toBe("webview");
+    await act(() => { chip("Processor").click(); });
+    expect(groupRows()).toEqual(before);
+  });
+});
