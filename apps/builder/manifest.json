@@ -142,7 +142,17 @@
       "title": "Labs: Before and now",
       "description": "Press Compare above your app's preview to lay the version before your last change over the app as it is now, split by a line you drag or move with the arrow keys: left of the line is before, right of it is now. Neither copy takes clicks while you compare. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsFanOut",
+      "type": "boolean",
+      "title": "Labs: Fan out",
+      "description": "Write one thing per line and Builder makes an app for each, side by side, each running in the preview. Make one bigger, star the ones you like, change one line's words, then keep them as projects or make one app of them all. Creative can send its To build cards here. Nothing is kept until you say. Off by default; also in Settings › Labs.",
+      "default": false
     }
+  ],
+  "intents": [
+    { "intent": "builder.fanout", "title": "Fan out in Builder", "view": "main" }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

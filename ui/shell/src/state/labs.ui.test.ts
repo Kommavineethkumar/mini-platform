@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { appById, appInventoryRefresh, boot } from "./store";
-import { readLab, AGENT_APP, CANVAS_APP, CAPITAL_APP, MOLDABLE_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP, BROWSER_APP, labWaitsOn, REMOTE_APP, VOICE_APP } from "./labs";
+import { readLab, AGENT_APP, CANVAS_APP, CAPITAL_APP, MOLDABLE_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP, BROWSER_APP, labWaitsOn, REMOTE_APP, VOICE_APP, BUILDER_APP, CREATIVE_APP } from "./labs";
 import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
 import { labRowId } from "../pages/settings/Labs";
 
@@ -197,17 +197,32 @@ describe("labs", () => {
     expect(ROW_IDS.labs?.["this site does not allow embedding"]).toBe(labRowId("framerefused"));
   });
 
-  it("Liquid selection bar lives in Canvas, off by default, last in the list, and found in Settings", () => {
+  it("Liquid selection bar lives in Canvas, off by default, just before Fan out, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "droplet");
     if (!lab) throw new Error("no droplet lab");
     expect(lab).toMatchObject({ name: "Liquid selection bar", switch: { kind: "app", app: CANVAS_APP, key: "labsDroplet" } });
     expect(lab.defaultOn).toBeUndefined();
     expect(lab.alsoNeeds).toBeUndefined();
-    expect(LABS[LABS.length - 1]).toBe(lab);
+    expect(LABS.indexOf(lab)).toBe(LABS.length - 3);
     expect(labNeeds(lab, new Set())).toBe("Canvas");
     expect(labNeeds(lab, new Set([CANVAS_APP]))).toBeNull();
     expect(SECTION_KEYWORDS.labs).toContain("Liquid selection bar");
     expect(ROW_IDS.labs?.["liquid selection bar"]).toBe(labRowId("droplet"));
+  });
+
+  it("Fan out lives in Builder and Fan out from Creative in Creative, both off by default, last in the list, and found in Settings", () => {
+    const lab = LABS.find((l) => l.id === "fanout");
+    const creative = LABS.find((l) => l.id === "fanoutcreative");
+    if (!lab || !creative) throw new Error("no fan out labs");
+    expect(lab).toMatchObject({ name: "Fan out", switch: { kind: "app", app: BUILDER_APP, key: "labsFanOut" } });
+    expect(creative).toMatchObject({ name: "Fan out from Creative", switch: { kind: "app", app: CREATIVE_APP, key: "labsFanOut" } });
+    for (const l of [lab, creative]) { expect(l.defaultOn).toBeUndefined(); expect(l.alsoNeeds).toBeUndefined(); }
+    expect(LABS.slice(-2)).toEqual([lab, creative]);
+    expect(labNeeds(lab, new Set())).toBe("Builder");
+    expect(labNeeds(creative, new Set([BUILDER_APP]))).toBe("Creative");
+    expect(SECTION_KEYWORDS.labs).toContain("Fan out");
+    expect(ROW_IDS.labs?.["fan out"]).toBe(labRowId("fanout"));
+    expect(ROW_IDS.labs?.["fan out in builder"]).toBe(labRowId("fanoutcreative"));
   });
 
   it("JSON and number ranges in app settings is a core switch, off by default, and found in Settings", () => {
@@ -268,7 +283,7 @@ describe("labs", () => {
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "diagram", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "lightup", "catchup", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "islandcc", "runcard", "street", "phoneshell", "termdrop", "libblocked", "addonperf", "enginesites", "genui", "rapid", "pointat", "compare", "liveboard", "closedtabs", "stepnarrate", "librollback", "typedfields", "framerefused", "droplet"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "diagram", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "lightup", "catchup", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "islandcc", "runcard", "street", "phoneshell", "termdrop", "libblocked", "addonperf", "enginesites", "genui", "rapid", "pointat", "compare", "liveboard", "closedtabs", "stepnarrate", "librollback", "typedfields", "framerefused", "droplet", "fanout", "fanoutcreative"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });

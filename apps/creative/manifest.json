@@ -52,6 +52,13 @@
       "title": "Labs: Catch up on a session",
       "description": "Opening a session you have been in before says in one line what other people added since you were last here, and from whom: new cards are marked New, cards with new votes say how many, and Show me walks you through them one at a time. Votes are left out while they are hidden. When you were last here is kept on this device only. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsFanOut",
+      "type": "boolean",
+      "title": "Labs: Fan out in Builder",
+      "description": "In a build session, More › Fan out in Builder sends the cards in To build to Builder, which makes an app for each one side by side; the cards then move to Building. Builder's own Fan out switch has to be on too. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

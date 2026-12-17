@@ -33,6 +33,7 @@ import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
+import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -1502,6 +1503,9 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const [lightUp, setLightUp] = useState(() => { try { return lightUpLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setLightUp(lightUpLab(s))); } catch { return undefined; } }, []);
   const [dim, setDim] = useState(false);
+  // Fan out from Creative (Labs): Creative's own `labsFanOut` setting, followed live.
+  const [fanOut, setFanOut] = useState(() => { try { return fanOutLab(mini.settings); } catch { return false; } });
+  useEffect(() => { try { return mini.on("settings", (s) => setFanOut(fanOutLab(s))); } catch { return undefined; } }, []);
 
   useEffect(() => {
     if (!room) { setLive(null); return; }
@@ -1564,6 +1568,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const hues = useMemo(() => huesByName(peers), [peers]);
   const dimmable = most !== undefined && board.votes > 0;
   const dimmed = dimmable && dim;
+  // Fan out (Labs): a build session's To build cards, sent to Builder to be made one app each.
+  const toBuild = useMemo(() => (fanOut ? toBuildOf(board, kind) : []), [fanOut, board, kind]);
   // A board with nothing on it yet, once the room has loaded: it offers a few first cards.
   const fresh = board.cards === 0 && rs.status !== "loading" && rs.room === room;
   // The board has been empty on this screen: its first card brings the recap row in (RecapPanel `arrive`).
@@ -1713,6 +1719,24 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     const votes = c.votes === 1 ? "1 vote" : `${c.votes} votes`;
     setSaid(`${c.mine ? "Voted for" : "Took back your vote for"} ${oneLine(c.card.text, 40)}, ${votes}`);
   }, [cards]);
+
+  // Fan out (Labs): Builder gets the To build cards as lines; once it has them, they move to Building (when this person can
+  // change the board). Builder not installed, or the person cancelling the chooser, leaves the board as it was and says why.
+  const fanOutToBuilder = async () => {
+    const sending = toBuild;
+    if (sending.length === 0) return;
+    setSaid("");
+    let r: { ok: boolean; status?: string } | null = null;
+    try { r = await mini.intents.send({ intent: FAN_OUT_INTENT, data: handOffOf(sending, opening.title) }); } catch { r = null; }
+    if (!r?.ok) {
+      if (r?.status !== "cancelled") setNotice({ text: r?.status === "none" ? "Builder isn't installed, so the cards stayed in To build." : "Builder didn't take the cards, so they stayed in To build.", tone: "error" });
+      return;
+    }
+    const writable = ctxRef.current.room !== null && !ctxRef.current.room.readOnly;
+    const moving = writable ? sending.map((l) => cards.get(l.id)).filter((c): c is CardView => c !== undefined && c.card.lane !== BUILDING) : [];
+    const moved = moving.length > 0 && (await Promise.all(moving.map((c) => patchCard(c, { lane: BUILDING }, "The card was not moved")))).every(Boolean);
+    setSaid(sentText(sending.length, moved));
+  };
 
   const laneTitles = useRef(laneOptions);
   laneTitles.current = laneOptions;
@@ -2248,6 +2272,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
               that does not apply here is left out, not greyed. */}
           {copyable && <MenuItem icon="copy" onClick={() => { setMenu(null); void copy(); }}>Copy summary</MenuItem>}
           {canRun && veiled && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
+          {toBuild.length > 0 && <MenuItem icon="wand" onClick={() => { setMenu(null); void fanOutToBuilder(); }}>{fanOutLabel(toBuild.length)}</MenuItem>}
           {live && (
             <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>
           )}
