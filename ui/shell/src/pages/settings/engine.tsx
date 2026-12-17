@@ -12,7 +12,7 @@ import { appById } from "../../state/store";
 import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
 import {
-  ASK_KEY, BROWSER_APP, SYSTEM, applyProgress, currentEngineId, engineStatus, engineTitle, featureRows, googleNotice, platformOf, previewNote, progressFraction, progressText, ramNote, shortName,
+  ASK_KEY, BROWSER_APP, CEF_ENGINE, SYSTEM, applyProgress, currentEngineId, engineStatus, engineTitle, featureRows, googleNotice, platformOf, previewNote, progressFraction, progressText, ramNote, shortName,
   sizeText, staleAdvice, stalePill, stalenessOf, startProblem, switchCopy, switchOutcome, switchToast, type EngineStatus, type ProgressMap,
 } from "./engineLogic";
 import { EMPTY_SITE_RULES, browserRulesIo, loadSiteRules, removeSiteRule, siteRuleRows, siteRuleText, type SiteRules, type SiteRulesIo } from "./engineSites";
@@ -170,9 +170,11 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
 
       {confirm && <SwitchDialog from={now} to={confirm} busy={sw.busy} error={sw.error} onClose={() => setConfirm(undefined)} onConfirm={() => void doSwitch(confirm)} />}
       {remove && (
-        <ConfirmDialog title={`Remove ${shortName(remove)}?`} sub={`Frees ${bytes(remove.diskBytes ?? remove.downloadBytes)} on this computer.`} confirm="Remove download" danger busy={act.busy} error={act.error} onClose={() => setRemove(undefined)}
+        <ConfirmDialog title={`Remove ${shortName(remove)}?`} sub="Tabs using this engine may stop working." confirm="Remove download" danger busy={act.busy} error={act.error} onClose={() => setRemove(undefined)}
           onConfirm={async () => { const ok = await act.run(() => api.dropEngineDownload(remove.id)); if (ok !== undefined) { setRemove(undefined); props.toast(`${shortName(remove)} removed`); void list.reload(); } }}>
-          <div style={{ fontSize: "var(--fs-body)" }}>The engine stays in your Library, so you can download it again any time. Your tabs, history, bookmarks and passwords are not touched.</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>{remove.id === CEF_ENGINE
+            ? "This also removes this engine’s saved site data, so you may need to sign in again. You can download the engine again from Settings."
+            : "Your browser profile stays on this computer. The engine stays in your Library, so you can download it again."}</div>
         </ConfirmDialog>
       )}
     </>

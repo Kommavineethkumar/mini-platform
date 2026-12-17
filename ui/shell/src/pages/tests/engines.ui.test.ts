@@ -100,6 +100,28 @@ describe("Settings › Browser engine", () => {
     expect(switchEngine).toHaveBeenCalledWith("system", true);
   });
 
+  it.each([
+    ["dev.mini.engine.chromium", "Chromium", "Your browser profile stays on this computer."],
+    ["cef", "Smooth Chromium", "removes this engine’s saved site data"],
+  ])("explains what removing %s actually changes without promising free space", async (id, label, expected) => {
+    mockApi([system(), chromium({ id, label, downloaded: true, diskBytes: 900 * MB })]);
+    const drop = vi.spyOn(api, "dropEngineDownload").mockResolvedValue({});
+    await act(() => { render(h(Engine, page()), root); });
+    await settle();
+    const row = must(root.querySelector(`[data-engine="${id}"]`));
+    expect(row.textContent).toContain("900 MB on disk");
+    await click(must(row.querySelector('button[aria-haspopup="menu"]')));
+    await click([...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.trim() === "Remove download"));
+    const dialog = must(document.querySelector('[role="dialog"]'));
+    expect(dialog.textContent).toContain("Tabs using this engine may stop working.");
+    expect(dialog.textContent).toContain(expected);
+    expect(dialog.textContent).not.toContain("Frees");
+    expect(drop).not.toHaveBeenCalled();
+    await click([...dialog.querySelectorAll("button")].find(el => el.textContent === "Cancel"));
+    expect(drop).not.toHaveBeenCalled();
+    expect(row.getAttribute("data-status")).toBe("ready");
+  });
+
   it("cancels a download", async () => {
     mockApi([system(), chromium()]);
     vi.spyOn(api, "downloadEngine").mockResolvedValue({});
