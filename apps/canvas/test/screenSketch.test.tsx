@@ -37,7 +37,7 @@ import { arrivalRecord, INSTEP_KEY, inStepPlan, readInStep, type InStepRecord } 
 import { FEEDBACK_ROOM, newThread, validNote, type Note } from "../src/feedback";
 import { boardFeedback } from "../src/feedbackLink";
 import { arrivalOps, arrivalSentence, arrivalSize, readBoardArrival, type BoardArrival } from "../src/handoff";
-import { buildTree, transact, validShape, type BoxShape, type Doc, type DocOp, type Shape, type ShapeId } from "../src/model";
+import { buildTree, isBox, transact, validShape, type BoxShape, type Doc, type DocOp, type Shape, type ShapeId } from "../src/model";
 import { quoteStickyHeight } from "../src/seams";
 import { partBox, screenSketch, SKETCH, SKETCH_NAME, sketchInStepPlan } from "../src/screenSketch";
 import { LINE, TEXT_SIZE, wrapLines } from "../src/textLayout";
@@ -246,6 +246,53 @@ describe("keeping the sketch in step", () => {
     expect(exp.y + exp.h).toBeLessThanOrEqual((after.get(frameId) as BoxShape).h);
   });
 
+  it("uses exact recorded roles for same-label parts and never adopts the editor's similar box", () => {
+    const screen: WorkScreen = [{ k: "heading", t: "Launches" }, { k: "button", t: "Same label" }, { k: "field", t: "Same label" }];
+    const a = arrived({ ...ARRIVAL, screen });
+    const sketch = must(a.record.sketch);
+    const button = must(sketch.parts.find(([, k]) => k === "button")?.[0]) as ShapeId;
+    const field = must(sketch.parts.find(([, k]) => k === "field")?.[0]) as ShapeId;
+    const own = "u:1" as ShapeId;
+    const doc = transact(a.doc, [
+      { op: "update", id: button, patch: { fill: "ok" } },
+      { op: "update", id: field, patch: { fill: "accent" } },
+      { op: "create", id: own, shape: { ...must(a.doc.get(field)), fill: "accent", x: 40, y: 640, parent: { id: sketch.frame, pos: "z" } } as BoxShape },
+    ]).doc;
+    const p = must(sketchInStepPlan({ ...input(doc, a), screen }));
+    expect(p.ops).toEqual([]);
+    expect(p.record.sketch?.parts).toEqual(sketch.parts);
+    expect(p.record.sketch?.parts.some(([id]) => id === own)).toBe(false);
+  });
+
+  it("marks and restores the same recolored part when Builder removes it and later brings it back", () => {
+    const a = arrived();
+    const id = a.byText(a.doc, "Sign up");
+    const doc = transact(a.doc, [{ op: "update", id, patch: { fill: "ok" } }]).doc;
+    const removed = must(sketchInStepPlan({ ...input(doc, a), screen: SCREEN.filter(part => part.t !== "Sign up") }));
+    expect(removed.gone).toEqual([id]);
+    expect(removed.added).toEqual([]);
+    const marked = transact(doc, removed.ops).doc;
+    expect(marked.get(id)).toMatchObject({ fill: "ok", notInApp: { at: 500 } });
+    const restored = must(sketchInStepPlan({ ...input(marked, { ...a, record: removed.record }), screen: SCREEN }));
+    expect(restored.back).toEqual([id]);
+    expect(restored.added).toEqual([]);
+    expect(transact(marked, restored.ops).doc).toEqual(doc);
+  });
+
+  it.each(["removed", "incompatible"] as const)("does not adopt an imported part that was %s in Canvas", mode => {
+    const a = arrived();
+    const id = a.byText(a.doc, "Sign up");
+    const doc = new Map(a.doc);
+    if (mode === "removed") doc.delete(id);
+    else doc.set(id, { ...must(doc.get(id)) as BoxShape, kind: "text", fill: "none", stroke: "none" });
+    const p = must(sketchInStepPlan({ ...input(doc, a), screen: SCREEN }));
+    expect(p.added).toHaveLength(1);
+    expect(p.added).not.toContain(id);
+    expect(p.ops.some(op => op.id === id)).toBe(false);
+    expect(p.ops).toContainEqual({ op: "create", id: p.added[0], shape: expect.objectContaining({ kind: "rect", fill: "accent", text: "Sign up" }) });
+    expect(transact(doc, p.ops).doc.get(id)).toEqual(doc.get(id));
+  });
+
   it("an update without a screen matches the outline's words whatever their kind, and adds new ones at the bottom", () => {
     const a = arrived();
     const p = must(sketchInStepPlan(input(a.doc, a)));
@@ -400,6 +447,52 @@ describe("A sketch of the screen, in Canvas (Labs, Trail)", () => {
     // An update that carries something besides the app's words is refused, and changes nothing.
     expect(await update({ screen: [{ k: "button", t: "Go", by: "Asha" }] })).toEqual({ ok: false, added: 0, gone: 0 });
     expect(await board()).toEqual(before);
+  });
+
+  it("keeps the exact button and field when a Canvas editor recolors them before an unchanged Builder update", async () => {
+    await putOnBoard();
+    const first = await board();
+    const signUp = must([...first].find(([, shape]) => shape.text === "Sign up")?.[0]);
+    const name = must([...first].find(([, shape]) => shape.text === "Launch name")?.[0]);
+    const sameRoom = await f.collab.room<Shape, never>("canvas", { validate: validShape });
+    try {
+      const originalButton = must(sameRoom.get(signUp), "recorded button");
+      const originalField = must(sameRoom.get(name), "recorded field");
+      const button = originalButton.value, field = originalField.value;
+      if (!isBox(button) || !isBox(field) || button.kind !== "rect" || field.kind !== "rect") throw new Error("expected the imported button and field rectangles");
+      await sameRoom.batch([
+        { op: "set", id: signUp, value: { ...button, fill: "ok" }, ifSeq: originalButton.seq },
+        { op: "set", id: name, value: { ...field, fill: "accent" }, ifSeq: originalField.seq },
+      ]);
+    } finally { sameRoom.close(); }
+    const preUpdate = await board();
+    expect(preUpdate.size).toBe(first.size);
+    expect(preUpdate.get(signUp)).toMatchObject({ kind: "rect", fill: "ok", text: "Sign up" });
+    expect(preUpdate.get(name)).toMatchObject({ kind: "rect", fill: "accent", text: "Launch name" });
+    // Reopen the view so its personal room reads the two ordinary recolors.
+    await act(() => { render(null, root); });
+    await mount();
+    const result = await update({ outline: { title: ARRIVAL.title, groups: ARRIVAL.groups }, screen: SCREEN });
+    const after = await board();
+    expect(after.get(signUp)).toMatchObject({ kind: "rect", fill: "ok", text: "Sign up" });
+    expect(after.get(name)).toMatchObject({ kind: "rect", fill: "accent", text: "Launch name" });
+    expect({
+      receipt: result,
+      buttons: [...after.values()].filter(shape => shape.text === "Sign up").length,
+      fields: [...after.values()].filter(shape => shape.text === "Launch name").length,
+      count: after.size,
+    }).toEqual({ receipt: { ok: true, added: 0, gone: 0 }, buttons: 1, fields: 1, count: preUpdate.size });
+    expect(after).toEqual(preUpdate);
+    expect(notice()).toBeNull();
+
+    expect(await update({ screen: NOW_SCREEN })).toEqual({ ok: true, added: 2, gone: 1 });
+    const changed = await board();
+    expect(changed.get(signUp)).toMatchObject({ fill: "ok", text: "Sign up" });
+    expect(changed.get(name)).toMatchObject({ fill: "accent", text: "Launch name" });
+    const undo = must([...must(notice(), "notice after real Builder changes").querySelectorAll("button")].find(b => b.textContent?.trim() === "Undo"), "Undo");
+    await act(async () => { undo.click(); });
+    await tick(80);
+    expect(await board()).toEqual(preUpdate);
   });
 
   it("with the lab off, a screen is not read: the stickies land as before", async () => {

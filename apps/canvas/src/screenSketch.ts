@@ -116,7 +116,8 @@ function sketchOf(input: InStepInput): { frame: ShapeId; f: BoxShape; ours: Ours
     if (f?.kind !== "frame") return null;
     const ours = rec.parts.flatMap(([id, k, w]): Ours[] => {
       const s = box(id);
-      return s && inFrame(id, rec.frame) && kindOfShape(s) === k ? [{ id: id as ShapeId, k, words: w, marked: !!s.notInApp, s }] : [];
+      // The recorded part owns its source role; its fill is an editable Canvas style.
+      return s && inFrame(id, rec.frame) && s.kind === SKETCH_LOOK[k].kind ? [{ id: id as ShapeId, k, words: w, marked: !!s.notInApp, s }] : [];
     });
     return { frame: rec.frame as ShapeId, f, ours };
   }
