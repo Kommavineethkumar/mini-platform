@@ -2346,6 +2346,30 @@ describe("History search keys", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it.each([{ shiftKey: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }])(
+    "keeps modified arrows available to the History search: %j",
+    async (modifiers) => {
+      await show("exa");
+      search().focus();
+      expect((await key(search(), "ArrowDown", modifiers)).defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(search());
+      expect(onOpen).not.toHaveBeenCalled();
+    },
+  );
+
+  it("only moves from a result on a plain arrow that is not in an input method", async () => {
+    await show("exa");
+    const first = links()[0];
+    first.focus();
+    for (const modifiers of [{ shiftKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+      expect((await key(first, "ArrowDown", modifiers)).defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(first);
+    }
+    expect((await key(first, "ArrowDown")).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(links()[1]);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("Down moves from the search through the rows, and Up walks back to the search", async () => {
     await show("");
     await key(search(), "ArrowDown");

@@ -767,7 +767,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }
   const list = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLDivElement>(null);
   const rowLinks = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".hist-row .lnk") ?? []);
-  // Enter opens the top match; Down and Up walk the rows and back to the search. Never while a clear dialog is open.
+  // Enter opens the top match; plain Down and Up walk the rows. Modified arrows still edit the search text.
   const searchKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || choosing || activeConfirm.current) return;
     if (e.key === "Enter") {
@@ -776,7 +776,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }
       if (!q.trim() || !top) return;
       e.preventDefault();
       openRow(top, lookOn ? historyChangeFor(top, viewer) : undefined, e);
-    } else if (e.key === "ArrowDown") {
+    } else if (e.key === "ArrowDown" && !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
       const first = rowLinks()[0];
       if (first) { e.preventDefault(); first.focus(); }
     }
@@ -792,7 +792,8 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }
     return () => box.removeEventListener("keydown", listen);
   }, []);
   const rowKey = (e: KeyboardEvent) => {
-    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.metaKey || e.ctrlKey || choosing || activeConfirm.current) return;
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.defaultPrevented || e.isComposing || e.keyCode === 229 ||
+        e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || choosing || activeConfirm.current) return;
     const links = rowLinks();
     const at = links.indexOf(e.target as HTMLButtonElement);
     if (at < 0) return;
