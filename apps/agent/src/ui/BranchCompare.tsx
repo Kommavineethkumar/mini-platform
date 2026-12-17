@@ -27,9 +27,9 @@ function CompareItem({ it, runs, unavailable }: { it: ConvItem; runs: Record<str
   );
 }
 
-function Side({ title, tag, items, runs, unavailable, accent }: { title: string; tag: string; items: ConvItem[]; runs: Record<string, Run>; unavailable?: ReadonlySet<string>; accent?: boolean }) {
+function Side({ title, tag, items, runs, unavailable, accent, sameTitle }: { title: string; tag: string; items: ConvItem[]; runs: Record<string, Run>; unavailable?: ReadonlySet<string>; accent?: boolean; sameTitle?: boolean }) {
   return (
-    <section class={`ag-cmp-col${accent ? " accent" : ""}`} aria-label={title}>
+    <section class={`ag-cmp-col${accent ? " accent" : ""}`} aria-label={sameTitle && tag ? `${title} · ${tag}` : title}>
       <header><b>{title}</b><span class="muted">{tag}</span></header>
       {items.length ? <ol>{items.map((it) => <CompareItem key={it.id} it={it} runs={runs} unavailable={unavailable} />)}</ol> : <p class="muted">Nothing after the split yet.</p>}
     </section>
@@ -56,6 +56,7 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
   const scope = useMemo(() => ({}), [c, conv.id, conv.activeBranchId, conv.title, conv.items, conv.branches, selected]);
   const [read, setRead] = useState<{ scope: typeof scope; result: Compare | { error: string } }>();
   const data = read?.scope === scope ? read.result : undefined;
+  const sameTitle = data && "left" in data && data.left.label === data.right.label;
   const retried = useRef<typeof read>();
   const title = useRef<HTMLHeadingElement>(null);
   const retry = (event: MouseEvent) => {
@@ -101,8 +102,8 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
               <Button size="sm" onClick={retry}>Retry comparison</Button>
             </div> : null}
             <div class="ag-compare-cols">
-              <Side title={data.left.label} tag="The thread you are on" items={data.split.left} runs={data.runs} unavailable={data.unavailableRuns} />
-              <Side title={data.right.label} tag={choice?.detail ?? ""} items={data.split.right} runs={data.runs} unavailable={data.unavailableRuns} accent />
+              <Side title={data.left.label} tag="The thread you are on" sameTitle={sameTitle} items={data.split.left} runs={data.runs} unavailable={data.unavailableRuns} />
+              <Side title={data.right.label} tag={choice?.detail ?? ""} sameTitle={sameTitle} items={data.split.right} runs={data.runs} unavailable={data.unavailableRuns} accent />
             </div>
             <p class="muted ag-compare-note">Read-only: nothing here runs the agent or sends anything.</p>
           </>
