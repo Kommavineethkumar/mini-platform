@@ -843,7 +843,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
         // An older host without detail.bind binds a task yes to a site only for an action whose `where` is that site
         // (allow_task_site, H6b).
         if (!bind && s.whereKind === "site" && s.where) { bound = s.where; boundIsSite = true; }
-      } else if (wordsOf(r.action ?? "").includes("search")) {
+      } else if (wordsOf(r.action ?? "").slice(1).includes("search")) {
         // A search has no site yet: it goes to the person's own search engine, so that is a place, not a gap.
         where = cell(SEARCH_WHERE, undefined, {}, 60); narrow = true;
       } else { where = cell("Browser · site not shown", undefined, { unknown: true }); narrow = true; }

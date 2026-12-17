@@ -167,6 +167,10 @@ describe("the card", () => {
     const nav = cardFor(req({ action: "browser.navigate.v1" }));
     expect(nav.where.text).toBe("Browser · site not shown");
     expect(kindLabel(nav)).toBe("Open site");
+    // Only the verb counts, not an app that is named "search".
+    const named = cardFor(req({ action: "search.navigate.v1" }));
+    expect(named.where.text).toBe("Browser · site not shown");
+    expect(kindLabel(named)).toBe("Open site");
   });
 
   it("binds a site's task yes to the site the host names", () => {
