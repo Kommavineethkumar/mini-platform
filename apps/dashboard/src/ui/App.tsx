@@ -23,6 +23,13 @@ const loadDialogs = () => import("./Dialogs");
 /** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
 export const catalogOpen = signal(true);
 
+/** True when "E" should enter or leave edit mode: a bare E typed outside any text field. */
+export function isEditKey(e: KeyboardEvent): boolean {
+  if (e.key.toLowerCase() !== "e" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || e.isComposing || e.repeat) return false;
+  const t = e.target as HTMLElement | null;
+  return !t?.closest?.("input,textarea,select,[contenteditable],[contenteditable=''],[role=textbox]");
+}
+
 function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
   const editing = store.editing.value;
   const fixed = store.fixed.value;
@@ -36,13 +43,13 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
       {editing && !fixed ? (
         <KitToolbar roving={false} role="toolbar" label="Edit dashboard" class="bar-btns">
           <ToolbarButton kind="primary" icon="plus" pressed={catalogOpen.value} onClick={() => (catalogOpen.value = !catalogOpen.value)}>Add widget</ToolbarButton>
-          <ToolbarButton kind="plain" onClick={() => { store.editing.value = false; void store.flush(); }}>Done</ToolbarButton>
+          <ToolbarButton kind="plain" title="Done (E)" keyshortcuts="E" onClick={() => { store.editing.value = false; void store.flush(); }}>Done</ToolbarButton>
           <EditMore />
         </KitToolbar>
       ) : (
         <KitToolbar roving={false} label="Dashboard actions" class="bar-btns">
           <ToolbarButton kind="ghost" icon="refresh" label="Refresh all widgets" onClick={() => { store.refreshAll(); void store.loadPulse(); }}>Refresh</ToolbarButton>
-          {!fixed && <ToolbarButton kind="plain" icon="edit" onClick={() => { store.editing.value = true; }}>Edit</ToolbarButton>}
+          {!fixed && <ToolbarButton kind="plain" icon="edit" title="Edit dashboard (E)" keyshortcuts="E" onClick={() => { store.editing.value = true; }}>Edit</ToolbarButton>}
         </KitToolbar>
       )}
     </header>
@@ -86,8 +93,15 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // Escape leaves edit mode when nothing else is open.
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && store.editing.value && !modal.value && !editSignal.value && !catalogDrag.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
+    // E enters edit mode, and leaves it again, when nothing else is open.
+    const ed = (e: KeyboardEvent) => {
+      if (!isEditKey(e) || !store.doc.value || store.fixed.value || modal.value || editSignal.value || catalogDrag.value) return;
+      e.preventDefault();
+      if (store.editing.value) { store.editing.value = false; void store.flush(); } else store.editing.value = true;
+    };
     window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
+    window.addEventListener("keydown", ed);
+    return () => { window.removeEventListener("keydown", k); window.removeEventListener("keydown", ed); };
   }, [store]);
   useSetupAndPulse(store);
   // While the first-run checklist shows, the suggestion shelves wait behind one quiet button: one block at a time.

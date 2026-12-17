@@ -442,3 +442,28 @@ describe("the catalog's widget count", () => {
     expect(count()).toBe(`${root.querySelectorAll(".cat-list [data-entry]").length} of ${every}`);
   });
 });
+
+describe("the E shortcut", () => {
+  const press = (target: EventTarget = document.body) => act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true })); });
+  it("leaves edit mode and enters it again, and says so in the buttons' tooltips", async () => {
+    const s = await mount();
+    expect(btn("Done")!.getAttribute("title")).toBe("Done (E)");
+    await press();
+    expect(s.editing.value).toBe(false);
+    expect(btn("Edit")!.getAttribute("title")).toBe("Edit dashboard (E)");
+    expect(btn("Edit")!.getAttribute("aria-keyshortcuts")).toBe("E");
+    await press();
+    expect(s.editing.value).toBe(true);
+  });
+  it("types an e in a text field instead", async () => {
+    const s = await mount();
+    await press(root.querySelector<HTMLInputElement>('input[aria-label="Search widgets"]')!);
+    expect(s.editing.value).toBe(true);
+  });
+  it("does nothing while a sheet is open", async () => {
+    const s = await mount();
+    modal.value = { t: "reset" };
+    await press();
+    expect(s.editing.value).toBe(true);
+  });
+});
