@@ -31,6 +31,7 @@ export function ActivityRow({ ctl, a, compact }: { ctl: RemoteCtl; a: RemoteLive
           <span class="actv-title">{compact ? a.compact?.text || a.title : a.title}</span>
           {!compact && (a.subtitle || a.appName) && <span class="muted">{a.subtitle ?? a.appName}</span>}
         </span>
+        {pct !== null && !compact && left === null && <span class="num actv-pct" aria-hidden="true">{Math.round(pct * 100)}%</span>}
         {left !== null && <span class="num actv-cd">{fmtCountdown(left)}</span>}
         {a.proactive && <Badge kind="agent">Proactive</Badge>}
       </button>
