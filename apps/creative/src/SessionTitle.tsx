@@ -133,7 +133,7 @@ export function SessionTitle({ title, rename, onError, save }: TitleProps) {
         <input
           ref={input} class="inp title-input" aria-label="Session title" value={draft.text} maxLength={LIMITS.title}
           onInput={(e) => setDraft({ ...draft, text: (e.currentTarget as HTMLInputElement).value.slice(0, LIMITS.title) })}
-          onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); cancel(); } }}
+          onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); cancel(); } }}
         />
         <Button size="sm" kind="primary" type="submit" disabled={changed || draft.text.trim() === ""}>Save</Button>
         <Button size="sm" onClick={cancel}>Cancel</Button>

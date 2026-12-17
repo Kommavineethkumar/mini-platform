@@ -65,3 +65,33 @@ it.each(["title still focused", "another field focused", "inactive pane"] as con
     }
   } finally { refuse(); }
 });
+
+it.each(["composing", "legacy IME", "already handled"])("does not discard the rename draft on Escape already owned by %s", async mode => {
+  const rename = vi.fn<(text: string, base: string) => Promise<void>>().mockResolvedValue(undefined);
+  await act(() => render(<SessionTitle title="Original session title" rename={rename} save={null} onError={vi.fn()} />, root));
+  await press(must(title()), "F2");
+  const editing = must(field());
+  const text = "Local rename draft";
+  await act(() => { editing.value = text; editing.dispatchEvent(new Event("input", { bubbles: true })); });
+  editing.setSelectionRange(3, 6);
+  const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: mode === "composing" });
+  if (mode === "legacy IME") Object.defineProperty(e, "keyCode", { value: 229 });
+  if (mode === "already handled") e.preventDefault();
+  await act(() => { editing.dispatchEvent(e); });
+  expect(field()).toBe(editing);
+  expect(document.activeElement).toBe(editing);
+  expect(editing.value).toBe(text);
+  expect([editing.selectionStart, editing.selectionEnd]).toEqual([3, 6]);
+  expect(e.defaultPrevented).toBe(mode === "already handled");
+  expect(rename).not.toHaveBeenCalled();
+
+  if (mode === "already handled") {
+    await submit();
+    expect(rename).toHaveBeenCalledExactlyOnceWith(text, "Original session title");
+  } else {
+    await press(editing, "Escape");
+    expect(rename).not.toHaveBeenCalled();
+  }
+  expect(field()).toBeNull();
+  expect(document.activeElement).toBe(title());
+});
