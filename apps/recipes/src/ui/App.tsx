@@ -1,5 +1,5 @@
 // A6 Recipes: gallery with categories, recipe detail (inputs, run), editor, routines with next run and history.
-import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useSettle, SETTLE_SM } from "@mini/kit";
+import { Badge, Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useSettle, SETTLE_SM } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, CATEGORIES, KEY, appInfo, isHeartbeat, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
@@ -12,6 +12,7 @@ import { AppTiles, type CatalogueStatus, StatusPill, useData } from "./parts";
 import { RoutineSheet } from "./RoutineSheet";
 import { useSidebarRows } from "./sidebarRows";
 import { isSlashToFocus } from "./slash";
+import { isNewRecipe } from "./fresh";
 
 type Tab = "recipes" | "routines";
 /** The label of the Undo button on the toast after a routine is deleted; the shell sends it back as `command toast.action`. */
@@ -278,11 +279,13 @@ export function App() {
 
 function RecipeCard({ r, routines, installed, catalogue, tz, dry, onOpen }: { r: Recipe; routines: RoutineRow[]; installed: Set<string>; catalogue?: CatalogueStatus; tz: number; dry?: boolean; onOpen: () => void }) {
   const active = routines.find((x) => x.enabled);
+  const fresh = isNewRecipe(r, Date.now());
   return (
-    <div class={`card rc-card${dry ? " dry-mark" : ""}`} role="button" tabIndex={0} aria-label={`${r.title}. ${r.description}`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
+    <div class={`card rc-card${dry ? " dry-mark" : ""}`} role="button" tabIndex={0} aria-label={`${r.title}${fresh ? " (new)" : ""}. ${r.description}`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
       <div class="top">
         <AppTiles recipe={r} installed={installed} catalogue={catalogue} />
         <span style={{ flex: 1 }} />
+        {fresh && <span class="rc-new"><Badge kind="progress">New</Badge></span>}
         {active && <span class="rc-kind routine">Routine</span>}
       </div>
       <div class="title">{r.title}</div>

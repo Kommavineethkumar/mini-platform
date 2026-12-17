@@ -304,3 +304,6 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 /* The recipe search: a pill with the magnifier on the left and a "/" keycap (or Clear) on the right. */
 .rc-search .inp { border-radius: var(--r-round); padding-right: 30px; }
 .rc.compact .rc-search { width: 100%; }
+
+/* "New" on a recipe added in the last week: a small rounded badge in the accent wash. */
+.rc-new .mini-badge { border-radius: var(--r-round); font-weight: var(--fw-medium); }
