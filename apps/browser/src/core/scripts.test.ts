@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clickScript, findCountScript, pageColorScript, readScript, typeScript } from "./scripts";
+import { clickScript, findCountScript, mediaScript, pageColorScript, readScript, typeScript } from "./scripts";
 
 const run = <T = any>(script: string): T => (0, eval)(script) as T;
 
@@ -276,5 +276,65 @@ describe("pageColorScript", () => {
   it("gives nothing when the page is no longer on the origin asked for", () => {
     meta("rgb(10, 20, 30)");
     expect(run<string | null>(pageColorScript("https://other.example"))).toBeNull();
+  });
+});
+
+describe("mediaScript", () => {
+  interface State { paused: boolean; ended: boolean; muted: boolean; volume: number; readyState: number; currentTime: number }
+  const make = (tag: string, o: Partial<State> = {}, rect = { left: 0, top: 0, right: 80, bottom: 20 }) => {
+    const el = document.createElement(tag);
+    const state: State = { paused: false, ended: false, muted: false, volume: 1, readyState: 4, currentTime: 0, ...o };
+    for (const key of Object.keys(state) as (keyof State)[]) {
+      Object.defineProperty(el, key, { get: () => state[key], set: (v) => { Object.assign(state, { [key]: v }); }, configurable: true });
+    }
+    Object.assign(el, {
+      pause: () => { state.paused = true; },
+      play: () => { state.paused = false; return Promise.reject(new Error("refused")); },
+      getBoundingClientRect: () => rect,
+    });
+    document.body.appendChild(el);
+    return { el, state };
+  };
+
+  it("reports the state without changing anything", () => {
+    make("video"); make("audio", { paused: true });
+    expect(run(mediaScript("state"))).toEqual({ found: 2, changed: 0, playing: true });
+    expect(run(mediaScript("state"))).toEqual({ found: 2, changed: 0, playing: true });
+  });
+
+  it("pauses exactly what audibleScript counts", () => {
+    const loud = make("video"), quiet = make("audio", { muted: true }), zero = make("audio", { volume: 0 }), idle = make("video", { paused: true }), early = make("video", { readyState: 2 });
+    expect(run(mediaScript("pause"))).toEqual({ found: 1, changed: 1, playing: false });
+    expect(loud.state.paused).toBe(true);
+    expect([quiet, zero, early].every((m) => !m.state.paused)).toBe(true);
+    expect(idle.state.paused).toBe(true);
+  });
+
+  it("answers found 0 when nothing plays sound or the page has no media", () => {
+    expect(run(mediaScript("pause"))).toEqual({ found: 0, changed: 0, playing: false });
+    make("video", { paused: true });
+    expect(run(mediaScript("pause"))).toEqual({ found: 0, changed: 0, playing: false });
+  });
+
+  it("starts one element: the one with a position first, then the largest, and survives a refused play", async () => {
+    const small = make("video", { paused: true }, { left: 0, top: 0, right: 10, bottom: 10 });
+    const big = make("video", { paused: true }, { left: 0, top: 0, right: 100, bottom: 100 });
+    expect(run(mediaScript("play"))).toEqual({ found: 2, changed: 1, playing: false });
+    expect(big.state.paused).toBe(false);
+    expect(small.state.paused).toBe(true);
+    big.state.paused = true; big.state.currentTime = 0; small.state.currentTime = 12;
+    run(mediaScript("play"));
+    expect(small.state.paused).toBe(false);
+    await Promise.resolve(); // the refusal was caught: no unhandled rejection
+  });
+
+  it("does not start a finished, muted or silent element", () => {
+    make("video", { paused: true, ended: true }); make("video", { paused: true, muted: true }); make("audio", { paused: true, volume: 0 });
+    expect(run(mediaScript("play"))).toEqual({ found: 0, changed: 0, playing: false });
+  });
+
+  it("looks at the first 50 elements only", () => {
+    for (let i = 0; i < 60; i++) make("audio", { paused: true });
+    expect(run(mediaScript("state")).found).toBe(50);
   });
 });

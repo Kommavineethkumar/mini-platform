@@ -28,7 +28,7 @@ const IDS = {
   close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1",
   markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
   recent: "browser.tabs.recent.v1", bookmarkAll: "browser.tabs.bookmarkAll.v1", bookmarkGroup: "browser.tabs.bookmarkGroup.v1",
-  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1",
+  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1",
 } as const;
 const DAY = 86_400_000;
 type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;
@@ -522,5 +522,20 @@ describe("the tab chords, pressed in the view", () => {
     dialog.remove();
     for (const extra of [{ shiftKey: true }, { altKey: true }, { repeat: true }]) expect((await press({ ...enter, ...extra })).defaultPrevented).toBe(false);
     expect(urlNow("p")).toBe("https://elsewhere.example/p");
+  });
+});
+
+describe("Pause or resume playing tabs", () => {
+  it("is a command bar action with a plain title, local, and for a person only", async () => {
+    await fresh(() => open("a"));
+    const entry = (manifest.actions as Array<{ id: string; title: string; handler: string; sideEffect: string }>).find((a) => a.id === IDS.media);
+    expect(entry).toMatchObject({ title: "Pause or resume playing tabs", handler: "ui", sideEffect: "local" });
+    expect(await refusal(IDS.media, ctxOf({ kind: "agent" }))).toMatchObject({ code: "conflict", message: "Only you can run this from the command bar." });
+    expect(await refusal(IDS.media, ctxOf(user, { task: "t1" }))).toMatchObject({ code: "conflict" });
+  });
+
+  it("says so when nothing is playing sound", async () => {
+    await fresh(() => open("a"));
+    expect(await refusal(IDS.media, ctxOf(user))).toMatchObject({ code: "conflict", message: "Nothing is playing sound right now." });
   });
 });
