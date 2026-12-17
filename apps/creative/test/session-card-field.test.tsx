@@ -274,3 +274,76 @@ it.each([
     expect(room.update).not.toHaveBeenCalled();
   }
 });
+
+it("re-fits the same card draft only when the editor width changes", async () => {
+  let observeWidth: ((entries: { contentRect: { width: number } }[]) => void) | undefined;
+  const observe = vi.fn();
+  const disconnect = vi.fn();
+  let frame: FrameRequestCallback | undefined;
+  const requestFrame = vi.fn((cb: FrameRequestCallback) => { frame = cb; return 1; });
+  const cancelFrame = vi.fn(() => { frame = undefined; });
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(cb: typeof observeWidth) { observeWidth = cb; }
+    observe = observe;
+    disconnect = disconnect;
+  });
+  vi.stubGlobal("requestAnimationFrame", requestFrame);
+  vi.stubGlobal("cancelAnimationFrame", cancelFrame);
+  const onEnter = vi.fn();
+  let host: HTMLDivElement | undefined;
+  try {
+    host = document.body.appendChild(document.createElement("div"));
+    const target = host;
+    let value = "Test";
+    const draw = () => render(<CardField ariaLabel="Card text" value={value} onInput={() => {}} onEnter={onEnter} />, target);
+    await act(draw);
+    const el = target.querySelector("textarea");
+    if (!el) throw new Error("Missing card field");
+    el.style.lineHeight = "20px";
+    el.style.paddingTop = "6px";
+    el.style.paddingBottom = "6px";
+    let content = 52, measures = 0;
+    Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => { measures++; return content; } });
+    value = "Unsent note for the session";
+    await act(draw);
+    el.focus();
+    el.setSelectionRange(5, 8);
+    expect(observe).toHaveBeenCalledExactlyOnceWith(target.querySelector(".card-field-box"));
+    const resize = (width: number, flush = true) => act(() => {
+      observeWidth?.([{ contentRect: { width } }]);
+      if (flush) { const run = frame; frame = undefined; run?.(0); }
+    });
+    await resize(470);
+    const previous = measures;
+    await resize(470);
+    expect(measures).toBe(previous);
+    content = 112;
+    await resize(290);
+    expect(el.style.height).toBe("112px");
+    expect(el.style.overflowY).toBe("hidden");
+    content = 192;
+    await resize(170);
+    expect(el.style.height).toBe("132px");
+    expect(el.style.overflowY).toBe("auto");
+    const narrow = measures;
+    await resize(0);
+    expect(measures).toBe(narrow);
+    content = 108;
+    await resize(170);
+    expect(el.style.height).toBe("108px");
+    expect(el.style.overflowY).toBe("hidden");
+    expect(document.activeElement).toBe(el);
+    expect(el.value).toBe(value);
+    expect([el.selectionStart, el.selectionEnd]).toEqual([5, 8]);
+    expect(onEnter).not.toHaveBeenCalled();
+    await resize(250, false);
+    expect(frame).toBeDefined();
+    await act(() => render(null, target));
+    expect(cancelFrame).toHaveBeenCalledOnce();
+    expect(frame).toBeUndefined();
+    expect(disconnect).toHaveBeenCalledOnce();
+  } finally {
+    if (host) { await act(() => { if (host) render(null, host); }); host.remove(); }
+    vi.unstubAllGlobals();
+  }
+});

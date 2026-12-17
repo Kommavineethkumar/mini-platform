@@ -5,7 +5,7 @@
 // field is in use, and says how many characters are left once the card is near its limit. That line keeps its place
 // while the field has text, focused or not, so nothing beside the field moves when the focus leaves it.
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { fieldSpellcheck, motionLevel, pointerKind } from "@mini/kit";
 import { LIMITS } from "./model";
 
@@ -38,6 +38,7 @@ export function CardField(props: {
   offer?: ComponentChildren;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const [id] = useState(() => `card-field-${++seq}`);
   const [focused, setFocused] = useState(false);
   const shown = useRef<number | null>(null);
@@ -46,7 +47,7 @@ export function CardField(props: {
 
   // Fit the height to the text. The new height is measured at "auto", then the field steps back to the height it had
   // so the change can ease (CSS turns the easing off under reduced motion).
-  useLayoutEffect(() => {
+  const fitHeight = useCallback(() => {
     const el = ref.current;
     if (!el) return;
     const cs = getComputedStyle(el);
@@ -56,7 +57,7 @@ export function CardField(props: {
     // A card sent from one line leaves the field empty at the height it already has: nothing to measure or change, so
     // the new card is laid out once, not again for the field (a slow phone feels each extra layout).
     const type = `${cs.lineHeight}|${cs.fontSize}|${cs.paddingTop}|${cs.paddingBottom}|${cs.borderTopWidth}|${cs.borderBottomWidth}|${cs.boxSizing}`;
-    if (props.value === "" && empty.current?.type === type && shown.current === empty.current.height) return;
+    if (el.value === "" && empty.current?.type === type && shown.current === empty.current.height) return;
     const before = el.style.height;
     el.style.height = "auto";
     const want = el.scrollHeight;
@@ -70,8 +71,28 @@ export function CardField(props: {
     }
     el.style.height = `${next}px`;
     shown.current = next;
-    if (props.value === "") empty.current = { type, height: next };
-  }, [props.value]);
+    if (el.value === "") empty.current = { type, height: next };
+  }, []);
+  useLayoutEffect(fitHeight, [fitHeight, props.value]);
+  useLayoutEffect(() => {
+    const node = box.current;
+    if (!node || typeof ResizeObserver !== "function") return;
+    let width: number | undefined, frame: number | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const next = entry.contentRect.width;
+      // Growing the field changes the box's height, not the wrapping width.
+      if (next === width) return;
+      width = next;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = next > 0 ? requestAnimationFrame(() => { frame = undefined; fitHeight(); }) : undefined;
+    });
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [fitHeight]);
 
   // On a phone or tablet the on-screen keyboard opens over the lower part of the page, where the add field sits: once
   // it has opened, the field scrolls just far enough to be in sight again.
@@ -106,7 +127,7 @@ export function CardField(props: {
   const foot = hint !== null || left !== null;
   return (
     <div class="card-field">
-      <div class="card-field-box">
+      <div ref={box} class="card-field-box">
         <textarea
           ref={ref} class="inp card-input" rows={1} value={props.value} placeholder={props.placeholder} aria-label={props.ariaLabel}
           spellcheck={fieldSpellcheck("textarea")} aria-describedby={foot ? `${id}-foot` : undefined}
