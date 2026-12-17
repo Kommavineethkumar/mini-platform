@@ -164,6 +164,13 @@ describe("Controller.sendPage", () => {
     expect(other.c.state.error).toBe("Could not read “Morning news”: it could not be read.");
   });
 
+  it("says the Mini desktop app can read a page this shell could not load", async () => {
+    const { c, send } = start(async () => { throw Object.assign(new Error("This page can't be read in the browser preview"), { code: "unsupported_role" }); });
+    await c.sendPage(tab);
+    expect(send).not.toHaveBeenCalled();
+    expect(c.state.error).toBe("Could not read “Morning news”: this page did not load here. The Mini desktop app can read it.");
+  });
+
   it("sends nothing when the chat changed while the page was being read", async () => {
     let release: (v: unknown) => void = () => {};
     const { c, send } = start(() => new Promise((r) => { release = r; }));
