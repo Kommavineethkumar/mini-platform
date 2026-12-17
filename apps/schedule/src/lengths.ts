@@ -16,3 +16,8 @@ export function startsIn(ms: number): string {
 
 /** How far ahead the Agenda counts down to the next event: further away, the time on the row says enough. */
 export const COUNTDOWN_AHEAD = 12 * 60 * MINUTE;
+
+/** "20 min left", "1 hr 5 min left": rounds up, so the last seconds still read "1 min left". */
+export function timeLeft(ms: number): string {
+  return `${shortLength(Math.max(MINUTE, Math.ceil(ms / MINUTE) * MINUTE))} left`;
+}

@@ -242,3 +242,10 @@ it("shows each event's length in Agenda and counts down to the next one only", a
   expect(root.querySelector(".agenda")?.textContent).toContain("In 2 hr");
   expect(root.querySelector(".agenda")?.textContent).not.toContain("In 4 hr");
 });
+
+it("says how much of a live event is left in Up next", async () => {
+  mock.shared = [{ id: "now", seq: 1, value: ev({ title: "Standup", start: at(9), end: at(9, 50) }) }];
+  await start();
+  await vi.waitFor(() => expect(root.querySelectorAll(".next .card")).toHaveLength(1));
+  expect(root.querySelector(".next .card-foot")?.textContent).toContain("Live now · 20 min left");
+});

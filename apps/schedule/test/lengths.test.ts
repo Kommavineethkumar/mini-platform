@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { shortLength, startsIn } from "../src/lengths";
+import { shortLength, startsIn, timeLeft } from "../src/lengths";
 
 const min = 60_000;
 
@@ -14,4 +14,10 @@ it("counts down to the next event, rounding up", () => {
   expect(startsIn(25 * min)).toBe("In 25 min");
   expect(startsIn(10_000)).toBe("In 1 min");
   expect(startsIn(125 * min - 30_000)).toBe("In 2 hr 5 min");
+});
+
+it("says how much of a live event is left, rounding up", () => {
+  expect(timeLeft(20 * min)).toBe("20 min left");
+  expect(timeLeft(5_000)).toBe("1 min left");
+  expect(timeLeft(65 * min - 10_000)).toBe("1 hr 5 min left");
 });

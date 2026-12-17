@@ -11,7 +11,7 @@ import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTim
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
-import { COUNTDOWN_AHEAD, shortLength, startsIn } from "./lengths";
+import { COUNTDOWN_AHEAD, shortLength, startsIn, timeLeft } from "./lengths";
 import { River } from "./RiverView";
 import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
@@ -1132,7 +1132,7 @@ export function App() {
                   <Marks occ={o} />
                 </button>
                 <div class="card-foot">
-                  {status === "live" ? <Pill kind="ok" dot>Live now</Pill>
+                  {status === "live" ? <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>
                     : <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>}
                   <span class="grow" />
                   {(v.link || v.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
@@ -1204,7 +1204,7 @@ export function App() {
                         {v.end - v.start < DAY_MS && <span class="row-len">{shortLength(v.end - v.start)}</span>}
                         <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>
                       </button>
-                      {status === "live" && <Pill kind="ok" dot>Live now</Pill>}
+                      {status === "live" && <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>}
                       {o.id === agendaNextId && g.day === startOfDay(v.start) && <Pill kind="progress">{startsIn(v.start - now)}</Pill>}
                       {(v.link || v.live) && status !== "past" && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
                     </li>
