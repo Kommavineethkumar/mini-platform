@@ -25,7 +25,7 @@
 .mini-disc-head[aria-expanded="true"] .mini-disc-chev { transform: rotate(90deg); }
 
 .mini-disc-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.mini-disc-title, .mini-disc-sub { overflow-wrap: anywhere; }
+.mini-disc-title, .mini-disc-sub { overflow-wrap: anywhere; text-wrap: pretty; }
 .mini-disc-sub { color: var(--muted); font-size: var(--fs-sm); }
 
 .mini-disc-body { min-width: 0; padding: var(--sp-2); }
