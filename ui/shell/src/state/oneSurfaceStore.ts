@@ -71,7 +71,12 @@ export const surfaceDeps: SurfaceDeps = {
       const storage = ls();
       if (!storage) return false;
       if (book?.objects.length) storage.setItem(SURFACE_KEY, JSON.stringify(book));
-      else storage.removeItem(SURFACE_KEY);
+      else {
+        // A failed removal leaves stale links for the next window. If the key is still
+        // writable, replace only its contents with an empty book before giving up.
+        try { storage.removeItem(SURFACE_KEY); }
+        catch { storage.setItem(SURFACE_KEY, JSON.stringify(emptyBook())); }
+      }
       return true;
     } catch { return false; /* full or private */ }
   },

@@ -162,7 +162,10 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   const [allSizes, setAllSizes] = useState(false);
   const [styling, setStyling] = useState<{ x: number; y: number } | null>(null);
   const before = compare?.before ?? null;
-  const showCompare = comparing && before !== null;
+  const canCompare = before !== null;
+  const showCompare = comparing && canCompare;
+  // Losing the lab or undoing to the first version ends the session. Restoring it must not refocus the slider.
+  useEffect(() => { if (!canCompare) setComparing(false); }, [canCompare]);
   const editing = words?.on === true;
   // Two or more ways to change the app by hand (Point, Edit text, Style) share one "Edit" button with a menu, so the bar
   // stays short; while one of them is on, the button names it and a press stops it.
@@ -170,8 +173,9 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const mode: "point" | "words" | null = point?.on ? "point" : editing ? "words" : null;
   // Pointing, editing text and comparing work on the one live app, so starting any of them goes back to one size.
-  const showAll = Boolean(sizes) && allSizes && !mode && !showCompare;
-  useEffect(() => { if (mode || showCompare) setAllSizes(false); }, [mode, showCompare]);
+  const canShowAll = Boolean(sizes) && !mode && !showCompare;
+  const showAll = canShowAll && allSizes;
+  useEffect(() => { if (!canShowAll) setAllSizes(false); }, [canShowAll]);
   const toggleCompare = () => {
     if (!showCompare && point?.on) point.onToggle(false);
     if (!showCompare && editing) words?.onToggle(false);
@@ -281,7 +285,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
           <span class="bd-stage-size muted small num" aria-live="polite">{showAll ? "Three sizes" : STAGE_SIZE[width]}</span>
           <Segmented<StageWidth | "all"> label="Device size" value={showAll ? "all" : width}
             onChange={(v) => {
-              if (v === "all") { setStyling(null); setAllSizes(true); return; }
+              if (v === "all") { if (canShowAll) { setStyling(null); setAllSizes(true); } return; }
               setAllSizes(false);
               onWidth(v);
             }}

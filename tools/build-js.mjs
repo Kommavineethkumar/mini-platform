@@ -23,7 +23,7 @@ import {
 } from "node:fs";
 import { availableParallelism } from "node:os";
 import { delimiter, dirname, join, normalize, relative, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { checkCase } from "./check-case.mjs";
 import { packAll } from "./pack-apps.mjs";
 import { getSharedCacheRoot } from "./worktree-pool.mjs";
@@ -324,33 +324,6 @@ function storePkgDist(root, pkg, inputHash) {
     renameSync(tmp, dir);
   } catch {
     rmSync(tmp, { recursive: true, force: true });
-  }
-}
-
-/** Run a single `vite build` package in-process via Vite's JS API (eliminates ~400ms Node+Vite CLI cold boot). */
-let _viteModule;
-async function runViteInProcess(root, pkg, configFileOpt, verbose) {
-  if (!_viteModule) {
-    const viteEntry = join(root, "node_modules", "vite", "dist", "node", "index.js");
-    _viteModule = await import(pathToFileURL(viteEntry).href);
-  }
-  const configFile = configFileOpt
-    ? join(pkg.dir, configFileOpt)
-    : ["vite.config.ts", "vite.config.mts", "vite.config.js", "vite.config.mjs"]
-        .map((f) => join(pkg.dir, f))
-        .find(existsSync);
-  if (!configFile || !existsSync(configFile)) return false;
-  const prevCwd = process.cwd();
-  try {
-    process.chdir(pkg.dir);
-    await _viteModule.build({
-      root: pkg.dir,
-      configFile,
-      logLevel: verbose ? "info" : "error",
-    });
-    return true;
-  } finally {
-    try { process.chdir(prevCwd); } catch {}
   }
 }
 

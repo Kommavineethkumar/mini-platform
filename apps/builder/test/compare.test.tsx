@@ -115,6 +115,26 @@ describe("the stage's Compare", () => {
     expect(root.querySelectorAll("iframe")).toHaveLength(1);
   });
 
+  it.each([
+    ["turning the lab off", undefined],
+    ["going back to the first version", { before: null }],
+  ] as const)("does not reopen Compare and steal focus after %s", async (_, unavailable) => {
+    const compare = { before: beforeOf(app()) };
+    stage(compare);
+    await act(async () => { button("Compare")?.click(); });
+    expect(root.querySelectorAll("iframe")).toHaveLength(2);
+    stage(unavailable);
+    expect(root.querySelectorAll("iframe")).toHaveLength(1);
+    const other = button("Phone");
+    expect(other).toBeTruthy();
+    other?.focus();
+    stage(compare);
+    expect(root.querySelectorAll("iframe")).toHaveLength(1);
+    expect(document.activeElement).toBe(other);
+    await act(async () => { button("Compare")?.click(); });
+    expect(root.querySelectorAll("iframe")).toHaveLength(2);
+  });
+
   it("stops pointing when comparing starts", async () => {
     const onToggle = vi.fn();
     stage({ before: beforeOf(app()) }, { on: true, onToggle });

@@ -14,7 +14,7 @@ import { labRecdo } from "../state/labs";
 import type { ShellLayout, ViewItem } from "../state/layout";
 import { protection } from "../state/lock";
 import {
-  type ActionTap, noteRecdoAction, noteTopbarAction, recdoDraft, recdoError, recdoRecording, recdoShown, resetRecdoForTests, saveDraft, setRecdoDeps, startRecording, stopRecording, tapActionsSeen, wireRecdo,
+  type ActionTap, noteRecdoAction, noteTopbarAction, recdoDraft, recdoError, recdoRecording, recdoShown, recdoTitle, resetRecdoForTests, saveDraft, setRecdoDeps, startRecording, stopRecording, tapActionsSeen, wireRecdo,
 } from "../state/recdoStore";
 import { sidebarEntries } from "../state/sidebar";
 import { stageRequested } from "../state/stageMode";
@@ -272,6 +272,52 @@ describe("with the lab on", () => {
     expect(root.textContent).toBe("");
   });
 
+  it.each(["ok", "pending", "denied", "error"] as const)("a late save leaves the next recording alone (%s)", async status => {
+    let finish = () => {};
+    const reply = new Promise<InvokeResponse>((resolve, reject) => {
+      finish = () => {
+        if (status === "error") reject(new Error("Earlier save failed"));
+        else if (status === "ok") resolve({ status, invocation: "i", output: {} });
+        else if (status === "pending") resolve({ status, invocation: "i", request: "r", expiresAt: clock + 1000 });
+        else resolve({ status, invocation: "i", error: { code: "denied_by_rule", message: "Earlier save denied" } });
+      };
+    });
+    const invoke = vi.fn(() => reply);
+    setRecdoDeps({ invoke, announce: vi.fn(), toast: () => 1, now: () => clock });
+    expect(startRecording()).toBe(true);
+    await noteRecdoAction(NOTE_ACTION, { title: "First" }, "ok");
+    stopRecording();
+    const saving = saveDraft();
+    expect(invoke).toHaveBeenCalledTimes(1);
+    recdoShown.value = false;
+    expect(startRecording()).toBe(true);
+    await noteRecdoAction(NOTE_ACTION, { title: "Second" }, "ok");
+    stopRecording();
+    const next = recdoDraft.peek();
+    expect(next).not.toBeNull();
+    finish();
+    expect(await saving).toBe(status === "ok" || status === "pending");
+    expect(recdoDraft.peek()).toBe(next);
+    expect(recdoShown.peek()).toBe(true);
+    expect(recdoError.peek()).toBeNull();
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("a late save keeps a renamed draft open", async () => {
+    const invoke = vi.fn(async () => ({ status: "ok", output: {}, invocation: "i" }) as InvokeResponse);
+    setRecdoDeps({ invoke, announce: vi.fn(), toast: () => 1, now: () => clock });
+    expect(startRecording()).toBe(true);
+    await noteRecdoAction(NOTE_ACTION, { title: "First" }, "ok");
+    stopRecording();
+    const before = recdoDraft.peek();
+    const saving = saveDraft();
+    recdoTitle.value = "Renamed while saving";
+    expect(await saving).toBe(true);
+    expect(recdoDraft.peek()).toBe(before);
+    expect(recdoShown.peek()).toBe(true);
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the draft when Recipes does not save it, and says why", async () => {
     setRecdoDeps({ invoke: async () => ({ status: "denied", error: { code: "denied_by_rule", message: "A rule stopped it." }, invocation: "i" }) as InvokeResponse, now: () => clock });
     runCommand(RECDO_START);
@@ -349,6 +395,34 @@ describe("with the lab on", () => {
     expect(recdoRecording.value).toBeNull();
     expect(recdoDraft.value).toBeNull();
     expect(said.at(-1)).toBe("Recording cancelled. Nothing was kept.");
+  });
+
+  it("keeps the review when Record again cannot start, then restarts once the top bar returns", async () => {
+    expect(startRecording()).toBe(true);
+    await noteRecdoAction(NOTE_ACTION, { title: "Daily" }, "ok");
+    act(() => { stageRequested.value = "full-skin"; });
+    try {
+      const draft = recdoDraft.value;
+      expect(draft?.steps).toHaveLength(1);
+      recdoTitle.value = "Morning notes";
+      act(() => { render(h(RecdoMount, {}), root); });
+      const again = byText("Record again");
+      if (!again) throw new Error("Missing Record again button");
+      act(() => { again.click(); });
+      expect(recdoRecording.value).toBeNull();
+      expect(recdoDraft.value).toBe(draft);
+      expect(recdoShown.value).toBe(true);
+      expect(recdoTitle.value).toBe("Morning notes");
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain("top bar");
+    } finally {
+      act(() => { stageRequested.value = "full-shell"; });
+    }
+    act(() => { byText("Record again")?.click(); });
+    expect(recdoRecording.value?.events).toEqual([]);
+    expect(recdoDraft.value).toBeNull();
+    expect(recdoShown.value).toBe(false);
+    expect(recdoError.value).toBeNull();
+    expect(invoked).toEqual([]);
   });
 
   it("is offered only while the top bar that carries the pill shows, and stops when the bar goes", async () => {

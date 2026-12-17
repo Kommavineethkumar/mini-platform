@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boardCommands, registerAll, type BoardActions } from "../src/boardCommands";
 import { createRegistry, type CommandContext } from "../src/commands";
-import { type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
+import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import {
   BoardOverview, centredOn, contentBeyond, overviewInks, overviewMap, OVERVIEW_H, OVERVIEW_KEY, OVERVIEW_NARROW, OVERVIEW_NARROW_QUERY, OVERVIEW_W, readOverviewOn, toMini, toWorld, useOverview,
   viewRect, type OverviewApi, type OverviewHost,
@@ -136,7 +136,7 @@ describe("overview painting", () => {
     const layout = new Layout(docOf([["a1:1", shape()], ["a1:2", shape({ x: 3000 })]]));
     const { box } = mount(layout, { current: { x: 0, y: 0, zoom: 1 } });
     expect(box()?.getAttribute("aria-hidden")).toBe("true");
-    expect(box()?.querySelector("canvas")?.getAttribute("aria-hidden")).toBe("true");
+    expect(box()?.querySelector("canvas")?.closest('[aria-hidden="true"]')).toBe(box());
     expect(box()?.querySelectorAll("[tabindex], button, a, input")).toHaveLength(0);
     expect(box()?.getAttribute("title")).toBe("Overview: click or drag to move around the board");
   });

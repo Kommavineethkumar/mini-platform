@@ -309,11 +309,13 @@ export function serveWorkFeedback(
     let p = reading.get(project);
     if (p) return p;
     p = Promise.resolve().then(() => answer(project)).then((out) => (out ? parseWorkFeedback(out) : null), () => null).then((value) => {
+      // A confirmed mark can invalidate this read while it is still running.
+      if (reading.get(project) !== p) return value;
       kept.set(project, { at: now(), value });
       // Only a handful of projects are ever asked about; keep the newest few.
       if (kept.size > 16) kept.delete(kept.keys().next().value as string);
       return value;
-    }).finally(() => reading.delete(project));
+    }).finally(() => { if (reading.get(project) === p) reading.delete(project); });
     reading.set(project, p);
     return p;
   };
@@ -322,10 +324,15 @@ export function serveWorkFeedback(
     if (!a || !mark) return { ok: false };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), deadlineMs); });
-    const ok = await Promise.race([Promise.resolve().then(() => mark(a)).then((v) => v === true, () => false), late]);
+    const attempt = Promise.resolve().then(() => mark(a)).then((confirmed) => {
+      if (confirmed !== true) return false;
+      // Invalidate only on confirmation, even if the caller already received the deadline reply.
+      kept.delete(a.project);
+      reading.delete(a.project);
+      return true;
+    }, () => false);
+    const ok = await Promise.race([attempt, late]);
     clearTimeout(timer);
-    // What was kept for this project no longer says the truth about this note.
-    if (ok) kept.delete(a.project);
     return { ok };
   };
   const updated = async (args: unknown): Promise<{ ok: boolean; added: number; gone: number }> => {

@@ -4,7 +4,7 @@
 // to tell the session what changed, each only where it is behind; the line then says what came of it ("Updated: board 3 new, 1
 // not in the app now; session told.") for a few seconds and goes. When a place is not open, or would not, the line says which in
 // plain words and the button stays for another try, for that place only.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { WorkBoardUpdate, WorkFeedbackApp, WorkOutline } from "@mini/sdk";
 import {
@@ -33,22 +33,42 @@ const NO_BOOKS: Record<InStepTo, BoardsBook> = { canvas: [], creative: [] };
 export function useBoardInStep(project: string | null | undefined, on: boolean, now: WorkOutline | null, host: BoardInStepHost | undefined) {
   const [books, setBooks] = useState<Record<InStepTo, BoardsBook>>(NO_BOOKS);
   const [said, setSaid] = useState<Said | null>(null);
-  const [busy, setBusy] = useState(false);
-  const booksRef = useRef(books);
-  booksRef.current = books;
-  const store = (to: InStepTo): Book | undefined => (to === "canvas" ? host?.boards : host?.sessions);
+  const active = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const live = on && !!(host?.boards || host?.sessions);
+  const store = (to: InStepTo): Book | undefined => (to === "canvas" ? host?.boards : host?.sessions);
 
-  useEffect(() => {
+  // Each device book belongs to all projects. Queue changes after that book's first read, not the other app's.
+  const tails = useRef<Record<InStepTo, Promise<BoardsBook | null>>>({ canvas: Promise.resolve(null), creative: Promise.resolve(null) });
+  const follow = useCallback((to: InStepTo, task: Promise<BoardsBook | null>) => {
+    tails.current[to] = task;
+    void task.then((next) => {
+      if (next && tails.current[to] === task) setBooks((prev) => ({ ...prev, [to]: next }));
+    });
+  }, []);
+  useLayoutEffect(() => {
     if (!live) return;
-    let alive = true;
+    const stores = { canvas: host?.boards, creative: host?.sessions };
     for (const to of IN_STEP_TO) {
-      store(to)?.get().then((stored) => { if (alive) setBooks((b) => { const next = { ...b, [to]: readBoards(stored) }; booksRef.current = next; return next; }); }, () => {});
+      const storage = stores[to];
+      if (storage) follow(to, tails.current[to].then(() => storage.get()).then(readBoards).catch(() => null));
     }
-    return () => { alive = false; };
-  }, [live, host]);
-  // Another app, another line.
-  useEffect(() => { setSaid(null); setBusy(false); }, [project]);
+    return () => { for (const to of IN_STEP_TO) tails.current[to] = tails.current[to].then(() => null); };
+  }, [live, host, follow]);
+  // A project switch retires the line, not a confirmed update for the original project.
+  // Leaving Trail retires both the line and the device record handoff.
+  const currentSession = useMemo(() => ({ live, host }), [live, host]);
+  const session = useRef<typeof currentSession | null>(null);
+  const visit = useRef(0);
+  useLayoutEffect(() => {
+    session.current = currentSession;
+    setPending((p) => (p.size ? new Set() : p));
+    return () => { session.current = null; active.current.clear(); };
+  }, [currentSession]);
+  useLayoutEffect(() => {
+    visit.current++;
+    setSaid(null);
+  }, [project, live, host]);
   // "Updated: …" leaves on its own after a few seconds.
   useEffect(() => {
     if (!said?.ok) return;
@@ -56,38 +76,48 @@ export function useBoardInStep(project: string | null | undefined, on: boolean, 
     return () => clearTimeout(timer);
   }, [said]);
 
-  const keep = (to: InStepTo, next: BoardsBook) => {
-    booksRef.current = { ...booksRef.current, [to]: next };
-    setBooks(booksRef.current);
-    void store(to)?.set(storedBoards(next)).catch(() => {});
+  const keep = (to: InStepTo, projectId: string, outline: WorkOutline) => {
+    const storage = store(to);
+    if (!storage) return;
+    setBooks((prev) => ({ ...prev, [to]: keepSent(prev[to], projectId, outline) }));
+    follow(to, tails.current[to].then(async (prev) => {
+      if (!prev) return null; // An unreadable book is not empty: preserve existing storage.
+      const next = keepSent(prev, projectId, outline);
+      await storage.set(storedBoards(next)).catch(() => {});
+      return next;
+    }));
   };
   const behindIn: InStepTo[] = live && project ? IN_STEP_TO.filter((to) => !!store(to) && boardBehind(sentFor(books[to], project), now)) : [];
   return {
     behind: behindIn.length > 0,
     to: behindIn,
     said: live && project ? said : null,
-    busy,
+    busy: !!project && pending.has(project),
     sent: (p: string | null | undefined, outline: WorkOutline, to: InStepTo = "canvas") => {
-      if (live && p && store(to)) keep(to, keepSent(booksRef.current[to], p, outline));
+      if (live && p && currentSession === session.current) keep(to, p, outline);
     },
     update: async () => {
-      if (!behindIn.length || busy || !project || !now || !host) return;
-      const asked = [...behindIn];
+      if (!behindIn.length || !project || active.current.has(project) || !now || !host || currentSession !== session.current) return;
       const source = host.source();
+      const requested = visit.current;
+      // Keep an in-flight update busy if you leave and return to this project; other projects can proceed.
+      active.current.add(project);
+      setPending(new Set(active.current));
       const results: InStepResults = {};
-      setBusy(true);
       try {
-        await Promise.all(asked.map(async (to) => {
+        await Promise.all(behindIn.map(async (to) => {
           let out: WorkBoardUpdate = { state: "absent" };
           try { if (source?.update) out = await source.update(project, now, to); } catch { /* said below */ }
           results[to] = out;
-          if (out.state === "updated") keep(to, keepSent(booksRef.current[to], project, now));
+          if (currentSession === session.current && out.state === "updated") keep(to, project, now);
         }));
       } finally {
         source?.rest();
       }
-      setBusy(false);
-      setSaid({ ...inStepSaid(results), at: Date.now() });
+      if (currentSession !== session.current) return;
+      active.current.delete(project);
+      setPending(new Set(active.current));
+      if (requested === visit.current) setSaid({ ...inStepSaid(results), at: Date.now() });
     },
   };
 }

@@ -141,8 +141,12 @@ export interface PointerApi {
   local(e: MouseEvent): Pt;
   /** My cursor in board coordinates, for teammates; `null` when it has left the canvas. */
   sendCursor(cursor: { x: number; y: number } | null): void;
+  /** Re-evaluate the idle pointer after its available actions change. */
+  refreshHover(): void;
   /** The presentation I am running, or `null` once it ends. */
   present(state: PresentState | null): void;
+  /** Stop a stroke in hand without ringing shapes or waiting for release. */
+  stopLaser(): void;
   /** Cursor chat (Labs): the words beside my pointer; null takes them down. */
   say(words: { text: string; done: boolean } | null): void;
   onPointerDown(e: PointerEvent): void;
@@ -253,6 +257,15 @@ export function usePointerInput(host: PointerHost): PointerApi {
       laserDone.current = null;
       if (!stroke.current && liveParts.current.laser?.s === s) laserSend(null, true);
     }, LASER_FADE_MS);
+  };
+  const stopLaser = () => {
+    const cur = stroke.current;
+    const done = laserDone.current;
+    if (!cur && done === null) return;
+    if (done !== null) { clearTimeout(done); laserDone.current = null; }
+    stroke.current = null;
+    if (cur && activePointer.current === cur.pointer) activePointer.current = null;
+    laserSend(null, true);
   };
   useEffect(() => () => { if (laserDone.current !== null) clearTimeout(laserDone.current); }, []);
   const present = (state: PresentState | null) => {
@@ -449,7 +462,10 @@ export function usePointerInput(host: PointerHost): PointerApi {
       ct.room = room;
     }
     // The pointer left the board: no handle is under it any more.
-    if (cursor === null) hover(null);
+    if (cursor === null) {
+      hover(null);
+      if (hostRef.current.mode.current.kind === "idle") showCursor("");
+    }
     if (cursor === null || !room) { room?.setPresence({ cursor: null }); return; }
     const now = performance.now();
     const wait = CURSOR_THROTTLE_MS - (now - ct.last);
@@ -626,26 +642,38 @@ export function usePointerInput(host: PointerHost): PointerApi {
   };
   const onPointerMove = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchMove(e)) return;
-    const { mode, store, canvasRef } = hostRef.current;
+    const { mode, store } = hostRef.current;
     const screen = local(e), at = toWorld(screen);
     sendCursor({ x: Math.round(at.x), y: Math.round(at.y) });
     const m = mode.current;
     if (activePointer.current === e.pointerId) lastPoint.current = { at, screen };
     if (stroke.current && stroke.current.pointer === e.pointerId) { strokeAdd(stroke.current.st, at); laserSend(sendOf(stroke.current.st), false); }
     if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, ...(m.kind === "connecting" ? aimAt(store.current, at, startOf(store.current, m)) : { over: null }), shift: e.shiftKey });
-    // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; a closed hand while the
-    // board is pulled along; elsewhere the stylesheet's cursor for the tool.
-    const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;
-    const sprouting = now.kind === "idle" && !grip ? sproutUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
-    setSproutHot(sprouting);
-    hoverAt.current = at;
-    const borrowing = now.kind === "idle" ? borrowUnder(at, e.altKey) : null;
-    setBorrowHot(borrowing);
-    const turning = now.kind === "idle" && !grip && !sprouting ? turnUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
-    setTurnHot(turning);
-    const cursor = hostRef.current.laserRef?.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" ? "grabbing" : borrowing ? "copy" : sprouting ? "pointer" : turning ? "grab" : "";
-    const el = canvasRef.current;
+    const wide = e.pointerType === "touch" || e.pointerType === "pen";
+    hoverAt.current = { at, wide, alt: e.altKey };
+    pointerHints(at, wide, e.altKey);
+  };
+  const showCursor = (cursor: string) => {
+    const el = hostRef.current.canvasRef.current;
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
+  };
+  const pointerHints = (at: Pt, wide: boolean, alt: boolean) => {
+    const now = hostRef.current.mode.current;
+    // Laser takes the press before any selection edit. Do not preview an action it will not take.
+    if (now.kind === "idle" && hostRef.current.laserRef?.current && !hostRef.current.spaceDown.current) {
+      setBorrowHot(null); setSproutHot(null); setTurnHot(null); hover(null);
+      showCursor("crosshair");
+      return;
+    }
+    // Borrow wins the press over the other hints. Show the same choice even while the pointer is still.
+    const borrowing = now.kind === "idle" ? borrowUnder(at, alt) : null;
+    const grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" && !borrowing ? handleUnder(at) : null;
+    const sprouting = now.kind === "idle" && !grip && !borrowing ? sproutUnder(at, wide) : null;
+    const turning = now.kind === "idle" && !grip && !sprouting && !borrowing ? turnUnder(at, wide) : null;
+    setBorrowHot(borrowing);
+    setSproutHot(sprouting);
+    setTurnHot(turning);
+    showCursor(grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" ? "grabbing" : borrowing ? "copy" : sprouting ? "pointer" : turning ? "grab" : "");
     // The handle under the pointer grows a little (the draw loop eases it), so it is clear what a press takes hold of.
     if (now.kind === "idle" || now.kind === "resizing") hover(now.kind === "resizing" ? now.handle : grip?.handle ?? null);
   };
@@ -676,14 +704,26 @@ export function usePointerInput(host: PointerHost): PointerApi {
     invalidate();
   };
   /** Where the pointer last hovered on the board: pressing or letting go of Alt there starts or ends a borrow at once. */
-  const hoverAt = useRef<Pt | null>(null);
+  const hoverAt = useRef<{ at: Pt; wide: boolean; alt: boolean } | null>(null);
+  const refreshHover = () => {
+    const point = hoverAt.current;
+    if (point && hostRef.current.mode.current.kind === "idle") pointerHints(point.at, point.wide, point.alt);
+  };
   useEffect(() => {
     const onAlt = (e: KeyboardEvent) => {
-      if (e.key !== "Alt") return;
-      const at = hoverAt.current;
-      setBorrowHot(e.type === "keydown" && at ? borrowUnder(at, true) : null);
+      const point = hoverAt.current;
+      if (e.key !== "Alt" || !point) return;
+      point.alt = e.type === "keydown";
+      refreshHover();
     };
-    const off = () => setBorrowHot(null);
+    const off = () => {
+      stopLaser();
+      hoverAt.current = null;
+      setBorrowHot(null);
+      if (hostRef.current.mode.current.kind === "idle") {
+        setSproutHot(null); setTurnHot(null); showCursor(""); hover(null);
+      }
+    };
     window.addEventListener("keydown", onAlt);
     window.addEventListener("keyup", onAlt);
     window.addEventListener("blur", off);
@@ -746,5 +786,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); }
   };
 
-  return { dispatch, finishText, keepRemovedText, local, sendCursor, present, say, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { dispatch, finishText, keepRemovedText, local, sendCursor, refreshHover, present, stopLaser, say, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }

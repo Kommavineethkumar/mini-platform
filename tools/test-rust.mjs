@@ -123,8 +123,8 @@ export async function runRustTests(argv = process.argv.slice(2), root = REPO_ROO
     writeFileSync(statPath, JSON.stringify(nextStats));
   } catch {}
 
-  let crates = requestedCrates.length
-    ? requestedCrates.filter((c) => Object.prototype.hasOwnProperty.call(transitiveHashes, c))
+  const crates = requestedCrates.length
+    ? requestedCrates.filter((c) => Object.hasOwn(transitiveHashes, c))
     : Object.keys(transitiveHashes).filter((c) => includeDesktop || c !== "mini-desktop");
 
   const cached = [];

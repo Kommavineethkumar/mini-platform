@@ -42,13 +42,15 @@ describe("the row", () => {
   it("shows four faces, +N for the rest, the count in words and every name on hover", () => {
     const more = vi.fn();
     draw([asha, ben, cleo, dev, eli], more);
-    const ul = row()!;
+    const ul = row();
+    if (!ul) throw new Error("Missing people row");
     expect(ul.getAttribute("aria-label")).toBe("5 people here");
     expect(ul.getAttribute("title")).toBe("Asha Rao, Ben, Cleo, Dev and Eli");
     expect(faces().map((li) => li.textContent)).toEqual(["●AR", "■B", "▲C", "◆D"]);
     // Colour is not the only mark: each face has a shape and a name.
-    expect(faces()[0]!.querySelector(".peer-chip")!.getAttribute("aria-label")).toBe("Asha Rao (member)");
-    const btn = ul.querySelector("button")!;
+    expect(faces()[0]?.querySelector(".peer-chip")?.getAttribute("aria-label")).toBe("Asha Rao (member)");
+    const btn = ul.querySelector("button");
+    if (!btn) throw new Error("Missing people overflow button");
     expect(btn.textContent).toBe("+1");
     expect(btn.getAttribute("aria-label")).toBe("1 more person, show everyone here");
     expect(ul.querySelectorAll("button")).toHaveLength(1);
@@ -61,15 +63,15 @@ describe("the row", () => {
     expect(faces().every((li) => !li.hasAttribute("data-here"))).toBe(true);
     draw([asha, ben, cleo]);
     expect(faces().map((li) => li.getAttribute("data-here"))).toEqual([null, null, "arriving"]);
-    expect(row()!.getAttribute("aria-label")).toBe("3 people here");
+    expect(row()?.getAttribute("aria-label")).toBe("3 people here");
   });
 
   it("fades a person who left in place, then lets them go", () => {
     draw([asha, ben, cleo]);
     draw([asha, cleo]);
     expect(faces().map((li) => li.getAttribute("data-here"))).toEqual([null, "leaving", null]);
-    expect(faces()[1]!.getAttribute("aria-hidden")).toBe("true");
-    expect(row()!.getAttribute("aria-label")).toBe("2 people here");
+    expect(faces()[1]?.getAttribute("aria-hidden")).toBe("true");
+    expect(row()?.getAttribute("aria-label")).toBe("2 people here");
     act(() => { vi.advanceTimersByTime(LEAVE_MS); });
     expect(faces()).toHaveLength(2);
   });

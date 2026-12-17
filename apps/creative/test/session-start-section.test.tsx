@@ -4,11 +4,11 @@
 // recap stays where it was. Reduced motion holds both still.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { type CollabStatus } from "@mini/sdk";
+import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Opening } from "../src/model";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Opening } from "../src/model";
 import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({
@@ -110,7 +110,6 @@ async function open(opening: Opening, entries: Row[] = []) {
 }
 const live = (snap: Record<string, unknown>) => act(() => { fx.snap = snap; for (const f of fx.listeners) f(); });
 const line = () => root.querySelector<HTMLElement>(".session-time");
-const fill = () => root.querySelector<HTMLElement>(".session-time-line > span");
 const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 
 const tick = () => line()?.querySelector(".session-time-tick");

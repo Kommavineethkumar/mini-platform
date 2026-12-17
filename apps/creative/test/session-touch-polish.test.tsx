@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { requireFixture } from "./requireFixture";
 import { LaneSwitch, type LaneTab } from "../src/LaneSwitch";
 
 const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
@@ -50,8 +51,8 @@ describe("lane tabs: the pill glides", () => {
 
   it("puts one hidden pill behind the shown tab and moves it with transform when another tab is shown", async () => {
     act(() => render(<LaneSwitch lanes={LANES} active={0} onPick={() => {}} />, host));
-    const row = host.querySelector<HTMLElement>(".lane-switch")!;
-    const thumb = () => host.querySelector<HTMLElement>(".lane-thumb")!;
+    const row = requireFixture(host.querySelector<HTMLElement>(".lane-switch"), "lane switch");
+    const thumb = () => requireFixture(host.querySelector<HTMLElement>(".lane-thumb"), "lane thumb");
     expect(row.classList.contains("measured")).toBe(true);
     expect(thumb().getAttribute("aria-hidden")).toBe("true");
     expect(thumb().style.transform).toBe("translate(4px, 4px)");
@@ -71,7 +72,7 @@ describe("lane tabs: the pill glides", () => {
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get() { return 0; } });
     act(() => render(<LaneSwitch lanes={LANES} active={1} onPick={() => {}} />, host));
     expect(host.querySelector(".lane-thumb")).toBeNull();
-    expect(host.querySelector(".lane-switch")!.classList.contains("measured")).toBe(false);
+    expect(requireFixture(host.querySelector(".lane-switch"), "lane switch").classList.contains("measured")).toBe(false);
   });
 });
 

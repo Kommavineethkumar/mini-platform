@@ -1540,6 +1540,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
 
   const onKey = (e: KeyboardEvent) => {
+    // Return and arrows belong to the IME while choosing a candidate, not to the selected palette row.
+    if (e.isComposing || e.keyCode === 229) return;
     // ⌥C copies the selected row's call line (the `code` is read, since ⌥C types "ç" on a Mac keyboard); with the calls
     // shown, so does the copy key while nothing is selected in the field.
     const field = e.currentTarget as HTMLInputElement | null;

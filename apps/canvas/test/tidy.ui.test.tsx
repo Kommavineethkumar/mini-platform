@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown, settings: new Set<(s: unknown) => void>() }));
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
   const handle = () => () => {};
@@ -14,7 +14,11 @@ vi.mock("@mini/sdk", async (actual) => {
     ...real,
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, settings: {},
-      view: { params: {} }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
+      view: { params: {} }, handle, duplicate: real.makeDuplicate(handle),
+      on: (event: string, cb: (s: unknown) => void) => {
+        if (event === "settings") mocks.settings.add(cb);
+        return () => { mocks.settings.delete(cb); };
+      },
       ui: { setTitle: () => {}, toast: vi.fn() },
       activeInterval: () => () => {},
     },
@@ -135,6 +139,26 @@ describe("snapping a drag on the canvas", () => {
     // One undo step puts it back.
     await click("Undo");
     expect((await saved()).a).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it("repeats the row's gap only while Even gaps is on, saving on release and undoing in one step", async () => {
+    const before = await saved();
+    for (const labsGaps of [true, false]) {
+      await act(async () => { for (const cb of mocks.settings) cb({ labsGaps }); });
+      // A ends at 100 and B spans 203..303. Drag C to x=409: repeating their 103 gap gives 406, the grid gives 408.
+      await pointer("pointerdown", 525, 325);
+      drawn.length = 0;
+      await pointer("pointermove", 434, 62);
+      await tick();
+      const labels = drawn.filter(([op, text]) => op === "fillText" && text === "103");
+      expect(new Set(labels.map(([, , x]) => x))).toEqual(new Set(labsGaps ? [151.5, 354.5] : []));
+      expect(await saved()).toEqual(before);
+      await pointer("pointerup", 434, 62);
+      await tick();
+      expect(await saved()).toEqual({ ...before, c: { ...before.c, x: labsGaps ? 406 : 408, y: 37 } });
+      await click("Undo");
+      expect(await saved()).toEqual(before);
+    }
   });
 
   it("with Cmd/Ctrl held snaps to the grid only, with no guide", async () => {

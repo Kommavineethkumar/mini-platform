@@ -292,3 +292,151 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     }
   });
 });
+describe("Board update receipts stay with the visit that requested them", () => {
+  it.each(["switch apps", "turn Trail off and on"])("drops a late success when you %s", async (action) => {
+    let finish!: (result: WorkBoardUpdate) => void;
+    const pending = new Promise<WorkBoardUpdate>((resolve) => { finish = resolve; });
+    const f = fakeHost({ kept: sentBefore(OLD), update: () => pending });
+    let open!: (params: unknown) => void | Promise<void>;
+    let settings!: (s: Record<string, unknown>) => void;
+    f.host.onViewParams = (cb) => { open = cb; return () => {}; };
+    f.host.onSettings = (cb) => { settings = cb; };
+    await f.host.store.save({ ...await appDraft(), projectId: "another", name: "Another" });
+    await mount(f);
+    await act(async () => { updateButton()?.click(); });
+    expect(updateButton()?.disabled).toBe(true);
+    if (action === "switch apps") {
+      await act(async () => { await open({ project: "another" }); });
+      await settle();
+      expect(line()?.textContent).toBe("");
+    } else {
+      await act(() => { settings({ labsTrail: false }); });
+      expect(line()).toBeNull();
+      await act(() => { settings({ labsTrail: true }); });
+      await settle();
+    }
+    await act(async () => { finish({ state: "updated", added: 3, gone: 1 }); await pending; });
+    await settle();
+    expect(line()?.textContent).not.toContain("Board updated");
+    if (action === "switch apps") expect(f.stored.at(-1)).toEqual(sentBefore(NOW));
+    else {
+      expect(f.stored).toHaveLength(0);
+      expect(updateButton()?.disabled).toBe(false);
+    }
+  });
+});
+
+it("keeps another project's Update busy until its own reply arrives", async () => {
+  let finishA!: (result: WorkBoardUpdate) => void;
+  let finishB!: (result: WorkBoardUpdate) => void;
+  const first = new Promise<WorkBoardUpdate>((resolve) => { finishA = resolve; });
+  const second = new Promise<WorkBoardUpdate>((resolve) => { finishB = resolve; });
+  const kept = storedBoards([{ project: PROJECT, outline: OLD }, { project: "another", outline: OLD }]);
+  const f = fakeHost({ kept, update: (p) => p === PROJECT ? first : second });
+  let open!: (params: unknown) => void | Promise<void>;
+  f.host.onViewParams = (cb) => { open = cb; return () => {}; };
+  await f.host.store.save({ ...await appDraft(), projectId: "another", name: "Another" });
+  await mount(f);
+  await act(async () => { updateButton()?.click(); });
+  expect(updateButton()?.disabled).toBe(true);
+  await act(async () => { await open({ project: "another" }); });
+  await settle();
+  expect(updateButton()?.disabled).toBe(false);
+  await act(async () => { updateButton()?.click(); });
+  expect(updateButton()?.disabled).toBe(true);
+  await act(async () => { finishA({ state: "refused" }); await first; });
+  await settle();
+  expect(updateButton()?.disabled).toBe(true);
+  expect(line()?.textContent).toBe(`${BEHIND_WORDS}Update`);
+  await act(async () => { finishB({ state: "updated", added: 1, gone: 0 }); await second; });
+  await settle();
+  expect(line()?.textContent).toBe("Board updated: 1 new.");
+});
+
+it("waits for the first request when revisiting A, then lets you update its newer version", async () => {
+  let finishOld!: (result: WorkBoardUpdate) => void;
+  let finishNew!: (result: WorkBoardUpdate) => void;
+  const first = new Promise<WorkBoardUpdate>((resolve) => { finishOld = resolve; });
+  const second = new Promise<WorkBoardUpdate>((resolve) => { finishNew = resolve; });
+  const update = vi.fn<Update>().mockReturnValueOnce(first).mockReturnValueOnce(second);
+  const f = fakeHost({ kept: sentBefore(OLD), update });
+  let open!: (params: unknown) => void | Promise<void>;
+  f.host.onViewParams = (cb) => { open = cb; return () => {}; };
+  await f.host.store.save({ ...await appDraft(), projectId: "another", name: "Another" });
+  await mount(f);
+  await act(async () => { updateButton()?.click(); });
+  expect(update).toHaveBeenNthCalledWith(1, PROJECT, NOW, "canvas");
+  await act(async () => { await open({ project: "another" }); });
+  const current = { ...NOW, title: "Tally revisited" };
+  await f.host.store.save({ ...await appDraft(), name: current.title });
+  await act(async () => { await open({ project: PROJECT }); });
+  await settle();
+  expect(updateButton()?.disabled).toBe(true);
+  await act(async () => { updateButton()?.click(); });
+  expect(update).toHaveBeenCalledTimes(1);
+  await act(async () => { finishOld({ state: "updated", added: 5, gone: 1 }); await first; });
+  await settle();
+  expect(line()?.textContent).toBe(`${BEHIND_WORDS}Update`);
+  expect(updateButton()?.disabled).toBe(false);
+  expect(f.stored.at(-1)).toEqual(sentBefore(NOW));
+  await act(async () => { updateButton()?.click(); });
+  expect(update).toHaveBeenNthCalledWith(2, PROJECT, current, "canvas");
+  await act(async () => { finishNew({ state: "updated", added: 1, gone: 0 }); await second; });
+  await settle();
+  expect(line()?.textContent).toBe("Board updated: 1 new.");
+  expect(f.stored.at(-1)).toEqual(sentBefore(current));
+
+});
+
+it("preserves other boards and the newly sent outline when the initial book read is delayed", async () => {
+  let finish!: (value: unknown) => void;
+  const reading = new Promise<unknown>((resolve) => { finish = resolve; });
+  const f = fakeHost();
+  const boards = f.host.feedback?.boards;
+  if (!boards) throw new Error("The fixture needs a boards book");
+  boards.get = () => reading;
+  await mount(f);
+  await act(async () => { [...root.querySelectorAll<HTMLButtonElement>(".bd-work-head button")].find((b) => b.getAttribute("aria-label") === "More")?.click(); });
+  const send = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent?.trim() === "Send to…");
+  await act(async () => { send?.click(); });
+  const board = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent?.trim() === "Put on a board");
+  await act(async () => { board?.click(); });
+  await settle();
+  expect(f.opened.at(-1)).toMatchObject({ app: "dev.mini.canvas" });
+  expect(f.stored).toHaveLength(0);
+  const prior = [{ project: "another", outline: OLD }, { project: PROJECT, outline: OLD }];
+  await act(async () => { finish(storedBoards(prior)); await reading; });
+  await settle();
+  expect(line()?.textContent).toBe("");
+  expect(f.stored.at(-1)).toEqual(storedBoards(keepSent(prior, PROJECT, NOW)));
+});
+
+it("keeps a slow review-session book independent of board updates and merges its queued send", async () => {
+  let finish!: (value: unknown) => void;
+  const reading = new Promise<unknown>((resolve) => { finish = resolve; });
+  const f = fakeHost({ kept: sentBefore(OLD) });
+  const sessions = f.host.feedback?.sessions;
+  if (!sessions) throw new Error("The fixture needs a review-session book");
+  sessions.get = () => reading;
+  await mount(f);
+  expect(line()?.textContent).toBe(`${BEHIND_WORDS}Update`);
+  await act(async () => { updateButton()?.click(); });
+  await settle();
+  expect(f.update).toHaveBeenCalledExactlyOnceWith(PROJECT, NOW, "canvas");
+  expect(f.stored.at(-1)).toEqual(sentBefore(NOW));
+
+  await act(async () => { [...root.querySelectorAll<HTMLButtonElement>(".bd-work-head button")].find((b) => b.getAttribute("aria-label") === "More")?.click(); });
+  const send = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent?.trim() === "Send to…");
+  await act(async () => { send?.click(); });
+  const review = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent?.trim() === "Get feedback in a session");
+  await act(async () => { review?.click(); });
+  await settle();
+  expect(f.opened.at(-1)).toMatchObject({ app: "dev.mini.creative" });
+  expect(f.told).toHaveLength(0);
+  const prior = [{ project: "other-session", outline: OLD }, { project: PROJECT, outline: OLD }];
+  await act(async () => { finish(storedBoards(prior)); await reading; });
+  await settle();
+  expect(updateButton()).toBeUndefined();
+  expect(f.told.at(-1)).toEqual(storedBoards(keepSent(prior, PROJECT, NOW)));
+  expect(f.stored).toEqual([sentBefore(NOW)]);
+});

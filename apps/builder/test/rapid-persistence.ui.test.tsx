@@ -91,3 +91,35 @@ it("saves only the chosen cross-blueprint Rapid take and reopens it with the Lab
     root.remove();
   }
 });
+
+it.each(["Enter", "Escape"])("leaves %s to the input method until the Rapid sentence is committed", async (key) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const store = new Store(null);
+  const save = vi.spyOn(store, "save");
+  const host: Host = {
+    store, fs: null, fsState: Promise.resolve("standalone"),
+    theme: () => "light", onTheme: () => {}, setTitle: () => {},
+    settings: () => ({ labsRapid: true }), prefill: "タイマー",
+  };
+  try {
+    await act(() => { render(<App initial={draftOf("focus")} host={host} />, root); });
+    await vi.waitFor(() => expect(root.querySelector("#rp-in")).toBeTruthy());
+    const field = root.querySelector<HTMLTextAreaElement>("#rp-in");
+    if (!field) throw new Error("Missing Rapid sentence");
+    for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...composition });
+      await act(() => { field.dispatchEvent(event); });
+      expect(event.defaultPrevented).toBe(false);
+      expect(root.querySelector("#rp-in")).toBe(field);
+      expect(field.value).toBe(host.prefill);
+      expect(root.querySelectorAll("[data-take]")).toHaveLength(0);
+    }
+    await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+    if (key === "Enter") expect(root.querySelectorAll("[data-take]")).toHaveLength(RAPID_COUNT);
+    else expect(root.querySelector("#rp-in")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  } finally {
+    await act(() => { render(null, root); });
+    root.remove();
+  }
+});

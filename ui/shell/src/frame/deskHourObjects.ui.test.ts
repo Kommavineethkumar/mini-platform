@@ -163,6 +163,31 @@ describe("the mug", () => {
     expect(mug()).not.toBeNull();
   });
 
+  it.each([false, true])("keeps keyboard focus in the right pane when the mug disappears (later focus elsewhere: %s)", async (laterFocus) => {
+    labFocusDim.value = true;
+    focusDigest.value = { startedAt: NOW - 52 * MIN, endedAt: NOW - 2 * MIN, plannedEnd: NOW - 2 * MIN, endedBy: "time", litName: "Editor", entries: [], dropped: 0, requestState: {} } as never;
+    const other = document.createElement("div");
+    other.className = "slot-empty";
+    const decoy = document.createElement("button");
+    decoy.className = "btn";
+    const choices = document.createElement("div");
+    choices.className = "apps";
+    choices.append(decoy);
+    other.append(choices);
+    document.body.insertBefore(other, root);
+    try {
+      act(() => render(h(DeskHour, { column: 1, children: h("div", { class: "apps" }, h("button", { class: "btn" }, "Open Notes here")) }), root));
+      const opener = mug();
+      if (!opener) throw new Error("Missing break mug");
+      opener.focus();
+      await act(async () => { opener.click(); await flush(); });
+      expect(mug()).toBeNull();
+      if (laterFocus) decoy.focus();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(document.activeElement === (laterFocus ? decoy : root.querySelector(".apps .btn"))).toBe(true);
+    } finally { other.remove(); }
+  });
+
   it("does not come when the stretch was broken: the window out of sight (no ticks), or away", () => {
     wireDeskHour();
     renderDesk();
@@ -221,6 +246,21 @@ describe("the plant", () => {
     expect(sb.command).toHaveBeenCalledTimes(1);
     expect(sb.command.mock.calls[0]).toEqual([expect.objectContaining({ id: "run:r2" }), "activate"]);
     expect(layout.value).toBe(oneEditor);
+  });
+
+  it.each(["r2", "gone"])("opens only the run named by a pending question while sidebar rows are still loading (%s)", async (runId) => {
+    sb.entries.value = [run("r1", true), run("r2", true)];
+    pendingRequests.value = [{ id: "q1", actor: { kind: "agent", appId: AGENT_APP, runId }, status: "pending" } as never];
+    renderDesk();
+    expect(plant()?.dataset.mood).toBe("waiting");
+    await act(async () => { plant()?.click(); await flush(); });
+    if (runId === "r2") {
+      expect(sb.command.mock.calls).toEqual([[expect.objectContaining({ id: "run:r2" }), "activate"]]);
+    } else {
+      expect(sb.command).not.toHaveBeenCalled();
+      expect(layout.value.items.find((i) => i.appId === AGENT_APP)?.viewId).toBe("main");
+    }
+    expect(pendingRequests.value[0]).toMatchObject({ status: "pending" });
   });
 
   it("waits on you when the Agent asked something, and answers nothing itself", () => {

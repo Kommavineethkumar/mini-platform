@@ -32,7 +32,7 @@ describe("touch targets", () => {
   it("gives every button and icon button of Creative's own, and the card and session menu rows, 44 px", () => {
     expect(coarse).toContain('.creative-app :is(.btn, .ib), .mini-menu:is([aria-label="Card options"], [aria-label="Session options"]) .mi { min-height: 44px; }');
     expect(coarse).toContain(".creative-app .ib, .creative-app .live-bar .btn { min-width: 44px; }");
-    expect(coarse).toContain(".creative-app .kind-seg > button { min-height: max(44px, var(--seg-h)); }");
+    expect(coarse).toContain(".creative-app .kind-seg > .kind-option { min-height: max(44px, var(--seg-h)); }");
   });
 
   it("lets the title reach a finger-high target over its own clipping, without moving the header", () => {
@@ -99,7 +99,7 @@ describe("the field's form comes into sight with the keyboard", () => {
 
   it("scrolls the whole edit form (its Save and Cancel too), not only the field, on touch", async () => {
     fx.coarse = true;
-    await act(() => { render(<form class="card-edit"><CardField ariaLabel="Card text" value="Hack week" onInput={() => {}} onEnter={() => {}} /><button>Save</button></form>, root); });
+    await act(() => { render(<form class="card-edit"><CardField ariaLabel="Card text" value="Hack week" onInput={() => {}} onEnter={() => {}} /><button type="submit">Save</button></form>, root); });
     const form = root.querySelector("form") as HTMLFormElement;
     const el = root.querySelector("textarea") as HTMLTextAreaElement;
     const onForm = vi.fn(), onField = vi.fn();

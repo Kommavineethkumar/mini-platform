@@ -3,13 +3,15 @@
 // frame/TabletRooms.tsx and the slide-over in frame/Panes.tsx. `tabletMode` (store.ts) is false with the lab off, so none of
 // this does anything then, at any width.
 import { effect, signal } from "@preact/signals";
+import type { Context } from "@mini/types";
+import { sameContext } from "./contextSwitch";
 import { announce } from "./announce";
 import { labTabletRooms } from "./labSignals";
-import { columnSlots } from "./layout";
+import { columnSlots, dockOf } from "./layout";
 import { enterRoom, rooms, stepRoom } from "./roomsStore";
 import { clearStep, noteStep } from "./stepMotion";
 import { appName } from "./sidebar";
-import { coarsePointer, dragging, focusView, focusedId, layout, phoneMode, swapItems, tabletMode } from "./store";
+import { activeContext, coarsePointer, dragging, focusView, focusedId, layout, phoneMode, swapItems, tabletMode } from "./store";
 import { SIDE_BY_SIDE, classifySwipe, tabletSplit, type SwipeDir, type Track } from "./tabletRooms";
 
 /** The Rooms sheet (room cards) is up. */
@@ -29,7 +31,7 @@ export const roomsSheetMode = (): boolean => tabletMode.value || phoneMode.value
 
 export function openRoomsSheet(): boolean {
   if (!tabletMode.peek() && !phoneMode.peek()) return false;
-  slideOpen.value = false;
+  dismissSlide();
   roomsSheetOpen.value = true;
   return true;
 }
@@ -41,17 +43,36 @@ export function enterFromSheet(id: string): boolean {
   return enterRoom(id);
 }
 
+// Moving keyboard focus back to the tab alone leaves pane commands targeting the hidden slide-over.
+// Restore only on dismissal, never on pinning, and only if focus has not already moved to another pane.
+let beforeSlide: { context: Context | undefined; slide: string; focus: string | null } | null = null;
+function dismissSlide() {
+  if (!slideOpen.peek()) return;
+  const slide = slideView();
+  const previous = beforeSlide?.focus;
+  slideOpen.value = false;
+  if (!slide || focusedId.peek() !== slide.id) return;
+  const l = layout.peek();
+  const visible = [...columnSlots(l).slice(0, SIDE_BY_SIDE), dockOf(l)];
+  const target = visible.find((v) => v && v.id === previous) ?? visible.find(Boolean);
+  if (target) focusView(target.id);
+}
+
 /** Show or hide the slide-over (`open` omitted: the other way). Showing it moves the focus to its pane. */
 export function setSlide(open?: boolean): boolean {
   const v = slideView();
   const next = open ?? !slideOpen.peek();
-  if (next && !v) return false;
-  // The focus moves first: a side-by-side pane holding it would put the slide-over straight back (wireTabletRooms).
-  if (next && v) focusView(v.id);
-  slideOpen.value = next;
-  if (next && v) {
+  if (next) {
+    if (!v) return false;
+    if (!slideOpen.peek()) beforeSlide = { context: activeContext.peek(), slide: v.id, focus: focusedId.peek() };
+    // The focus moves first: a side-by-side pane holding it would put the slide-over straight back (wireTabletRooms).
+    focusView(v.id);
+    slideOpen.value = true;
     announce(`${appName(v.appId)} slid over from the right. Pin it in or close it.`);
-  } else if (v) announce(`${appName(v.appId)} slid away`);
+  } else {
+    dismissSlide();
+    if (v) announce(`${appName(v.appId)} slid away`);
+  }
   return true;
 }
 
@@ -169,8 +190,11 @@ export function wireTabletRooms(win: Window | undefined = typeof window === "und
   // The slide-over goes back in when its view is no longer the third column (closed, pinned, another room entered) or
   // the focus leaves it for one of the side-by-side panes.
   const tidy = effect(() => {
-    if (!slideOpen.value) return;
+    if (!slideOpen.value) { beforeSlide = null; return; }
     const v = slideView();
+    // A different workspace may reuse the same pane ids. Never carry its predecessor's focus across.
+    const ctx = activeContext.value;
+    if (beforeSlide && (v?.id !== beforeSlide.slide || (ctx !== beforeSlide.context && !sameContext(ctx, beforeSlide.context)))) beforeSlide = null;
     const f = focusedId.value;
     if (!v || (f && f !== v.id && columnSlots(layout.peek(), layout.peek().mode).slice(0, SIDE_BY_SIDE).some((c) => c?.id === f))) slideOpen.value = false;
   });

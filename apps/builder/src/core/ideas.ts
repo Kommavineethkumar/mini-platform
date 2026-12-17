@@ -190,7 +190,11 @@ const RULES: readonly Rule[] = [
 ];
 
 /** Squashed, lower-case words for comparing an idea with what was already asked. */
-const words = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function words(s: string): string {
+  const key = s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  // The list rule and the plain follow-up are one idea, including across successive turns.
+  return key === "add a search box above the list" ? "add a search box" : key;
+}
 
 /** The ideas for this app, best first, at most `max`. Ideas already asked (by the same words) are left out. Fewer than `max`
  * found: the plain follow-ups fill the rest, also leaving out what was asked. No HTML: the plain follow-ups alone. */
@@ -211,8 +215,7 @@ export function ideasFor(html: string | undefined, asked: readonly string[] = []
     if (out.length >= max) break;
     const w = words(ask);
     if (done.has(w) || taken.has(w)) continue;
-    // "Add a search box" is the same idea as the search rule's ask, and no idea at all for an app that can already search.
-    if (/search/.test(w) && (out.some((i) => i.id === "search") || (r && hasSearch(r)))) continue;
+    if (/search/.test(w) && r && hasSearch(r)) continue;
     out.push({ id: "follow-up", ask, why: "" });
   }
   return out;

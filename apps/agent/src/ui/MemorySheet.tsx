@@ -19,7 +19,7 @@ import { StainKept } from "./StainKeptList";
 import { StainSent } from "./StainSent";
 import { StainWritten } from "./StainWritten";
 import { Notebook } from "./Notebook";
-import { Confirm } from "./bots/Confirm";
+import { heldSource, heldSuggestion, MemoryProposalActions } from "./MemoryProposalActions";
 
 type Tab = "notebook" | "items" | "suggested" | "tasks" | "faded" | "files" | "history";
 const MORE_VIEWS_WIDTH = 200;
@@ -57,14 +57,7 @@ function download(name: string, text: string, mime: string) {
   }
 }
 
-/** A suggestion learned while a page was trying to give the agent instructions: it waits held, and Save asks again. */
-const heldSuggestion = (it: MemoryItem) => it.status === "proposed" && it.source.flagged === true;
-
-/** Where a held suggestion came from, in words: the pages the run had read, or a page when none was kept. */
-const heldSource = (it: MemoryItem) => `Source: ${it.source.web?.length ? it.source.web.slice(0, 3).join(", ") : "a web page the agent read"}, not you.`;
-
 function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
-  const [confirmSave, setConfirmSave] = useState(false);
   const held = heldSuggestion(it);
   const [edit, setEdit] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
@@ -146,22 +139,8 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
         {it.aliases?.length ? <div class="mem-sub">Also found by: {it.aliases.join(", ")}</div> : null}
       </div>
       <div class="mem-acts">
-        {held ? (
-          <>
-            <Button size="sm" onClick={() => setConfirmSave(true)}>Save</Button>
-            <Button size="sm" kind="primary" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
-            {confirmSave && (
-              <Confirm title="Save this anyway?" confirmLabel="Save anyway"
-                body={<>A page the agent read while learning “{it.text}” tried to give it instructions. Once saved, the agent uses this in later tasks. {heldSource(it)}</>}
-                onConfirm={async () => { await c.acceptMemory(it.id); setConfirmSave(false); }}
-                onCancel={() => setConfirmSave(false)} />
-            )}
-          </>
-        ) : it.status === "proposed" ? (
-          <>
-            <Button size="sm" kind="primary" onClick={() => void c.acceptMemory(it.id)}>Save</Button>
-            <Button size="sm" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
-          </>
+        {it.status === "proposed" ? (
+          <MemoryProposalActions c={c} it={it} label="Save" />
         ) : (
           <>
             {it.digest ? null : it.type === "episode" ? (

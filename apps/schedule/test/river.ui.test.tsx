@@ -744,7 +744,7 @@ describe("the River in Schedule", () => {
     await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
   });
 
-  it("shows no undo from a plan that finished after the lab was turned off", async () => {
+  it.each(["while off", "after re-enabling"])("shows no undo from a plan that finished after the lab was turned off (%s)", async timing => {
     let finish: () => void = () => {};
     mineUpdate.mockImplementationOnce((id: string, value: unknown) => new Promise((resolve) => {
       finish = () => { mock.mine.push({ id, value, seq: 7 }); resolve({ id, value, seq: 7 }); };
@@ -756,10 +756,16 @@ describe("the River in Schedule", () => {
     await act(() => need(buttonStarting("Write the release notes"), "release notes block").click());
     await act(async () => { need(buttonStarting("Plan here"), "Plan here").click(); });
     await act(() => mock.onSettings?.({ labsRiver: false }));
-    await act(async () => { finish(); });
+    if (timing === "while off") await act(async () => { finish(); });
     await act(() => mock.onSettings?.({ labsRiver: true }));
     await act(() => need(button("River"), "River").click());
+    if (timing === "after re-enabling") await act(async () => { finish(); });
     expect(root.querySelector(".river-planned")).toBeNull();
+    expect(root.querySelector(".river-tasks")?.textContent).not.toContain("Planned");
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    expect(mock.mine).toHaveLength(1);
+    expect(mineRemove).not.toHaveBeenCalled();
+    expect(sharedUpdate).not.toHaveBeenCalled();
   });
 
   it("undoes one private block once without removing the newer undo offer", async () => {
@@ -930,6 +936,38 @@ describe("buoys, the river across and the next two islands", () => {
       expect(mock.call).not.toHaveBeenCalled();
     },
   );
+
+  it.each(["saved", "rejected"])("remembers Down after Across finishes late (%s)", async (first) => {
+    restoreWidth = frameWidth(1000);
+    let release: (() => void) | undefined;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    let saved = "vertical";
+    const writes: string[] = [];
+    mock.cap.mockImplementation(async (_cap, action, input) => {
+      const slot = input as { key?: string; value?: string };
+      if (slot.key !== LAYOUT_KEY) return {};
+      if (action === "get") return { value: saved };
+      if (action === "set" && slot.value) {
+        writes.push(slot.value);
+        if (writes.length === 1) {
+          await slow;
+          if (first === "rejected") throw new Error("Storage unavailable");
+        }
+        saved = slot.value;
+      }
+      return {};
+    });
+    await openRiver();
+    await act(() => need(button("Across"), "Across").click());
+    await act(() => need(button("Down"), "Down").click());
+    expect(root.querySelector(".river-view.across")).toBeNull();
+    await act(async () => { need(release, "layout write")(); await slow; });
+    await vi.waitFor(() => expect(writes).toEqual(["horizontal", "vertical"]));
+    expect(saved).toBe("vertical");
+    await act(() => render(null, root));
+    await openRiver();
+    expect(root.querySelector('.river-direction [aria-selected="true"]')?.textContent).toBe("Down");
+  });
 
   it("opens across when this device remembers it", async () => {
     mock.cap.mockImplementation(async (...args: unknown[]) => ((args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {}));

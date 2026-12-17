@@ -143,3 +143,51 @@ it("eases the field in without animating height, and is still under reduced moti
   expect(reduced).toContain(".creative-app .card-edit, .creative-app .saved-mark { transition: none; animation: none; }");
   expect(css).toContain(':root[data-motion="reduced"] .creative-app .card-edit, :root[data-motion="reduced"] .creative-app .saved-mark { transition: none; animation: none; }');
 });
+
+it.each(["add", "edit"])("leaves IME Escape to the keyboard in the %s field", async (mode) => {
+  const room = await open();
+  if (mode === "edit") await edit("c1");
+  const input = mode === "edit" ? field() : root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Add an idea"]');
+  if (!input) throw new Error("Missing card field");
+  input.focus();
+  await type(input, "Half a thought");
+  // Some keyboards report only the IME key code, without isComposing.
+  const esc = new KeyboardEvent("keydown", { key: "Escape", keyCode: 229, bubbles: true, cancelable: true });
+  await act(() => { input.dispatchEvent(esc); });
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe("Half a thought");
+  expect(esc.defaultPrevented).toBe(false);
+  await key(input, "?");
+  expect(document.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]')).toBeNull();
+  expect(document.activeElement).toBe(input);
+  await key(input, "Escape");
+  if (mode === "edit") {
+    expect(field()).toBeNull();
+    expect(document.activeElement).toBe(card("c1"));
+  } else {
+    expect(input.value).toBe("");
+    expect(document.activeElement).toBe(input);
+    await key(input, "Escape");
+    expect(document.activeElement).not.toBe(input);
+  }
+  expect(room.update).not.toHaveBeenCalled();
+  expect(room.patch).not.toHaveBeenCalled();
+});
+
+it("opens shortcuts on a card only after IME input finishes, then returns focus there", async () => {
+  await open();
+  const opener = card("c1");
+  opener.focus();
+  const sheet = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Keyboard shortcuts"]');
+  const composing = new KeyboardEvent("keydown", { key: "?", keyCode: 229, bubbles: true, cancelable: true });
+  await act(() => { opener.dispatchEvent(composing); });
+  expect(sheet()).toBeNull();
+  expect(composing.defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(opener);
+  await key(opener, "?");
+  const dialog = sheet();
+  if (!dialog) throw new Error("Missing shortcuts dialog");
+  await key(dialog, "Escape");
+  expect(sheet()).toBeNull();
+  expect(document.activeElement).toBe(opener);
+});

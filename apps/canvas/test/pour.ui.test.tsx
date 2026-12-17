@@ -87,6 +87,54 @@ describe("Pour in Canvas", () => {
     expect(el.querySelector(".pour-layer")).toBeNull();
   });
 
+  it.each([false, true])("selecting a diagram in view only follows the arrows only with Flow on (%s) and does not offer Pour", async (on) => {
+    mocks.settings = { labsFlow: on, labsPour: true };
+    const seed = await room("canvas");
+    const line: Connector = { kind: "connector", route: "straight", fromHead: "none", toHead: "arrow", parent: { id: "root", pos: "Y" }, from: { shape: "me1:1", side: "auto" }, to: { shape: "me1:2", side: "auto" }, stroke: "accent" } as Connector;
+    await seed.batch([
+      { op: "set", id: "me1:1", value: rect({ x: 100, y: 200 }) },
+      { op: "set", id: "me1:2", value: rect({ x: 390, y: 200, parent: { id: "root", pos: "W" } }) },
+      { op: "set", id: "me1:3", value: line },
+    ]);
+    const before = seed.entries();
+    seed.close();
+    host.scope = () => ({ ...scope, capabilities: { ...scope.capabilities, canWrite: false, canArrange: false } });
+    await mount();
+    expect(el.querySelector(".canvas-app")?.hasAttribute("data-readonly")).toBe(true);
+    expect(pill()).toBeNull();
+    const canvas = must(el.querySelector("canvas"));
+    for (const type of ["pointerdown", "pointerup"]) {
+      await act(async () => { canvas.dispatchEvent(new PointerEvent(type, { clientX: 190, clientY: 290, bubbles: true, button: 0, pointerId: 1 })); });
+    }
+    await tick(80);
+    expect(canvasLabel()).toContain("1 selected");
+    const said = must(el.querySelector(".sr-only[role=status][aria-live=polite]")).textContent;
+    if (on) expect(said).toContain("Leads to 1 shape.");
+    else expect(said).not.toContain("Leads to");
+    const changes = vi.fn();
+    const observer = new MutationObserver(changes);
+    observer.observe(must(el.querySelector(".sr-only[role=status][aria-live=polite]")), { childList: true, characterData: true, subtree: true });
+    for (const x of [280, 190]) {
+      for (const type of ["pointerdown", "pointerup"]) {
+        await act(async () => { canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: x === 280 ? 360 : 290, bubbles: true, button: 0, pointerId: 1 })); });
+      }
+      await tick(80);
+      if (x === 280) {
+        expect(canvasLabel()).not.toContain("selected");
+        changes.mockClear();
+      }
+    }
+    expect(canvasLabel()).toContain("1 selected");
+    observer.disconnect();
+    if (on) {
+      expect(must(el.querySelector(".sr-only[role=status][aria-live=polite]")).textContent).toContain("Leads to 1 shape.");
+      expect(changes).toHaveBeenCalled();
+    }
+    const read = await room("canvas");
+    expect(read.entries()).toEqual(before);
+    read.close();
+  });
+
   it("switched on, offers the board's shape tools and a tile adds that shape", async () => {
     mocks.settings = { labsPour: true };
     await mount();
@@ -117,6 +165,16 @@ describe("Pour in Canvas", () => {
     await act(async () => { must(back).click(); });
     await tick(60);
     expect(canvasLabel()).toBe("Canvas with 3 shapes, 1 selected");
+    const undo = must(el.querySelector<HTMLButtonElement>('.bar button[aria-label="Undo"]'));
+    for (const count of [2, 1]) {
+      await vi.waitFor(() => expect(undo.disabled).toBe(false));
+      await act(async () => { undo.click(); });
+      await vi.waitFor(() => expect(canvasLabel()).toContain(`Canvas with ${count} shape`));
+      const read = await room("canvas");
+      expect(read.entries().map(e => e.value.kind).sort()).toEqual(count === 2 ? ["rect", "sticky"] : ["rect"]);
+      read.close();
+    }
+    await vi.waitFor(() => expect(undo.disabled).toBe(true));
   });
 });
 

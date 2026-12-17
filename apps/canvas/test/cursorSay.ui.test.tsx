@@ -78,7 +78,11 @@ describe("Cursor chat: on the stage", () => {
   };
   const field = () => host.querySelector<HTMLInputElement>("input.say-input");
   const type = (text: string) => act(() => { const f = must(field(), "field"); f.value = text; f.dispatchEvent(new Event("input", { bubbles: true })); });
-  const key = (k: string, mod = false) => act(() => { must(field(), "field").dispatchEvent(new KeyboardEvent("keydown", { key: k, ctrlKey: mod, bubbles: true, cancelable: true })); });
+  const key = (k: string, mod = false, options: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key: k, ctrlKey: mod, bubbles: true, cancelable: true, ...options });
+    act(() => { must(field(), "field").dispatchEvent(e); });
+    return e;
+  };
 
   it("opens at the pointer, sends as you type, and lets go on Enter: it lingers, fades, and is taken down", () => {
     const { handle, send } = mount();
@@ -133,6 +137,43 @@ describe("Cursor chat: on the stage", () => {
     type("read only");
     key("Enter", true);
     expect(send).toHaveBeenLastCalledWith({ text: "read only", done: true });
+  });
+
+  it("lets an IME handle composing Escape without closing or withdrawing the draft", () => {
+    const { handle, send, keep } = mount();
+    act(() => { must(handle.current, "handle").open(); });
+    type("入力中");
+    const composing = key("Escape", false, { isComposing: true });
+    expect(field()?.value).toBe("入力中");
+    expect(composing.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(field());
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenLastCalledWith({ text: "入力中", done: false });
+    expect(keep).not.toHaveBeenCalled();
+
+    key("Escape");
+    expect(field()).toBeNull();
+    expect(send).toHaveBeenLastCalledWith(null);
+    expect(document.activeElement).toBe(canvas);
+    expect(keep).not.toHaveBeenCalled();
+  });
+
+  it("does not turn a legacy IME Mod+Enter into a sticky, but a deliberate press still keeps it once", () => {
+    const { handle, send, keep } = mount();
+    act(() => { must(handle.current, "handle").open(); });
+    type("完成");
+    const composing = key("Enter", true, { keyCode: 229, isComposing: false });
+    expect(composing.keyCode).toBe(229);
+    expect(keep).not.toHaveBeenCalled();
+    expect(field()?.value).toBe("完成");
+    expect(composing.defaultPrevented).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenLastCalledWith({ text: "完成", done: false });
+
+    key("Enter", true);
+    expect(keep).toHaveBeenCalledExactlyOnceWith("完成", { x: 0, y: 0 });
+    expect(field()).toBeNull();
+    expect(send).toHaveBeenLastCalledWith(null);
   });
 
   it("takes the bubble down when it unmounts", () => {

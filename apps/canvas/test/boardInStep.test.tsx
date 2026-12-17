@@ -318,6 +318,27 @@ describe("Update the board, in Canvas (Labs, Trail)", () => {
     expect((await board()).get(logIn)?.notInApp).toBeUndefined();
   });
 
+  it("keeps the placed shapes but not delayed arrival metadata if Trail turns off during the reads", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const read = appKv.get.bind(appKv);
+    const get = vi.spyOn(appKv, "get").mockImplementation(async (key) => {
+      if (key === TRAIL_BOOK_KEY || key === INSTEP_KEY) await pending;
+      return read(key);
+    });
+    await putOnBoard();
+    expect(get).toHaveBeenCalledWith(TRAIL_BOOK_KEY);
+    expect(get).toHaveBeenCalledWith(INSTEP_KEY);
+    const placed = await board();
+    expect([...placed.values()].some((item) => item.text === "Sign up")).toBe(true);
+    await act(async () => { for (const cb of mocks.listeners.get("settings") ?? []) cb({ labsTrail: false }); });
+    release();
+    await tick();
+    expect(appKv.store.has(TRAIL_BOOK_KEY)).toBe(false);
+    expect(appKv.store.has(INSTEP_KEY)).toBe(false);
+    expect(await board()).toEqual(placed);
+  });
+
   it("with the lab turned off, changes nothing and serves nothing", async () => {
     await putOnBoard();
     const served = must(l.served.get("work.feedback.canvas"), "provider");

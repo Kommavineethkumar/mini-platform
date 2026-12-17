@@ -34,7 +34,9 @@ describe("mini.webview.create", () => {
     await makeWebview(d).create({ url: "https://a.test/", bounds, holdDownloads: true });
     expect(d.cap).toHaveBeenLastCalledWith("host.webview", "create", expect.objectContaining({ holdDownloads: true }));
     await makeWebview(d).create({ url: "https://a.test/", bounds });
-    expect("holdDownloads" in (d.cap.mock.calls.at(-1)?.[2] as Record<string, unknown>)).toBe(false);
+    const body = d.cap.mock.calls.at(-1)?.[2];
+    if (!body || typeof body !== "object") throw new Error("Missing webview creation arguments");
+    expect("holdDownloads" in body).toBe(false);
   });
 
   it("keeps the host's full answer", async () => {

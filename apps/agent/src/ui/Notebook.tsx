@@ -8,6 +8,7 @@ import { Button, Empty, Field, Icon, IconButton } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { notebookPage, saidBy, saidByWords, whereWords, type MemoryItem } from "../core/memory";
 import type { Run } from "../core/types";
+import { MemoryProposalActions } from "./MemoryProposalActions";
 import type { Controller, UiState } from "./controller";
 
 /** The Notebook's recorded note IDs for the exact latest run, if its recorded list is available. */
@@ -76,10 +77,7 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
       </div>
       <div class="nb-acts">
         {proposed ? (
-          <>
-            <Button size="sm" kind="primary" onClick={() => void c.acceptMemory(it.id)}>Keep</Button>
-            <Button size="sm" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
-          </>
+          <MemoryProposalActions c={c} it={it} label="Keep" />
         ) : waiting ? (
           <>
             <Button size="sm" kind="primary" onClick={() => void c.keepHeldMemory(it.id)}>Keep</Button>

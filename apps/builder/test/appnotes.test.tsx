@@ -159,6 +159,95 @@ describe("App notes in the chat", () => {
     expect(last).toContain("- It's for my team of nurses\n- Use calm colours, nothing bright");
   });
 
+  it.each(["Use orange labels", ""])("keeps a note changed to '%s' while a turn is running for the next ask", async (replacement) => {
+    const { host } = setup(true);
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const complete = vi.fn(async function* (_messages: { role: string; content: string }[]) {
+      await pending;
+      yield { type: "text" as const, text: `@@SAY Done.\n@@APP\n${JSON.stringify(header)}\n@@END\n${page("<h1>Three</h1><script>/* static fixture */</script>")}` };
+      yield { type: "done" as const };
+    });
+    host.model = { complete, catalog: async () => ({ access: "ready" }) };
+    await act(async () => { render(h(App, { initial: await appDraft("Add reset", ["Use blue labels"]), host }), root); });
+    await settle();
+    await type(root.querySelector("textarea") as HTMLTextAreaElement, "Show three");
+    await press("Send", root);
+    await until(() => complete.mock.calls.length === 1, "the first ask");
+    expect(complete.mock.calls[0][0].at(-1)?.content).toContain("- Use blue labels");
+    await act(async () => { line()?.click(); });
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    await type(dialog.querySelector('input[aria-label="Note 1"]') as HTMLInputElement, replacement);
+    await press(replacement ? "Save notes" : "Remove all notes", dialog);
+    const summary = replacement ? "Keeping in mind: Use orange labels" : "Add notes Builder keeps in mind";
+    expect(line()?.textContent).toBe(summary);
+    await act(async () => { release(); await pending; });
+    await until(() => root.querySelectorAll(".bd-turn").length === 3 && !named("Stop", root), "the edit to finish");
+    expect(line()?.textContent).toBe(summary);
+    await type(root.querySelector("textarea") as HTMLTextAreaElement, "Add a total");
+    await press("Send", root);
+    await until(() => complete.mock.calls.length === 2, "the next ask");
+    const sent = complete.mock.calls[1][0];
+    expect(JSON.stringify(sent)).not.toContain("Use blue labels");
+    expect(JSON.stringify(sent.slice(0, -1))).not.toContain("Use orange labels");
+    if (replacement) expect(sent.at(-1)?.content.match(/Use orange labels/g)).toHaveLength(1);
+    else expect(sent.at(-1)?.content).not.toContain("Notes the person keeps");
+  });
+
+  it("keeps notes on a deliberate copy but does not send them if switched off while saving it", async () => {
+    const { host, store, complete } = setup(true);
+    host.settings = () => ({ labsAnother: true, labsAppNotes: true });
+    let settings!: (s: Record<string, unknown>) => void;
+    host.onSettings = (f) => { settings = f; };
+    await act(async () => { render(h(App, { initial: await appDraft("Add reset", ["Use blue labels"]), host }), root); });
+    await settle();
+    await press("Try another way", root);
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    await press("Calmer", dialog);
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const save = store.save.bind(store);
+    const held = vi.spyOn(store, "save").mockImplementationOnce(async d => { await save(d); await pending; });
+    await press("Make the copy and ask", dialog);
+    expect(held).toHaveBeenCalledOnce();
+    await act(async () => { settings({ labsAnother: true, labsAppNotes: false }); });
+    expect(line()).toBeNull();
+    await act(async () => { release(); await pending; });
+    await until(() => complete.mock.calls.length === 1, "the copy's ask");
+    expect(complete.mock.calls[0][0].at(-1)?.content).toContain("Make it calmer");
+    expect(JSON.stringify(complete.mock.calls[0][0])).not.toContain("Use blue labels");
+    const projects = await store.projects();
+    expect(projects).toHaveLength(2);
+    for (const { id } of projects) expect((await store.project(id)).notes).toEqual(["Use blue labels"]);
+    await act(async () => { settings({ labsAnother: true, labsAppNotes: true }); });
+    expect(line()?.textContent).toBe("Keeping in mind: Use blue labels");
+  });
+
+  it("closes an unsaved note when Builder opens another project, and sends only that project's notes", async () => {
+    const { host, store, complete } = setup(true);
+    let open!: (params: unknown) => void | Promise<void>;
+    host.onViewParams = (f) => { open = f; return () => {}; };
+    const a = { ...await appDraft("Add reset", ["Use blue labels"]), projectId: "first" };
+    const b = { ...await appDraft("Add reset", ["Use green labels"]), projectId: "second", name: "Counter" };
+    await store.save(b);
+    await act(async () => { render(h(App, { initial: a, host }), root); });
+    await settle();
+    await act(async () => { line()?.click(); });
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    await type(dialog.querySelector('input[aria-label="Note 1"]') as HTMLInputElement, "Use orange labels");
+    await act(async () => { await open({ project: b.projectId }); });
+    expect(line()?.textContent).toBe("Keeping in mind: Use green labels");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await type(root.querySelector("textarea") as HTMLTextAreaElement, "Add a total");
+    await press("Send", root);
+    await until(() => complete.mock.calls.length === 1, "the second project's ask");
+    const sent = complete.mock.calls[0][0];
+    expect(JSON.stringify(sent)).not.toMatch(/Use (blue|orange) labels/);
+    expect(JSON.stringify(sent.slice(0, -1))).not.toContain("Use green labels");
+    expect(sent.at(-1)?.content.match(/Use green labels/g)).toHaveLength(1);
+    expect((await store.project(a.projectId)).notes).toEqual(["Use blue labels"]);
+  });
+
   it("offers a standing wish from the last ask as a note, once", async () => {
     const { host, store } = setup(true);
     await act(async () => { render(h(App, { initial: await appDraft("From now on, keep the words short."), host }), root); });

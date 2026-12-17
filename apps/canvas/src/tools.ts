@@ -220,16 +220,15 @@ function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effect
   const only = c.selection.length === 1 ? c.selection[0] : undefined;
   if (e.end && only !== undefined && !c.readOnly) return none({ kind: "connecting", id: only, end: e.end, fixed: null, start: e.at, tip: { at: e.at } });
   // A press in a corner's turning zone (Turn, Labs): the pointer layer only says so when the switch is on.
-  const one = c.selection.length === 1 ? c.selection[0] : undefined;
-  if (e.turn && !e.handle && one !== undefined && !c.readOnly) {
-    const id = one, box = c.rectOf(id);
+  if (e.turn && !e.handle && only !== undefined && !c.readOnly) {
+    const id = only, box = c.rectOf(id);
     if (box) {
       const rot = box.rot ?? 0;
       return none({ kind: "turning", id, centre: centreOf(box), from: e.at, start: rot, rot, written: rot, writtenAt: c.now });
     }
   }
-  if (e.handle && c.selection.length === 1 && !c.readOnly) {
-    const id = c.selection[0]!, box = c.rectOf(id);
+  if (e.handle && only !== undefined && !c.readOnly) {
+    const id = only, box = c.rectOf(id);
     if (box) {
       const start: Rect = { x: box.x, y: box.y, w: box.w, h: box.h };
       return none({ kind: "resizing", id, handle: e.handle, from: e.at, start, rot: box.rot ?? 0, rect: start, written: start, writtenAt: c.now });

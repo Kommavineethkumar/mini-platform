@@ -293,10 +293,12 @@ export function wireFocusDim(): void {
   unwire.push(effect(() => {
     const run = focusRun.value;
     const items = layout.value.items;
-    applyScrim(run);
-    focusLit.value = run ? run.lit : null;
-    focusOnePane.value = !!run?.onePaneLit;
-    focusDimmed.value = run ? dimmedIds(items, run.lit) : new Set();
+    // Keep the block running, but lift the sidebar and frame scrims too if the lit pane closed.
+    const visible = run?.lit && items.some((i) => i.id === run.lit) ? run : null;
+    applyScrim(visible);
+    focusLit.value = visible?.lit ?? null;
+    focusOnePane.value = !!visible?.onePaneLit;
+    focusDimmed.value = visible ? dimmedIds(items, visible.lit) : new Set();
   }));
   unwire.push(effect(() => { islands.value; labFocusDim.value; followFocusApp(); }));
   unwire.push(effect(() => {

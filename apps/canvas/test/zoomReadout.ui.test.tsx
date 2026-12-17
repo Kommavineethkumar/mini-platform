@@ -18,7 +18,11 @@ function Readout({ zoom }: { zoom: number }) {
 describe("useZoomStirring", () => {
   let host: HTMLElement;
   const show = (zoom: number) => act(() => { render(<Readout zoom={zoom} />, host); });
-  const stirring = () => host.querySelector(".zoom-readout")!.hasAttribute("data-stirring");
+  const stirring = () => {
+    const indicator = host.querySelector(".zoom-readout");
+    if (!indicator) throw new Error("Missing zoom readout");
+    return indicator.hasAttribute("data-stirring");
+  };
 
   beforeEach(() => { vi.useFakeTimers(); host = document.createElement("div"); document.body.append(host); });
   afterEach(() => { render(null, host); host.remove(); vi.useRealTimers(); });

@@ -156,6 +156,28 @@ describe("with the switch on", () => {
     expect(menu).toContain("You set");
   });
 
+  it("does not reopen the audience menu or move focus when Glance is turned back on", () => {
+    draw(GlanceChip);
+    const more = () => root.querySelector<HTMLButtonElement>(".gl-chip-more");
+    const menu = () => document.querySelector(`[role="menu"][aria-label="Who's looking"]`);
+    act(() => { more()?.click(); });
+    expect(menu()?.contains(document.activeElement)).toBe(true);
+
+    act(() => { labGlance.value = false; });
+    expect(more()).toBeNull();
+    expect(menu()).toBeNull();
+    const next = document.createElement("button");
+    root.appendChild(next);
+    next.focus();
+    act(() => { labGlance.value = true; });
+    expect(document.activeElement).toBe(next);
+    expect(more()?.getAttribute("aria-expanded")).toBe("false");
+    expect(menu()).toBeNull();
+
+    act(() => { more()?.click(); });
+    expect(menu()?.contains(document.activeElement)).toBe(true);
+  });
+
   it("shortens app notices and requests, and offers only Review for a request", () => {
     toast("Saved.");
     toast("Priya: lunch at 1?", { from: "Chat" });

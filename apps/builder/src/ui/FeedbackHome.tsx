@@ -7,7 +7,7 @@
 //
 // Closing the loop: Done also tells the app the note came from, which marks it "Changed in Builder" there. The line Done leaves
 // says "Marked done." (and "Canvas will show it was changed." once Canvas said so) and offers Undo for a few seconds.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, frameHidden, Icon, motionLevel, TRAIL_APP_ICON, TRAIL_APP_NAME } from "@mini/kit";
 import { WORK_FEEDBACK_POLL_MS, type WorkBoardUpdate, type WorkFeedbackApp, type WorkFeedbackBack, type WorkOutline } from "@mini/sdk";
 import {
@@ -51,17 +51,28 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
   const [after, setAfter] = useState<DoneAfter | null>(null);
   // While the pointer or the focus is on that line, it stays.
   const [held, setHeld] = useState(false);
-  const bookRef = useRef(book);
-  bookRef.current = book;
+  // The device stores one book for all projects. Fold each click onto the initial read, never
+  // onto a partial screen snapshot. Only the tail can reconcile the optimistic ticks below.
+  const tail = useRef<Promise<DoneBook | null>>(Promise.resolve(null));
+  const follow = useCallback((task: Promise<DoneBook | null>) => {
+    tail.current = task;
+    void task.then((next) => {
+      if (!next || tail.current !== task) return;
+      // An empty read must not redraw newly arriving notes and cancel their entrance.
+      setBook((prev) => !prev.length && !next.length ? prev : next);
+    });
+  }, []);
   const live = on && !!project && !!host;
   const source = useMemo(() => (live ? host?.source() ?? null : null), [live, host]);
+  const marks = useRef(new Map<string, Promise<boolean>>());
 
   useEffect(() => {
-    if (!live || !host?.done) return;
-    let alive = true;
-    host.done.get().then((stored) => { if (alive) setBook(readDoneBook(stored)); }, () => {});
-    return () => { alive = false; };
-  }, [live, host]);
+    const storage = host?.done;
+    if (!live || !storage) return;
+    follow(tail.current.then(() => storage.get()).then(readDoneBook).catch(() => null));
+    // A new visit waits for outstanding writes, but the old visit cannot update the screen.
+    return () => { tail.current = tail.current.then(() => null); };
+  }, [live, host, follow]);
 
   useEffect(() => {
     setBack({ canvas: null, creative: null });
@@ -79,18 +90,40 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
     const timer = setInterval(() => { if (focused()) ask(); }, WORK_FEEDBACK_POLL_MS);
     const onFocus = () => ask();
     window.addEventListener("focus", onFocus);
-    const offActive = host?.onActive?.((a) => { active = a; if (a) ask(); else source.rest(); });
-    return () => { alive = false; clearInterval(timer); window.removeEventListener("focus", onFocus); offActive?.(); source.rest(); };
+    const rest = () => {
+      // A queued mark must not reopen links after leaving this app, hiding Builder or switching Trail off.
+      marks.current = new Map();
+      source.rest();
+    };
+    const offActive = host?.onActive?.((a) => { active = a; if (a) ask(); else rest(); });
+    return () => { alive = false; clearInterval(timer); window.removeEventListener("focus", onFocus); offActive?.(); rest(); };
   }, [source, project, host]);
 
   const hidden = useMemo(() => new Set([...doneFor(book, project), ...later]), [book, project, later]);
   const notes = useMemo(() => (live ? homeNotes(back, hidden, undone) : []), [live, back, hidden, undone]);
-  const keep = (next: DoneBook) => { setBook(next); void host?.done?.set(storedDone(next)).catch(() => {}); };
+  const keep = (change: (prev: DoneBook) => DoneBook) => {
+    setBook(change);
+    const storage = host?.done;
+    if (!storage) return;
+    follow(tail.current.then(async (prev) => {
+      if (!prev) return null; // A failed read is not an empty book; keep this change local.
+      const next = change(prev);
+      await storage.set(storedDone(next)).catch(() => {});
+      return next;
+    }));
+  };
   // Tell the app the note came from. Its answer never shows an error: without it, Done here still holds.
   const tell = (key: string, done: boolean): Promise<boolean> => {
     const n = noteOf(key);
     if (!project || !n || !source?.answer) return Promise.resolve(false);
-    return source.answer(project, n.from, n.id, done).then((ok) => ok === true, () => false);
+    // Keep Done and Undo for one note in click order without making other notes wait.
+    const pending = marks.current;
+    const send = async () => pending === marks.current && await source.answer?.(project, n.from, n.id, done) === true;
+    const prior = pending.get(key);
+    const task = (prior ? prior.then(send) : send()).catch(() => false);
+    pending.set(key, task);
+    void task.then(() => { if (pending.get(key) === task) pending.delete(key); });
+    return task;
   };
   // The line leaves on its own after a few seconds (counted again once nobody is on it); a newer Done or an Undo replaces it.
   useEffect(() => {
@@ -104,7 +137,7 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
     done: (key: string) => {
       const n = noteOf(key);
       if (!project || !n) return;
-      keep(markDone(bookRef.current, project, key));
+      keep((prev) => markDone(prev, project, key));
       setHeld(false);
       setUndone((s) => { if (!s.has(key)) return s; const next = new Set(s); next.delete(key); return next; });
       const line: DoneAfter = { key, from: n.from, marked: false };
@@ -113,7 +146,7 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
     },
     undo: (key: string) => {
       if (!project) return;
-      keep(unmarkDone(bookRef.current, project, key));
+      keep((prev) => unmarkDone(prev, project, key));
       setUndone((s) => new Set([...s, key]));
       setAfter(null);
       setHeld(false);
@@ -167,9 +200,13 @@ export function FeedbackHome({ notes, onChange, onDone, onLater, onOpen, after, 
     <p ref={afterRef} class="bd-feedback-after" role="status" onPointerEnter={holdOn} onPointerLeave={holdOff} onFocusIn={holdOn} onFocusOut={holdOff}>
       {after && <span>{doneLine(after.from, after.marked)}</span>}
       {after && onUndo && <Button kind="ghost" size="sm" class="bd-feedback-undo" onClick={() => {
+        const before = document.activeElement;
         onUndo(after.key);
         // The note is back: its Change this (else the line) takes the focus.
         requestAnimationFrame(() => {
+          // Do not move focus back if the person moved on after pressing Undo.
+          const active = document.activeElement;
+          if (active && active !== before && active !== document.body && active !== document.documentElement && active.isConnected) return;
           const back = list.current?.querySelector<HTMLButtonElement>(`[data-note="${CSS.escape(after.key)}"] .bd-feedback-change`);
           (back ?? toggle.current)?.focus();
         });
@@ -183,6 +220,9 @@ export function FeedbackHome({ notes, onChange, onDone, onLater, onOpen, after, 
   const leave = (i: number, key: string, act: (key: string) => void) => {
     act(key);
     requestAnimationFrame(() => {
+      // A deliberate focus move before the next frame wins over restoring lost focus.
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== document.documentElement && active.isConnected) return;
       const rows = list.current?.querySelectorAll<HTMLButtonElement>(".bd-feedback-change");
       const next = rows?.[Math.min(i, (rows?.length ?? 1) - 1)];
       if (next) next.focus(); else (toggle.current ?? afterRef.current?.querySelector<HTMLButtonElement>(".bd-feedback-undo"))?.focus();

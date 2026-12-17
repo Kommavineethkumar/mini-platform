@@ -4,6 +4,10 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { commit, withApp } from "../src/core/app/history";
+import type { EngineModel } from "../src/core/app/engine";
+import { Store } from "../src/core/persist";
+import { App, type Host } from "../src/ui/App";
 import { draftOf } from "../src/core/blueprints";
 import { buildAppDoc } from "../src/core/preview";
 import { bootFit, fitLine, fixAsk, readFit, SIZES, sizesOn, sizesScale } from "../src/core/sizes";
@@ -103,7 +107,9 @@ describe("what the checker leaves alone", () => {
     vi.spyOn(window.parent, "postMessage").mockImplementation((m: unknown) => { sent.push(m as { payload: string }); });
     bootFit(window, { channel: "ch", phone: false, minTap: 32, maxWords: 40 });
     vi.advanceTimersByTime(300);
-    return JSON.parse(sent.at(-1)!.payload);
+    const last = sent.at(-1);
+    if (!last) throw new Error("Missing fit result");
+    return JSON.parse(last.payload);
   }
 
   it("a wide table inside a box that scrolls sideways", () => {
@@ -158,7 +164,7 @@ describe("the stage's All", () => {
     expect(copies.map((f) => f.title)).toEqual(["Your app at phone size", "Your app at tablet size", "Your app at wide size"]);
     for (const f of copies) expect(f.getAttribute("sandbox")).toBe("allow-scripts allow-modals");
     expect(copies.map((f) => f.style.width)).toEqual(["390px", "768px", "1280px"]);
-    expect(copies[0]!.style.transform).toBe("scale(0.5)");
+    expect(copies[0]?.style.transform).toBe("scale(0.5)");
     expect(root.querySelector(".bd-stage-view")?.hasAttribute("hidden")).toBe(true);
     expect(root.textContent).toContain("Three sizes");
     expect(root.textContent).toContain("Checking…");
@@ -169,14 +175,53 @@ describe("the stage's All", () => {
     stage({ sizes: { onFix } });
     await act(async () => { button("All")?.click(); });
     const [phone, tablet, wide] = [...root.querySelectorAll<HTMLIFrameElement>(".bd-size iframe")];
+    if (!phone || !tablet || !wide) throw new Error("Missing size copies");
     await act(async () => {
-      fitFrom(phone!, { over: 84, small: 0, part: "the table" });
-      fitFrom(tablet!, { over: 0, small: 0 });
-      fitFrom(wide!, { over: 0, small: 0 });
+      fitFrom(phone, { over: 84, small: 0, part: "the table" });
+      fitFrom(tablet, { over: 0, small: 0 });
+      fitFrom(wide, { over: 0, small: 0 });
     });
     expect(root.querySelector(".bd-size-fit.bad")?.textContent).toBe("The table runs 84 px off the side.");
     await act(async () => { button("Ask for a fix")?.click(); });
     expect(onFix).toHaveBeenCalledWith(expect.stringContaining("on a phone (390 px wide), the table runs off the side"));
+  });
+
+  it("puts a fit fix in the current project's composer with Trail off, without sending", async () => {
+    const makeDraft = async (projectId: string) => {
+      const app = await commit(undefined, {
+        html: HTML, header: { name: projectId, description: "Track orders.", icon: "check", permissions: [] },
+        ask: "Track orders", status: "done", at: 1,
+      });
+      return { ...withApp(draftOf("focus"), app), projectId };
+    };
+    const sent = vi.fn();
+    const complete: EngineModel = async function* (messages) {
+      sent(messages);
+      yield { type: "text", text: "" };
+    };
+    let open!: (params: unknown) => void | Promise<void>;
+    const host: Host = {
+      store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
+      model: { complete, catalog: async () => ({ access: "ready" }) },
+      settings: () => ({ labsAllSizes: true, labsTrail: false }),
+      onViewParams: (cb) => { open = cb; return () => {}; },
+    };
+    await host.store.save(await makeDraft("second"));
+    const initial = await makeDraft("first");
+    await act(() => { render(h(App, { initial, host }), root); });
+    await vi.waitFor(() => expect(button("All")).toBeDefined());
+    await act(async () => { button("All")?.click(); });
+    const phone = root.querySelector<HTMLIFrameElement>('.bd-size iframe[title="Your app at phone size"]');
+    if (!phone) throw new Error("Missing phone copy");
+    await act(async () => { fitFrom(phone, { over: 84, small: 0, part: "the table" }); });
+    expect(button("Ask for a fix")).toBeDefined();
+    await act(async () => { button("Ask for a fix")?.click(); });
+    const box = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]');
+    expect(box()?.value).toContain("on a phone (390 px wide), the table runs off the side");
+    expect(sent).not.toHaveBeenCalled();
+    await act(async () => { await open({ project: "second" }); });
+    expect(box()?.value).toBe("");
+    expect(sent).not.toHaveBeenCalled();
   });
 
   it("says so when every size fits, with no fix to ask for", async () => {
@@ -192,16 +237,35 @@ describe("the stage's All", () => {
     const onWidth = vi.fn();
     stage({ sizes: {}, onWidth });
     await act(async () => { button("All")?.click(); });
-    const tablet = [...root.querySelectorAll<HTMLButtonElement>(".bd-size-name")][1]!;
+    const tablet = [...root.querySelectorAll<HTMLButtonElement>(".bd-size-name")][1];
+    if (!tablet) throw new Error("Missing tablet size control");
     await act(async () => { tablet.click(); });
     expect(onWidth).toHaveBeenCalledWith("tablet");
     expect(root.querySelectorAll(".bd-size")).toHaveLength(0);
     expect(root.querySelector(".bd-stage-view")?.hasAttribute("hidden")).toBe(false);
   });
 
+  it("keeps the live app visible when the lab is turned off and back on", async () => {
+    stage({ sizes: {} });
+    const live = root.querySelector(".bd-stage-view iframe");
+    expect(live).not.toBeNull();
+    await act(async () => { button("All")?.click(); });
+    expect(root.querySelectorAll(".bd-size")).toHaveLength(3);
+    stage();
+    expect(button("All")).toBeUndefined();
+    expect(root.querySelector(".bd-stage-view")?.hasAttribute("hidden")).toBe(false);
+    stage({ sizes: {} });
+    expect(root.querySelectorAll(".bd-size")).toHaveLength(0);
+    expect(root.querySelector(".bd-stage-view iframe")).toBe(live);
+    await act(async () => { button("All")?.click(); });
+    expect(root.querySelectorAll(".bd-size")).toHaveLength(3);
+  });
+
   it("stays on one size while pointing, which works on the one live app", async () => {
     stage({ sizes: {}, point: true });
     await act(async () => { button("All")?.click(); });
+    expect(root.querySelectorAll(".bd-size")).toHaveLength(0);
+    stage({ sizes: {}, point: false });
     expect(root.querySelectorAll(".bd-size")).toHaveLength(0);
   });
 });

@@ -178,8 +178,9 @@ textarea { resize: vertical; min-height: 64px; }
 .sec-right { margin-left: auto; font-size: var(--fs-sm); }
 .card { background: var(--raised2); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-25); }
 .row-btns { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.big-btn { min-height: 48px; border: 0; border-radius: var(--c-btn-r, var(--r-xl)); background: var(--accent); color: var(--on-accent); font-weight: var(--fw-semibold); font-size: var(--fs-lg); }
+.big-btn:disabled { opacity: .5; }
 /* Beside the big send button, a small button grows to its height and the send button takes the rest of the row, so the pair reads as one control. */
-.row-btns:has(> .big-btn) > .tb-btn { height: auto; min-height: 48px; }
 .row-btns > .big-btn { flex: 1 1 auto; padding: 0 var(--sp-4); }
 .term-key { min-width: var(--touch); justify-content: center; font-family: var(--mono); }
 
@@ -299,6 +300,7 @@ textarea { resize: vertical; min-height: 64px; }
 /* ---------------------------------------------------------------- phone */
 .mobile { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: var(--safe-top) var(--safe-right) 0 var(--safe-left); --touch: 44px; }
 .mobile .tb-btn, .mobile .tb-pill, .mobile .chip[role="option"] { min-height: 44px; }
+.row-btns:has(> .big-btn) > .tb-btn { height: auto; min-height: 48px; }
 .mobile .tb-btn.sm { min-height: 36px; height: 36px; }
 .mobile .tb-btn.icon, .mobile .tb .mini-ib { width: 44px; }
 .mobile input, .mobile select, .mobile textarea { font-size: max(16px, var(--fs-body)); min-height: 44px; }
@@ -326,8 +328,6 @@ textarea { resize: vertical; min-height: 64px; }
 .pair-err { display: flex; align-items: flex-start; justify-content: center; gap: var(--sp-15); text-align: left; }
 .pair-err > :first-child { flex: none; margin-top: var(--sp-05); }
 .pair-logo { align-self: center; width: 48px; height: 48px; border-radius: var(--r-2xl); display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: var(--on-accent); }
-.big-btn { min-height: 48px; border: 0; border-radius: var(--c-btn-r, var(--r-xl)); background: var(--accent); color: var(--on-accent); font-weight: var(--fw-semibold); font-size: var(--fs-lg); }
-.big-btn:disabled { opacity: .5; }
 
 @media (max-width: 420px) {
   .deck { grid-template-columns: 1fr; }

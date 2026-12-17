@@ -984,7 +984,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   const resting = !!scene.depth && !!pal.shadow && zoom >= DEPTH_MIN_ZOOM && list.length <= DEPTH_MAX_SHAPES;
   const paintOne = (id: ShapeId, p: Placed | undefined, s: Shape, dim: number): void => {
     if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing, !!scene.loops?.has(id)); return; }
-    const at = p ? p.m : layout.transform(id)!;
+    const at = p ? p.m : layout.transform(id);
+    if (!at) return;
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); return; }
     const held = lifted?.get(id), up = held ?? (resting && s.kind === "sticky" ? 0 : -1), m = leaning(at, s, held, scene.sway);
     const a = arriving?.get(id);
@@ -998,7 +999,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id));
   };
   for (const id of list) {
-    const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
+    const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id);
+    if (!s) continue;
     cutTo(p ? p.clips : layout.clipOf(id));
     const quiet = hushed !== null && !hushed.has(id);
     if (quiet) { g.save(); g.globalAlpha = hushAlpha; }
@@ -1022,7 +1024,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   if (scene.flow) drawFlow(g, scene.flow, lineOf, (id) => (layout.hidden.has(id) ? undefined : boundsOf(id)), pal, zoom);
 
   for (const p of scene.peers) {
-    const color = pal.peers[p.hue % 8]!;
+    const color = pal.peers[p.hue % 8];
     let first = true;
     for (const id of p.selection) {
       // A teammate's stale selection must not outline the parts a frame hides from this view.

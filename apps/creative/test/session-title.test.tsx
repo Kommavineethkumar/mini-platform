@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Session } from "../src/Session";
 import { SAVED_FOR_MS, SAVING_AFTER_MS, saveStateOf } from "../src/SessionTitle";
 import { slideOut, SLIDE_OUT_MS } from "../src/slide";
+import { requireFixture } from "./requireFixture";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
 vi.mock("@mini/sdk", async original => {
@@ -63,20 +64,20 @@ const titleInput = () => root.querySelector<HTMLInputElement>("header.bar .title
 const word = () => root.querySelector("header.bar .save-word")?.textContent ?? "";
 const key = (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 const type = (el: HTMLInputElement, value: string) => act(() => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
-const submit = () => act(() => { titleInput()!.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+const submit = () => act(() => { requireFixture(requireFixture(titleInput(), "title input").form, "title form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
 const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("header.bar button")].find((b) => b.textContent?.trim() === name);
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
 
 it("renames in place: a press on the title opens the field, Enter saves against the title it started from", async () => {
   const rename = vi.fn<Rename>(async () => undefined);
   await open({ rename });
-  const t = titleButton()!;
+  const t = requireFixture(titleButton(), "session title button");
   expect(t.textContent).toBe("Offsite ideas");
   expect(t.getAttribute("aria-keyshortcuts")).toBe("F2");
   await act(() => { t.click(); });
   expect(titleInput()?.value).toBe("Offsite ideas");
   expect(document.activeElement).toBe(titleInput());
-  await type(titleInput()!, "  Spring offsite  ");
+  await type(requireFixture(titleInput(), "title input"), "  Spring offsite  ");
   await submit();
   expect(rename).toHaveBeenCalledWith("Spring offsite", "Offsite ideas");
   expect(titleInput()).toBeNull();
@@ -86,10 +87,10 @@ it("renames in place: a press on the title opens the field, Enter saves against 
 it("opens with F2 on the title, and Escape cancels without saving", async () => {
   const rename = vi.fn<Rename>(async () => undefined);
   await open({ rename });
-  await key(titleButton()!, "F2");
+  await key(requireFixture(titleButton(), "session title button"), "F2");
   expect(titleInput()).not.toBeNull();
-  await type(titleInput()!, "Something else");
-  await key(titleInput()!, "Escape");
+  await type(requireFixture(titleInput(), "title input"), "Something else");
+  await key(requireFixture(titleInput(), "title input"), "Escape");
   expect(titleInput()).toBeNull();
   expect(rename).not.toHaveBeenCalled();
   expect(titleButton()?.textContent).toBe("Offsite ideas");
@@ -98,10 +99,10 @@ it("opens with F2 on the title, and Escape cancels without saving", async () => 
 it("an unchanged or empty title saves nothing, and Save waits for some words", async () => {
   const rename = vi.fn<Rename>(async () => undefined);
   await open({ rename });
-  await act(() => { titleButton()!.click(); });
-  await type(titleInput()!, "   ");
+  await act(() => { requireFixture(titleButton(), "session title button").click(); });
+  await type(requireFixture(titleInput(), "title input"), "   ");
   expect(button("Save")?.disabled).toBe(true);
-  await type(titleInput()!, "Offsite ideas");
+  await type(requireFixture(titleInput(), "title input"), "Offsite ideas");
   await submit();
   expect(rename).not.toHaveBeenCalled();
 });
@@ -118,8 +119,8 @@ it("is plain text for people who cannot write, or when there is no list to renam
 it("keeps the draft when someone else renames meanwhile, and Save waits until the person has looked", async () => {
   const rename = vi.fn<Rename>(async () => undefined);
   const { retitle } = await open({ rename });
-  await act(() => { titleButton()!.click(); });
-  await type(titleInput()!, "My name for it");
+  await act(() => { requireFixture(titleButton(), "session title button").click(); });
+  await type(requireFixture(titleInput(), "title input"), "My name for it");
   await retitle("Their name for it");
   expect(titleInput()?.value).toBe("My name for it");
   expect(root.querySelector("header.bar [role=alert]")?.textContent).toContain("Their name for it");
@@ -131,13 +132,13 @@ it("keeps the draft when someone else renames meanwhile, and Save waits until th
 it("brings the draft back with a notice when the rename is not confirmed, and says Not saved", async () => {
   const rename = vi.fn<Rename>(async () => { throw new Error("The list could not be reached."); });
   await open({ rename });
-  await act(() => { titleButton()!.click(); });
-  await type(titleInput()!, "Spring offsite");
+  await act(() => { requireFixture(titleButton(), "session title button").click(); });
+  await type(requireFixture(titleInput(), "title input"), "Spring offsite");
   await submit();
   await flush();
   expect(titleInput()?.value).toBe("Spring offsite");
   expect(root.querySelector(".creative-notice")?.textContent).toContain("The title was not changed: The list could not be reached.");
-  await key(titleInput()!, "Escape");
+  await key(requireFixture(titleInput(), "title input"), "Escape");
   expect(word()).toBe("Not saved");
   expect(root.textContent).not.toContain("!");
 });
@@ -147,8 +148,8 @@ it("says nothing beside the title while all is saved, and nothing for a quick sa
   const rename = vi.fn<Rename>(async () => undefined);
   await open({ rename });
   expect(word()).toBe("");
-  await act(() => { titleButton()!.click(); });
-  await type(titleInput()!, "Quick");
+  await act(() => { requireFixture(titleButton(), "session title button").click(); });
+  await type(requireFixture(titleInput(), "title input"), "Quick");
   await submit();
   await flush();
   await act(() => { vi.advanceTimersByTime(SAVING_AFTER_MS + SAVED_FOR_MS); });
@@ -160,8 +161,8 @@ it("shows Saving… for a slow save, then Saved for a moment, then nothing", asy
   let finish!: () => void;
   const rename = vi.fn<Rename>(() => new Promise<void>((r) => { finish = r; }));
   await open({ rename });
-  await act(() => { titleButton()!.click(); });
-  await type(titleInput()!, "Slow");
+  await act(() => { requireFixture(titleButton(), "session title button").click(); });
+  await type(requireFixture(titleInput(), "title input"), "Slow");
   await submit();
   expect(word()).toBe("");
   await act(() => { vi.advanceTimersByTime(SAVING_AFTER_MS); });
@@ -196,7 +197,7 @@ it("slides a still copy out on the way back: hidden, inert, no live regions, gon
   vi.useFakeTimers();
   await open({ enter: true });
   const main = root.querySelector("main.session");
-  const ghost = slideOut(main)!;
+  const ghost = requireFixture(slideOut(main), "outgoing session image");
   expect(ghost.parentElement).toBe(document.body);
   expect(ghost.classList.contains("slide-out")).toBe(true);
   expect(ghost.classList.contains("slide-in")).toBe(false);

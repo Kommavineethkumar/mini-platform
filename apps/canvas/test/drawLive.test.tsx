@@ -17,6 +17,11 @@ import { FIXED_PALETTE, recorder, rect, sceneOf } from "./fixtures/boards";
 
 const ctx = (o: Partial<Ctx> = {}): Ctx => ({ tool: "rect", selection: [], viewport: { x: 0, y: 0, zoom: 1 }, now: 0, readOnly: false, rectOf: () => undefined, within: () => [], ...o });
 const down = (x: number, y: number, shift = false): Input => ({ type: "down", at: { x, y }, screen: { x, y }, hit: null, handle: null, shift, pan: false });
+function requireFixture<T>(value: T | null | undefined, description: string): T {
+  if (value === null || value === undefined) throw new Error(`Missing test fixture: ${description}`);
+  return value;
+}
+
 const move = (x: number, y: number, shift?: boolean): Input => ({ type: "move", at: { x, y }, screen: { x, y }, ...(shift !== undefined ? { shift } : {}) });
 function run(inputs: Input[], o: Partial<Ctx> = {}) {
   let mode: Mode = { kind: "idle" };
@@ -60,7 +65,7 @@ describe("drawing motion", () => {
   it("constrainEase eases between dragged and square over CONSTRAIN_MS, then is done", () => {
     expect(CONSTRAIN_MS).toBe(100);
     expect(constrainEase(0, 1, 0)).toBe(0);
-    const mid = constrainEase(0, 1, CONSTRAIN_MS / 2)!;
+    const mid = requireFixture(constrainEase(0, 1, CONSTRAIN_MS / 2), "constraint midpoint");
     expect(mid).toBeGreaterThan(0.5);
     expect(mid).toBeLessThan(1);
     expect(constrainEase(1, 0, CONSTRAIN_MS / 2)).toBeCloseTo(1 - mid);
@@ -83,7 +88,7 @@ describe("drawing motion", () => {
     expect(plain.calls.some((c) => c.op === "fillText")).toBe(false);
     const live = recorder();
     draw(live.g, sceneOf(layout, { readout: { text: "240 × 120", at: { x: 790, y: 590 } } }), { x: 0, y: 0, zoom: 1 }, size, FIXED_PALETTE);
-    const text = live.calls.find((c) => c.op === "fillText")!;
+    const text = requireFixture(live.calls.find((c) => c.op === "fillText"), "readout text call");
     expect(text.args[0]).toBe("240 × 120");
     // Kept inside the board near its corner, not drawn off the edge.
     expect(text.args[1] as number).toBeLessThan(800);
@@ -111,8 +116,8 @@ describe("the draw loop while drawing", () => {
   const later = (ms: number) => { clock += ms; flush(); };
   let api: ReturnType<typeof useDrawLoop>;
   function Probe() { api = useDrawLoop(host); return null; }
-  const texts = (i: number) => drawn[i]!.calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
-  const lastPaint = () => drawn[drawn.length - 1]!;
+  const texts = (i: number) => requireFixture(drawn[i], `paint ${i}`).calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
+  const lastPaint = () => requireFixture(drawn.at(-1), "last paint");
   /** How far down the draft outline reaches, as the last paint traced it (after its dashes are set). */
   const draftBottom = () => {
     const calls = lastPaint().calls, from = calls.findIndex((c) => c.op === "setLineDash"), upto = calls.findIndex((c, i) => i > from && c.op === "stroke");

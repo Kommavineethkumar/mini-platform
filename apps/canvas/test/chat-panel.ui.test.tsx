@@ -331,8 +331,9 @@ it.each(["header", "toolbar", "open discard review"] as const)("protects unfinis
   const closeRequest: { current?: (() => void) | undefined } = {};
   document.body.append(root);
   await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={close} closeRequest={closeRequest} />, root));
-  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]')!;
-  const header = root.querySelector<HTMLButtonElement>('button[aria-label="Close chat"]')!;
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  const header = root.querySelector<HTMLButtonElement>('button[aria-label="Close chat"]');
+  if (!field || !header) throw new Error("Missing chat message field or close button");
   const action = (title: string) => [...root.querySelectorAll("button")].find(b => b.textContent === title);
   const ask = () => via === "toolbar" ? closeRequest.current?.() : header.click();
   if (via === "open discard review") {

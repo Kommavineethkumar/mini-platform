@@ -76,7 +76,7 @@ export function Labs(props: PageProps) {
   // Labs whose app is installed at a version older than the lab: the switch is not one that copy knows, so it needs an update.
   const [stale, setStale] = useState<Partial<Record<LabId, true>>>({});
   // Labs to turn on once their app's update lands, by app id, with when it was asked (an older update does not count).
-  const afterUpdate = useRef(new Map<string, { lab: Lab; at: number }>());
+  const afterUpdate = useRef(new Map<string, { lab: Lab; at: number; to: string }>());
 
   const flip = async (lab: Lab, on: boolean) => {
     const queue = pending.current;
@@ -112,7 +112,7 @@ export function Labs(props: PageProps) {
   useEffect(() => {
     for (const [appId, want] of afterUpdate.current) {
       const done = updated[appId];
-      if (!done || done.at < want.at) continue;
+      if (!done || done.at < want.at || done.to !== want.to) continue;
       afterUpdate.current.delete(appId);
       setStale((prev) => ({ ...prev, [want.lab.id]: undefined }));
       void flip(want.lab, true);
@@ -122,7 +122,7 @@ export function Labs(props: PageProps) {
   const update = async (lab: Lab, appId: string) => {
     const offer = updateOffers.value[appId];
     if (!offer) return;
-    afterUpdate.current.set(appId, { lab, at: Date.now() });
+    afterUpdate.current.set(appId, { lab, at: Date.now(), to: offer.to });
     const r = await startUpdate(appId, offer);
     // "review" waits for the person's answer in the review dialog; the effect above finishes it.
     if (r === "failed" || r === "unconfirmed") afterUpdate.current.delete(appId);

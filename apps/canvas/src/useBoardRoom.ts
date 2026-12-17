@@ -30,6 +30,8 @@ export interface BoardRoomHost {
   setToast(t: string | null): void;
   /** End the outgoing presentation without restoring that board's view on its successor. */
   retirePresentation(): void;
+  /** Withdraw any outgoing laser stroke or pending fade before its room is closed. */
+  retireLaser?(): void;
   invalidate(): void;
 }
 
@@ -114,7 +116,7 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
       h.setError(null);
       const old = roomRef.current;
       // Withdraw the outgoing presentation while its presence callbacks still use the old room.
-      if (old) h.retirePresentation();
+      if (old) { h.retireLaser?.(); h.retirePresentation(); }
       roomRef.current = null;
       old?.close();
       h.setRoom(null);
@@ -148,7 +150,8 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
     const off = c?.onScope((s) => {
       if (!opened || roomRef.current?.status === "closed" || s.key !== opened.key || s.self?.id !== opened.person || s.role !== opened.role) void open();
     });
-    return () => { failedOpen = false; retryOpen.current = undefined; off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null;
+    return () => { failedOpen = false; retryOpen.current = undefined; off?.(); openGen.current++;
+      if (roomRef.current) { hostRef.current.retireLaser?.(); roomRef.current.close(); roomRef.current = null; }
       // A cancelled frame must not stay booked: the draw loop asks for a new one only when none is pending.
       const req = hostRef.current.frameReq;
       if (req.current) { unraf(req.current); req.current = 0; }

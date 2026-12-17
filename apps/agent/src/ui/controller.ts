@@ -8150,7 +8150,7 @@ export class Controller {
     return this.git().commit({ ...target, message: text, ...(opts.all ? { all: true } : {}) });
   }
 
-  gitBranches() { return this.git().branches(this.gitRepo()); }
+  gitBranches(target = this.gitRepo()) { return this.git().branches(target); }
 
   /**
    * A worktree thread: make a branch and a worktree for it (under `.mini/worktrees/` of the repository), then a new chat

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, HostError } from "../../api/client";
-import { LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
+import { LABS, BUILDER_APP, CANVAS_APP, CREATIVE_APP, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
 import { apps, boot } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers } from "../../state/updates";
 import { Labs, labGroups, labRowId } from "./Labs";
@@ -151,6 +151,57 @@ describe("Settings › Labs", () => {
     expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
   });
 
+  it.each([
+    ["compare", BUILDER_APP, "labsCompare"],
+    ["lightup", CREATIVE_APP, "labsLightUp"],
+    ["droplet", CANVAS_APP, "labsDroplet"],
+    ["ports", CANVAS_APP, "labsPorts"],
+    ["ideas", BUILDER_APP, "labsIdeas"],
+    ["apppics", BUILDER_APP, "labsAppPictures"],
+    ["tallies", CANVAS_APP, "labsTallies"],
+    ["appnotes", BUILDER_APP, "labsAppNotes"],
+    ["otherways", BUILDER_APP, "labsOtherWays"],
+    ["gaps", CANVAS_APP, "labsGaps"],
+  ] as const)("keeps the %s switch in its owning app across visits", async (id, owner, key) => {
+    apps.value = [app(BUILDER_APP), app(CANVAS_APP), app(CREATIVE_APP)];
+    perApp = { [BUILDER_APP]: {}, [CANVAS_APP]: {}, [CREATIVE_APP]: {} };
+    await mount();
+    expect(toggle(id).disabled).toBe(false);
+    expect(toggle(id).getAttribute("aria-checked")).toBe("false");
+    await press(id);
+    expect(api.saveSettings).toHaveBeenLastCalledWith(owner, { [key]: true });
+    act(() => render(null, root));
+    await mount();
+    expect(toggle(id).getAttribute("aria-checked")).toBe("true");
+    await press(id);
+    expect(api.saveSettings).toHaveBeenLastCalledWith(owner, { [key]: false });
+    expect(toggle(id).getAttribute("aria-checked")).toBe("false");
+    expect(api.saveSettings).toHaveBeenCalledTimes(2);
+    expect(api.saveCoreSettings).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["labsPour", ["pour", CANVAS_APP], ["pourcreative", CREATIVE_APP], ["pourbuilder", BUILDER_APP]],
+    ["labsFanOut", ["fanoutcreative", CREATIVE_APP], ["fanout", BUILDER_APP]],
+    ["labsTrail", ["trailcanvas", CANVAS_APP], ["trailcreative", CREATIVE_APP], ["trailbuilder", BUILDER_APP]],
+  ] as const)("keeps the shared %s key independent for each app", async (key, chosen, ...others) => {
+    const [id, owner] = chosen;
+    apps.value = [app(BUILDER_APP), app(CANVAS_APP), app(CREATIVE_APP)];
+    perApp = { [BUILDER_APP]: {}, [CANVAS_APP]: {}, [CREATIVE_APP]: {} };
+    await mount();
+    await press(id);
+    act(() => render(null, root));
+    await mount();
+    expect(toggle(id).getAttribute("aria-checked")).toBe("true");
+    for (const [other, appId] of others) {
+      expect(toggle(other).disabled).toBe(false);
+      expect(toggle(other).getAttribute("aria-checked")).toBe("false");
+      expect(perApp[appId]).toEqual({});
+    }
+    expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith(owner, { [key]: true });
+    expect(api.saveCoreSettings).not.toHaveBeenCalled();
+  });
+
   it("lets a default-on lab be turned off and remembers it", async () => {
     await mount();
     expect(toggle("kin").getAttribute("aria-checked")).toBe("true");
@@ -200,6 +251,31 @@ describe("Settings › Labs", () => {
       expect(save).toHaveBeenLastCalledWith(TERMINAL_APP, { labsCopilot: true });
       expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
       expect(row("copilot").querySelector('[role="status"]')).toBeNull();
+    } finally {
+      updateOffers.value = {};
+      recentUpdates.value = {};
+    }
+  });
+
+  it("waits for the update version requested by this row before enabling the lab", async () => {
+    const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
+    const save = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(tooOld);
+    updateOffers.value = { [TERMINAL_APP]: { appId: TERMINAL_APP, name: "Terminal", from: "1.0.0", to: "1.2.0", added: [], policy: "click", locked: false } };
+    vi.mocked(startUpdate).mockResolvedValueOnce("review");
+    try {
+      await mount();
+      await press("copilot");
+      const button = must(row("copilot").querySelector<HTMLButtonElement>(".lab-update button"), "the update button");
+      act(() => button.click());
+      await settle();
+      act(() => { recentUpdates.value = { [TERMINAL_APP]: { to: "1.1.0", at: Date.now() } }; });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("false");
+      act(() => { recentUpdates.value = { [TERMINAL_APP]: { to: "1.2.0", at: Date.now() } }; });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
     } finally {
       updateOffers.value = {};
       recentUpdates.value = {};

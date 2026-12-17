@@ -283,7 +283,8 @@ export function FeedbackPanel(p: FeedbackProps) {
     }
     if (p.composeRequest && composer.current) p.focusFromComment?.(composer.current);
   }, [p.composeRequest, focus, room, roomVisible, readOnly, roomFull]);
-  useEffect(() => { setReplying(null); setProblem(null); }, [focus, room]);
+  // Reset the old frame before its new Reply controls can be used, not after the first click.
+  useLayoutEffect(() => { setReplying(null); setProblem(null); }, [focus, room]);
 
   const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());
   const canReply = (thread: ThreadId) => {

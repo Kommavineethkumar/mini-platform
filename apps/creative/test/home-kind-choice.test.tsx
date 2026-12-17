@@ -24,16 +24,16 @@ function show() {
 }
 
 const group = () => root.querySelector('[role="radiogroup"]') as HTMLElement;
-const radios = () => [...group().querySelectorAll<HTMLButtonElement>('[role="radio"]')];
-const checked = () => group().querySelector<HTMLButtonElement>('[aria-checked="true"]') as HTMLButtonElement;
-const title = () => root.querySelector('form.new input') as HTMLInputElement;
+const radios = () => [...group().querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+const checked = () => group().querySelector<HTMLInputElement>('input[type="radio"]:checked') as HTMLInputElement;
+const title = () => root.querySelector('form.new input:not([type="radio"])') as HTMLInputElement;
 const hint = () => document.getElementById(group().getAttribute("aria-describedby") ?? "")?.textContent;
 const key = (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 
 it("shows each kind with its icon and word, Brainstorm first chosen, and its hint beneath", async () => {
   await show();
-  expect(radios().map((r) => r.textContent)).toEqual(KINDS.map((k) => KIND_LABEL[k]));
-  for (const r of radios()) expect(r.querySelector("svg")).not.toBeNull();
+  expect(radios().map((r) => r.labels?.[0]?.textContent)).toEqual(KINDS.map((k) => KIND_LABEL[k]));
+  for (const r of radios()) expect(r.labels?.[0]?.querySelector("svg")).toBeTruthy();
   expect(checked().dataset.kind).toBe("brainstorm");
   expect(hint()).toBe(KIND_HINT.brainstorm);
   // One Tab stop: the chosen kind.
@@ -45,6 +45,7 @@ it("moves the choice with the arrow keys, Home and End, wrapping at the ends", a
   checked().focus();
   await key(checked(), "ArrowRight");
   expect(checked().dataset.kind).toBe("build");
+  expect(radios().filter((r) => r.checked)).toEqual([checked()]);
   expect(document.activeElement).toBe(checked());
   expect(hint()).toBe(KIND_HINT.build);
   await key(checked(), "ArrowDown");
@@ -64,7 +65,8 @@ it("keeps the title in focus after a kind is chosen with the pointer, and Enter 
   await show();
   title().focus();
   await act(() => { title().value = "Plan the launch"; title().dispatchEvent(new Event("input", { bubbles: true })); });
-  const meeting = radios().find((r) => r.dataset.kind === "meeting") as HTMLButtonElement;
+  checked().focus();
+  const meeting = radios().find((r) => r.dataset.kind === "meeting") as HTMLInputElement;
   await act(() => { meeting.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); });
   expect(checked()).toBe(meeting);
   expect(document.activeElement).toBe(title());
@@ -72,9 +74,19 @@ it("keeps the title in focus after a kind is chosen with the pointer, and Enter 
   expect(update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ kind: "meeting", title: "Plan the launch" }));
 });
 
+it("keeps Enter on a radio from submitting the session form", async () => {
+  await show();
+  checked().focus();
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  await act(() => { checked().dispatchEvent(enter); });
+  expect(enter.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(checked());
+  expect(update).not.toHaveBeenCalled();
+});
+
 it("remembers the chosen kind on this device for the next new session", async () => {
   await show();
-  await act(() => { (radios().find((r) => r.dataset.kind === "review") as HTMLButtonElement).click(); });
+  await act(() => { (radios().find((r) => r.dataset.kind === "review") as HTMLInputElement).click(); });
   expect(localStorage.getItem(KIND_KEY)).toBe("review");
   await act(() => render(null, root));
   await show();
@@ -91,6 +103,6 @@ it("falls back to Brainstorm when the remembered kind is not one Creative knows"
 it("adds no extra button to the form: one primary action", async () => {
   await show();
   const form = root.querySelector("form") as HTMLFormElement;
-  const plain = [...form.querySelectorAll("button")].filter((b) => b.getAttribute("role") !== "radio");
+  const plain = [...form.querySelectorAll("button")];
   expect(plain.map((b) => b.textContent?.trim())).toEqual(["Open session"]);
 });

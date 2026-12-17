@@ -33,7 +33,7 @@ import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
-import { cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type SendHost } from "./handoff";
+import { cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type SendHost, type ToBuilder, type ToCanvas } from "./handoff";
 import { useCardLeave } from "./cardLeave";
 import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackChoices, stackedText, stackFacts, stackNamesOf, stacksLab, stacksOf, themesOf, themesText, unnamedText, unstackedText, type Stacks, type Theme } from "./stacks";
 
@@ -41,8 +41,8 @@ import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, m
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
 import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
 import { SessionPour, usePourSwitch } from "./SessionPour";
-import { keepOpenRoom, useStopsHere } from "./trail";
 import { ChangedMark } from "./ChangedMark";
+import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -480,7 +480,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   // Card keys work only on the card itself: never in its field or buttons, with a menu open, or with a modifier held.
   const onKeyDown = (e: KeyboardEvent) => {
     const self = el.current;
-    if (!self || e.target !== self || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || menu || draft !== null || overlayOpen()) return;
+    if (!self || e.target !== self || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey || menu || draft !== null || overlayOpen()) return;
     const next = cardStep(self, e.key);
     if (next !== undefined) { e.preventDefault(); next?.focus(); return; }
     if (readonly || e.repeat) return;
@@ -526,7 +526,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     else if (back && e.animationName === "creative-back") setBack(false);
   };
   const onEditKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
     stopEdit();
   };
@@ -870,7 +870,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   };
   // Escape clears what is typed; pressed again on an empty field, it lets go of the field.
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.target !== field()) return;
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.target !== field()) return;
     e.preventDefault();
     setOffer(null);
     if (text !== "") setText("");
@@ -1114,7 +1114,7 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
 }
 
 // Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
-const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, readonly = false }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; readonly?: boolean }) {
+const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, readonly = false }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | undefined; readonly?: boolean }) {
   const snap = useLiveSession(live);
   // While a start is in flight the button says "Starting…" with the kit spinner and takes no second press. The two
   // labels share one slot (the unseen one is ::after), so the button keeps its width, and the new one fades in.
@@ -2051,9 +2051,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!c) { sayVote.current = null; return; }
     if (c.mine === w.mine) return;
     sayVote.current = null;
-    const votes = c.votes === 1 ? "1 vote" : `${c.votes} votes`;
+    const votes = veiled ? "votes hidden" : voteCount(c.votes);
     setSaid(`${c.mine ? "Voted for" : "Took back your vote for"} ${oneLine(c.card.text, 40)}, ${votes}`);
-  }, [cards]);
+  }, [cards, veiled]);
 
   // Fan out (Labs): Builder gets the To build cards as lines; once it has them, they move to Building (when this person can
   // change the board). Builder not installed, or the person cancelling the chooser, leaves the board as it was and says why.
@@ -2345,19 +2345,28 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // box, which adds or makes nothing until the person says so there. The board as shown here is what goes: while the votes are
   // hidden it is the veiled one, so no count and no order made from votes leaves. Who voted is never sent.
   const handoffHost: SendHost = { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) };
+  const sendHandoff = (to: "canvas" | "builder", params: ToCanvas | ToBuilder) => sendTo(to, params, {
+    request: handoffHost.request,
+    openView: (o) => {
+      // The installed-app lookup can outlive Trail. Only carry the path from the press if still enabled at dispatch.
+      let carry = false;
+      try { carry = !!trail?.length && trailLab(mini.settings); } catch { /* No settings: send just the ordinary hand-off. */ }
+      handoffHost.openView({ ...o, params: carry ? withTrail(params, trail) : params });
+    },
+  });
   const sessionBack = () => ({ session: opening.session, title: opening.title, kind });
   const handedOff = (sent: { ok: true } | { ok: false; message: string }) => { if (!sent.ok) { setNotice({ tone: "error", text: sent.message }); } };
   const putOnBoard = async () => {
     if (!canCopy()) return;
     const read = boardOf(rs.entries, kind, me.id);
-    handedOff(await sendTo("canvas", withTrail(toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now()), trail), handoffHost));
+    handedOff(await sendHandoff("canvas", toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now())));
   };
   const makeApp = async (card: CardView | null) => {
     if (!canCopy()) return;
     const read = boardOf(rs.entries, kind, me.id);
     const shown = veiled ? veil(read) : read;
     const prefill = card ? cardPrefill(sessionBack(), card) : sessionPrefill(sessionBack(), shown, veiled);
-    handedOff(await sendTo("builder", withTrail(toBuilder(sessionBack(), prefill, handoffId(), Date.now()), trail), handoffHost));
+    handedOff(await sendHandoff("builder", toBuilder(sessionBack(), prefill, handoffId(), Date.now())));
   };
   const handoffNow = useRef({ putOnBoard, makeApp });
   handoffNow.current = { putOnBoard, makeApp };
@@ -2480,14 +2489,22 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [catchUpOn, setCatchUpOn] = useState(() => { try { return catchUpLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setCatchUpOn(catchUpLab(s))); } catch { return undefined; } }, []);
   const seenRead = useRef(false);
-  const [caught, setCaught] = useState<CatchUp | null>(null);
-  const [walked, setWalked] = useState(0);
+  const [catchUp, setCatchUp] = useState<{ initial: CatchUp; cardsOnly: CatchUp | null } | null>(null);
+  const caught = catchUp && (veiled ? catchUp.cardsOnly : catchUp.initial);
+  const [visited, setVisited] = useState(NONE);
   const [pulse, setPulse] = useState<{ id: string; n: number } | null>(null);
   useEffect(() => {
     if (!catchUpOn || !ready || !room || seenRead.current) return;
     seenRead.current = true;
     const since = lastSeen(room.scope.key, opening.session);
-    if (since !== null) setCaught(catchUpOf(rs.entries, board, me.id, since, veiled));
+    if (since !== null) {
+      const initial = catchUpOf(rs.entries, board, me.id, since, veiled);
+      // Hiding votes mid-visit also removes voter names and faces. Use the same visit snapshot, not later arrivals.
+      if (initial) {
+        const cardsOnly = initial.voteCount ? catchUpOf(rs.entries, board, me.id, since, true) : initial;
+        setCatchUp({ initial, cardsOnly });
+      }
+    }
     markSeen(room.scope.key, opening.session);
   }, [catchUpOn, ready, room]);
   useEffect(() => {
@@ -2504,23 +2521,25 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!caught) return [];
     const here = new Set<string>();
     for (const l of board.lanes) for (const c of l.cards) here.add(c.id);
-    return caught.steps.filter((id) => here.has(id) && (caught.cards.has(id) || !veiled));
-  }, [caught, board, veiled]);
+    return caught.steps.filter((id) => here.has(id));
+  }, [caught, board]);
   const marks = useMemo(() => {
     if (!caught || !catchUpOn) return undefined;
     const out = new Map<string, string>();
-    steps.forEach((id, i) => { if (i >= walked) out.set(id, markText(caught.cards.has(id), caught.votes.get(id) ?? 0)); });
+    for (const id of steps) if (!visited.has(id)) out.set(id, markText(caught.cards.has(id), caught.votes.get(id) ?? 0));
     return out;
-  }, [caught, catchUpOn, steps, walked]);
-  const closeCatchUp = useCallback(() => { setCaught(null); setWalked(0); setPulse(null); }, []);
+  }, [caught, catchUpOn, steps, visited]);
+  // Remaining marks are in board order. A hidden or removed stop must not consume the next card.
+  const walked = steps.length - (marks?.size ?? 0);
+  const closeCatchUp = useCallback(() => { setCatchUp(null); setVisited(NONE); setPulse(null); }, []);
   // Each press brings the next card into sight (its lane first, on a narrow window), lights it for a moment and says
   // it in the status line; the keyboard stays on the button, so the next press is one key away.
   const stepCatchUp = () => {
-    if (walked >= steps.length) { closeCatchUp(); setSaid(""); return; }
-    const id = steps[walked] as string;
+    const id = marks?.keys().next().value;
+    if (id === undefined) { closeCatchUp(); setSaid(""); return; }
     const lane = board.lanes.findIndex((l) => l.cards.some((c) => c.id === id));
     if (narrow && lane >= 0) showLane(lane);
-    setWalked(walked + 1);
+    setVisited(new Set(visited).add(id));
     setPulse((p) => ({ id, n: (p?.n ?? 0) + 1 }));
     const text = cards.get(id)?.card.text;
     setSaid(`${walked + 1} of ${steps.length}: ${text ? oneLine(text, 60) : ""}`.trim());
@@ -2835,7 +2854,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={hues}
-                marks={marks} pulse={pulse} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
+                marks={marks} pulse={catchUpShown && pulse && steps.includes(pulse.id) ? pulse : null} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
                 stacks={stacks} stackNames={stackNames} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} revealing={revealing}
               />

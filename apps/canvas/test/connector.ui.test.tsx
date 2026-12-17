@@ -7,7 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown, labsPorts: false, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -15,7 +15,7 @@ vi.mock("@mini/sdk", async (actual) => {
   return {
     ...real,
     mini: {
-      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, settings: {},
+      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return { labsPorts: mocks.labsPorts }; },
       view: { get params() { return mocks.params; } }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
       ui: { setTitle: (...a: unknown[]) => mocks.setTitle(...a), toast: vi.fn() },
       activeInterval: () => () => {},
@@ -90,9 +90,20 @@ beforeEach(async () => {
   await shared.batch([{ op: "set", id: "me1:1", value: rect() }, { op: "set", id: "me1:2", value: rect({ x: 200, parent: { id: "root", pos: "b" } }) }]);
   shared.close();
 });
-afterEach(() => { render(null, el); handlers.clear(); });
+afterEach(() => { render(null, el); handlers.clear(); mocks.labsPorts = false; });
 
 describe("Connectors on the canvas", () => {
+  it.each([false, true])("stores only an aimed side when Side dots is %s", async (on) => {
+    mocks.labsPorts = on;
+    await mount();
+    await key("l");
+    await drag([51, 2], [250, 50]);
+    const board = await stored();
+    expect(lines(board)).toEqual([expect.objectContaining({
+      from: { shape: "me1:1", side: on ? "top" : "auto" }, to: { shape: "me1:2", side: "auto" },
+    })]);
+  });
+
   it("draws a connector from one shape to another with the connector tool, stored as one more shape of the board", async () => {
     await mount();
     expect(label()).toBe("Canvas with 2 shapes");

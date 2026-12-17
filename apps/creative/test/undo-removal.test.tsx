@@ -54,9 +54,10 @@ function fakeRoom(rows: Row[], self = { id: "me", name: "Rico" }) {
     entries: () => [...rows], arrangement: () => ({}), presence: () => [],
     setPresence: vi.fn(), arrange: async () => {},
     subscribe(event: string, cb: Listener) {
-      if (!watch.has(event)) watch.set(event, new Set());
-      watch.get(event)!.add(cb);
-      return () => { watch.get(event)?.delete(cb); };
+      const listeners = watch.get(event) ?? new Set<Listener>();
+      watch.set(event, listeners);
+      listeners.add(cb);
+      return () => { listeners.delete(cb); };
     },
     emit,
     changed: () => emit("change", {}),

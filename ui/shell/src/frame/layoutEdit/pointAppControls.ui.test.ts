@@ -107,6 +107,10 @@ async function openAppPart(appId: string) {
   setup(appId);
   act(() => { expect(startPointing()).toBe(true); render(h(PointOverlay, {}), root); });
   await flush();
+  return pickAppPart(appId);
+}
+
+async function pickAppPart(appId: string) {
   pointerAt("pointermove", 340, 120);
   const ask = must(sent(win).filter((m) => m.type === "point.at").at(-1));
   say(win, { type: "point.part", seq: ask.seq, part: PARTS[appId] });
@@ -269,6 +273,101 @@ describe("Undo checks what is saved now", () => {
     act(() => { sel.dispatchEvent(new Event("change", { bubbles: true })); });
     await flush();
   };
+
+  it.each(["saved", "refused"])("a delayed save (%s) cannot take over a reopened Notes panel", async (result) => {
+    const first = await openAppPart(NOTES);
+    let finish = () => {};
+    saveMock.mockImplementationOnce(async () => {
+      const receipt = { ...stored, sort: "title" };
+      if (result === "saved") stored.sort = "title";
+      await new Promise<void>((resolve) => { finish = resolve; });
+      if (result === "refused") throw new Error("offline");
+      return receipt;
+    });
+    await pickSort(first, "title");
+    expect(sortSel(first).disabled).toBe(true);
+    key("Escape");
+    await flush();
+    expect(pointPhase.value).toBe("pointing");
+    const next = await pickAppPart(NOTES);
+    const start = result === "saved" ? "title" : "recent";
+    expect(sortSel(next).value).toBe(start);
+    let finishNext = () => {};
+    saveMock.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => { finishNext = resolve; });
+      stored.sort = "created";
+      return { ...stored };
+    });
+    await pickSort(next, "created");
+    expect(sortSel(next).disabled).toBe(true);
+    finish();
+    await flush();
+    expect(pointUndo.value).toEqual([]);
+    expect(sortSel(next).disabled).toBe(true);
+    expect(appPartValues.value?.values.sort).toBe(start);
+    finishNext();
+    await flush();
+    expect(sortSel(next).disabled).toBe(false);
+    expect(sortSel(next).value).toBe("created");
+    expect(pointUndo.value.map((c) => c.was)).toEqual([start]);
+    key("z", { metaKey: true });
+    await flush();
+    expect(stored.sort).toBe(start);
+    expect(saveMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves the new Notes value and its Undo alone when an earlier receipt arrives last", async () => {
+    const first = await openAppPart(NOTES);
+    let finish = () => {};
+    saveMock.mockImplementationOnce(async () => {
+      stored.sort = "title";
+      const receipt = { ...stored };
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return receipt;
+    });
+    await pickSort(first, "title");
+    key("Escape");
+    await flush();
+    const next = await pickAppPart(NOTES);
+    expect(sortSel(next).value).toBe("title");
+    await pickSort(next, "created");
+    finish();
+    await flush();
+    expect(sortSel(next).value).toBe("created");
+    expect(pointUndo.value.map((c) => c.was)).toEqual(["title"]);
+    key("z", { metaKey: true });
+    await flush();
+    expect(stored.sort).toBe("title");
+  });
+
+  it.each(["saved", "refused"])("a delayed Undo check (%s) retires when Notes is reopened", async (result) => {
+    const first = await openAppPart(NOTES);
+    await pickSort(first, "title");
+    let finish = () => {};
+    settingsMock.mockImplementationOnce(async () => {
+      const snapshot = { ...stored };
+      await new Promise<void>((resolve) => { finish = resolve; });
+      if (result === "refused") throw new Error("offline");
+      return snapshot;
+    });
+    key("z", { metaKey: true });
+    await flush();
+    expect(sortSel(first).disabled).toBe(true);
+    key("Escape");
+    await flush();
+    const next = await pickAppPart(NOTES);
+    await pickSort(next, "created");
+    finish();
+    await flush();
+    expect(saveMock).toHaveBeenCalledTimes(2);
+    expect(stored.sort).toBe("created");
+    expect(sortSel(next).value).toBe("created");
+    expect(next.querySelector("[data-point-note]")).toBeNull();
+    expect(pointUndo.value.map((c) => c.was)).toEqual(["title"]);
+    key("z", { metaKey: true });
+    await flush();
+    expect(stored.sort).toBe("title");
+  });
 
   it("a value changed somewhere else since is left as it is, and the panel says so", async () => {
     const panel = await openAppPart(NOTES);

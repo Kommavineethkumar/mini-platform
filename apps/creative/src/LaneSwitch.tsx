@@ -34,13 +34,13 @@ export function useMedia(query: string): boolean {
     try { return typeof matchMedia === "function" && matchMedia(query).matches; } catch { return false; }
   });
   useEffect(() => {
-    let mq: MediaQueryList | undefined;
-    try { mq = typeof matchMedia === "function" ? matchMedia(query) : undefined; } catch { mq = undefined; }
+    let mq: MediaQueryList;
+    try { mq = matchMedia(query); } catch { return; }
     if (!mq) return;
-    const change = () => setOn(mq!.matches);
+    const change = () => setOn(mq.matches);
     change();
     mq.addEventListener?.("change", change);
-    return () => mq!.removeEventListener?.("change", change);
+    return () => mq.removeEventListener?.("change", change);
   }, [query]);
   return on;
 }

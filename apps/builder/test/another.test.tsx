@@ -112,13 +112,14 @@ describe("Try another way in the chat", () => {
     await act(async () => { b.click(); });
   };
   function setup(on: boolean, complete = vi.fn(async function* () { yield { type: "done" as const }; })) {
-    const store = new Store(memoryKv());
+    const kv = memoryKv();
+    const store = new Store(kv);
     const model: HostModel = { complete, catalog: async () => ({ access: "ready" as const, model: "Qwen" }) };
     const host: Host = {
       store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
       model, smoke: async () => smokePassed(), settings: () => ({ labsAnother: on }),
     };
-    return { store, host, complete };
+    return { store, host, complete, kv };
   }
 
   it("offers nothing while the switch is off", async () => {
@@ -161,8 +162,29 @@ describe("Try another way in the chat", () => {
     expect((await store.project(original?.id ?? "")).app?.turns).toHaveLength(2);
   });
 
-  it("starts from an earlier version from What changed, and sends the direction there", async () => {
+  it("does not leave a blank project when Undo supersedes a copy during the original save", async () => {
     const { host, store, complete } = setup(true);
+    await act(async () => { render(h(App, { initial: await appDraft(), host }), root); });
+    await settle();
+    await press("Try another way", root);
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    await press("Calmer", dialog);
+    const save = store.save.bind(store);
+    let release: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const held = vi.spyOn(store, "save").mockImplementationOnce(async d => { await save(d); await pending; });
+    await press("Make the copy and ask", dialog);
+    expect(held).toHaveBeenCalledOnce();
+    await press("Undo", root);
+    expect(named("Redo", root)?.disabled).toBe(false);
+    await act(async () => { release(); await pending; });
+    await settle();
+    expect(complete).not.toHaveBeenCalled();
+    expect((await store.projects()).map(p => p.name)).toEqual(["Tally"]);
+  });
+
+  it("starts from an earlier version from What changed, and sends the direction there", async () => {
+    const { host, kv, complete } = setup(true);
     await act(async () => { render(h(App, { initial: await appDraft(), host }), root); });
     await settle();
     await press("Show changes", root.querySelectorAll(".bd-turn")[0] as ParentNode);
@@ -171,10 +193,23 @@ describe("Try another way in the chat", () => {
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
     expect(dialog.textContent).toContain("Starts from the version made when you asked: A tally");
     await press("Calmer", dialog);
+    expect(complete).not.toHaveBeenCalled();
+    expect(await new Store(kv).projects()).toEqual([]);
     await press("Make the copy and ask", dialog);
     await until(() => complete.mock.calls.length > 0, "the direction to be sent");
-    const copy = (await store.projects()).find((p) => p.name === "Tally (calmer)");
-    expect(copy).toBeDefined();
-    expect((await store.project(copy?.id ?? "")).app?.turns[0]?.ask).toBe("A tally");
+    const store = new Store(kv);
+    const list = await store.projects();
+    const copy = list.find((p) => p.name === "Tally (calmer)");
+    const original = list.find((p) => p.name === "Tally");
+    if (!copy || !original) throw new Error("Missing original or copy");
+    expect(copy.id).not.toBe(original.id);
+    const source = (await store.project(original.id)).app;
+    expect(source?.html).toBe(TWO);
+    expect(source?.turns.map(t => t.ask)).toEqual(["A tally", "Add reset"]);
+    const fork = (await store.project(copy.id)).app;
+    expect(fork?.html).toBe(ONE);
+    expect(fork?.turns[0]?.ask).toBe("A tally");
+    expect(fork?.turns.some(t => t.ask === "Add reset")).toBe(false);
+    expect(complete).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ role: "user", content: expect.stringContaining("Make it calmer") })]), expect.anything());
   });
 });

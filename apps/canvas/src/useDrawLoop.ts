@@ -356,8 +356,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const welcome = (t: number, doc: Layout["doc"], sel: readonly ShapeId[]) => {
     const seen = lastSeen.current;
     lastSeen.current = { doc, sel };
-    if (!seen.doc || seen.doc === doc || seen.sel === sel || reduced()) return;
-    const was = new Set(seen.sel), fresh = sel.filter((id) => !was.has(id) && !seen.doc!.has(id) && doc.has(id) && !isConnector(doc.get(id)) && !arrivals.current.has(id));
+    const previous = seen.doc;
+    if (!previous || previous === doc || seen.sel === sel || reduced()) return;
+    const was = new Set(seen.sel), fresh = sel.filter((id) => !was.has(id) && !previous.has(id) && doc.has(id) && !isConnector(doc.get(id)) && !arrivals.current.has(id));
     if (fresh.length > MAX_GLIDES) return;
     for (const id of fresh) arrivals.current.set(id, t);
   };

@@ -91,8 +91,10 @@ export function SayComposer({ handle, canvasRef, hue, send, keep }: SayComposerP
       onInput={(e) => { const text = cleanSay(e.currentTarget.value); setSay({ text, done: false }); sendRef.current(text.trim() ? { text, done: false } : null); }}
       onKeyDown={(e) => {
         e.stopPropagation();
+        // Leave Escape and Enter to the IME while it is composing.
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === "Escape") { e.preventDefault(); close(); canvasRef.current?.focus(); return; }
-        if (e.key !== "Enter" || e.isComposing) return;
+        if (e.key !== "Enter") return;
         e.preventDefault();
         const text = say.text.trim();
         if ((e.metaKey || e.ctrlKey) && text && keep(text, at)) { close(); canvasRef.current?.focus(); return; }

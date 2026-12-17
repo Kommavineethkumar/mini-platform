@@ -87,7 +87,9 @@ function ZoomDesk() {
   // Zoom out: the desk starts with the room on screen filling the window and settles to the desk.
   useLayoutEffect(() => {
     const card = grid.current?.querySelector<HTMLElement>(".zd-card[data-on]");
-    card?.focus({ preventScroll: true });
+    // An empty screen has no on-screen card. Keep keyboard commands inside the dialog.
+    const initial = card ?? grid.current?.querySelector<HTMLElement>(".zd-card") ?? root.current?.querySelector<HTMLElement>(".zd-btn.primary");
+    initial?.focus({ preventScroll: true });
     const w = world.current;
     if (!card || !w || reducedMotion() || typeof w.animate !== "function") return;
     const r = card.getBoundingClientRect();

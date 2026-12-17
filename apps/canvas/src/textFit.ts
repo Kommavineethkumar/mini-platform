@@ -68,7 +68,7 @@ export function caretAt(kind: string, text: string, w: number, h: number, measur
     para += p.length + 1;
   }
   if (!rows.length) return 0;
-  const row = rows[Math.min(rows.length - 1, Math.max(0, Math.floor((at.y - top) / STEP)))]!;
+  const row = rows[Math.min(rows.length - 1, Math.max(0, Math.floor((at.y - top) / STEP)))];
   const left = side + (centre ? (inner - measure(row.line)) / 2 : 0);
   let best = 0, gap = Infinity;
   for (let k = 0; k <= row.line.length; k++) {
@@ -108,7 +108,7 @@ const tell = () => { for (const f of listeners) f(); };
 export function growTo(id: ShapeId, base: number, to: number, text: string, t: number, instant: boolean): void {
   const same = live?.id === id;
   keepWordsStill(id);
-  if (same && live!.to === to) { live!.text = text; return; }
+  if (live && same && live.to === to) { live.text = text; return; }
   const from = instant ? to : same ? (shownHeight(id, t)?.h ?? base) : base;
   live = { id, from, to, since: t, text };
   tell();
@@ -139,7 +139,7 @@ export function onGrow(f: () => void): () => void {
 export function setEditorField(el: HTMLTextAreaElement | null): void { field = el; }
 /** Size the editor for `id` to `px` tall on screen, keeping its height in step with the box drawn under it. */
 export function sizeEditor(id: ShapeId, px: number): void {
-  if (field?.isConnected && field.dataset["shape"] === id) { field.style.height = `${px}px`; keepWordsStill(id); }
+  if (field?.isConnected && field.dataset.shape === id) { field.style.height = `${px}px`; keepWordsStill(id); }
 }
 /**
  * A line typed past the bottom of a box that is still easing taller would scroll the field to keep the caret in view,
@@ -147,7 +147,7 @@ export function sizeEditor(id: ShapeId, px: number): void {
  * the field never needs to scroll: keep it at the top and let the box bring the new line into view.
  */
 function keepWordsStill(id: ShapeId): void {
-  if (field?.isConnected && field.dataset["shape"] === id && field.scrollTop !== 0) field.scrollTop = 0;
+  if (field?.isConnected && field.dataset.shape === id && field.scrollTop !== 0) field.scrollTop = 0;
 }
 
 // Where a double-click opened the editor, so the caret goes there rather than at the end.

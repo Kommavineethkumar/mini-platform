@@ -104,6 +104,21 @@ describe("Trail in Canvas (Labs)", () => {
     return mocks.openView.mock.calls.at(-1)?.[0] as { app: string; params: { handoff: Record<string, unknown> } };
   };
 
+  const pauseBook = () => {
+    let release!: () => void;
+    const paused = new Promise<void>((done) => { release = done; });
+    const read = appKv.get.bind(appKv);
+    const get = vi.spyOn(appKv, "get").mockImplementation(async (key) => {
+      if (key === TRAIL_BOOK_KEY) await paused;
+      return read(key);
+    });
+    return { release, get };
+  };
+  const turnOff = async () => {
+    mocks.settings = { labsTrail: false };
+    await act(async () => { for (const cb of mocks.listeners.get("settings") ?? []) cb(mocks.settings); });
+  };
+
   beforeEach(() => {
     mocks.toast.mockReset(); mocks.openView.mockReset(); mocks.listeners.clear(); mocks.params = {}; mocks.settings = { labsTrail: true }; mocks.link = undefined;
     mocks.apps = [{ id: "dev.mini.builder", enabled: true }, { id: "dev.mini.creative", enabled: true }];
@@ -146,6 +161,43 @@ describe("Trail in Canvas (Labs)", () => {
     expect(notice().textContent).toContain("From Creative: Offsite ideas");
     const sent = await pick("Start a session about this");
     expect((sent.params.handoff.trail as { from: string }[]).map((s) => s.from)).toEqual(["creative"]);
+  });
+
+  it("does not save an arrival's path if Trail is turned off while reading the book", async () => {
+    await mount();
+    const { release, get } = pauseBook();
+    await viewParams(sending({ trail: [EARLIER] }));
+    expect(get).toHaveBeenCalledWith(TRAIL_BOOK_KEY);
+    expect(notice().querySelector("nav.mini-trail")).toBeTruthy();
+    await turnOff();
+    release();
+    await tick();
+    expect(appKv.store.has(TRAIL_BOOK_KEY)).toBe(false);
+    expect(notice().querySelector("nav.mini-trail")).toBeNull();
+    expect(button("Open in Creative", notice())).toBeTruthy();
+  });
+
+  it.each(["book", "apps"])("still sends the selection but not its path if Trail turns off while waiting for %s", async (pending) => {
+    await mount();
+    await viewParams(sending({ trail: [EARLIER] }));
+    const { release, get } = pauseBook();
+    let resume = release;
+    const apps = mocks.apps;
+    if (pending === "apps") {
+      release();
+      mocks.apps = new Promise((done) => { resume = () => done(apps); });
+    }
+    await pick("Make an app from this");
+    expect(get).toHaveBeenCalledWith(TRAIL_BOOK_KEY);
+    expect(mocks.openView).not.toHaveBeenCalled();
+    await turnOff();
+    resume();
+    await tick();
+    expect(mocks.openView).toHaveBeenCalledTimes(1);
+    const sent = mocks.openView.mock.calls[0]?.[0];
+    expect(sent.app).toBe("dev.mini.builder");
+    expect(sent.params.handoff.prefill).toContain("Walk and talk");
+    expect(sent.params.handoff).not.toHaveProperty("trail");
   });
 
   it("with the lab off, reads no trail, keeps none and sends none", async () => {

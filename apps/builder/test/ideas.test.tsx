@@ -105,6 +105,12 @@ describe("reading ideas from the app", () => {
     expect(asks).not.toContain("Add a search box");
   });
 
+  it("does not suggest the list-specific search idea if the plain follow-up was already requested", () => {
+    const ideas = ideasFor('<ul id="list"></ul>', ["Add a search box!"]);
+    expect(ideas.map((i) => i.id)).not.toContain("search");
+    expect(ideas).toHaveLength(MAX_IDEAS);
+  });
+
   it("has only the plain follow-ups with no app yet", () => {
     expect(ideasFor(undefined).map((i) => i.ask)).toEqual(FOLLOW_UPS.slice(0, MAX_IDEAS));
     expect(ideasFor("   ").map((i) => i.id)).toEqual(["follow-up", "follow-up", "follow-up"]);
@@ -153,6 +159,21 @@ describe("ideas under the latest change", () => {
     expect(why()).not.toBeNull();
     await act(async () => { box().value = "Give the fields labels in bold"; box().dispatchEvent(new Event("input", { bubbles: true })); });
     expect(why()).toBeNull();
+  });
+
+  it("does not offer the same search request again as a plain follow-up on the next turn", async () => {
+    const list = '<ul id="list"></ul><p>Nothing here yet.</p>';
+    const previous = { ...turn("a"), ask: "Let me sort the list" };
+    const onSend = vi.fn<(ask: string) => void>();
+    show({ turns: [previous], ideas: ideasFor(list, [previous.ask]), onSend });
+    await act(async () => { chips().find(c => c.textContent?.trim() === "Add a search box above the list")?.click(); });
+    expect(onSend).not.toHaveBeenCalled();
+    await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click(); });
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("Add a search box above the list");
+    const next = { ...turn("b"), ask: onSend.mock.calls[0]?.[0] ?? "" };
+    show({ turns: [previous, next], head: 1, ideas: ideasFor(list, [previous.ask, next.ask]), onSend });
+    expect(chips().map(c => c.textContent?.trim())).not.toContain("Add a search box");
+    expect(chips()).toHaveLength(MAX_IDEAS);
   });
 
   it("shows a plain follow-up with no reason line", async () => {

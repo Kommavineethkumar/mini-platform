@@ -265,7 +265,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
     // Only a row added at the end of the same open view is new; anything else is a fresh look at the chat.
     const arrived = !!last && before?.view === lastRow.current.view && before.key !== lastRow.current.key;
     if (followingLatest.current) toLatest(el, arrived);
-    else if (arrived && !last.pending && !last.notice && !!last.from && last.from !== chat.me) setNewBelow(true);
+    else if (arrived && !last.pending && !last.notice && last.from && last.from !== chat.me) setNewBelow(true);
   }, [chat.identity, chat.status, chat.items, readingVisible]);
   // The log is the "ready" branch only, so the status is part of the key: the box is attached when the branch appears.
   useScrollEdges(list, `${chat.status}:${chat.items.length}`);
@@ -391,7 +391,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
         if (nextChoice) setActive(nextChoice.address);
         return;
       }
-      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); if (index >= 0) pick(choices[index]!, reviewed); return; }
+      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); if (index >= 0) pick(choices[index], reviewed); return; }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
     }
     if (reviewed && currentActive.current !== null && !e.shiftKey && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); return; }

@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Icon, IconButton, TextArea } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
@@ -57,6 +57,8 @@ export interface ThreadProps {
    * again; nothing is sent until they send it.
    */
   fill?: { ask: string; key: number };
+  /** The unsent text for this project while this view is open. */
+  composer?: { initial: string; keep: (value: string) => void };
   /** Shown above the chat (Versions in pictures, Labs). */
   top?: ComponentChildren;
   /** Ask without changing (Labs): questions about the app answered in the chat, with no change to it. Absent: the lab is off. */
@@ -65,7 +67,7 @@ export interface ThreadProps {
 
 /** Ask without changing (Labs) as the chat shows it. */
 export interface ThreadAsk {
-  /** Questions answered so far, each after the number of turns there were when it was asked. */
+  /** Questions answered so far, each after the turn on show when it was asked. */
   asked: readonly (Asked & { after: number })[];
   /** The question being answered now, and the answer so far. */
   answering?: { q: string; soFar: string };
@@ -155,8 +157,9 @@ function AskedView({ asked, busy, onUse }: { asked: Asked; busy: boolean; onUse:
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask }: ThreadProps) {
-  const [text, setText] = useState("");
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask, composer }: ThreadProps) {
+  const [text, setText] = useState(composer?.initial ?? "");
+  useLayoutEffect(() => { composer?.keep(text); }, [composer, text]);
   const send = () => {
     const ask = text.trim();
     if (!ask || running) return;

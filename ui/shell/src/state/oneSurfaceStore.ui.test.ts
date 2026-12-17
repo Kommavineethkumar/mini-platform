@@ -204,7 +204,7 @@ describe("One surface, the store", () => {
     expect(saved).toBeNull();
   });
 
-  describe("forgetting links in the current window", () => {
+  describe("forgetting persisted links", () => {
     const diskBook = (id: string): SurfaceBook => ({
       v: 1,
       objects: [{
@@ -259,6 +259,58 @@ describe("One surface, the store", () => {
         try { expect(guard).not.toHaveBeenCalled(); } finally { guard.mockRestore(); }
       }
     };
+
+    it.each(["switch off", "start off"])("forgets links on store reload when removal throws but replacement works (%s)", (mode) => noFetch(() => {
+      const old = diskBook("obj_fixture");
+      const disk = new Map([[SURFACE_KEY, JSON.stringify(old)]]);
+      const removeItem = vi.fn(() => { throw new Error("Removal unavailable"); });
+      vi.stubGlobal("localStorage", {
+        getItem: (key: string) => disk.get(key) ?? null,
+        removeItem,
+        setItem: (key: string, value: string) => disk.set(key, value),
+      });
+      try {
+        setSurfaceDepsForTest(null);
+        if (mode === "switch off") {
+          startupOn();
+          expect(surfaceBook.value).toEqual(old);
+          labSurface.value = false;
+        } else {
+          labsKnown.value = true;
+        }
+        expect(removeItem).toHaveBeenCalledWith(SURFACE_KEY);
+        labSurface.value = true;
+        expect(surfaceBook.value).toEqual(emptyBook());
+        resetSurfaceForTest();
+        wireSurface();
+        expect(surfaceBook.value).toEqual(emptyBook());
+        expect(disk.get(SURFACE_KEY)).toBe(JSON.stringify(emptyBook()));
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }));
+
+    it("still fences the old book in this window if neither storage operation works", () => noFetch(() => {
+      const old = diskBook("obj_fixture");
+      const blocked = vi.fn(() => { throw new Error("Storage unavailable"); });
+      vi.stubGlobal("localStorage", {
+        getItem: () => JSON.stringify(old),
+        removeItem: blocked,
+        setItem: blocked,
+      });
+      try {
+        setSurfaceDepsForTest(null);
+        startupOn();
+        expect(surfaceBook.value).toEqual(old);
+        labSurface.value = false;
+        expect(blocked).toHaveBeenCalledTimes(2);
+        labSurface.value = true;
+        window.dispatchEvent(new StorageEvent("storage", { key: SURFACE_KEY }));
+        expect(surfaceBook.value).toEqual(emptyBook());
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }));
 
     it("does not revive forgotten links on re-enable if the local clear failed", () => noFetch(() => {
       const disk = storage(false);

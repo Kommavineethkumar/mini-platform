@@ -17,8 +17,12 @@ function tapWords(a: Audience): string {
 }
 
 export function GlanceChip() {
+  // Drop the open menu with the chip so re-enabling the lab cannot reopen it and take focus.
+  return labGlance.value ? <AudienceChip /> : null;
+}
+
+function AudienceChip() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  if (!labGlance.value) return null;
   const st = glanceState.value;
   const a = st.audience;
   const L = AUDIENCE_LABEL[a];

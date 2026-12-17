@@ -5,6 +5,7 @@ import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { requireFixture } from "./requireFixture";
 import type { CollabPeerLike, CollabRoomState } from "@mini/kit";
 import { Home } from "../src/Home";
 import { PeopleHere } from "../src/PeopleHere";
@@ -87,9 +88,9 @@ async function open(entries: Row[], opening: Record<string, unknown> = {}) {
 }
 const live = (snap: Record<string, unknown>) => act(() => { fx.snap = snap; for (const f of fx.listeners) f(); });
 const flush = () => act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); });
-const card = (id: string) => root.querySelector<HTMLElement>(`[data-card="${id}"]`)!;
-const named = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLElement>("button")]
-  .find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
+const card = (id: string) => requireFixture(root.querySelector<HTMLElement>(`[data-card="${id}"]`), `card ${id}`);
+const named = (scope: ParentNode, name: string) => requireFixture([...scope.querySelectorAll<HTMLElement>("button")]
+  .find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name), name);
 const said = () => root.querySelector('main > [role="status"].sr-only')?.textContent ?? "";
 const click = (el: Element | null | undefined) => act(() => { expect(el, "element to click").toBeTruthy(); (el as HTMLElement).click(); });
 
@@ -98,7 +99,7 @@ describe("focus when what had it goes away", () => {
     await open([cardRow("a", "Hack week"), cardRow("b", "Customer day")]);
     await live(viewer("b"));
     await click(named(root, "Full view"));
-    const close = named(document.body.querySelector(".creative-focus")!, "Close")!;
+    const close = named(requireFixture(document.body.querySelector(".creative-focus"), "full view"), "Close");
     await act(() => { close.focus(); });
     await live(viewer(null));
     await flush();
@@ -109,7 +110,7 @@ describe("focus when what had it goes away", () => {
   it("taking the card off screen from the stage hands the keyboard to that card", async () => {
     await open([cardRow("a", "Hack week"), cardRow("b", "Customer day")]);
     await live(hosting("b"));
-    const off = named(root.querySelector(".stage")!, "Take off screen")!;
+    const off = named(requireFixture(root.querySelector(".stage"), "stage"), "Take off screen");
     await act(() => { off.focus(); });
     await live(hosting(null));
     await flush();
@@ -119,7 +120,7 @@ describe("focus when what had it goes away", () => {
   it("leaves a person typing where they are", async () => {
     await open([cardRow("a", "Hack week")]);
     await live(viewer("a"));
-    const field = root.querySelector<HTMLTextAreaElement>(".lane-add textarea")!;
+    const field = requireFixture(root.querySelector<HTMLTextAreaElement>(".lane-add textarea"), "add card field");
     await act(() => { field.focus(); });
     await live(viewer(null));
     await flush();
@@ -132,7 +133,7 @@ describe("focus when what had it goes away", () => {
     const del = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === "Delete");
     await click(del);
     // The light room keeps the card, so Undo finds it there already and has nothing to put back.
-    const undo = named(root.querySelector(".creative-undo")!, "Undo")!;
+    const undo = named(requireFixture(root.querySelector(".creative-undo"), "undo notice"), "Undo");
     await act(() => { undo.focus(); });
     await click(undo);
     await flush();
@@ -145,7 +146,7 @@ describe("focus when what had it goes away", () => {
     const room = { scope: { kind: "personal", key: "k", label: { workspace: "k" } }, status: "ready", update: vi.fn(async () => {}), remove: vi.fn(async () => {}) } as unknown as Room<SessionInfo>;
     const state = (ids: number[]) => ({ entries: ids.map((i) => ({ id: `s${i}`, value: { title: `Session ${i}`, kind: "meeting", by, at: now - i * 1000 } })), peers: [], status: "ready", readOnly: false }) as unknown as CollabRoomState<SessionInfo, unknown>;
     await act(() => render(<Home room={room} state={state([1, 2, 3])} error={null} now={now} onOpen={() => {}} />, root));
-    const remove = named(root, "Remove Session 2 from this list")!;
+    const remove = named(root, "Remove Session 2 from this list");
     await act(() => { remove.focus(); });
     await click(remove);
     await act(() => render(<Home room={room} state={state([1, 3])} error={null} now={now} onOpen={() => {}} />, root));
@@ -180,7 +181,7 @@ describe("one event, said once", () => {
     room.patch.mockImplementation(() => new Promise<void>((r) => { done = r; }));
     await act(() => { card("a").focus(); });
     await act(() => { card("a").dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true })); });
-    const field = root.querySelector<HTMLTextAreaElement>(".card-edit textarea")!;
+    const field = requireFixture(root.querySelector<HTMLTextAreaElement>(".card-edit textarea"), "edit card field");
     await act(() => { field.value = "Hack week, in March"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     vi.useFakeTimers();
     await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
@@ -206,7 +207,7 @@ describe("names", () => {
   it("the +N in the people row says what it does and promises no dialog", async () => {
     const peers = ["Asha", "Ben", "Cleo", "Dev", "Eli", "Fay"].map((name, i) => ({ id: `p${i}`, name, hue: i })) as unknown as CollabPeerLike[];
     await act(() => render(<PeopleHere peers={peers} onOverflow={() => {}} />, root));
-    const more = root.querySelector(".presence-more")!;
+    const more = requireFixture(root.querySelector(".presence-more"), "more people button");
     expect(more.getAttribute("aria-label")).toBe("2 more people, show everyone here");
     expect(more.hasAttribute("aria-haspopup")).toBe(false);
   });

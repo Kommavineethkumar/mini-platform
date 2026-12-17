@@ -136,6 +136,30 @@ describe("Pocket Mini on the phone remote", () => {
     expect(stops().map((s) => s.querySelector(".pocket-label")?.textContent)).toEqual(["New tab", "Clear", "Search Terminal"]);
   });
 
+  it.each([false, true])("returns focus when a shorter fan replaces the followed app (focus outside: %s)", async (outside) => {
+    const mockHistory = stubSearchHistory();
+    const laterFocus = document.createElement("button");
+    document.body.append(laterFocus);
+    try {
+      await mountWith(quietSearchSnapshot());
+      await click(kk());
+      await key(stop(0), "End");
+      expect(document.activeElement).toBe(stop(3));
+      if (outside) laterFocus.focus();
+
+      const before = quietSearchSnapshot();
+      await push({ ...before, at: before.at + 1, shell: { ...before.shell, activeAppId: "dev.mini.terminal" } });
+      expect($(".pocket-arc")).toBeNull();
+      expect(kk().getAttribute("aria-label")).toBe("Commands for Terminal");
+      expect(document.activeElement).toBe(outside ? laterFocus : kk());
+      expect(sent).toEqual([]);
+      expect(localStorage.getItem(POCKET_USE_KEY)).toBeNull();
+    } finally {
+      laterFocus.remove();
+      mockHistory.restore();
+    }
+  });
+
   it("back closes the fan first, and closing it another way takes its history entry off", async () => {
     await mountWith(snap(true));
     const back = vi.spyOn(history, "back");

@@ -53,7 +53,7 @@ export function defaultTitle(kind: Kind, now: number, locale?: string): string {
 export interface Lane { id: string; title: string; add: string; hint: string }
 
 /** The lanes of each kind of session. A card always starts in the first one. */
-export const LANES: Record<Kind, readonly Lane[]> = {
+export const LANES: Record<Kind, readonly [Lane, ...Lane[]]> = {
   meeting: [
     { id: "agenda", title: "Agenda", add: "Add a topic", hint: "Topics to talk about." },
     { id: "notes", title: "Notes", add: "Add a note", hint: "What people said and found out." },
@@ -439,7 +439,7 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
   const lanes = LANES[kind].map((lane): LaneView => ({ lane, cards: [] }));
   const laneById = new Map<string, LaneView>();
   for (const l of lanes) laneById.set(l.lane.id, l);
-  const firstLane = lanes[0]!;
+  const firstLane = lanes[0];
   for (const view of cards.values()) (laneById.get(view.card.lane) ?? firstLane).cards.push(view);
   const written = (a: CardView, b: CardView) => a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const cmp = byVotes ? (a: CardView, b: CardView) => b.votes - a.votes || written(a, b) : written;
@@ -459,7 +459,7 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.changed?.at ?? "", c.card.changed?.app ?? "", c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
@@ -591,7 +591,7 @@ export function nextLabel(label: Label | null | undefined): Label | null {
 
 /** The lane a card is shown in for this kind of session. */
 export function laneOf(card: Card, kind: Kind): Lane {
-  return LANES[kind].find((l) => l.id === card.lane) ?? LANES[kind][0]!;
+  return LANES[kind].find((l) => l.id === card.lane) ?? LANES[kind][0];
 }
 
 /** The writes that take a card away together with every vote for it. */

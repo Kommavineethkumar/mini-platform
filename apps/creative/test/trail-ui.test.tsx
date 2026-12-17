@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fx = vi.hoisted(() => ({
+  onSettings: new Set<(s: Record<string, unknown>) => void>(), request: vi.fn(),
   rooms: new Map<string, unknown>(), openView: vi.fn(), apps: [] as unknown, kv: new Map<string, unknown>(),
   params: null as null | ((p: unknown) => unknown), settings: {} as Record<string, unknown>, link: undefined as unknown,
 }));
@@ -15,8 +16,12 @@ vi.mock("@mini/sdk", async (original) => ({
     collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async (name: string) => fx.rooms.get(name) ?? fx.rooms.get("*") },
     onViewParams: (fn: (p: unknown) => unknown) => { fx.params = fn; return () => { fx.params = null; }; },
     activeInterval: () => () => {},
-    get settings() { return fx.settings; }, get link() { return fx.link; }, on: () => () => {},
-    request: async () => fx.apps,
+    get settings() { return fx.settings; }, get link() { return fx.link; },
+    on: (name: string, fn: (s: Record<string, unknown>) => void) => {
+      if (name === "settings") fx.onSettings.add(fn);
+      return () => fx.onSettings.delete(fn);
+    },
+    request: fx.request,
     kv: { get: async (k: string) => fx.kv.get(k), set: async (k: string, v: unknown) => { fx.kv.set(k, v); } },
     ui: { setTitle: () => {}, openView: (o: unknown) => fx.openView(o) },
   },
@@ -48,6 +53,7 @@ let root: HTMLDivElement;
 beforeEach(() => {
   root = document.body.appendChild(document.createElement("div"));
   fx.rooms.clear(); fx.openView.mockReset(); fx.kv.clear(); fx.settings = { labsTrail: true }; fx.link = undefined;
+  fx.request.mockReset().mockImplementation(async () => fx.apps);
   fx.apps = [{ id: "dev.mini.canvas", enabled: true }, { id: "dev.mini.builder", enabled: true }];
 });
 afterEach(async () => {
@@ -73,10 +79,10 @@ const send = async (p: unknown) => { await act(async () => { await fx.params?.(p
 const dialog = () => document.body.querySelector<HTMLElement>(".creative-offer");
 const button = (name: string, within: ParentNode | null = document.body) => [...(within?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name);
 const chips = (within: ParentNode | null) => [...(within?.querySelectorAll("nav.mini-trail li") ?? [])].map((li) => li.textContent);
-const putOnBoard = async () => {
+const handOff = async (action = "Put on a board") => {
   const more = [...root.querySelectorAll<HTMLElement>("header.bar button")].find((b) => b.getAttribute("aria-label") === "More");
   await act(() => { more?.click(); });
-  await act(async () => { [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === "Put on a board")?.click(); });
+  await act(async () => { [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === action)?.click(); });
   await flush();
   return sent();
 };
@@ -100,10 +106,43 @@ describe("Trail in Creative (Labs)", () => {
     await act(async () => { button("Open in Builder: Launch tracker", header)?.click(); });
     await flush();
     expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.builder", view: "main", params: { project: "p1" } });
-    const o = await putOnBoard();
+    const o = await handOff();
     expect(o?.app).toBe("dev.mini.canvas");
     expect(Object.keys(o?.params.handoff ?? {})).toEqual(["v", "id", "at", "from", "title", "about", "groups", "back", "trail"]);
     expect(o?.params.handoff.trail).toEqual([EARLIER, { from: "canvas", title: "Trip planner", at: expect.any(Number), back: { go: "f1:2" } }]);
+  });
+
+  it.each([
+    ["Put on a board", "dev.mini.canvas"],
+    ["Make an app from this", "dev.mini.builder"],
+  ])("keeps the ordinary %s hand-off but drops the trail if switched off during the app lookup", async (action, app) => {
+    await mount();
+    await send(arrival());
+    await act(async () => { button("Start session", dialog())?.click(); });
+    await flush();
+    const header = root.querySelector("header.bar");
+    expect(chips(header)).toHaveLength(3);
+    const installed = fx.apps;
+    let finish!: () => void;
+    fx.apps = new Promise((resolve) => { finish = () => resolve(installed); });
+    fx.request.mockClear();
+    expect(await handOff(action)).toBeUndefined();
+    expect(fx.request).toHaveBeenCalledWith("GET", "/api/v1/apps?context=current");
+    await act(() => {
+      fx.settings = { labsTrail: false };
+      for (const fn of fx.onSettings) fn(fx.settings);
+    });
+    expect(chips(header)).toEqual([]);
+    finish();
+    await flush();
+    expect(fx.openView).toHaveBeenCalledTimes(1);
+    expect(sent()).toMatchObject({ app, view: "main", params: { handoff: {
+      from: "creative", title: "Trip planner", back: { session: expect.any(String) },
+    } } });
+    const handoff = sent()?.params.handoff;
+    if (app === "dev.mini.canvas") expect(handoff?.groups).toContainEqual(expect.objectContaining({ items: ["Pick dates"] }));
+    else expect(handoff?.prefill).toContain("Pick dates");
+    expect(handoff).not.toHaveProperty("trail");
   });
 
   it("shows a kept path when the session is opened again later", async () => {
@@ -126,7 +165,7 @@ describe("Trail in Creative (Labs)", () => {
     expect(root.querySelector("header.bar nav.mini-trail")).toBeNull();
     expect(root.querySelector("header.bar")?.textContent).toContain("From Canvas: Trip planner");
     expect(fx.kv.has(TRAIL_BOOK_KEY)).toBe(false);
-    const o = await putOnBoard();
+    const o = await handOff();
     expect(Object.keys(o?.params.handoff ?? {})).toEqual(["v", "id", "at", "from", "title", "about", "groups", "back"]);
   });
 

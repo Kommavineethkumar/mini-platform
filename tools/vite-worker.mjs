@@ -14,7 +14,7 @@ function loadVite(root) {
 }
 
 process.on("message", async (msg) => {
-  if (!msg || msg.type !== "build") return;
+  if (msg?.type !== "build") return;
   const { id, root, pkgDir, configFile, verbose } = msg;
   const prevCwd = process.cwd();
   try {

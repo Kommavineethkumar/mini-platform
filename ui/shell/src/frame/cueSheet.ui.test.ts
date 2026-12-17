@@ -262,6 +262,49 @@ describe("with the lab on", () => {
     expect(apps3(layout.value)).toContain(CHECKIN_APP);
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])("lets the IME finish the title and minutes before Enter or Escape acts (%o)", (ime) => {
+    makeTwoCues();
+    cueOpen.value = true;
+    act(() => render(h(CueSheetMount, {}), root));
+    const type = (el: HTMLInputElement, text: string) => act(() => {
+      el.focus();
+      el.value = text;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const key = (el: HTMLInputElement, name: string, init: KeyboardEventInit = {}) => act(() => {
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init }));
+    });
+
+    const title = must(document.querySelector<HTMLInputElement>(".cs-field input"));
+    type(title, "投票");
+    key(title, "Enter", ime);
+    expect(document.activeElement).toBe(title);
+    expect(cueSheet.value?.cues[1].title).toBe("Vote on plan names");
+    key(title, "Enter");
+    expect(cueSheet.value?.cues[1].title).toBe("投票");
+
+    const input = must(document.querySelector<HTMLInputElement>(".cs-compose input"));
+    type(input, "金");
+    key(input, "Enter", ime);
+    key(input, "Escape", ime);
+    expect(cueOpen.value).toBe(true);
+    expect(cueSheet.value?.minutes).toEqual([]);
+    key(input, "Enter");
+    expect(cueSheet.value?.minutes.map((m) => m.text)).toEqual(["金"]);
+
+    click(byText("Edit"));
+    const edit = must(document.querySelector<HTMLInputElement>(".cs-edit input"));
+    type(edit, "金色");
+    key(edit, "Enter", ime);
+    key(edit, "Escape", ime);
+    expect(document.querySelector(".cs-edit input")).toBe(edit);
+    expect(cueSheet.value?.minutes[0].text).toBe("金");
+    key(edit, "Enter");
+    expect(parseBook(localStorage.getItem(bookKey("")))[ROOM.id].minutes[0].text).toBe("金色");
+    key(input, "Escape");
+    expect(cueOpen.value).toBe(false);
+  });
+
   it("hands the brief to the Agent only as a draft in its message box", () => {
     makeTwoCues();
     const c = must(cueSheet.value?.cues[1]);
