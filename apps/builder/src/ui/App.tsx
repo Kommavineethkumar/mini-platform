@@ -1217,7 +1217,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const style = { "--bd-thread-w": `${threadWidth}px` };
     return (
       <div class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={style}>
-        <Header name={activeTitle} onRename={(name) => { const d = currentDraft.current; if (d) update({ ...d, name }); }}
+        <Header showStart={noCode} name={activeTitle} onRename={(name) => { const d = currentDraft.current; if (d) update({ ...d, name }); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
           scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop, send: Boolean(draft.app && view) }}

@@ -210,6 +210,14 @@ describe("More menu", () => {
     expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Workshop");
   });
 
+  it("shows Start another app before Undo with No-code enabled", async () => {
+    await mount({ settings: () => ({ labsNoCode: true }) });
+    const start = [...root.querySelectorAll<HTMLButtonElement>(".bd-work-head button")].find((b) => b.textContent?.trim() === "Start another app");
+    expect(start?.nextElementSibling?.textContent?.trim()).toBe("Undo");
+    await act(async () => { start!.click(); });
+    expect(root.querySelector(".bd-start")).toBeTruthy();
+  });
+
   it("Start another app goes to the Start screen", async () => {
     await mount();
     await openMore();

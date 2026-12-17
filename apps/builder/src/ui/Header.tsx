@@ -53,6 +53,7 @@ const MENU_WIDTH = 240;
 export interface HeaderProps {
   name: string;
   onRename: (name: string) => void;
+  showStart?: boolean;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -74,7 +75,7 @@ export function Header(p: HeaderProps) {
   // "Send to…" shows its rows in place of the menu's (SIMPLE_FIRST: the kit has no submenu); Back returns.
   const [sending, setSending] = useState(false);
   const rows = moreRows(p.scope);
-  const everyday = rows.filter((r) => !r.dev);
+  const everyday = rows.filter((r) => !r.dev && !(p.showStart && r.to === "start"));
   const dev = rows.filter((r) => r.dev);
   const pick = (to: MoreTarget) => () => {
     if (to === "send") { setSending(true); return; }
@@ -85,6 +86,7 @@ export function Header(p: HeaderProps) {
     <header class="bd-work-head">
       <AppName name={p.name} onRename={p.onRename} />
       <span class="grow" />
+      {p.showStart && <Button size="sm" onClick={pick("start")}>Start another app</Button>}
       <Button kind="ghost" size="sm" label="Undo" title={shortcutTitle("Undo the last change", "Mod+Z")} disabled={!p.canUndo} onClick={p.onUndo}>Undo</Button>
       <Button kind="ghost" size="sm" label="Redo" title={shortcutTitle("Redo", "Shift+Mod+Z")} disabled={!p.canRedo} onClick={p.onRedo}>Redo</Button>
       <IconButton icon="more" label="More" haspopup="menu" expanded={Boolean(menu)}
