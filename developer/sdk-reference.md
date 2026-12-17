@@ -506,6 +506,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
 | `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | Active, loading, audible, sharing (the page shares its screen), agent, unread, asks, badge. |
 | `thumbnail?` | `string` | `data:` URL ≤ 64 KB (Stacks piles). |
+| `accent?` | `string` | Pinned tabs: the site's colour as `#` and six hex digits. The shell shows a soft tint and a thin ring on the selected tile. Anything else is dropped; private rows do not carry it. |
 | `spark?` | `{ values: number[]; max?: number; tint?: "accent" \| "ok" \| "warn" \| "danger"; label?: string; }` | A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). |
 | `order?` | `number` | Publish a stable order on tab rows to keep them in app order as focus moves. When the automatic Thread lens selects Tabs, Mini gives the focused app a compact sidebar with a Workspace toggle. An explicit lens choice takes precedence. |
 | `private?` | `boolean` | `true`: this row holds private data and is shown as a neutral placeholder while Mini is locked or Presenting. `false`: it may show. Absent: follows the app's `shell.sidebar` `privacy` declaration (`private` or nothing = public). |

@@ -132,6 +132,13 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
     if let Some(s) = opt_text(o, "subtitle", MAX_TITLE)? {
         out.insert("subtitle".into(), json!(s));
     }
+    // `accent`: the site's colour for a pinned tile, exactly `#` and six hex digits (any case is folded to lower); anything else is dropped, not an error.
+    if let Some(Value::String(a)) = o.get("accent") {
+        let hex = a.strip_prefix('#').unwrap_or("");
+        if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            out.insert("accent".into(), json!(a.to_ascii_lowercase()));
+        }
+    }
     for (key, max) in [("badge", 32), ("ownerInstance", 128)] {
         match o.get(key) {
             None | Some(Value::Null) => {}
@@ -854,6 +861,16 @@ mod kin_tests {
             tab["thumbnail"] = Value::Null;
             tab["icon"] = json!(format!("{icon}{}", "A".repeat(MAX_ICON_BYTES)));
             assert!(normalize(&tab).is_err());
+        }
+    }
+
+    #[test]
+    fn accent_is_kept_only_as_a_hex_colour() {
+        let with = |a: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"T", "pinned":true, "accent":a})).unwrap();
+        assert_eq!(with(json!("#1a2b3c"))["accent"], "#1a2b3c");
+        assert_eq!(with(json!("#1A2B3C"))["accent"], "#1a2b3c");
+        for bad in [json!("red"), json!("#abc"), json!("#12345g"), json!("#1234567"), json!("1a2b3c"), json!(7), json!(null)] {
+            assert!(with(bad.clone()).get("accent").is_none(), "{bad}");
         }
     }
 

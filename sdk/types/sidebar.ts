@@ -6,6 +6,8 @@ export interface SidebarEntry {
   kind: SidebarEntryKind;
   title: string;
   subtitle?: string;
+  /** Pinned tab: the site's colour as `#rrggbb`, drawn as a soft tint and thin ring on the selected tile. Anything else is dropped; hidden on private rows. */
+  accent?: string;
   /** Engine label shown beside the row status. */
   badge?: string;
   /** Mounted view instance that owns this entry. */
