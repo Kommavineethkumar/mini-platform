@@ -486,25 +486,38 @@ describe("sending the queue from the Changes pane", () => {
     expect(reviewNoteQueues.get(key).map(note => note.text)).toEqual(["New reviewed wording", "Sibling comment"]);
   });
 
-  it("keeps a private review draft when the last saved comment is removed elsewhere", async () => {
-    reviewNoteQueues.update(key, () => queue({ text: "Original saved comment" }));
+  it.each(["last comment", "sibling remains", "outside focus"] as const)("keeps a private review draft and its owned focus when the saved comment is removed (%s)", async scenario => {
+    const notes = queue({ text: "Original saved comment" }, ...(scenario === "sibling remains" ? [{ line: 8, text: "Unchanged sibling" }] : []));
+    const kept = notes.slice(1);
+    reviewNoteQueues.update(key, () => notes);
     const p = pane();
     await open(p);
-    await click(byLabel("Edit comment on src/a.ts line 2"));
-    await type("Edit comment", "Keep my unsent correction");
-    await act(() => { reviewNoteQueues.update(key, () => []); });
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      const edit = must(byLabel("Edit comment on src/a.ts line 2"));
+      edit.focus();
+      await click(edit);
+      const editor = byLabel("Edit comment");
+      expect(document.activeElement).toBe(editor);
+      await type("Edit comment", "Keep my unsent correction");
+      await act(() => {
+        reviewNoteQueues.update(key, () => kept);
+        if (scenario === "outside focus") outside.focus();
+      });
 
-    const draft = byLabel("Unsaved edit to the removed comment") as HTMLTextAreaElement | null;
-    expect(draft?.value).toBe("Keep my unsent correction");
-    expect(draft?.readOnly).toBe(true);
-    expect(byText("Save")).toBeUndefined();
-    expect(reviewNoteQueues.get(key)).toEqual([]);
-    expect(p.pinContext).not.toHaveBeenCalled();
+      const draft = byLabel("Unsaved edit to the removed comment") as HTMLTextAreaElement | null;
+      expect(draft?.value).toBe("Keep my unsent correction");
+      expect(draft?.readOnly).toBe(true);
+      expect(document.activeElement).toBe(scenario === "outside focus" ? outside : draft);
+      expect(byText("Save")).toBeUndefined();
+      expect(reviewNoteQueues.get(key)).toEqual(kept);
+      expect(p.pinContext).not.toHaveBeenCalled();
 
-    await click(byText("Discard local draft"));
-    expect(byLabel("Unsaved edit to the removed comment")).toBeNull();
-    expect(reviewNoteQueues.get(key)).toEqual([]);
-    expect(p.pinContext).not.toHaveBeenCalled();
+      await click(byText("Discard local draft"));
+      expect(byLabel("Unsaved edit to the removed comment")).toBeNull();
+      expect(reviewNoteQueues.get(key)).toEqual(kept);
+      expect(p.pinContext).not.toHaveBeenCalled();
+    } finally { outside.remove(); }
   });
 
   it("splits a long queue into numbered pins and marks all of it sent", async () => {

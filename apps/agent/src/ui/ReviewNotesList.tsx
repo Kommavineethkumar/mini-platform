@@ -22,6 +22,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   const [editing, paintEditing] = useState<Edit | null>(null);
   const activeEdit = useRef<Edit | null>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
+  const recovered = useRef<HTMLTextAreaElement>(null);
   const editButton = useRef<HTMLButtonElement>();
   const focusChange = useRef<{ from: Element; to: "editor" } | { from: Element; to: "edit"; target: HTMLButtonElement }>();
   useLayoutEffect(() => {
@@ -53,6 +54,15 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   useLayoutEffect(() => () => { activeEdit.current = null; }, []);
   const removedDraft = (edit: Edit | null) => edit && edit.text !== edit.original.text && !notes.some(note => note.id === edit.id) ? edit : null;
   const orphan = removedDraft(editing);
+  const from = orphan ? editor.current : null;
+  // The removed row will unmount this textarea. Carry only its currently owned focus to the copyable draft.
+  const owned = from && from.ownerDocument.hasFocus() && from.ownerDocument.activeElement === from ? from : null;
+  useLayoutEffect(() => {
+    const target = recovered.current;
+    if (!owned || owned.isConnected || !target?.isConnected || !orphan || activeEdit.current?.token !== orphan.token) return;
+    const doc = owned.ownerDocument;
+    if (target.ownerDocument === doc && doc.hasFocus() && doc.activeElement === doc.body) target.focus({ preventScroll: true });
+  }, [orphan, owned]);
   if (!notes.length && !orphan) return null;
   const counts = noteCounts(notes);
   const summary = [
@@ -99,7 +109,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
       {summary && <div role="status">{summary}</div>}
       {orphan && <div class="ag-notes-file">
         <p role="status">The saved comment was removed. You can copy your unsent wording here; it cannot be saved to that comment.</p>
-        <textarea class="inp" readOnly aria-label="Unsaved edit to the removed comment" value={orphan.text} />
+        <textarea ref={recovered} class="inp" readOnly aria-label="Unsaved edit to the removed comment" value={orphan.text} />
         <Button size="sm" kind="ghost" onClick={() => {
           if (activeEdit.current?.token === orphan.token) setEditing(null);
         }}>Discard local draft</Button>
