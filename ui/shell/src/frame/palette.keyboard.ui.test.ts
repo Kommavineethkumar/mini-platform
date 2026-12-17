@@ -200,6 +200,36 @@ describe("keyboard only", () => {
     expect(api.setActive).not.toHaveBeenCalled();
   });
 
+  it.each(["isComposing", "legacy IME keyCode"])("keeps composing selection in search (%s) until a deliberate Enter", async (signal) => {
+    const go = "dev.mini.fixture-go";
+    const gopher = "dev.mini.fixture-gopher";
+    apps.value = [app(go, "Go"), app(gopher, "Gopher")];
+    await cmdK();
+    await typeText("Go");
+    expect(selected()?.id).toBe(`pal-app:${go}`);
+    expect(options().some((item) => item.id === `pal-app:${gopher}`)).toBe(true);
+    const input = field();
+    if (!input) throw new Error("The palette search input is not mounted");
+    for (const key of ["ArrowDown", "Enter"]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, isComposing: signal === "isComposing" });
+      if (signal === "legacy IME keyCode") Object.defineProperty(event, "keyCode", { value: 229 });
+      act(() => { input.dispatchEvent(event); });
+      expect(event.defaultPrevented).toBe(false);
+      expect(selected()?.id).toBe(`pal-app:${go}`);
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe("Go");
+      expect(layout.value.items.some((item) => item.appId === go || item.appId === gopher)).toBe(false);
+    }
+    await press("ArrowDown");
+    expect(selected()?.id).toBe(`pal-app:${gopher}`);
+    await press("ArrowUp");
+    await press("Enter");
+    await flush();
+    expect(field()).toBeNull();
+    expect(layout.value.items.filter((item) => item.appId === go)).toHaveLength(1);
+    expect(layout.value.items.some((item) => item.appId === gopher)).toBe(false);
+  });
+
   it("search → open: the selection is visible, Enter opens the tab and focus lands in its app", async () => {
     await cmdK();
     await typeText("release");
