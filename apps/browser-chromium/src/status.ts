@@ -45,3 +45,13 @@ export function statusTone(e: Status & { running?: unknown[] | null }): { tone: 
   if (!e.downloaded) return { tone: "idle", label: "Not downloaded" };
   return e.running?.length ? { tone: "ok", label: "Running" } : { tone: "ok", label: "Ready" };
 }
+
+/** "About 2 min left" from how fast the download has gone so far; undefined until there is enough to judge by. */
+export function timeLeft(received: number, total: number, elapsedMs: number): string | undefined {
+  if (!total || received <= 0 || received >= total || elapsedMs < 3000) return undefined;
+  const seconds = ((total - received) / received) * (elapsedMs / 1000);
+  if (!Number.isFinite(seconds)) return undefined;
+  if (seconds < 60) return "Less than a minute left";
+  const minutes = Math.round(seconds / 60);
+  return minutes >= 60 ? `About ${Math.round(minutes / 60)} h left` : `About ${minutes} min left`;
+}

@@ -2,7 +2,7 @@ import "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type EngineActionRequest } from "@mini/sdk";
 import { Button, Disclosure, ErrorNote, IconButton, MenuItem, MenuSep, Popover, Spinner, inShell } from "@mini/kit";
-import { formatBytes, problemOf, statusLine, statusTone, phaseLabel, downloadActive, type Status } from "./status";
+import { formatBytes, problemOf, statusLine, statusTone, phaseLabel, downloadActive, timeLeft, type Status } from "./status";
 import "./runtime.css";
 
 interface Running { store: string; pid: number | null; pages: number; product: string; stats?: { processes: number; memoryBytes: number } | null }
@@ -32,6 +32,7 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [allNotes, setAllNotes] = useState(false);
+  const startedAt = useRef<number>();
   // What the last render showed: the More menu closes once it has no rows (a download started from Settings, the remove
   // confirm opened), and the banner list folds again once fewer than two remain. Read after every render, below.
   const shown = useRef({ rows: 0, notes: 0 });
@@ -109,6 +110,10 @@ export function App() {
   const d = engine.download;
   const active = downloadActive(d) || busy === "download" || busy === "repair";
   const fraction = d?.total ? Math.max(0, Math.min(1, d.received / d.total)) : undefined;
+  // When this download started, to guess the time left from its rate so far.
+  if (!active) startedAt.current = undefined;
+  else if (startedAt.current === undefined) startedAt.current = Date.now();
+  const left = active && d?.phase === "downloading" && startedAt.current !== undefined ? timeLeft(d.received, d.total, Date.now() - startedAt.current) : undefined;
   const problem = problemOf(engine) ?? (d?.phase === "error" ? d.error || "The download did not finish." : failure);
   const running = engine.running ?? [];
   const tone = statusTone(engine);
@@ -179,7 +184,7 @@ export function App() {
       </>}
       {active ? <>
         <progress class="runtime-progress" max={1} value={fraction} aria-label="Chromium download progress" />
-        <div class="runtime-progress-copy"><span>{fraction !== undefined && d?.total ? `${Math.round(fraction * 100)}% · ${formatBytes(d.received)} / ${formatBytes(d.total)}` : formatBytes(d?.received)}</span></div>
+        <div class="runtime-progress-copy"><span>{fraction !== undefined && d?.total ? `${Math.round(fraction * 100)}% · ${formatBytes(d.received)} / ${formatBytes(d.total)}` : formatBytes(d?.received)}</span>{left && <span>{left}</span>}</div>
         <div class="runtime-actions"><Button onClick={() => void run("cancel")} disabled={busy === "cancel"}>Cancel</Button></div>
       </> : confirmRemove ? <div role="alert" class="runtime-confirm">
         <p>Remove Chromium?{engine.diskBytes ? ` It frees ${formatBytes(engine.diskBytes)}.` : ""} Open Chromium tabs may stop. You can download it again.</p>
