@@ -430,3 +430,15 @@ describe("clearing the catalog search", () => {
     expect(s.editing.value).toBe(true);
   });
 });
+
+describe("the catalog's widget count", () => {
+  it("shows every widget, then how many match a search", async () => {
+    await mount();
+    const count = () => root.querySelector(".cat-count")!.textContent;
+    const every = root.querySelectorAll(".cat-list [data-entry]").length;
+    expect(count()).toBe(String(every));
+    const inp = root.querySelector<HTMLInputElement>('input[aria-label="Search widgets"]')!;
+    await act(async () => { inp.value = "runs widget"; inp.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(count()).toBe(`${root.querySelectorAll(".cat-list [data-entry]").length} of ${every}`);
+  });
+});
