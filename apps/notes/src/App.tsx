@@ -85,6 +85,18 @@ function legacyCopy(ta: HTMLTextAreaElement | null): Promise<void> {
   return document.execCommand("copy") ? Promise.resolve() : Promise.reject(new Error("copy blocked"));
 }
 
+
+/** Whether a key press lands in something that takes text, so a plain-letter shortcut must leave it alone. */
+export function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag !== "INPUT") return false;
+  const type = (target as HTMLInputElement).type;
+  return !["button", "checkbox", "radio", "submit", "reset", "range", "color", "file"].includes(type);
+}
+
 export function App() {
   const [notes, setNotes] = useState<NoteView[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -1029,6 +1041,8 @@ export function App() {
     const h = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") { e.preventDefault(); void keyActs.current.startNew(); }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void keyActs.current.flush(); }
+      // "/" jumps to search, unless the person is typing somewhere.
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.defaultPrevented && !isTyping(e.target)) { e.preventDefault(); acts.current.focusSearch(); }
       const k = selRef.current.kind;
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && (k === "note" || k === "new")) { e.preventDefault(); keyActs.current.setMode((m) => (m === "write" ? "preview" : "write")); }
     };

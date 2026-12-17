@@ -1,0 +1,49 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+
+const notes = [{ id: "n_1", text: "First\nbody", title: "First", pinned: false, createdAt: 1, updatedAt: 10 }];
+const apiMocks = vi.hoisted(() => ({
+  list: vi.fn(async () => [] as any[]), search: vi.fn(async () => [] as any[]), create: vi.fn(), update: vi.fn(), remove: vi.fn(), restore: vi.fn(),
+  trash: vi.fn(async () => [] as any[]), revisions: vi.fn(async () => [] as any[]), restoreRevision: vi.fn(),
+}));
+vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
+vi.mock("@mini/sdk", () => ({
+  mini: {
+    context: { workspace: "local:ws_1" }, settings: {}, view: { params: {}, slot: "pane" },
+    on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
+    ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
+  },
+}));
+import { App, isTyping } from "../src/App";
+
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+const host = document.createElement("div");
+document.body.append(host);
+beforeEach(() => { vi.clearAllMocks(); apiMocks.list.mockResolvedValue(notes); apiMocks.trash.mockResolvedValue([]); });
+afterEach(() => render(null, host));
+const tick = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
+
+describe("the / shortcut for search", () => {
+  it("shows a / keycap in the empty search box and jumps to search on /", async () => {
+    await act(async () => { render(<App />, host); }); await tick();
+    const search = host.querySelector<HTMLInputElement>(".list-head input")!;
+    expect(host.querySelector(".list-head .search-key")?.textContent).toBe("/");
+    (document.activeElement as HTMLElement | null)?.blur();
+    const e = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    await act(async () => { document.body.dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("leaves / alone while the person is typing", () => {
+    const ta = document.createElement("textarea");
+    const box = document.createElement("input");
+    const check = document.createElement("input"); check.type = "checkbox";
+    expect(isTyping(ta)).toBe(true);
+    expect(isTyping(box)).toBe(true);
+    expect(isTyping(check)).toBe(false);
+    expect(isTyping(document.body)).toBe(false);
+  });
+});
