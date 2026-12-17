@@ -400,3 +400,19 @@ describe("New badges", () => {
     expect(root.querySelectorAll(".cat-new").length).toBe(1);
   });
 });
+
+describe("the New chip", () => {
+  afterEach(() => localStorage.removeItem(NEW_WIDGETS_KEY));
+  it("shows only when something is new, and narrows the list to the new widgets", async () => {
+    await mount();
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent?.startsWith("New"))).toBe(false);
+    render(null, root);
+    const all = catalogEntries({ decls: { value: DECLS }, library: { value: LIB } } as never).filter((e) => e.kind !== "library");
+    localStorage.setItem(NEW_WIDGETS_KEY, JSON.stringify(Object.fromEntries(all.filter((e) => e.key !== "a:dev.mini.agent:runs").map((e) => [e.key, 0]))));
+    await mount();
+    const chip = [...root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("New"))!;
+    expect(chip).toBeTruthy();
+    await act(async () => { chip.click(); });
+    expect([...root.querySelectorAll(".cat-list [data-entry]")].map((c) => c.getAttribute("data-entry"))).toEqual(["a:dev.mini.agent:runs"]);
+  });
+});

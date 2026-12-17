@@ -77,7 +77,6 @@ export function Catalog() {
     for (const e of all) { const a = m.get(e.appId); if (a) a.n++; else m.set(e.appId, { name: e.appName, n: 1 }); }
     return [...m];
   }, [all]);
-  const shown = filterCatalog(all, q, app);
   // Widgets that showed up in the catalog this past week carry a small New badge (the Library's, not installed yet, never do).
   const seen = useMemo(() => {
     const prev = readSeen();
@@ -86,6 +85,10 @@ export function Catalog() {
   }, [all]);
   useEffect(() => { if (seen.changed) writeSeen(seen.next); }, [seen]);
   const fresh = useMemo(() => newKeys(seen.next, Date.now()), [seen]);
+  const [onlyNew, setOnlyNew] = useState(false);
+  const shown = filterCatalog(all, q, app).filter((e) => !onlyNew || fresh.has(e.key));
+  // A New chip only while something is new (or it is the one selected), next to the app chips when there are some.
+  const newChip = (fresh.size > 0 || onlyNew) && <Chip pressed={onlyNew} count={fresh.size} onClick={() => setOnlyNew(!onlyNew)}>New</Chip>;
   const zone = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLDivElement>(null);
   // "/" jumps to the search field from anywhere on the Dashboard while the catalog is open.
@@ -117,19 +120,21 @@ export function Catalog() {
       {apps.length > CHIP_APPS
         ? <Select ariaLabel="Show widgets from" value={app} onChange={setApp}
             options={[{ value: "*", label: `All (${all.length})` }, ...apps.map(([id, a]) => ({ value: id, label: `${a.name} (${a.n})` }))]} />
-        : apps.length > 1 && (
+        : apps.length > 1 ? (
           <ChipGroup label="Show widgets from">
             <Chip pressed={app === "*"} count={all.length} onClick={() => setApp("*")}>All</Chip>
             {apps.map(([id, a]) => <Chip pressed={app === id} onClick={() => setApp(app === id ? "*" : id)}>{a.name}</Chip>)}
+            {newChip}
           </ChipGroup>
-        )}
+        ) : newChip && <ChipGroup label="Show">{newChip}</ChipGroup>}
+      {apps.length > CHIP_APPS && newChip && <ChipGroup label="Show">{newChip}</ChipGroup>}
       {drag && (
         <div ref={zone} class="cat-side" data-over={drag.over === "sidebar" ? "1" : undefined} data-ok={drag.sidebar ? "1" : "no"} role="status">
           <Icon name="sidebar" size={14} />{drag.sidebar ? "Drop here to add it to Mini's sidebar" : "Not available in the sidebar"}
         </div>
       )}
       <div class="cat-list" role="list" aria-label="Widgets">
-        {shown.length === 0 && <div class="cat-none"><p class="muted">No widgets match “{q}”.</p><Button size="sm" onClick={() => { setQ(""); setApp("*"); }}>Clear search</Button></div>}
+        {shown.length === 0 && <div class="cat-none"><p class="muted">{q.trim() ? <>No widgets match “{q}”.</> : "No widgets match this filter."}</p><Button size="sm" onClick={() => { setQ(""); setApp("*"); setOnlyNew(false); }}>Clear search</Button></div>}
         {shown.map((e) => <CatalogCard key={e.key} e={e} isNew={fresh.has(e.key)} zone={() => zone.current} />)}
       </div>
       <div class="cat-foot">
