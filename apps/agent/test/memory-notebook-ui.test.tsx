@@ -7,7 +7,8 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryItem } from "../src/core/memory";
 import type { Run } from "../src/core/types";
-import type { Controller, UiState } from "../src/ui/controller";
+import { useCtl } from "../src/ui/common";
+import { Controller, type UiState } from "../src/ui/controller";
 import { MemorySheet } from "../src/ui/MemorySheet";
 import { lastAnswerUsed } from "../src/ui/Notebook";
 
@@ -254,6 +255,75 @@ describe("the Notebook tab", () => {
       expect(c.forgetMemory).toHaveBeenCalledExactlyOnceWith("m_you");
     },
   );
+
+  it.each([
+    ["saved", "reopened"],
+    ["failed", "reopened"],
+    ["saved", "unchanged"],
+  ] as const)("reports a %s edit only in its original Notebook visit (%s)", async (outcome, visit) => {
+    const kv = new Map<string, unknown>([["memory.md", "# Memory\n\n- likes tea\n"]]);
+    const settings = { labsNotebook: true };
+    const mini = {
+      context: { workspace: "w" }, settings, on: () => () => {},
+      kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) },
+      cap: async () => ({}), ui: { setTitle() {}, island() {}, openView() {} },
+    };
+    const c = new Controller(mini as never, { settings, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: mini.context, theme: "light" } as never);
+    function View() {
+      const s = useCtl(c);
+      return s.memory.open ? <MemorySheet c={c} s={s} /> : null;
+    }
+
+    let release: () => void = () => {};
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const engine = await c.memory.ready();
+    const actualEdit = engine.edit.bind(engine);
+    const storage = vi.spyOn(engine, "edit").mockImplementation(async (...args) => {
+      await hold;
+      if (outcome === "failed") throw new Error("Previous edit failed in storage");
+      return actualEdit(...args);
+    });
+    const edit = vi.spyOn(c, "editMemory");
+    const editor = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Notebook wording"]'));
+    const write = async (value: string) => {
+      await act(() => { const field = editor(); field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    try {
+      await show(<View />);
+      await act(async () => { await c.openMemory(); });
+      await click(must(button("Edit: likes tea", root), "edit likes tea"));
+      await write("likes coffee");
+      await click(must(button("Save", root)));
+      expect(storage).toHaveBeenCalledTimes(1);
+      expect(button("Saving…", root)?.disabled).toBe(true);
+
+      if (visit === "reopened") {
+        await click(must(button("Close", root)));
+        expect(root.querySelector(".nb")).toBeNull();
+        await act(async () => { await c.openMemory(); });
+        await click(must(button("Edit: likes tea", root), "edit likes tea"));
+        await write("likes cocoa");
+      }
+
+      await act(async () => { release(); expect(await edit.mock.results[0]?.value).toBe(outcome === "saved"); });
+      expect(c.state.memory.error).toBeUndefined();
+      if (visit === "reopened") {
+        expect(editor().value).toBe("likes cocoa");
+        expect(button("Undo", root)).toBeUndefined();
+      } else {
+        expect(root.querySelector('input[aria-label="Notebook wording"]')).toBeNull();
+        expect(button("Undo", root)).toBeDefined();
+      }
+      expect(storage).toHaveBeenCalledTimes(1);
+      const saved = await c.memory.sheet(c.memoryContext());
+      expect(saved.items.map((line) => line.text)).toEqual([outcome === "saved" ? "likes coffee" : "likes tea"]);
+    } finally {
+      release();
+      storage.mockRestore();
+      edit.mockRestore();
+      c.dispose();
+    }
+  });
 
   it("lights up the lines the last answer used", async () => {
     await show(make({ labsNotebook: true }, ["m_inf"]).ui);

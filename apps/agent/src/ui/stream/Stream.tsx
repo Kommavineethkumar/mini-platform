@@ -129,7 +129,14 @@ function useStream(mini: StreamViewMini) {
         } else setEntries(notes);
         setCapped(r.value.capped);
         setState({ kind: "ready" });
-      } else setState((s) => (r.kind === "failed" && s.kind === "ready" ? s : { kind: r.kind }));
+      } else {
+        // Once Notes is gone or refuses the read, its old entries can't still populate Lists.
+        if (r.kind === "missing" || r.kind === "denied") {
+          setEntries([]);
+          setCapped(false);
+        }
+        setState((s) => (r.kind === "failed" && s.kind === "ready" ? s : { kind: r.kind }));
+      }
     } finally {
       reading.current = null;
     }

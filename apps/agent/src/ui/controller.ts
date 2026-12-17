@@ -478,6 +478,7 @@ export class Controller {
   private readonly health: HealthActions;
   private disposed = false;
   private memoryRead?: symbol;
+  private memoryVisit = 0;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private pollDelay = LIVE_POLL_MS;
   private wakeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -4193,6 +4194,7 @@ export class Controller {
    * that lists it and brings it into view. Only a note id of the engine's shape is taken.
    */
   async openMemory(focus?: string) {
+    this.memoryVisit++;
     const id = keptMemoryParam({ memory: focus });
     this.set({ memory: { ...this.state.memory, open: true, loading: true, readFailed: undefined, error: undefined, notice: undefined, focus: id } });
     await this.loadMemory();
@@ -4207,6 +4209,7 @@ export class Controller {
   }
 
   closeMemory() {
+    this.memoryVisit++;
     this.memoryRead = undefined;
     this.set({ memory: { ...this.state.memory, open: false, focus: undefined } });
   }
@@ -4312,7 +4315,7 @@ export class Controller {
     }
   }
 
-  private async afterMemory(r?: SaveResult | boolean, text?: string): Promise<boolean> {
+  private async afterMemory(r?: SaveResult | boolean, text?: string, current = () => true): Promise<boolean> {
     let notice: string | undefined;
     let undo: MemorySheetState["undo"];
     let ok = true;
@@ -4326,8 +4329,8 @@ export class Controller {
       else if (r.reason) notice = r.reason;
       if (r.undo && r.status === "saved") undo = { id: r.undo, text: text ?? r.item?.text ?? "" };
     } else ok = r !== false;
-    await this.loadMemory();
-    this.set({ memory: { ...this.state.memory, error: ok ? undefined : notice, notice: ok ? notice : undefined, undo } });
+    if (current()) await this.loadMemory();
+    if (current()) this.set({ memory: { ...this.state.memory, error: ok ? undefined : notice, notice: ok ? notice : undefined, undo } });
     return ok;
   }
 
@@ -4345,10 +4348,15 @@ export class Controller {
   }
 
   async editMemory(id: string, text: string): Promise<boolean> {
+    const visit = this.memoryVisit, nav = this.navSeq, scope = this.goalWorkspaceScope();
+    const ctx = this.memoryContext();
+    // The edit can finish after leaving, but its message and Undo belong to the sheet that submitted it.
+    const current = () => !this.disposed && this.state.memory.open && this.memoryVisit === visit &&
+      this.navSeq === nav && this.goalWorkspaceScope() === scope && this.memoryContext().project === ctx.project;
     try {
-      return await this.afterMemory(await this.memory.edit(id, text, this.memoryContext()), text);
+      return await this.afterMemory(await this.memory.edit(id, text, ctx), text, current);
     } catch (e) {
-      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+      if (current()) this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
       return false;
     }
   }

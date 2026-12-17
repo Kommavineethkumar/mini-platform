@@ -87,6 +87,59 @@ describe("stream view", () => {
     expect(root.querySelector(".st-note")?.textContent).toBe("Mini did not let the Agent read your notes, so there is nothing to show.");
   });
 
+  it.each(["missing", "denied"] as const)("clears the old Lists rail when Notes is %s and rebuilds it from a fresh read", async (outcome) => {
+    const { ctx } = fakeCtx();
+    ctx.context.workspace = "ws1";
+    let availability: "ready" | "failed" | typeof outcome = "ready";
+    const { mini, calls } = stub({ labsStream: true }, async (action, input) => {
+      if (action !== "notes.list.v1") throw new Error(`Unexpected Stream action: ${action}`);
+      if (availability === "missing") throw new MiniApiError("not_found", "Notes isn't installed", 404);
+      if (availability === "denied") throw new MiniApiError("forbidden", "Notes refused the read", 403);
+      if (availability === "failed") throw new Error("Temporary failure");
+      const output = await notesWorker["notes.list.v1"](input as Parameters<typeof notesWorker["notes.list.v1"]>[0], ctx);
+      return { status: "ok", output, invocation: "i" };
+    });
+    let time = at(9, 14);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => time);
+    const refresh = async () => {
+      time += 6_000;
+      await act(() => { window.dispatchEvent(new Event("focus")); });
+      await settle();
+    };
+    const lists = () => [...root.querySelectorAll(".st-lists button")].map((button) => button.getAttribute("aria-label"));
+    const entries = () => [...root.querySelectorAll(".st-text")].map((el) => el.textContent);
+    try {
+      const first = await notesWorker["notes.create.v1"]({ text: "First note #original" }, ctx);
+      await act(() => { render(<StreamView mini={mini} now={now} />, root); });
+      await settle();
+      expect(entries()).toEqual(["First note #original"]);
+      expect(lists()).toEqual(["All, 1 entry", "#original, 1 entry"]);
+
+      availability = "failed";
+      await refresh();
+      expect(entries()).toEqual(["First note #original"]);
+      expect(lists()).toEqual(["All, 1 entry", "#original, 1 entry"]);
+
+      availability = outcome;
+      await refresh();
+      expect(root.querySelector(".st-note")?.textContent).toContain(outcome === "missing" ? "Notes is not installed here." : "Mini did not let the Agent read your notes");
+      expect(need(root.querySelector("textarea")).disabled).toBe(outcome === "missing");
+      expect(entries()).toEqual([]);
+      expect(lists()).toEqual(["All, 0 entries"]);
+
+      await notesWorker["notes.delete.v1"]({ id: first.id }, ctx);
+      await notesWorker["notes.create.v1"]({ text: "Fresh note #new" }, ctx);
+      availability = "ready";
+      await refresh();
+      expect(need(root.querySelector("textarea")).disabled).toBe(false);
+      expect(entries()).toEqual(["Fresh note #new"]);
+      expect(lists()).toEqual(["All, 1 entry", "#new, 1 entry"]);
+      expect(calls.map((call) => call.action)).toEqual(["notes.list.v1", "notes.list.v1", "notes.list.v1", "notes.list.v1"]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("shows the notes by day, oldest first, with times and link cards", async () => {
     const { mini } = stub({ labsStream: true }, list);
     await act(() => { render(<StreamView mini={mini} now={now} />, root); });
