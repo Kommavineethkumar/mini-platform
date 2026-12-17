@@ -7,7 +7,7 @@
 // a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
 import type { JSX } from "preact";
 import { memo } from "preact/compat";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
   AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, frameHidden, Popover, Spinner,
@@ -22,7 +22,7 @@ import { KEYS, SESSION_SHORTCUTS } from "./shortcuts";
 import { AWARD_TITLE, awardsOf, awardsText, peopleCount, reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL, type Award } from "./reactions";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
-import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
+import { copyText, explain, ME, sessionPeople, SessionScope, useRoom, type Room } from "./rooms";
 import { ReactionFloat } from "./liveSignals";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
@@ -33,7 +33,7 @@ import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
-import { cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type SendHost } from "./handoff";
+import { APP_NAME, cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type AppKey, type Back, type SendHost } from "./handoff";
 import { useCardLeave } from "./cardLeave";
 import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackChoices, stackedText, stackFacts, stackNamesOf, stacksLab, stacksOf, themesOf, themesText, unnamedText, unstackedText, type Stacks, type Theme } from "./stacks";
 
@@ -1763,6 +1763,13 @@ function VoteMeter({ rules, left, used, canRun, onShow, nudged }: { rules: VoteR
   );
 }
 
+/** Device-local personal work has no signed-in actor; a shared scope must say whose visit this is. */
+function sourceActorIn(scope: ReturnType<typeof mini.collab.scope>, key: string | null): string | undefined {
+  if (scope.key !== key) return undefined;
+  const id = scope.self?.id;
+  return id ? `user:${id}` : scope.kind === "personal" ? "device" : undefined;
+}
+
 interface SessionProps {
   opening: Opening;
   onBack: () => void;
@@ -1775,7 +1782,7 @@ interface SessionProps {
    * beside the kind with the way back when there is one, and the starting cards the person kept, added once when the board
    * can take them (then `onSeeded`).
    */
-  origin?: { from: string; text: string; cards: readonly string[]; back?: string; onBack?: () => Promise<{ ok: true } | { ok: false; message: string }> };
+  origin?: { from: string; text: string; cards: readonly string[]; back?: Back };
   onSeeded?: () => void;
   /**
    * Trail (Labs, trail.ts): the path the work came by, kept with the session on this device. Shown under the title in place of
@@ -2392,6 +2399,28 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     });
     if (current()) handedOff(sent);
   };
+  // A return is readable even in a view-only session. Its delayed catalogue response belongs to this visit alone.
+  const sourceScope = useContext(SessionScope);
+  const sourceActor = useMemo(() => sourceScope === null ? undefined : sourceActorIn(mini.collab.scope(), sourceScope), [sourceScope]);
+  const sourceReturn = useRef(0);
+  useLayoutEffect(() => {
+    if (sourceActor === undefined) return;
+    const retire = () => { sourceReturn.current++; };
+    const off = mini.collab.onScope(scope => { if (sourceActorIn(scope, sourceScope) !== sourceActor) retire(); });
+    return () => { off(); retire(); };
+  }, [opening.session, sourceActor, sourceScope]);
+  const originBack = origin?.back;
+  const openSource = async (to: AppKey, params: unknown) => {
+    const sameActor = () => sourceActor !== undefined && sourceActorIn(mini.collab.scope(), sourceScope) === sourceActor;
+    if (!sameActor()) return;
+    const attempt = ++sourceReturn.current;
+    const current = () => sourceReturn.current === attempt && sameActor();
+    const sent = await sendTo(to, params, {
+      ...handoffHost,
+      openView: options => { if (current()) handoffHost.openView(options); },
+    });
+    if (current()) handedOff(sent);
+  };
   const putOnBoard = () => sendFromSession("canvas", () => {
     const read = boardOf(rs.entries, kind, me.id);
     // New cards from the session (Trail, Labs; cardsLink.ts): with the lab on, each note's card id goes too, so the board knows
@@ -2757,10 +2786,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         <div class="heading">
           <SessionTitleM title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
-          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && !trail && <span class="origin"> · {origin.text}</span>}{origin?.back && origin.onBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void origin.onBack?.().then((r) => { if (!r.ok) setNotice({ tone: "error", text: r.message }); }); }}>{origin.back}</Button>}</p>
+          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && !trail && <span class="origin"> · {origin.text}</span>}{originBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void openSource(originBack.app, originBack.params); }}>{`Open in ${APP_NAME[originBack.app]}`}</Button>}</p>
           {trail && trail.length > 0 && (
             <div class="session-trail">
-              <Trail stops={trail.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(trailHere[i] ? { here: trailHere[i] } : {}), ...(s.back ? { onOpen: () => { const b = s.back; if (b) void sendTo(s.from, b, handoffHost).then(handedOff); } } : {}) }))}
+              <Trail stops={trail.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(trailHere[i] ? { here: trailHere[i] } : {}), ...(s.back ? { onOpen: () => { const b = s.back; if (b) void openSource(s.from, b); } } : {}) }))}
                 here={{ app: "Creative", icon: TRAIL_APP_ICON.creative, title: opening.title }} />
             </div>
           )}

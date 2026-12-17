@@ -190,13 +190,12 @@ export function App() {
   }, [index.room, open]);
 
   const origin = open ? started.get(open.opening.session) : undefined;
-  const originBack = origin?.back;
   const kept = trailOn && open ? trailFor(book, open.opening.session) : [];
   if (open && opening && !offer) return <SessionScope.Provider value={open.scope}>
     <Session key={open.opening.session} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards,
-        ...(originBack ? { back: `Open in ${APP_NAME[originBack.app]}`, onBack: () => sendTo(originBack.app, originBack.params, sendHost) } : {}),
+        ...(origin.back ? { back: origin.back } : {}),
       }}
       trail={kept.length ? kept : undefined}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length ? new Map(m).set(open.opening.session, { ...was, cards: [] }) : m; })}

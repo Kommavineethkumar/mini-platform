@@ -7,17 +7,25 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+type FixtureActor = { id: string; name: string };
+type FixtureScope = { key: string; kind: "personal"; label: { workspace: string }; self?: FixtureActor };
 const fx = vi.hoisted(() => ({
   rooms: new Map<string, unknown>(), openView: vi.fn(), request: vi.fn(), apps: [] as unknown, kv: new Map<string, unknown>(),
-  params: null as null | ((p: unknown) => unknown),
+  params: null as null | ((p: unknown) => unknown), settings: {} as Record<string, unknown>,
+  actor: undefined as FixtureActor | undefined, scopeListeners: new Set<(s: FixtureScope) => void>(),
 }));
+function fixtureScope(): FixtureScope { return { kind: "personal", key: "k", label: { workspace: "k" }, ...(fx.actor ? { self: fx.actor } : {}) }; }
 vi.mock("@mini/sdk", async (original) => ({
   ...(await original<object>()),
   mini: {
-    collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async (name: string) => fx.rooms.get(name) ?? fx.rooms.get("*") },
+    collab: {
+      scope: () => fixtureScope(),
+      onScope: (fn: (s: FixtureScope) => void) => { fx.scopeListeners.add(fn); return () => fx.scopeListeners.delete(fn); },
+      room: async (name: string) => fx.rooms.get(name) ?? fx.rooms.get("*"),
+    },
     onViewParams: (fn: (p: unknown) => unknown) => { fx.params = fn; return () => { fx.params = null; }; },
     activeInterval: () => () => {},
-    settings: {}, on: () => () => {},
+    get settings() { return fx.settings; }, on: () => () => {},
     request: async (method: string, path: string) => { fx.request(method, path); if (fx.apps instanceof Error) throw fx.apps; return fx.apps; },
     kv: { get: async (k: string) => fx.kv.get(k), set: async (k: string, v: unknown) => { fx.kv.set(k, v); } },
     ui: { setTitle: () => {}, openView: (o: unknown) => fx.openView(o) },
@@ -58,7 +66,7 @@ const board = (hidden = false) => fakeRoom([
 let root: HTMLDivElement;
 beforeEach(() => {
   root = document.body.appendChild(document.createElement("div"));
-  fx.rooms.clear(); fx.openView.mockReset(); fx.request.mockReset(); fx.kv.clear();
+  fx.rooms.clear(); fx.openView.mockReset(); fx.request.mockReset(); fx.kv.clear(); fx.settings = {}; fx.actor = undefined; fx.scopeListeners.clear();
   fx.apps = [{ id: "dev.mini.canvas", enabled: true }, { id: "dev.mini.builder", enabled: true }];
 });
 afterEach(async () => {
@@ -192,6 +200,133 @@ describe("into Creative", () => {
     await act(async () => { button("Open in Canvas", root.querySelector("header.bar"))?.click(); });
     await flush();
     expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.canvas", view: "main", params: { go: "f1:2" } });
+  });
+
+  it.each(["Origin", "Trail", "Reopened", "Same visit", "View only", "Newer Trail stop"] as const)(
+    "keeps the Canvas source return local to its Creative visit: %s",
+    async via => {
+      const trail = via === "Trail" || via === "Newer Trail stop";
+      fx.settings = trail ? { labsTrail: true } : {};
+      const { sessions, session } = await mount();
+      if (via === "View only") {
+        session.readOnly = true;
+        session.capabilities.canWrite = false;
+      }
+      const name = "Same planning title";
+      const first = { go: "f1:2", board: "board-one" }, next = { go: "f2:4", board: "board-two" };
+      async function start(id: string, back: typeof first) {
+        const earlier = via === "Newer Trail stop" ? [{ from: "builder", title: "Original Build", at: Date.now(), back: { project: "fixture-build" } }] : undefined;
+        await send(arrival({ id, title: name, cards: [], back, trail: earlier }));
+        const start = button("Start session", dialog());
+        if (!start) throw new Error("Missing Creative start offer");
+        await act(() => start.click());
+        await flush();
+        const record = sessions.update.mock.lastCall?.[0];
+        if (!record) throw new Error("Missing explicitly started session");
+        expect(root.querySelector("main.session")).not.toBeNull();
+        return record;
+      }
+      function sourceButton() {
+        const header = root.querySelector("header.bar");
+        const plain = button("Open in Canvas", header);
+        const chip = header?.querySelector<HTMLButtonElement>('button[aria-label="Open in Canvas: Same planning title"]');
+        const open = trail ? chip : plain;
+        if (!open) throw new Error("Missing original Canvas source control");
+        return open;
+      }
+      const firstId = await start("brd000001", first);
+      if (via === "View only") expect(root.querySelector("header.bar")?.textContent).toContain("View only");
+      const installed = fx.apps;
+      let release = (_apps: unknown) => {};
+      fx.apps = new Promise(resolve => { release = resolve; });
+      const previous = via === "Newer Trail stop" ? root.querySelector<HTMLButtonElement>('button[aria-label="Open in Builder: Original Build"]') : sourceButton();
+      if (!previous) throw new Error("Missing earlier Builder stop");
+      await act(() => previous.click());
+      expect(fx.openView).not.toHaveBeenCalled();
+
+      if (via === "Reopened") {
+        const all = root.querySelector<HTMLButtonElement>('button[aria-label="All sessions"]');
+        if (!all) throw new Error("Missing Creative All sessions control");
+        await act(() => all.click());
+        expect(root.querySelector("main.session")).toBeNull();
+        await send({ session: firstId, title: name, kind: "brainstorm" });
+      } else if (via === "Origin" || via === "Trail") {
+        expect(await start("brd000002", next)).not.toBe(firstId);
+      }
+      const visits = sessions.update.mock.calls.length;
+      fx.apps = installed;
+      if (via === "Newer Trail stop") {
+        await act(() => sourceButton().click());
+        await flush();
+        expect(fx.openView).toHaveBeenCalledOnce();
+      }
+      await act(() => release(installed));
+      await flush();
+      const expected = (back: typeof first) => ({ app: "dev.mini.canvas", view: "main", params: back });
+      const stillHere = via === "Same visit" || via === "View only";
+      if (stillHere || via === "Newer Trail stop") {
+        expect(fx.openView.mock.calls).toEqual([[expected(first)]]);
+      } else {
+        expect(fx.openView).not.toHaveBeenCalled();
+        await act(() => sourceButton().click());
+        await flush();
+        expect(fx.openView.mock.calls).toEqual([[expected(via === "Reopened" ? first : next)]]);
+      }
+      expect(fx.request.mock.calls).toEqual(Array.from({ length: stillHere ? 1 : 2 }, () => ["GET", "/api/v1/apps?context=current"]));
+      expect(sessions.update).toHaveBeenCalledTimes(visits);
+      expect(session.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["different actor", "same actor returns"] as const)("retires a Canvas source return after a same-key identity change: %s", async mode => {
+    const firstActor = { id: "actor-first", name: "Asha" }, secondActor = { id: "actor-second", name: "Ben" };
+    fx.actor = firstActor;
+    const { sessions, session } = await mount();
+    const first = { go: "f1:2", board: "board-one" }, next = { go: "f2:4", board: "board-two" }, title = "Planning";
+    const start = async (id: string, back: typeof first) => {
+      await send(arrival({ id, title, cards: [], back }));
+      const control = button("Start session", dialog());
+      if (!control) throw new Error("Missing explicit start");
+      await act(() => control.click());
+      await flush();
+      expect(root.querySelector("main.session")).not.toBeNull();
+    };
+    const changeActor = (actor: FixtureActor) => act(() => {
+      fx.actor = actor;
+      for (const update of fx.scopeListeners) update(fixtureScope());
+    });
+    const origin = () => {
+      const control = button("Open in Canvas", root.querySelector("header.bar"));
+      if (!control) throw new Error("Missing original source");
+      return control;
+    };
+    await start("actor0001", first);
+    const installed = fx.apps;
+    let release = (_apps: unknown) => {};
+    fx.apps = new Promise(resolve => { release = resolve; });
+    const retained = origin();
+    await act(() => retained.click());
+    expect(fx.request).toHaveBeenCalledOnce();
+    await changeActor(secondActor);
+    if (mode === "same actor returns") await changeActor(firstActor);
+    fx.apps = installed;
+    await act(() => release(installed));
+    await flush();
+    expect(fx.openView).not.toHaveBeenCalled();
+    if (mode === "different actor") {
+      // A real current click from the still-rendered old session is also retired.
+      await act(() => retained.click());
+      await flush();
+      expect(fx.request).toHaveBeenCalledOnce();
+      expect(fx.openView).not.toHaveBeenCalled();
+      await start("actor0002", next);
+    }
+    await act(() => origin().click());
+    await flush();
+    expect(fx.openView.mock.calls).toEqual([[{ app: "dev.mini.canvas", view: "main", params: mode === "same actor returns" ? first : next }]]);
+    expect(fx.request.mock.calls).toEqual([["GET", "/api/v1/apps?context=current"], ["GET", "/api/v1/apps?context=current"]]);
+    expect(sessions.update).toHaveBeenCalledTimes(mode === "same actor returns" ? 1 : 2);
+    expect(session.update).not.toHaveBeenCalled();
   });
 
   it("offers the same send once, and Cancel changes nothing", async () => {
