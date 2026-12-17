@@ -571,3 +571,66 @@ it("retires an export review when a different board has the same shape IDs", asy
   expect(w.downloads).toHaveLength(1);
   expect(await w.file()).toContain("Replacement board frame");
 });
+
+describe("copying Canvas text feedback", () => {
+  function heldClipboard() {
+    const replies: ((ok: boolean) => void)[] = [];
+    const writeText = vi.fn((_text: string) => new Promise<void>((resolve, reject) => {
+      replies.push(ok => ok ? resolve() : reject(new Error("fixture denied")));
+    }));
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    return { writeText, reply: (i: number, ok: boolean) => found(replies[i], "clipboard attempt")(ok) };
+  }
+
+  it.each([true, false])("keeps the latest Canvas text result (success %s)", async (ok) => {
+    world();
+    const clipboard = heldClipboard();
+    const { say } = mount(board(), [id(3)]);
+    await click(button());
+    await click(item("Copy as text"));
+    await click(button());
+    await click(item("Whole board"));
+    await click(item("Copy as text"));
+    clipboard.reply(1, ok);
+    await settle();
+    clipboard.reply(0, !ok);
+    await settle();
+    expect(clipboard.writeText).toHaveBeenCalledTimes(2);
+    expect(clipboard.writeText.mock.calls[0]?.[0]).toContain("<b>hi</b>");
+    expect(clipboard.writeText.mock.calls[0]?.[0]).not.toContain("Plan");
+    expect(clipboard.writeText.mock.calls[1]?.[0]).toContain("Plan");
+    expect(say).toHaveBeenCalledTimes(1);
+    const [message, observed] = say.mock.calls[0] ?? [];
+    expect(observed).toBe(ok);
+    expect(message).toMatch(ok ? /^Copied \d+ lines of text\.$/ : /^Couldn't copy the text\. Try again\.$/);
+  });
+
+  it("does not announce a Canvas text result over a newer image export", async () => {
+    const w = world();
+    const clipboard = heldClipboard();
+    const { say } = mount(board(), [id(3)]);
+    await click(button());
+    await click(item("Copy as text"));
+    await click(button());
+    await click(item("Download SVG"));
+    clipboard.reply(0, true);
+    await settle();
+    expect(clipboard.writeText).toHaveBeenCalledTimes(1);
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-selection.svg"]);
+    expect(say).toHaveBeenCalledExactlyOnceWith("Saved as canvas-selection.svg", true);
+  });
+
+  it("does not report an old Canvas text result after leaving its board", async () => {
+    world();
+    const clipboard = heldClipboard();
+    const before = mount(board(), [id(3)]);
+    await click(button());
+    await click(item("Copy as text"));
+    const after = mount(board(), []);
+    clipboard.reply(0, false);
+    await settle();
+    expect(clipboard.writeText).toHaveBeenCalledTimes(1);
+    expect(before.say).not.toHaveBeenCalled();
+    expect(after.say).not.toHaveBeenCalled();
+  });
+});

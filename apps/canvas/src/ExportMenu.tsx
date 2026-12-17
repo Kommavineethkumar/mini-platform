@@ -169,13 +169,18 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
 
   const copyText = () => {
     if (!at || busy?.id === at.id || !close(at.id)) return;
+    const announcement = ++latestAnnouncement.current, reviewed = generation.current;
+    const report = (message: string, ok: boolean) => {
+      // The clipboard call is deliberate and already handed off; only its notice can become stale.
+      if (present.current && reviewed === generation.current && announcement === latestAnnouncement.current) say(message, ok);
+    };
     const d = doc(), scope = scopeNow(d), tree = buildTree(d);
     const text = scope ? boardText(d, tree, scopeIds(d, tree, scope)) : "";
-    if (!text) { say("Nothing to copy: no shape here has words.", false); return; }
+    if (!text) { report("Nothing to copy: no shape here has words.", false); return; }
     const lines = text.split("\n").length;
-    const failed = () => say("Couldn't copy the text. Try again.", false);
+    const failed = () => report("Couldn't copy the text. Try again.", false);
     if (!navigator.clipboard) { failed(); return; }
-    void navigator.clipboard.writeText(text).then(() => say(`Copied ${lines} ${lines === 1 ? "line" : "lines"} of text.`, true), failed);
+    void navigator.clipboard.writeText(text).then(() => report(`Copied ${lines} ${lines === 1 ? "line" : "lines"} of text.`, true), failed);
   };
 
   const copyMermaid = () => {
