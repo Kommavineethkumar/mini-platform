@@ -189,16 +189,21 @@ describe("the stage's Edit text", () => {
     expect(button("Edit text")?.title).toContain("Wait");
   });
 
-  it("stops pointing when editing starts, and the other way round", async () => {
+  it("stops pointing when editing starts, and the other way round (both sit in the Edit menu)", async () => {
+    const item = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith(name));
     const words = vi.fn();
     const point = vi.fn();
     stage({ on: false, onToggle: words }, { on: false, onToggle: point });
-    await act(async () => { button("Edit text")?.click(); });
+    await act(async () => { button("Edit")?.click(); });
+    await act(async () => { item("Edit text")?.click(); });
     expect(point).toHaveBeenCalledWith(false);
+    expect(words).toHaveBeenCalledWith(true);
     render(null, root);
     const words2 = vi.fn();
-    stage({ on: true, onToggle: words2 }, { on: false, onToggle: vi.fn() });
-    await act(async () => { button("Point")?.click(); });
+    const point2 = vi.fn();
+    stage({ on: true, onToggle: words2 }, { on: false, onToggle: point2 });
+    await act(async () => { button("Editing text")?.click(); });
     expect(words2).toHaveBeenCalledWith(false);
+    expect(point2).not.toHaveBeenCalled();
   });
 });
