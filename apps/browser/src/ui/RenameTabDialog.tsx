@@ -3,7 +3,7 @@
 // An untouched Save is a Cancel, so a page's own title is never frozen as a custom name. It holds only what the person types.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Dialog, ErrorNote, Field } from "@mini/kit";
-import { tabName } from "../core/tabs";
+import { MAX_TAB_NAME, tabName } from "../core/tabs";
 import { useOcclusion } from "../tabActions";
 import { renameSuggestions } from "./renameSuggestions";
 import "./RenameTabDialog.css";
@@ -30,6 +30,8 @@ export function RenameTabDialog(props: {
   useLayoutEffect(() => { const el = nameBox.current?.querySelector("input"); if (el) { el.focus(); el.select(); } }, []);
   useLayoutEffect(() => () => { retired.current = true; }, []);
   const updateName = (next: string) => { draft.current = next; setName(next); setError(""); };
+  const typed = Array.from(name.replace(/\s+/gu, " ").trim()).length;
+  const over = typed > MAX_TAB_NAME;
   const [suggestions] = useState(() => renameSuggestions(props.current));
   const pick = (next: string) => {
     if (busy) return;
@@ -81,6 +83,10 @@ export function RenameTabDialog(props: {
       <div ref={nameBox}>
         <Field label="Name" value={name} onInput={updateName} onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={(next) => { updateName(next); composing.current = false; }} onEnter={save} disabled={busy} />
+      </div>
+      <div class="rtd-count" data-over={over || undefined}>
+        <span aria-live="polite">{over ? `Only the first ${MAX_TAB_NAME} characters are kept.` : ""}</span>
+        <span class="rtd-count-num">{Math.min(typed, MAX_TAB_NAME)} / {MAX_TAB_NAME}</span>
       </div>
       {suggestions.length > 0 && <div class="rtd-suggest">
         <span class="rtd-suggest-label" aria-hidden="true">Suggestions from the title</span>
