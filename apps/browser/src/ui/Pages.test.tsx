@@ -2327,6 +2327,32 @@ describe("History search keys", () => {
   };
   afterEach(() => { S.history.value = []; });
 
+  it.each(["project-north", "project-south"] as const)("does not reuse a different profile's row while history catches up (%s)", async (focusedProfile) => {
+    const url = "https://same-visit.fixture.invalid/review";
+    const north = { url, title: "North visit", visitedAt: now, by: "you" as const, profile: "project-north" };
+    const south = { ...north, title: "South visit", profile: "project-south" };
+    S.history.value = [north, south];
+    S.hostHistory.value = [];
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    const direction = focusedProfile === "project-north" ? 1 : 0;
+    expect(links().map((el) => el.querySelector(".ti")?.textContent)).toEqual(["South visit", "North visit"]);
+    const focused = must(links()[direction]);
+    await act(() => { focused.focus(); });
+    await act(() => { S.hostHistory.value = [{ ...north, id: "confirmed-north" }]; });
+    expect(links().map((el) => el.querySelector(".ti")?.textContent)).toEqual(["North visit", "South visit"]);
+    if (focusedProfile === "project-south") {
+      expect(focused).toBe(links()[1]);
+      expect(document.activeElement).toBe(focused);
+      await act(() => { focused.click(); });
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(url, "project-south");
+    } else {
+      expect(focused.isConnected).toBe(false);
+      expect(document.activeElement).not.toBe(links()[1]);
+      expect(onOpen).not.toHaveBeenCalled();
+    }
+    expect(S.history.value).toEqual([north, south]);
+  });
+
   it("Enter opens the top match in the profile it was visited in", async () => {
     await show("exa");
     const shown = links().map((b) => b.querySelector(".ti")?.textContent);

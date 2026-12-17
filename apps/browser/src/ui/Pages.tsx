@@ -581,6 +581,9 @@ export const agentMarker = (h: { runName?: string }) => (h.runName ? `Agent · $
 const sameVisit = (a: HistoryEntry, b: HistoryEntry) => a.id && b.id ? a.id === b.id :
   a.url === b.url && a.visitedAt === b.visitedAt && a.by === b.by && a.profile === b.profile && a.run === b.run;
 
+// A queued local visit can share its URL and timestamp with a visit in a different profile or Agent run.
+const historyRenderKey = (h: HistoryEntry) => h.id ? `host:${h.id}` : JSON.stringify([h.url, h.visitedAt, h.by, h.profile, h.run]);
+
 /**
  * History rows say which profile a visit was in, and open again in that profile (Prompt 33). With Look again on (Labs), a row whose
  * page holds changes not looked at yet wears "2 changes since Tue", and a plain click opens it at the change (`onOpenAtChange`);
@@ -838,7 +841,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }
         <section key={g.label} aria-label={g.label}>
           <div class="start-sec" style={{ margin: "var(--sp-15) 0" }}>{g.label}</div>
           {g.entries.map((h) => { const ch = lookOn ? historyChangeFor(h, viewer) : undefined; return (
-            <Fragment key={h.id ?? h.url + h.visitedAt}>
+            <Fragment key={historyRenderKey(h)}>
             <div class="hist-row">
               <span class="time num">{time(h.visitedAt)}</span>
               <SiteTile url={h.url} title={h.title} />
