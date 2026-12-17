@@ -19,7 +19,7 @@ import { useLive, useSession, type Session } from "../session";
 import { bare, workspaceDisplayNames } from "../util";
 import { Async, toast, useResource, type Resource } from "../kitx";
 import { KIND_PILL, mentionToast, newMentions } from "../inboxFilter";
-import { NEEDS_LIMIT, NEED_FILTER_LABEL, applyNeedFilter, needCounts, needFilters, whatNeedsMe, type NeedFilter, type NeedItem } from "../whatNeedsMe";
+import { NEEDS_LIMIT, NEED_FILTERS, NEED_FILTER_LABEL, applyNeedFilter, needCounts, needFilters, whatNeedsMe, type NeedFilter, type NeedItem } from "../whatNeedsMe";
 import { isoDay } from "../projects";
 import type { MeWorkspace, OrgTask } from "../types";
 import { openBoard } from "./Projects";
@@ -82,7 +82,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
   const active = useRef(false);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const refresh = () => { if (active.current) void rows.reload(); };
-  const [filter, setFilter] = useState<NeedFilter>("all");
+  const [{ filter, lastFilter }, setFilter] = useState<{ filter: NeedFilter; lastFilter?: NeedFilter }>({ filter: "all" });
   const [showAll, setShowAll] = useState(false);
   const [decisions, setDecisions] = useState<DecisionSummary>({ count: 0, check: "checking" });
   const today = extra?.today ?? isoDay();
@@ -167,10 +167,13 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
     return () => { clearTimeout(timer); off?.(); };
   }, [s.account, org]);
   const openTask = (t: OrgTask) => openBoard(s, { workspaceId: bare(t.workspaceId), projectId: t.projectId ? bare(t.projectId) : null, task: t.id });
-  const chips = needFilters(merged.items);
-  const shown = chips.includes(filter) ? filter : "all";
+  const available = needFilters(merged.items);
+  // Keep the chosen view keyboard-reachable even when a refreshed feed has no rows of that kind.
+  const filtered = filter !== "all";
+  const chips = lastFilter ? NEED_FILTERS.filter(f => f === "all" || f === lastFilter || available.includes(f)) : available;
   const counts = needCounts(merged.items);
-  const list = applyNeedFilter(merged.items, shown);
+  const list = applyNeedFilter(merged.items, filter);
+  const taskCheck = filter === "task" ? extra?.dueTaskCheck : undefined;
   const visible = showAll ? list : list.slice(0, NEEDS_LIMIT);
   const waiting = merged.waiting + decisions.count;
   // The inbox read may fail while the tasks and approvals Home handed in are fine: those rows still show.
@@ -226,16 +229,21 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
       <BlockedEscalation org={org} routedToMe hideEmpty onSummary={setDecisions} />
       {readError && <p role="alert">{readError}</p>}
       {(!loaded || rows.error) && <Async res={rows} rows={3}>{() => null}</Async>}
-      {loaded && !rows.loading && !rows.error && merged.items.length === 0 && decisions.count === 0 &&
+      {!filtered && loaded && !rows.loading && !rows.error && merged.items.length === 0 && decisions.count === 0 &&
         (extra?.dueTaskCheck === "checking" ? <p class="muted pt-need-empty" role="status">Checking for due tasks…</p>
           : extra?.dueTaskCheck === "unavailable" ? <p class="muted pt-need-empty" role="status">Could not check for due tasks.</p>
           : decisions.check === "checking" ? <p class="muted pt-need-empty" role="status">Checking for decisions…</p>
           : decisions.check === "settled" ? <NeedsEmpty /> : null)}
       {chips.length > 0 && (
         <ChipGroup label="Show" class="pt-inbox-filters">
-          {chips.map((f) => <Chip key={f} pressed={shown === f} count={counts[f] || undefined} onClick={() => setFilter(f)}>{NEED_FILTER_LABEL[f]}</Chip>)}
+          {chips.map((f) => <Chip key={f} pressed={filter === f} count={counts[f] || undefined} onClick={() => setFilter(previous => f === "all" ? { ...previous, filter: f } : { filter: f, lastFilter: f })}>{NEED_FILTER_LABEL[f]}</Chip>)}
         </ChipGroup>
       )}
+      {filtered && loaded && !rows.error && list.length === 0 && <p class="muted pt-need-empty" role="status">
+        {rows.loading || taskCheck === "checking" ? "Checking this filter…"
+          : taskCheck === "unavailable" ? "Could not check for due tasks."
+          : "No items match this filter in the current list."}
+      </p>}
       {visible.length > 0 && (
         <ul class="portal-list" aria-label="Items that need you">
           {visible.map((it) => it.type === "approvals" ? <ApprovalsRow key={it.key} count={it.count} onOpen={extra?.onApprovals} />

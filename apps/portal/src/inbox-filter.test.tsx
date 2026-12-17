@@ -96,6 +96,56 @@ describe("the inbox", () => {
     expect(rows()).toHaveLength(2);
   });
 
+  it("keeps the selected Mentions filter and focus when a new inbox page has no matching rows", async () => {
+    const first = mention("earlier", "#atlas", { readAt: 3 });
+    const rest = Array.from({ length: 100 }, (_, i) => ({ ...handoff(`task-notice-${i}`), taskId: `task-${i}`, createdAt: 1000 + i }));
+    const restored = mention("newer", "#atlas", { readAt: 3, createdAt: 2000 });
+    world.request.mockResolvedValueOnce({ notifications: [first, ...rest.slice(1)] });
+    await mount();
+    const matching = buttons().find(b => b.textContent === "Mentions");
+    if (!matching) throw new Error("Missing Mentions filter");
+    matching.focus();
+    act(() => matching.click());
+    const visible = () => [...root.querySelectorAll(".pt-need")];
+    const refresh = async () => {
+      vi.useFakeTimers();
+      try {
+        act(() => {
+          for (const f of world.listeners.get("portal.event") ?? []) f({ action: "message.created", account: "alpha", orgId: "one" });
+        });
+        await act(async () => { vi.advanceTimersByTime(450); });
+      } finally { vi.useRealTimers(); }
+      await flush();
+    };
+    expect(visible()).toHaveLength(1);
+    world.request.mockResolvedValueOnce({ notifications: rest });
+    await refresh();
+    expect(matching.isConnected).toBe(true);
+    expect(matching.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(matching);
+    expect(visible()).toHaveLength(0);
+    expect(root.textContent).toContain("No items match this filter in the current list.");
+    const all = buttons().find(b => b.textContent?.startsWith("All"));
+    if (!all) throw new Error("Missing All");
+    all.focus();
+    act(() => all.click());
+    expect(document.activeElement).toBe(all);
+    expect(visible()).toHaveLength(5);
+    matching.focus();
+    act(() => matching.click());
+    expect(visible()).toHaveLength(0);
+    world.request.mockRejectedValueOnce(new Error("Synthetic inbox unavailable"));
+    await refresh();
+    expect(root.textContent).not.toContain("No items match this filter in the current list.");
+    expect(matching.getAttribute("aria-pressed")).toBe("true");
+    world.request.mockResolvedValueOnce({ notifications: [restored, ...rest.slice(0, 99)] });
+    await refresh();
+    expect(visible()).toHaveLength(1);
+    expect(document.activeElement).toBe(matching);
+    expect(go).not.toHaveBeenCalled();
+    expect(world.request.mock.calls).toEqual(Array.from({ length: 4 }, () => ["alpha", "GET", "/orgs/one/notifications", undefined]));
+  });
+
   it("shows five rows first, then Show all (N) and Show fewer", async () => {
     world.request.mockResolvedValue({ notifications: Array.from({ length: 7 }, (_, i) => mention(`n${i}`)) });
     await mount();
