@@ -205,7 +205,7 @@ const typingIn = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 /** The search over the person's apps: a pill with "/" to jump to it from anywhere on Start, and Escape to clear it. */
-function AppsSearch({ value, onInput }: { value: string; onInput: (v: string) => void }) {
+function AppsSearch({ value, onInput, onPick }: { value: string; onInput: (v: string) => void; onPick?: () => void }) {
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -220,10 +220,16 @@ function AppsSearch({ value, onInput }: { value: string; onInput: (v: string) =>
   return (
     <label class="bd-apps-search">
       <Icon name="search" size={14} />
-      <input ref={field} type="search" class="bd-apps-search-in" aria-label="Search your apps" placeholder="Search apps" value={value}
+      <input ref={field} type="search" class="bd-apps-search-in" aria-label="Search your apps" placeholder="Search apps" value={value} title="Enter opens the first match"
         onInput={(e) => onInput((e.currentTarget as HTMLInputElement).value)}
         onKeyDown={(e) => {
           if (e.key === "Escape" && value) { e.preventDefault(); e.stopPropagation(); onInput(""); }
+          // Enter opens the first app that matches; Down moves to the list, where Tab and Enter work as usual.
+          else if (e.key === "Enter" && value.trim() && onPick) { e.preventDefault(); onPick(); }
+          else if (e.key === "ArrowDown") {
+            const first = (e.currentTarget as HTMLElement).closest(".bd-apps")?.querySelector<HTMLElement>(".bd-app-open");
+            if (first) { e.preventDefault(); first.focus(); }
+          }
         }} />
       {value
         ? <IconButton icon="x" size={12} label="Clear search" onClick={() => { onInput(""); field.current?.focus(); }} />
@@ -294,7 +300,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDele
           <>
             <Segmented label="Sort apps" value={order} onChange={setOrder}
               items={[{ value: "recent", label: "Recent" }, { value: "name", label: "A–Z" }]} />
-            <AppsSearch value={query} onInput={setQuery} />
+            <AppsSearch value={query} onInput={setQuery} onPick={() => { const first = list?.[0]; if (first) onOpenApp?.(first.id); }} />
           </>
         )}
       </div>

@@ -143,3 +143,16 @@ describe("Search marks", () => {
     expect(names()).toEqual(["Recipe box"]);
   });
 });
+
+describe("Search keys", () => {
+  it("Enter opens the first match, and Down moves into the list", async () => {
+    const onOpenApp = vi.fn();
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS, onOpenApp }), root); });
+    const field = search()!;
+    await act(async () => { field.value = "budget"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(onOpenApp).toHaveBeenCalledWith("c");
+    await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+    expect(document.activeElement?.classList.contains("bd-app-open")).toBe(true);
+  });
+});
