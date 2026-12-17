@@ -1133,6 +1133,131 @@ describe("StartPage", () => {
       expect(openAllBtn()).toBeUndefined();
     });
 
+    describe("open as a group", () => {
+      const groupBtn = () => [...root.querySelectorAll("button")].find(x => x.textContent?.trim() === "Open as a group") as HTMLButtonElement | undefined;
+      const mountGroup = async (og: ReturnType<typeof vi.fn> | undefined, bg: ReturnType<typeof vi.fn> | undefined = vi.fn(async (u: string) => u)) => {
+        await act(() => { render(<P.BookmarksPage onOpen={onOpen} onOpenBackground={bg} onOpenGroup={og} />, root); });
+      };
+      const okGroup = () => vi.fn(async (name: string, urls: string[]) => ({ opened: urls.length, name }));
+
+      it("offers a second button for a folder of two or more pages and opens them as one group named after the folder", async () => {
+        folderOf(3);
+        const og = okGroup();
+        await mountGroup(og); await showFolder();
+        expect(must(openAllBtn()).textContent).toBe("Open all 3");
+        await act(async () => { must(groupBtn()).click(); });
+        await vi.waitFor(() => expect(og).toHaveBeenCalledTimes(1));
+        expect(og).toHaveBeenCalledWith("Reading", ["https://p0.fixture.invalid/", "https://p1.fixture.invalid/", "https://p2.fixture.invalid/"]);
+        await vi.waitFor(() => expect(root.textContent).toContain("Opened 3 tabs as a group “Reading”"));
+        expect(onOpen).not.toHaveBeenCalled();
+      });
+
+      it("says which name the group got when the folder name was taken", async () => {
+        folderOf(2);
+        const og = vi.fn(async (_n: string, urls: string[]) => ({ opened: urls.length, name: "Reading 2" }));
+        await mountGroup(og); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await vi.waitFor(() => expect(root.textContent).toContain("as a group “Reading 2”"));
+      });
+
+      it("is not offered for a one-page folder", async () => {
+        folderOf(1);
+        await mountGroup(okGroup()); await showFolder();
+        expect(groupBtn()).toBeUndefined();
+      });
+
+      it("is not offered on All bookmarks or without a group opener", async () => {
+        folderOf(3);
+        await mountGroup(okGroup());
+        expect(groupBtn()).toBeUndefined();
+        await showFolder();
+        expect(groupBtn()).toBeDefined();
+        await act(() => { render(<P.BookmarksPage onOpen={onOpen} onOpenBackground={vi.fn(async (u: string) => u)} />, root); });
+        expect(groupBtn()).toBeUndefined();
+      });
+
+      it("hides the button while a search is typed", async () => {
+        folderOf(3);
+        await mountGroup(okGroup()); await showFolder();
+        expect(groupBtn()).toBeDefined();
+        const box = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'));
+        await act(async () => { box.value = "page"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+        expect(groupBtn()).toBeUndefined();
+      });
+
+      it("asks first for a folder of more than 20 pages and then opens the first 20 as a group", async () => {
+        folderOf(25);
+        const og = okGroup();
+        await mountGroup(og); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        expect(og).not.toHaveBeenCalled();
+        expect(document.body.textContent).toContain("Open 20 of 25 bookmarks as a group?");
+        await act(async () => { must([...document.body.querySelectorAll("button")].find(x => x.textContent === "Open 20") as HTMLElement).click(); });
+        await vi.waitFor(() => expect(og).toHaveBeenCalledTimes(1));
+        expect(og.mock.calls[0][1]).toHaveLength(20);
+        expect(og.mock.calls[0][1][0]).toBe("https://p0.fixture.invalid/");
+      });
+
+      it("opens nothing when the ask is cancelled", async () => {
+        folderOf(25);
+        const og = okGroup();
+        await mountGroup(og); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await act(async () => { must([...document.body.querySelectorAll("button")].find(x => x.textContent === "Cancel") as HTMLElement).click(); });
+        expect(og).not.toHaveBeenCalled();
+      });
+
+      it("asks for a fresh review when the folder changed while the ask was open", async () => {
+        folderOf(25);
+        const og = okGroup();
+        await mountGroup(og); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await act(async () => {
+          const current = S.bookmarks.peek();
+          S.bookmarks.value = { ...current, items: current.items.filter(x => x.url !== "https://p0.fixture.invalid/") };
+          must([...document.body.querySelectorAll("button")].find(x => x.textContent === "Open 20") as HTMLElement).click();
+        });
+        expect(og).not.toHaveBeenCalled();
+        expect(q("[role=alert]")?.textContent).toContain("This folder changed");
+      });
+
+      it("says so and lets the person try again when opening fails", async () => {
+        folderOf(3);
+        const og = vi.fn(async () => { throw new Error("write failed"); });
+        await mountGroup(og); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await vi.waitFor(() => expect(q("[role=alert]")?.textContent).toContain("Couldn’t open this folder as a group"));
+        expect(must(groupBtn()).disabled).toBe(false);
+        expect(must(openAllBtn()).disabled).toBe(false);
+      });
+
+      it("says so when no page could be opened", async () => {
+        folderOf(3);
+        const og = vi.fn(async () => ({ opened: 0, name: "" }));
+        await mountGroup(og); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await vi.waitFor(() => expect(q("[role=alert]")?.textContent).toContain("Nothing opened"));
+        expect(root.textContent).not.toContain("tabs as a group");
+      });
+
+      it("keeps both buttons off while the group opens, so a second press opens nothing more", async () => {
+        folderOf(3);
+        let release: () => void = () => {};
+        const og = vi.fn((_n: string, urls: string[]) => new Promise<{ opened: number; name: string }>(r => { release = () => r({ opened: urls.length, name: "Reading" }); }));
+        const bg = vi.fn(async (u: string) => u);
+        await mountGroup(og, bg); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await vi.waitFor(() => expect(og).toHaveBeenCalledTimes(1));
+        expect(must(groupBtn()).disabled).toBe(true);
+        expect(must(openAllBtn()).disabled).toBe(true);
+        await act(async () => { must(groupBtn()).click(); must(openAllBtn()).click(); });
+        expect(og).toHaveBeenCalledTimes(1);
+        expect(bg).not.toHaveBeenCalled();
+        await act(async () => { release(); });
+        await vi.waitFor(() => expect(must(groupBtn()).disabled).toBe(false));
+      });
+    });
+
     it("middle-click opens one bookmark in the background and not in the current tab", async () => {
       folderOf(2);
       const bg = vi.fn(async (u: string) => u);

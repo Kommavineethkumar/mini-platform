@@ -950,12 +950,12 @@ const bookmarkSearchText = (value: string) => value.toLowerCase().replaceAll("ς
 const BOOKMARKS_PAGE_STEP = 200;
 
 /** Asks before "Open all" opens a big folder; only the first OPEN_ALL_CAP go, so the page never floods with tabs. */
-function OpenAllDialog({ name, total, onOpen, onClose }: { name: string; total: number; onOpen(): void; onClose(): void }) {
+function OpenAllDialog({ name, total, asGroup, onOpen, onClose }: { name: string; total: number; asGroup?: boolean; onOpen(): void; onClose(): void }) {
   useEffect(() => occlude("bookmark-open-all"), []);
   return (
-    <Dialog title={`Open ${OPEN_ALL_CAP} of ${total} bookmarks?`} sub={`“${name}” has ${total} bookmarks. Open the first ${OPEN_ALL_CAP} in new tabs.`} width={400} onClose={onClose}
+    <Dialog title={`Open ${OPEN_ALL_CAP} of ${total} bookmarks${asGroup ? " as a group" : ""}?`} sub={`“${name}” has ${total} bookmarks. Open the first ${OPEN_ALL_CAP} ${asGroup ? "as a new tab group" : "in new tabs"}.`} width={400} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={onOpen}>{`Open ${OPEN_ALL_CAP}`}</Button></>}>
-      <p class="muted">They open in the background, beside this tab.</p>
+      <p class="muted">{asGroup ? "They open in the background, at the end of your tabs." : "They open in the background, beside this tab."}</p>
     </Dialog>
   );
 }
@@ -965,11 +965,12 @@ function OpenAllDialog({ name, total, onOpen, onClose }: { name: string; total: 
  * yet in that tab's profile wears the count, and a plain click opens it at the change in a new tab (`onOpenAtChange`); Option-click
  * opens it as it is now. A private or Agent tab shows no counts.
  */
-export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string, after?: string): Promise<string>; onOpenBeside?(url: string): void; viewer?: ListViewer }) {
+export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, onOpenGroup, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string, after?: string): Promise<string>; onOpenBeside?(url: string): void; onOpenGroup?(name: string, urls: string[]): Promise<{ opened: number; name: string }>; viewer?: ListViewer }) {
   const [selectedFolder, setFolder] = useState("all");
   useEffect(() => { void loadBookmarkOrder(); }, []);
   const order = shownBookmarkOrder.value;
-  const [openAllAsk, setOpenAllAsk] = useState<{ id: string; name: string; urls: string[] } | null>(null);
+  const [openAllAsk, setOpenAllAsk] = useState<{ id: string; name: string; urls: string[]; asGroup?: true } | null>(null);
+  const [groupOpened, setGroupOpened] = useState("");
   const [openProblem, setOpenProblem] = useState("");
   const openingAll = useRef(false);
   const bulkOpenVisit = useRef<symbol>();
@@ -1052,7 +1053,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   };
   const folder = selectedFolder === "none" || b.folders.some(f => f.id === selectedFolder) ? selectedFolder : "all";
   useEffect(() => { setVisibleLimit(BOOKMARKS_PAGE_STEP); }, [folder, search, order]);
-  useEffect(() => { setOpenAllAsk(null); setOpenProblem(""); }, [folder, search]);
+  useEffect(() => { setOpenAllAsk(null); setOpenProblem(""); setGroupOpened(""); }, [folder, search]);
   // Open all: each page opens in the background right after the one before it, so the folder keeps its order. Mini's live-tab
   // limit keeps the extra background pages asleep until they are visited, so nothing here loads them all at once.
   const openAll = async (urls: string[]) => {
@@ -1077,6 +1078,29 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
       if (bulkOpenVisit.current !== undefined) setOpening(false);
     }
   };
+  // Open as a group: the folder's pages become one new tab group in one write, so the folder keeps its order and nothing
+  // lands half-grouped. It shares Open all's guards: one open at a time, and nothing once this visit has ended.
+  const openGroup = async (name: string, urls: string[]) => {
+    const open = onOpenGroup, visit = bulkOpenVisit.current, scope = bulkOpenScope();
+    const current = () => visit !== undefined && bulkOpenVisit.current === visit && bulkOpenScope() === scope;
+    if (!open || openingAll.current || !current()) return;
+    openingAll.current = true;
+    setOpening(true);
+    setOpenAllAsk(null);
+    setOpenProblem("");
+    setGroupOpened("");
+    try {
+      const done = await open(name, urls.slice(0, OPEN_ALL_CAP));
+      if (!current()) return;
+      if (done.opened > 0) setGroupOpened(`Opened ${done.opened} tabs as a group “${done.name}”.`);
+      else setOpenProblem("Nothing opened. Those pages can’t be opened as a group.");
+    } catch {
+      if (current()) setOpenProblem("Couldn’t open this folder as a group. Check your tabs, then try again.");
+    } finally {
+      openingAll.current = false;
+      if (bulkOpenVisit.current !== undefined) setOpening(false);
+    }
+  };
   const confirmOpenAll = () => {
     if (!openAllAsk) return;
     // The saved list may refresh while the confirmation is open, even before this pane repaints.
@@ -1089,10 +1113,11 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
       setOpenProblem("This folder changed. Review Open all again before opening tabs.");
       return;
     }
-    void openAll(urls);
+    void (openAllAsk.asGroup ? openGroup(reviewed.name, urls) : openAll(urls));
   };
   const folderRecord = folder !== "all" && folder !== "none" ? b.folders.find(f => f.id === folder) : undefined;
   const openAllUrls = folderRecord && !search.trim() && onOpenBackground ? folderUrls(b, folderRecord.id) : [];
+  const groupUrls = folderRecord && !search.trim() && onOpenGroup ? folderUrls(b, folderRecord.id) : [];
   const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
   // Sorting is display only and follows the filter, so search, folders and Show more all page through the chosen order. It
   // re-runs only when the choice or the saved list changes; a rename draft is not in the list, so its row never jumps mid-edit.
@@ -1317,8 +1342,15 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
                 else void openAll(openAllUrls);
               }}>{`Open all ${openAllUrls.length}`}</Button>
             )}
+            {folderRecord && groupUrls.length > 1 && (
+              <Button size="sm" disabled={opening || !!openAllAsk} onClick={() => {
+                if (groupUrls.length > OPEN_ALL_CAP) setOpenAllAsk({ id: folderRecord.id, name: folderRecord.name, urls: groupUrls, asGroup: true });
+                else void openGroup(folderRecord.name, groupUrls);
+              }}>Open as a group</Button>
+            )}
           </div>
           {openProblem && <p role="alert">{openProblem}</p>}
+          {groupOpened && <p role="status">{groupOpened}</p>}
           {rowMenu && menuRow && (
             <Popup x={rowMenu.x} y={rowMenu.y} width={ROW_MENU_WIDTH} label="Bookmark actions" onClose={closeRowMenu}>
               {openBackground && <MenuItem icon="plus" onClick={() => { closeRowMenu(); openBackground(menuRow.url); }}>Open in new tab</MenuItem>}
@@ -1326,7 +1358,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
               <MenuItem icon="copy" onClick={() => { closeRowMenu(); void copyAddress(menuRow.url); }}>Copy address</MenuItem>
             </Popup>
           )}
-          {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} onOpen={confirmOpenAll} onClose={() => setOpenAllAsk(null)} />, document.body)}
+          {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} asGroup={openAllAsk.asGroup} onOpen={confirmOpenAll} onClose={() => setOpenAllAsk(null)} />, document.body)}
           {renamed && (
             <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
               {`Renamed “${renamed.from}” to “${renamed.to}”.`}
