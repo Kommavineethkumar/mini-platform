@@ -103,9 +103,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   flex: none;
   height: 30px;
   margin: var(--sp-2) var(--sp-2) var(--sp-15);
-  padding: 0 9px;
+  padding: 0 6px 0 12px;
   cursor: text;
-  border-radius: var(--c-field-r, 7px);
+  border-radius: var(--c-field-r, var(--r-pill));
   background: var(--field);
   box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
   color: var(--faint);
@@ -368,3 +368,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .file-row.selected .row-date { color: var(--muted); }
 .file-list { container-type: inline-size; }
 @container (max-width: 240px) { .row-date { display: none; } }
+
+/* The "/" keycap at the end of the filter says how to jump here; it steps aside while the field is in use. */
+.search-key { flex: none; display: inline-flex; }
+.search-row:focus-within .search-key { visibility: hidden; }

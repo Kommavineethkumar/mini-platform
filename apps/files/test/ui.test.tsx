@@ -973,6 +973,25 @@ describe("Checkpoints rewind", () => {
     }
   });
 
+  it("focuses the Files filter on / from the list, but types / inside a text field", async () => {
+    sdkMocks.slot = "full-page";
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+    ] });
+    await mount();
+    const field = must(host.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]'));
+    const list = must(host.querySelector<HTMLElement>('[role="listbox"]'));
+    expect(host.querySelector(".search-key")?.textContent).toBe("/");
+    list.focus();
+    const slash = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    await act(() => { list.dispatchEvent(slash); });
+    expect(slash.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(field);
+    const typed = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    await act(() => { field.dispatchEvent(typed); });
+    expect(typed.defaultPrevented).toBe(false);
+  });
+
   it.each(["Control", "Meta", "composition", "name dialog", "wide", "wide composition", "wide name dialog"] as const)(
     "focuses the visible Files filter from the existing search shortcut (%s)",
     async route => {
