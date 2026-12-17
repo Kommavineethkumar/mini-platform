@@ -16,6 +16,7 @@ import {
 import { loadCommands } from "../../frame/commandsLoader";
 import type { PageProps } from "../common/shell";
 import { RowMenu, Setting, SettingGroup } from "./SettingsUi";
+import { isTyping, useSlashFind } from "./slashFind";
 import "./shortcuts.css";
 
 const OS_NAME: Record<Os, string> = { mac: "macOS", windows: "Windows", linux: "Linux" };
@@ -36,16 +37,7 @@ export const HYPER_NOTES: Record<Os, string[]> = {
   ],
 };
 
-/** True when a key press lands in something that takes text, so "/" types there instead of jumping to Find. */
-export function isTyping(t: EventTarget | null): boolean {
-  if (!(t instanceof HTMLElement)) return false;
-  if (t.isContentEditable || t.closest("[contenteditable=''], [contenteditable='true']")) return true;
-  const tag = t.tagName;
-  if (tag === "TEXTAREA" || tag === "SELECT") return true;
-  if (tag !== "INPUT") return t.getAttribute("role") === "textbox";
-  const type = (t as HTMLInputElement).type;
-  return !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"].includes(type);
-}
+export { isTyping };
 
 /** The chips under Find: every action, only the ones with a key you changed, only the ones with no key. */
 export type ShowOnly = "all" | "changed" | "noKey";
@@ -57,6 +49,11 @@ export function keepFor(only: ShowOnly, f: { changed: boolean; hasKey: boolean }
 
 export function countShowOnly(list: { changed: boolean; hasKey: boolean }[]): Record<ShowOnly, number> {
   return { all: list.length, changed: list.filter((f) => f.changed).length, noKey: list.filter((f) => !f.hasKey).length };
+}
+
+/** The list as plain text: each app's name, then one line per action with its key, or "No key". */
+export function cheatSheet(groups: [string, [string, string][]][]): string {
+  return groups.map(([g, rows]) => [g, ...rows.map(([title, keys]) => `  ${title}: ${keys || "No key"}`)].join("\n")).join("\n\n");
 }
 
 /** The line under Find: how many actions there are, or how many match. */
@@ -97,19 +94,8 @@ export function Shortcuts(props: PageProps) {
   // No key runs anything while a chord is being recorded; leaving the page ends recording and the lit map.
   useEffect(() => { recordingChord.value = !!rec; }, [rec]);
   useEffect(() => () => { recordingChord.value = false; mapKeepLit.value = false; mapButtonHeld.value = false; }, []);
-  // "/" anywhere on the page jumps to Find an action, as on most sites with one search box. Typing in a field keeps its "/".
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || recordingChord.peek()) return;
-      if (isTyping(e.target)) return;
-      const input = findBox.current?.querySelector("input");
-      if (!input) return;
-      e.preventDefault();
-      input.focus(); input.select();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  // "/" anywhere on the page jumps to Find an action. Typing in a field keeps its "/".
+  useSlashFind(findBox, () => recordingChord.peek());
   useEffect(() => { if (rec && !rec.taken) box.current?.focus(); else if (rec?.taken) moveBtn.current?.focus(); }, [rec?.cmd, rec?.slot, !!rec?.taken]);
 
   const opts = { os, hyper };
@@ -165,6 +151,17 @@ export function Shortcuts(props: PageProps) {
   const tally = countShowOnly(found.map(facts));
   const shown = found.filter((e) => keepFor(only, facts(e)));
   const groups = groupCatalog(shown);
+
+  // A plain-text sheet of what the list shows, by app, to paste in a note or send to someone.
+  const copyList = async () => {
+    const text = cheatSheet(groups.map(([g, rows]) => [g, rows.map((e) => [e.title, keyText(e.cmd)] as [string, string])]));
+    try {
+      await navigator.clipboard.writeText(text);
+      const n = shown.length;
+      say(`Copied ${n} ${n === 1 ? "action" : "actions"} and their keys.`);
+      props.toast(`Copied ${n} ${n === 1 ? "action" : "actions"} and their keys.`);
+    } catch { say("Mini could not copy to the clipboard."); props.toast("Mini could not copy to the clipboard."); }
+  };
 
   const recorder = (r: Recording) => (
     <div class="sc-rec">
@@ -264,7 +261,12 @@ export function Shortcuts(props: PageProps) {
           onKeyDown={(e) => { if (e.key === "Escape" && q && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setQ(""); say("Find cleared."); } }}>
           <Field ariaLabel="Find an action" placeholder="Find an action" icon="search" value={q} onInput={setQ}
             trailing={q ? undefined : <span class="sc-slash" title="Press / to find an action" aria-hidden="true"><Kbd>/</Kbd></span>} />
-          {catalog && <div class="sc-count muted" aria-live="polite">{countText(shown.length, catalog.length, q, only !== "all")}</div>}
+          {catalog && (
+            <div class="sc-count-row">
+              <div class="sc-count muted" aria-live="polite">{countText(shown.length, catalog.length, q, only !== "all")}</div>
+              {shown.length > 0 && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyList()}>{q.trim() || only !== "all" ? "Copy these" : "Copy list"}</Button>}
+            </div>
+          )}
         </div>
         {catalog && (tally.changed > 0 || tally.noKey > 0 || only !== "all") && (
           <ChipGroup label="Show" class="sc-chips">

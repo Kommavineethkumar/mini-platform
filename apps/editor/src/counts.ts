@@ -14,3 +14,8 @@ const plural = (n: number, one: string): string => `${n.toLocaleString()} ${one}
 export function selectionLabel(c: SelectionCount): string {
   return c.words ? `${plural(c.words, "word")}, ${plural(c.chars, "character")} selected` : `${plural(c.chars, "character")} selected`;
 }
+
+/** "120 lines": how long the open file is. */
+export function linesLabel(n: number): string {
+  return plural(n, "line");
+}

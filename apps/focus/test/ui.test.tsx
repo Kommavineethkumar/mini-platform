@@ -86,6 +86,7 @@ describe("Focus chrome", () => {
     expect(stats).toContain("2 blocks completed today");
     expect(stats).toContain("1 h 35 min focused");
     expect(stats).toContain("3 days in a row");
+    expect(stats).toContain("2 h in the last 7 days");
   });
 
   it("offers a short break after a block, counted down on the dial and in the title", async () => {
@@ -102,6 +103,18 @@ describe("Focus chrome", () => {
     await act(async () => { end.click(); });
     expect(host.querySelector(".dial-caption")?.textContent).toBe("Block complete");
     expect(mocks.setTitle).toHaveBeenLastCalledWith("Block complete", "Focus");
+  });
+
+  it("sets a recent block up again: its title as the intention and a preset of the same length", async () => {
+    hostInShell(false);
+    mocks.presets = [{ title: "Short", minutes: 25 }, { title: "Deep work", minutes: 50 }];
+    mocks.digests = [{ id: "d1", title: "Write spec", completedAt: new Date().toISOString(), focusedMin: 50, summary: "" }];
+    await mount();
+    expect(host.querySelector(".cta")?.textContent).toContain("Start 25m focus");
+    const again = need(host.querySelector<HTMLButtonElement>("button[aria-label='Set up Write spec again']"), "again chip");
+    await act(async () => { again.click(); });
+    expect(host.querySelector<HTMLInputElement>(".intention input")?.value).toBe("Write spec");
+    expect(host.querySelector(".cta")?.textContent).toContain("Start 50m focus");
   });
 
   it("names paused and completed sessions", () => {
@@ -196,6 +209,7 @@ it("counts down locally and settles at the deadline without per-second host call
   const initial = statusCalls();
   await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
   expect(host.querySelector(".time")?.textContent).toBe("0:06");
+  expect(host.querySelector(".ends")?.textContent).toBe(`Ends at ${timeOfDay(Date.parse("2026-01-01T12:00:10Z"))}`);
   expect(statusCalls()).toBe(initial);
   mocks.status = { status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "Test", status: "completed" } };
   await act(async () => { await vi.advanceTimersByTimeAsync(6000); });

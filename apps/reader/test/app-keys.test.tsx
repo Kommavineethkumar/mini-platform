@@ -2007,6 +2007,13 @@ it("discloses the limit when Reader Find can only step through the first matches
   expect(session().state.page).toBe(1);
 });
 
+it("shows how far through the document the reader is, in words and as a bar", async () => {
+  const s = session().state;
+  if (s.pages < 2) return;
+  expect(host.querySelector(".readleft")?.textContent).toMatch(new RegExp(`^${Math.round((s.page / s.pages) * 100)}% read`));
+  expect(host.querySelector(".readbar")).not.toBeNull();
+});
+
 it("opens Find in PDF on / and shows its keycap while the field is empty", async () => {
   await act(() => { key("/"); });
   const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');

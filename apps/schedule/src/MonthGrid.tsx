@@ -45,7 +45,7 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
               const said = new Date(day).toLocaleDateString(undefined, LONG_DAY);
               return (
                 <div key={day} data-day={dayKey(day)} class={`month-day${startOfMonth(day) === shownMonth ? "" : " out"}${day === today ? " today" : ""}`}>
-                  <button type="button" class="month-open" aria-label={`Open ${said}, ${total === 0 ? "nothing planned" : total === 1 ? "1 event" : `${total} events`}`} onClick={() => onOpenDay(day)}>
+                  <button type="button" class="month-open" aria-label={`Open ${said}, ${total === 0 ? "nothing planned" : total === 1 ? "1 event" : `${total} events`}`} title={`Open ${said}`} onClick={() => onOpenDay(day)}>
                     <span class="dom">{new Date(day).getDate()}</span>
                   </button>
                   {rows.length > 0 && <ul>
@@ -73,7 +73,7 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
                       );
                     })}
                   </ul>}
-                  {total > rows.length && <button type="button" class="month-more" aria-label={`${total - rows.length} more on ${said}`} onClick={() => onOpenDay(day)}>{total - rows.length} more</button>}
+                  {total > rows.length && <button type="button" class="month-more" aria-label={`${total - rows.length} more on ${said}`} title={`See all ${total} events on ${said}`} onClick={() => onOpenDay(day)}>{total - rows.length} more</button>}
                 </div>
               );
             })}

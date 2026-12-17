@@ -56,12 +56,19 @@ const SnippetPicker = lazyComponent(() => import("./SnippetPicker").then((m) => 
 const ProfileDialog = lazyComponent(() => import("./ProfileDialog").then((m) => m.ProfileDialog));
 const AgentCommandsDialog = lazyComponent(() => import("./AgentCommandsDialog").then((m) => m.AgentCommandsDialog));
 
+const ChatView = lazyComponent(() => import("./ChatView").then((m) => m.ChatView));
 const AGENT_APP = "dev.mini.agent";
 const OS = osOf(typeof navigator === "undefined" ? "" : navigator.platform, typeof navigator === "undefined" ? "" : navigator.userAgent);
 const MOD = OS === "mac" ? "⌘" : "Ctrl+Shift+";
 const LAYOUT_KEY = "layout/v1";
 const PROFILES_KEY = "profiles/v1";
 const AGENT_COMMANDS_KEY = "agent-commands/v1";
+const CHAT_KEY = "chat-view/v1";
+/** What was saved about Chat: the sessions shown as chat, and whether Chat was the last choice. Anything odd is "nothing". */
+export const readChat = (raw: unknown): { panes: string[]; prefer: boolean } => {
+  const r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as { panes?: unknown; prefer?: unknown } : {};
+  return { panes: Array.isArray(r.panes) ? r.panes.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 200).slice(-50) : [], prefer: r.prefer === true };
+};
 const SNIPPETS_KEY = "snippets/v1";
 const GAP = 2;
 
@@ -95,6 +102,13 @@ function download(name: string, text: string): boolean {
 const kvGet = async <T,>(key: string): Promise<T | undefined> => { try { return await mini.kv.get<T>(key); } catch { return undefined; } };
 // Storage is a convenience here: without it (no grant, an old host) Terminal still works, it just does not remember.
 const kvSet = async (key: string, v: unknown) => { try { await mini.kv.set(key, v); } catch { /* not remembered */ } };
+/** Claude Code's own record of a session's conversation, from a host that can read it; `null` from one that cannot. */
+const readTranscript = async (id: string): Promise<string | null> => {
+  const ask = (mini.pty as { transcript?: (id: string) => Promise<{ lines?: unknown } | null> }).transcript;
+  if (typeof ask !== "function") return null;
+  const got = await ask.call(mini.pty, id);
+  return got && typeof got.lines === "string" ? got.lines : null;
+};
 const kvDelete = async (key: string) => { try { await mini.kv.delete(key); } catch { /* nothing kept */ } };
 
 export function App() {
@@ -128,6 +142,47 @@ export function App() {
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
+  // Chat view: the panes drawn as a conversation with their agent instead of a terminal screen (ChatView.tsx).
+  // The choice is remembered per session, and the last choice decides how the next agent session opens.
+  const [chatPanes, setChatPanes] = useState<ReadonlySet<string>>(() => new Set());
+  const chatPanesRef = useRef(chatPanes);
+  chatPanesRef.current = chatPanes;
+  const chatPrefer = useRef(false);
+  const chatSeen = useRef<Set<string> | null>(null);
+  const [chatReady, setChatReady] = useState(false);
+  const saveChat = (panes: ReadonlySet<string>) => void kvSet(CHAT_KEY, { panes: [...panes].slice(-50), prefer: chatPrefer.current });
+  const setChat = (id: string, on: boolean) => {
+    const next = new Set(chatPanesRef.current);
+    if (on) next.add(id); else next.delete(id);
+    chatPanesRef.current = next;
+    chatPrefer.current = on;
+    setChatPanes(next);
+    saveChat(next);
+    if (!on) requestAnimationFrame(() => live.current.get(id)?.focus());
+  };
+  const setChatRef = useRef(setChat);
+  setChatRef.current = setChat;
+  useEffect(() => {
+    void kvGet<unknown>(CHAT_KEY).then((raw) => {
+      const saved = readChat(raw);
+      chatPrefer.current = saved.prefer;
+      if (saved.panes.length) { const next = new Set([...chatPanesRef.current, ...saved.panes]); chatPanesRef.current = next; setChatPanes(next); }
+      setChatReady(true);
+    });
+  }, []);
+  // An agent that starts while Chat was the last choice opens as Chat. Sessions already running when Terminal opens keep
+  // what was saved for them; a session that is gone is dropped from the saved list.
+  useEffect(() => {
+    if (!sessions || !chatReady) return;
+    const withAgent = new Set(sessions.filter((s) => s.agent && !s.ended).map((s) => s.id));
+    const first = chatSeen.current === null;
+    const seen = chatSeen.current ?? new Set<string>();
+    const next = new Set([...chatPanesRef.current].filter((id) => sessions.some((s) => s.id === id)));
+    let changed = next.size !== chatPanesRef.current.size;
+    for (const id of withAgent) if (!seen.has(id)) { seen.add(id); if (!first && chatPrefer.current && !next.has(id)) { next.add(id); changed = true; } }
+    chatSeen.current = seen;
+    if (changed) { chatPanesRef.current = next; setChatPanes(next); saveChat(next); }
+  }, [sessions, chatReady]);
   type TabRename = { key: string; value: string };
   const [renaming, renderRename] = useState<TabRename | null>(null);
   const renameDraft = useRef<TabRename | null>(null);
@@ -847,6 +902,7 @@ export function App() {
       case "zoomOut": zoom(-1); break;
       case "zoomReset": zoom(0); break;
       case "askAgent": askAgent(); break;
+      case "chatView": if (activeRef.current) setChat(activeRef.current, !chatPanesRef.current.has(activeRef.current)); break;
       case "history": openHistory(); break;
       case "copy": void activeLive()?.copy(); break;
       case "newTab": void newSession(); break;
@@ -1194,6 +1250,14 @@ export function App() {
       if (by) noteStarted(id, by);
       return { sessionId: id };
     });
+    // Terminal or Chat from Mini's bar: the same switch as the one in the toolbar, for the named session or the one in front.
+    const offView = mini.handle("terminal.view.v1", async (input: { view?: string; sessionId?: string } | undefined) => {
+      const id = input?.sessionId ?? activeRef.current;
+      if (!id || !live.current.has(id)) throw new Error(id ? `Session ${id} is not open in this view` : "No terminal session is open");
+      const on = input?.view === "chat" || (input?.view !== "terminal" && !chatPanesRef.current.has(id));
+      setChatRef.current(id, on);
+      return { sessionId: id, view: on ? "chat" : "terminal" };
+    });
     const offClear = mini.handle("terminal.clear.v1", async () => {
       const s = activeRef.current ? live.current.get(activeRef.current) : undefined;
       if (!s) throw new Error("No terminal session is open");
@@ -1229,7 +1293,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut(); offType();
+      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();
@@ -1365,7 +1429,15 @@ export function App() {
       )}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
-      {activeId && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
+      {/* Terminal or Chat: offered once a coding agent runs in this pane, and kept while Chat is showing. */}
+      {activeId && (active?.agent || chatPanes.has(activeId)) && (
+        <span class="viewswitch" role="group" aria-label="View" data-view-switch>
+          {(["terminal", "chat"] as const).map((v) => (
+            <button key={v} type="button" aria-pressed={(v === "chat") === chatPanes.has(activeId)} title={`Show this session as ${v === "chat" ? "a chat" : "a terminal"} (${sk("chatView")})`} onClick={() => setChat(activeId, v === "chat")}>{v === "chat" ? "Chat" : "Terminal"}</button>
+          ))}
+        </span>
+      )}
+      {activeId && !chatPanes.has(activeId) && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
       {/* ⋯ is the last control: splits, history, snippets, export and the settings dialogs live behind it. */}
       <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
         onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu({ x: Math.max(8, r.right - 260), y: r.bottom + 4 }); }} />
@@ -1433,8 +1505,8 @@ export function App() {
                   void commitRename(t.key, e.currentTarget.value, false);
                 }} />
             ) : <span class="tlabel">{name}{dup > 0 && <span class="tdup"> {dup}</span>}</span>}
-            {ids.length > 1 && <span class="tcount">{ids.length}</span>}
-            <button type="button" class="tclose" aria-label={`Close ${tabLabel(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.key); }}><Icon name="x" size={11} /></button>
+            {ids.length > 1 && <span class="tcount" title={`${ids.length} sessions in this tab`}>{ids.length}</span>}
+            <button type="button" class="tclose" aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it)" onClick={(e) => { e.stopPropagation(); void closeTab(t.key); }}><Icon name="x" size={11} /></button>
           </div>
         );
       })}
@@ -1466,7 +1538,7 @@ export function App() {
           : error && <div class="banner" data-mini-region="banner" data-mini-region-label="Error banner"><ErrorNote error={error} /></div>}
         {/* The screen itself stays "off" for the layout editor (xterm places its panes); this frame names it for pointing. */}
         <div class="screen-area" data-mini-region="screen" data-mini-region-label="Terminal screen">
-          <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={() => activeId && !find.open && !histOpen && !snipOpen && live.current.get(activeId)?.focus()}>
+          <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={(e) => !(e.target as HTMLElement).closest?.("[data-chat-view]") && activeId && !find.open && !histOpen && !snipOpen && live.current.get(activeId)?.focus()}>
             {tab && dividers(tab.layout).map((d) => (
               <div key={d.path} data-divider-path={d.path} class={`divider ${d.dir}`} role="separator" aria-orientation={d.dir === "row" ? "vertical" : "horizontal"} aria-valuenow={Math.round(d.ratio * 100)}
                 style={d.dir === "row"
@@ -1493,6 +1565,14 @@ export function App() {
                   </>} />
               </section>
             ))}
+            {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => chatPanes.has(id) && !ended.has(id)).map(([id, r]) => {
+              const view = sessions.find((s) => s.id === id);
+              return (
+                <ChatView key={`chat-${id}`} agent={view?.agent ?? null} ended={!!view?.ended} onTerminal={() => setChat(id, false)}
+                  source={{ read: () => live.current.get(id)?.text(2000) ?? "", type: (data) => live.current.get(id)?.type(data), transcript: view?.agent?.id === "claude" ? () => readTranscript(id) : undefined }}
+                  style={{ left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }} />
+              );
+            })}
             {(empty || (sessions !== null && !activeId && !busy)) && !(tab && panes(tab.layout).some((id) => ended.has(id))) && (
               <div class="overlay" style={{ zIndex: 2 }}>
                 <EmptyPanel icon="term" level={2} title={error ? "Terminal can't start" : "No terminal sessions"}
@@ -1564,6 +1644,7 @@ export function App() {
           {activeId && <>
             <MenuItem icon="columns" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
             <MenuItem icon="split" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
+            <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}

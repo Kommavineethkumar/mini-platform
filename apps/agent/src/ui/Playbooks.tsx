@@ -7,6 +7,7 @@
 //    on a finished run that is not a playbook run, "Save as playbook" for people who may publish.
 import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useSlashFind } from "./slashFind";
 import type { Mini } from "@mini/sdk";
 import { attachSharedAction, type PlaybookDraft, type PlaybookIndex, type PlaybookInputValue, type PlaybookParamType, type PlaybookProblem, type PlaybookReview, type PlaybookRevision, type PreparedPlaybookRun } from "../core/playbooks";
 import type { PlaybookRef, Run, SideEffect } from "../core/types";
@@ -122,6 +123,7 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [order, setOrder] = useState<"newest" | "name">("newest");
+  useSlashFind("Find a playbook");
   useEffect(() => {
     let live = true;
     setList(undefined);
@@ -144,9 +146,10 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
           <Empty icon="book" title="No playbooks yet" sub={c.playbooks.canPublish(who) ? "Open a finished run and choose Save as playbook." : "Someone who can publish in this project can save a finished run as one."} />
         ) : (<>
           {list.length > 1 && <div class="pb-find">
-            <Field value={query} onInput={setQuery} icon="search" placeholder="Find a playbook" ariaLabel="Find a playbook" />
+            <Field value={query} onInput={setQuery} icon="search" placeholder="Find a playbook" ariaLabel="Find a playbook" trailing={query ? undefined : <kbd class="ag-find-kbd" title="Press / to find">/</kbd>} />
             <button type="button" class="pick" aria-pressed={order === "newest"} onClick={() => setOrder("newest")}>Newest</button>
             <button type="button" class="pick" aria-pressed={order === "name"} onClick={() => setOrder("name")}>A–Z</button>
+            <span class="muted nb-count" role="status">{query.trim() ? `${shownPlaybooks(list, query, order).length} of ${list.length}` : `${list.length} playbooks`}</span>
           </div>}
           {shownPlaybooks(list, query, order).length === 0 ? (
             <div class="muted">No playbooks match “{query.trim()}”. <button type="button" class="ag-look-reset" onClick={() => setQuery("")}>Clear the search</button></div>

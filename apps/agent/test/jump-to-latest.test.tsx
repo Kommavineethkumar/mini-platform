@@ -25,7 +25,26 @@ describe("jump to latest", () => {
     const btn = root.querySelector<HTMLButtonElement>(".ag-jump-latest");
     expect(btn?.textContent).toContain("Jump to latest");
     (box as unknown as { scrollTo?: unknown }).scrollTo = undefined;
-    await act(() => btn!.click());
+    await act(() => { btn!.click(); });
+    expect(box.scrollTop).toBeGreaterThan(0);
+    expect(root.querySelector(".ag-jump-latest")).toBeNull();
+  });
+});
+
+describe("jump to latest: New badge and End key", () => {
+  it("wears New when messages arrive below, and End jumps", async () => {
+    const box = document.createElement("div");
+    Object.defineProperty(box, "scrollHeight", { value: 2000, configurable: true });
+    Object.defineProperty(box, "clientHeight", { value: 400, configurable: true });
+    box.scrollTop = 0;
+    const root = document.createElement("div");
+    document.body.append(box, root);
+    await act(() => render(<JumpToLatest target={() => box} watch="c" count={3} />, root));
+    expect(root.querySelector(".ag-new-badge")).toBeNull();
+    await act(() => render(<JumpToLatest target={() => box} watch="c" count={4} />, root));
+    expect(root.querySelector(".ag-new-badge")?.textContent).toBe("New");
+    (box as unknown as { scrollTo?: unknown }).scrollTo = undefined;
+    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })); });
     expect(box.scrollTop).toBeGreaterThan(0);
     expect(root.querySelector(".ag-jump-latest")).toBeNull();
   });

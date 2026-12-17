@@ -74,6 +74,17 @@ describe("StartClosed", () => {
   });
 });
 
+describe("StartClosed details", () => {
+  it("says when each page was closed in its tooltip, and adds the site only beside a long title", () => {
+    closedList.value = [page(1, 5), { url: "https://news.example/a", title: "A very long article title that keeps on going", closedAt: Date.now() - 125 * 60_000 }];
+    mount();
+    expect(chips()[0]?.getAttribute("title")).toBe("Page 1\ns1.example · closed 5 min ago");
+    expect(chips()[0]?.querySelector(".start-closed-host")).toBeNull();
+    expect(chips()[1]?.getAttribute("title")).toContain("closed 2 hr ago");
+    expect(chips()[1]?.querySelector(".start-closed-host")?.textContent).toBe("news.example");
+  });
+});
+
 describe("closedAgo", () => {
   it("says how long ago in plain words", () => {
     const now = 10_000_000;

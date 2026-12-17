@@ -613,7 +613,10 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         {stackMore > 1 && <span class="stack-edge second" aria-hidden="true" />}
       </>}
       <div class="card-foot">
-        <span class="by">{card.by ? card.by.name : `From ${writerOf(card)}`}</span>
+        {/* Keeping the session in step (Trail, Labs): Builder's own card names its app the way a Trail chip does. */}
+        {card.fromApp
+          ? <span class="by from-app"><Icon name={TRAIL_APP_ICON.builder} size={12} /><span class="ell">{`From ${writerOf(card)}`}</span></span>
+          : <span class="by">{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
         {stackOver && <span class="stack-here"><Icon name="layers" size={12} />Stack here</span>}
         {onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
           : tagLeaving && <span class="on-screen leaving" aria-hidden="true"><Icon name="eye" size={12} />On screen</span>}
@@ -1370,7 +1373,7 @@ function FocusView({ view, card, pending, readonly, onVote, onClose, veiled = fa
           <button
             type="button" class={`vote focus-vote${held ? " spent" : ""}`} aria-pressed={card.mine} disabled={readonly} aria-disabled={held ? "true" : undefined}
             aria-label={`${card.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
-            title={held ? spent : card.voters.length ? `Voted by ${card.voters.join(", ")}` : readonly ? "No votes yet" : "Vote for this card"}
+            title={held ? spent : veiled ? (card.mine ? "You voted for this card. Votes are hidden until they are shown." : "Votes are hidden until they are shown") : card.voters.length ? `Voted by ${card.voters.join(", ")}` : readonly ? "No votes yet" : "Vote for this card"}
             aria-description={held ? spent : votedBy(card.voters) || undefined}
             onClick={() => onVote(card)}
           >
@@ -1582,7 +1585,7 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
   return (
     <section class={`recap${open ? " open" : ""}${arriving ? " arrive" : ""}`} aria-label="Recap"
       onAnimationEnd={(e) => { if (e.target === e.currentTarget && e.animationName === "creative-recap-in") setArriving(false); }}>
-      <button ref={toggleRef} type="button" class="recap-toggle" aria-expanded={open} aria-controls="creative-recap" onClick={() => { reveal.current = false; setOpen(!open); }}>
+      <button ref={toggleRef} type="button" class="recap-toggle" aria-expanded={open} aria-controls="creative-recap" title={open ? "Hide the recap" : "Show the recap"} onClick={() => { reveal.current = false; setOpen(!open); }}>
         <Icon name="right" size={12} />
         <span class="recap-name">Recap</span>
         <span class="muted">{tallyOf(recap)}</span>

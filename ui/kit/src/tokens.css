@@ -300,6 +300,10 @@ body { background: var(--ground); }
 h1, h2, h3, h4 { font-family: var(--font-display); }
 h1 { letter-spacing: var(--track-head); }
 h2, h3 { letter-spacing: var(--track-title); }
+/* Even line breaks: headings and titles balance their lines instead of leaving one word alone on the last line, and
+   running text avoids a lone last word. Browsers without text-wrap simply ignore it. */
+h1, h2, h3, h4, h5, h6, .t-head, .t-title { text-wrap: balance; }
+p, li, dd, figcaption, blockquote { text-wrap: pretty; }
 button, input, textarea, select {
   font: inherit; color: inherit; letter-spacing: inherit; word-spacing: inherit;
   text-rendering: inherit; -webkit-font-smoothing: inherit; font-kerning: normal; font-feature-settings: var(--font-features);

@@ -4,11 +4,12 @@
 // to tell the session what changed, each only where it is behind; the line then says what came of it ("Updated: board 3 new, 1
 // not in the app now; session told.") for a few seconds and goes. When a place is not open, or would not, the line says which in
 // plain words and the button stays for another try, for that place only.
+//
+// This file asks and keeps; the words and the one Update are drawn by the strip under the app's name, ui/AroundThisApp.tsx.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
 import type { WorkBoardUpdate, WorkFeedbackApp, WorkOutline } from "@mini/sdk";
 import {
-  BOARD_UPDATED_MS, boardBehind, behindWords, IN_STEP_TO, inStepSaid, keepSent, readBoards, sentFor, storedBoards, UPDATE_WORDS, updateLabel,
+  BOARD_UPDATED_MS, boardBehind, IN_STEP_TO, inStepSaid, keepSent, readBoards, sentFor, storedBoards,
   type BoardsBook, type InStepResults, type InStepTo,
 } from "../core/inStep";
 
@@ -90,27 +91,4 @@ export function useBoardInStep(project: string | null | undefined, on: boolean, 
       setSaid({ ...inStepSaid(results), at: Date.now() });
     },
   };
-}
-
-export interface BoardInStepProps {
-  behind: boolean;
-  /** The places that show an older version (the board, the review session or both). */
-  to?: readonly InStepTo[];
-  said: Said | null;
-  busy: boolean;
-  onUpdate: () => void;
-}
-
-/** One line at most. Drawn while the lab is on so a screen reader hears it when it changes; empty when there is nothing to say. */
-export function BoardInStep({ behind, to = ["canvas"], said, busy, onUpdate }: BoardInStepProps) {
-  const done = said?.ok && !behind ? said : null;
-  const problem = said && !said.ok && behind ? said : null;
-  return (
-    <p class="bd-instep" role="status">
-      {done ? <span>{done.text}</span> : behind && <>
-        <span>{problem ? problem.text : behindWords(to)}</span>
-        <Button kind="ghost" size="sm" class="bd-instep-update" disabled={busy} onClick={onUpdate} label={updateLabel(to)}>{UPDATE_WORDS}</Button>
-      </>}
-    </p>
-  );
 }

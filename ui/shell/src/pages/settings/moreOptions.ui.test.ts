@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { api, bootstrap } from "../../api/client";
 import { apps } from "../../state/store";
 import { labA11yPreview } from "../../state/labs";
+import { setToolsSide, toolsSide } from "../../state/toolsPanel";
 import { hideSidebarOnCollapse, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarTint } from "../../state/store";
 import { Appearance } from "./Appearance";
 import { General } from "./General";
@@ -117,6 +118,21 @@ describe("Settings › Appearance › Look", () => {
     for (const id of ["look", "theme", "font", "accent", "density", "theme-pack", "sidebar-layout"]) expect(must(root.querySelector(`[data-setting="${id}"]`), id).closest("details"), id).toBeNull();
   });
 
+  it("moves the side panel between the right of the window and the sidebar", async () => {
+    await mount();
+    const pick = (label: string) => {
+      const buttons = root.querySelectorAll<HTMLButtonElement>(`[data-setting="side-panel"] button`);
+      act(() => must([...buttons].find(b => b.textContent === label), label).click());
+    };
+    try {
+      pick("Inside the sidebar");
+      expect(toolsSide.value).toBe("left");
+      pick("Right of the window");
+      expect(toolsSide.value).toBe("right");
+    } finally {
+      setToolsSide("right");
+    }
+  });
   it("switches a collapsed sidebar between icons and hidden and remembers the choice when expanded", async () => {
     await mount();
     const pick = (id: string, label: string) => {

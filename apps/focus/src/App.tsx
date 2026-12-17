@@ -1,4 +1,4 @@
-import { Icon, inShell } from "@mini/kit";
+import { Chip, Icon, inShell } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BarDryRunView, timeOfDay, useBarDryRun } from "./BarDryRun";
@@ -105,16 +105,19 @@ function TimerDial(props: {
     <Dial state={props.paused ? "paused" : "active"} fraction={1 - progress} time={clock(seconds)} caption={props.paused ? "Paused" : "Remaining"}
       title={props.durationMin ? `${props.durationMin} min block` : undefined} />
     <progress class="sr-only" aria-label="Focus progress" value={progress} max={1} />
+    {!props.paused && props.deadline !== undefined && <p class="ends">Ends at {timeOfDay(props.deadline)}</p>}
   </>;
 }
 
 type DaySummary = { recent?: Digest[]; days?: { date: string; completed: number; focusedMinutes: number }[]; streakDays?: number };
 
-/** Today's focused minutes (the last day of the summary) and the run of days with a finished block. */
-export function dayStatsOf(r: DaySummary | undefined): { minutesToday: number; streak: number } {
-  const last = Array.isArray(r?.days) ? r.days[r.days.length - 1] : undefined;
-  const minutesToday = typeof last?.focusedMinutes === "number" ? last.focusedMinutes : 0;
-  return { minutesToday, streak: typeof r?.streakDays === "number" ? r.streakDays : 0 };
+/** Today's focused minutes (the last day of the summary), the last 7 days' minutes, and the run of days with a finished block. */
+export function dayStatsOf(r: DaySummary | undefined): { minutesToday: number; minutesWeek: number; streak: number } {
+  const days = Array.isArray(r?.days) ? r.days : [];
+  const mins = (d: { focusedMinutes?: unknown } | undefined) => typeof d?.focusedMinutes === "number" ? d.focusedMinutes : 0;
+  const minutesToday = mins(days[days.length - 1]);
+  const minutesWeek = days.slice(-7).reduce((n, d) => n + mins(d), 0);
+  return { minutesToday, minutesWeek, streak: typeof r?.streakDays === "number" ? r.streakDays : 0 };
 }
 
 /** "45 min" under an hour, else "1 h 30 min". */
@@ -159,7 +162,7 @@ export function App() {
   const [drafts, setDrafts] = useState(() => new Map<string | undefined, SetupDraft>());
   const currentDrafts = useRef(drafts);
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
-  const [dayStats, setDayStats] = useState({ minutesToday: 0, streak: 0 });
+  const [dayStats, setDayStats] = useState({ minutesToday: 0, minutesWeek: 0, streak: 0 });
   const [breakUntil, setBreakUntil] = useState<number>();
   const workspace = useRef(mini.context?.workspace);
   const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
@@ -366,7 +369,7 @@ export function App() {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
         setDraftWorkspace(workspace.current);
-        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, streak: 0 }); setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
+        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, minutesWeek: 0, streak: 0 }); setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
         setAnnouncement(""); setCelebration(""); setError(""); setPresetError(""); setStatusError(""); setDigestError(""); setCheckingDigest(false); request();
       }
     });
@@ -427,6 +430,13 @@ export function App() {
     });
   };
   const toggle = () => controlTimer(paused ? "resume" : "pause");
+  /** "Again" on a recent block: its title becomes the intention, and a preset of the same length is chosen when there is one. */
+  const setUpAgain = (d: Digest) => {
+    const match = presets.find(p => p.minutes === d.focusedMin);
+    if (match) presetChoiceRevision.current++;
+    updateDraft({ title: d.title, ...(match ? { chosen: match } : {}) });
+    setAnnouncement(`Ready to start ${d.title}.`);
+  };
   const savingPreset = savingPresetAt === generation.current;
   const completed = !active && state?.session?.status === "completed";
   const linkedHourId = completed ? state.session?.linkedHourId : undefined;
@@ -494,9 +504,9 @@ export function App() {
         onExpire={() => invalidate.current()}
       />
       <div class="actions">
-        <button type="button" class="cta" onClick={toggle} disabled={controlling || timerUnavailable}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
-        <button type="button" class="sec-btn" onClick={() => controlTimer("complete")} disabled={controlling || timerUnavailable}><Icon name="check" size={13} />Finish early</button>
-        <button type="button" class="sec-btn quiet" onClick={() => controlTimer("cancel")} disabled={controlling || timerUnavailable}><Icon name="x" size={13} />Cancel</button>
+        <button type="button" class="cta" title={paused ? "Resume the timer" : "Pause the timer"} onClick={toggle} disabled={controlling || timerUnavailable}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
+        <button type="button" class="sec-btn" title="End now and count the time focused so far" onClick={() => controlTimer("complete")} disabled={controlling || timerUnavailable}><Icon name="check" size={13} />Finish early</button>
+        <button type="button" class="sec-btn quiet" title="Stop without saving this block" onClick={() => controlTimer("cancel")} disabled={controlling || timerUnavailable}><Icon name="x" size={13} />Cancel</button>
       </div>
       <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
     </section> : <section class={`stage-card setup${dryStart ? " dry-mark" : ""}`} aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">
@@ -561,9 +571,10 @@ export function App() {
       {today > 0 && <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>}
       {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}
       {dayStats.streak > 1 && <span class="stat streak"><b>{dayStats.streak}</b> days in a row</span>}
+      {dayStats.streak > 1 && dayStats.minutesWeek > dayStats.minutesToday && <span class="stat"><b>{minutesShort(dayStats.minutesWeek)}</b> in the last 7 days</span>}
     </p>}
     {(recent.length > 0 || problem === "history") && <section class="recent" aria-labelledby="recent-h" data-mini-region="recent" data-mini-region-label="Recent focus">
-      <h2 id="recent-h">Recent focus</h2>
+      <h2 id="recent-h">Recent focus{recent.length > 0 && <span class="recent-count" aria-label={`${recent.length} ${recent.length === 1 ? "block" : "blocks"}`}>{recent.length}</span>}</h2>
       {problem === "history" && <div>
         <p role="alert" class="error">{recent.length ? "Last confirmed history shown. " : ""}Could not load recent focus: {digestError}</p>
         <button type="button" class="sec-btn" disabled={checkingDigest} onClick={() => refreshDigests.current()}>
@@ -571,7 +582,8 @@ export function App() {
         </button>
       </div>}
       {recent.length > 0 && <ul>
-        {recent.map(d => <li key={d.id}><strong>{d.title || "Focus block"}</strong> · {d.focusedMin} min{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time></li>)}
+        {recent.map(d => <li key={d.id}><strong>{d.title || "Focus block"}</strong> · {d.focusedMin} min{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time>
+          {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}</li>)}
       </ul>}
     </section>}
     {dryRun && <BarDryRunView run={dryRun} timeOf={timeOfDay} />}

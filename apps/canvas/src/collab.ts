@@ -3,6 +3,7 @@
 import type { CollabOp, CollabRoom } from "@mini/sdk";
 import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
 import { buildTree, isConnector, isOpaque, isPlaceholderBox, isShapeId, placeIn, type Doc, type Shape, type ShapeId } from "./model";
+import type { LiveView } from "./follow";
 import type { LiveLaser } from "./laser";
 import type { PresentState } from "./slides";
 import { IDENTITY, localMatrix, multiply, type Mat } from "./transform";
@@ -143,15 +144,17 @@ export function livePresent(peer: Pick<CollabPeer, "live">): PresentState | null
  * This person's `live`. Presence replaces it whole (`setPresence({ live })`), so everything it carries is sent
  * together: an in-flight drag and a running presentation. Null when there is neither, which withdraws it.
  */
-export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined }): Record<string, unknown> | null {
-  const { drag, present, say, laser } = parts;
-  if (!drag && !present && !say && !laser) return null;
+export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined; view?: LiveView | null | undefined }): Record<string, unknown> | null {
+  const { drag, present, say, laser, view } = parts;
+  if (!drag && !present && !say && !laser && !view) return null;
   return {
     ...(drag ? { drag } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}),
     // Cursor chat (Labs, cursorSay.ts): the words beside this person's pointer.
     ...(say ? { say: { text: say.text, done: say.done } } : {}),
     // Laser (Labs, laser.ts): the latest points of this person's trail, and the shapes a loop of theirs ringed.
     ...(laser ? { laser } : {}),
+    // Follow along (Labs, follow.ts): the middle of this person's view and their zoom, for anyone riding along.
+    ...(view ? { view: { cx: view.cx, cy: view.cy, zoom: view.zoom } } : {}),
   };
 }
 

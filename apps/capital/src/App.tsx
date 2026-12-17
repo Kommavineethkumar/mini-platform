@@ -8,6 +8,7 @@ import { BarDryRunView, dryMarkFor, useBarDryRun } from "./BarDryRun";
 import { categories, closeHourFromParams, explain, weeklyAnalytics, type Row } from "./core";
 import { PatternsView } from "./PatternsView";
 import { PromoteDialog } from "./PromoteDialog";
+import { ShortcutsSheet, useShortcutKeys } from "./ShortcutsSheet";
 import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
 import { TodayView } from "./TodayView";
 
@@ -85,6 +86,7 @@ export function App() {
     return () => { off(); offVisible(); offLag(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
   }, []);
   useEffect(() => { setTitle(tab); }, [tab]);
+  const shortcuts = useShortcutKeys(TABS, setTab);
   // The bar knows the pane: a dry run of a change, drawn from what the view already holds (BarDryRun.tsx). Records read for
   // another workspace never count: until this one is read again, Capital says it can't tell.
   const dryRun = useBarDryRun(() => ({
@@ -101,12 +103,13 @@ export function App() {
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
     {tab === "Today" && <TodayView dryMark={dryMark} closeHourId={closeHourId} hours={hours} act={act} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
-    {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} />}
+    {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} hours={hours} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} tasks={tasks} act={act} onError={setError} />}
     {tab === "History & backup" && <BackupView hours={hours} call={call} act={act} setError={setError} />}
     </div>
     {dryRun && <BarDryRunView drawn={dryRun} tab={tab} />}
+    {shortcuts.open && <ShortcutsSheet onClose={shortcuts.close} />}
     {promotion && <PromoteDialog title={String(promotion.title)} onClose={() => setPromotion(null)} onShare={(title, notes) => act("promote.teamboard", { title, notes })} />}
   </main>;
 }

@@ -45,8 +45,9 @@ import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
-import { FeedbackHome, useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
-import { BoardInStep, useBoardInStep } from "./BoardInStep";
+import { useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
+import { useBoardInStep } from "./BoardInStep";
+import { AroundThisApp } from "./AroundThisApp";
 import { outlineNow } from "../core/inStep";
 import { changeRequest, type HomeNote } from "../core/feedback";
 import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
@@ -246,6 +247,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [appsNotice, setAppsNotice] = useState<string | undefined>(undefined);
   // The app Start just deleted, kept in memory for a few seconds so its toast's Undo can put it back.
   const [deleted, setDeleted] = useState<Draft | null>(null);
+  // The copy Start's Duplicate just made, for its toast's Open.
+  const [duplicated, setDuplicated] = useState<{ id: string; name: string } | null>(null);
   const [changesAt, setChangesAt] = useState<number | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   // A prompt another app sent (Make an app from this, core/handoff.ts): it fills Start's box with a note of where it came
@@ -1064,6 +1067,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const fresh = await host.store.create(duplicateName(from.name, taken), from.blueprint);
       const { projectId: _p, id: _i, copyOf: _c, ...rest } = from;
       await host.store.save({ ...rest, projectId: fresh.projectId, id: fresh.id, name: fresh.name });
+      if (fresh.projectId) setDuplicated({ id: fresh.projectId, name: fresh.name });
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be duplicated."); }
     refreshApps();
   };
@@ -1184,6 +1188,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             actions: [{ label: "Undo", run: () => { void undoDelete(); } }],
           }]} onDismiss={() => setDeleted(null)} pauseOnHover />
         )}
+        {duplicated && !deleted && (
+          <ToastStack label="Duplicated app" center items={[{
+            id: `duplicated-${duplicated.id}`, icon: "copy", text: `Made ${duplicated.name}`, duration: 6000,
+            actions: [{ label: "Open", run: () => { const id = duplicated.id; setDuplicated(null); void openApp(id); } }],
+          }]} onDismiss={() => setDuplicated(null)} pauseOnHover />
+        )}
       </div>
     );
   }
@@ -1202,15 +1212,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { update(d); save(); }}
             install={host.install} installed={host.installed} share={host.share} onFix={send}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
-        {/* Trail (Labs, core/trail.ts): the path this app's work came by, one quiet line under the header. */}
-        {keptTrail.length > 0 && <div class="bd-trail-line">{trailView(keptTrail, activeTitle, shownHere)}</div>}
-        {/* Feedback comes home (Labs, Trail): what came back from the board or the review session, one quiet line. */}
-        <FeedbackHome notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
+        {/* Trail (Labs): one calm strip under the app's name: where its work has been, and at most one thing to do about it
+            (an older version on the board or in the review session, else notes that came back). ui/AroundThisApp.tsx. */}
+        {trailLab && <AroundThisApp narrow={narrow} path={keptTrail.length > 0 ? trailView(keptTrail, activeTitle, shownHere) : null}
+          notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
           after={feedbackHome.after} onUndo={feedbackHome.undo} onHold={feedbackHome.hold}
           onChange={(n) => setFillAsk((f) => ({ ask: changeRequest(n), key: (f?.key ?? 0) + 1 }))}
-          {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})} />
-        {/* Keeping the board and session in step (Labs, Trail): the board or review session shows an older version; one line, one button. */}
-        {trailLab && <BoardInStep behind={boardInStep.behind} to={boardInStep.to} said={boardInStep.said} busy={boardInStep.busy} onUpdate={() => { void boardInStep.update(); }} />}
+          {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})}
+          inStep={{ behind: boardInStep.behind, to: boardInStep.to, said: boardInStep.said, busy: boardInStep.busy, onUpdate: () => { void boardInStep.update(); } }} />}
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."

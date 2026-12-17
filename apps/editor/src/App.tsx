@@ -24,7 +24,7 @@ import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { type RecentFile, RecentStore } from "./recent";
 import { copyText } from "./clipboard";
-import { countSelection, selectionLabel, type SelectionCount } from "./counts";
+import { countSelection, linesLabel, selectionLabel, type SelectionCount } from "./counts";
 import { autosaveOn, wrapLinesOn } from "./settings";
 import { AUTOSAVE_PAUSE_MS, Autosaver, autosaveHold } from "./autosave";
 import { FORMAT_JSON_ONLY, canFormat, formatText } from "./format";
@@ -57,12 +57,14 @@ const LazyMarkdown = lazyModule<{ text: string; onLink: (href: string) => void; 
   link.current = onLink;
   return <>{useMemo(() => m.renderMarkdown(text, { onLink: (href) => link.current(href), ...(stain ? { stain } : {}) }), [text, stain])}</>;
 }));
-interface CursorPosition { line: number; col: number; sel?: SelectionCount | null }
+interface CursorPosition { line: number; col: number; sel?: SelectionCount | null; lines?: number }
 interface CursorTracker {
   current: CursorPosition;
   set(line: number, col: number): boolean;
   /** What is selected, for the status bar; null when nothing is. Does not count as a cursor move. */
   select(sel: SelectionCount | null): void;
+  /** How many lines the open file has, for the status bar. */
+  total(lines: number): void;
   subscribe(fn: (pos: CursorPosition) => void): () => void;
 }
 
@@ -83,6 +85,11 @@ function createCursorTracker(): CursorTracker {
       current = { ...current, sel };
       for (const fn of listeners) fn(current);
     },
+    total(lines) {
+      if (current.lines === lines) return;
+      current = { ...current, lines };
+      for (const fn of listeners) fn(current);
+    },
     subscribe(fn) {
       listeners.add(fn);
       return () => { listeners.delete(fn); };
@@ -99,6 +106,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
   }, [tracker]);
   return <>
     <span class="sb num">Ln {pos.line}, Col {pos.col}</span>
+    {pos.lines !== undefined && <span class="sb num">{linesLabel(pos.lines)}</span>}
     {pos.sel && <span class="sb sel">{selectionLabel(pos.sel)}</span>}
   </>;
 }
@@ -318,9 +326,11 @@ export function App() {
       const ws = wsRef.current;
       saver.schedule(ws, p, () => draftSource(ws, p));
       if (autosaveOn()) autosaver.touch(p);
+      cursor.total(v.state.doc.lines);
     },
     onSelection: (v: EditorView) => {
       const m = v.state.selection.main, l = v.state.doc.lineAt(m.head);
+      cursor.total(v.state.doc.lines);
       const changed = cursor.set(l.number, m.head - l.from + 1);
       // A very large selection is only measured, not read word by word, so the status bar never slows typing.
       cursor.select(m.empty ? null : m.to - m.from > SELECTION_COUNT_MAX ? { words: 0, chars: m.to - m.from } : countSelection(v.state.sliceDoc(m.from, m.to)));
@@ -2011,8 +2021,8 @@ export function App() {
           <div class="tabs" role="tablist" aria-label="Open files" data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
               <div key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
-                <button type="button" class="name" onClick={() => activate(t.path)}><Icon name="file" size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
-                <button type="button" class="x" aria-label={`Close ${t.name}`} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
+                <button type="button" class="name" title={t.path} onClick={() => activate(t.path)}><Icon name="file" size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
+                <button type="button" class="x" aria-label={`Close ${t.name}`} title={t.dirty ? "Close (has unsaved changes)" : "Close"} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
             ))}
             {dryTab?.ghost && <div class="tab dry-ghost" aria-hidden="true"><span class="name"><Icon name="file" size={12} /><span class="tn">{basename(dryTab.path)}</span></span></div>}
@@ -2142,6 +2152,7 @@ export function App() {
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>
           {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const p = tab.path; void copyText(p).then((ok) => { if (ok) mini.ui.toast("Copied the file's path"); else mini.ui.toastError("Could not copy the path. Your browser did not allow it."); }); }}>Copy path</MenuItem>}
+          {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const n = tab.name; void copyText(n).then((ok) => { if (ok) mini.ui.toast("Copied the file's name"); else mini.ui.toastError("Could not copy the name. Your browser did not allow it."); }); }}>Copy file name</MenuItem>}
           {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <>
             <MenuSep />
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>

@@ -129,7 +129,7 @@ it("keeps the bar to New tab, Find and More", async () => {
 it("lists the bar's folded tools in More, each one reaching its target", async () => {
   await start();
   await act(() => button("More").click());
-  expect(rows()).toEqual(["Split right", "Split down", "Command history…", "Snippets…", "Export output…", "Terminal profiles…", "Agent commands…"].map(r => expect.stringContaining(r)));
+  expect(rows()).toEqual(["Split right", "Split down", "Show as chat", "Command history…", "Snippets…", "Export output…", "Terminal profiles…", "Agent commands…"].map(r => expect.stringContaining(r)));
   await act(() => row("Command history…").click());
   await vi.waitFor(() => expect(document.querySelector('[aria-label="Command history"]')).not.toBeNull());
   await act(() => button("More").click());

@@ -3,7 +3,7 @@ import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButt
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { entropy, filterItems, noMatchTitle, generatePassphrase, generatePassword, groups, kindLabel, passphraseEntropy, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { entropy, filterItems, noMatchTitle, generatePassphrase, generatePassword, groups, kindLabel, passphraseEntropy, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { clearCopied, copyText } from "./clipboard";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
@@ -563,7 +563,7 @@ export function App() {
                 <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={15} /></span>
                 <span class="item-text">
                   <strong>{item.name}</strong>
-                  <small>{item.site || item.username || kindLabel(item.kind)}</small>
+                  <small>{item.site ? siteLabel(item.site) : item.username || kindLabel(item.kind)}</small>
                 </span>
                 {reused.has(item.id) && <Chip size="sm" tone="warn" icon="warn">Reused password</Chip>}
                 {item.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}
@@ -588,7 +588,9 @@ export function App() {
             </div>
             <dl class="fields">
               {detail.site && <div><dt>Site</dt><dd class="mono">{detail.site}</dd></div>}
-              {detail.username && <div><dt>Username</dt><dd class="mono">{detail.username}</dd></div>}
+              {detail.username && <div><dt>Username</dt><dd class="mono copyable"><span class="field-text">{detail.username}</span>
+                <IconSwapButton key={detail.id} icon="copy" activeIcon="check" size={13} label="Copy username" activeLabel="Username copied" kind="ghost" onClick={() => copyAndReport(detail.username ?? "")} />
+              </dd></div>}
               <div>
                 <dt>{detail.kind === "api_key" ? "Key" : detail.kind === "note" ? "Note" : "Password"}</dt>
                 <dd class="mono masked">
@@ -610,6 +612,7 @@ export function App() {
             </div>
           </section>}
         </div>
+        {hasItems && items.length > 0 && <p class="key-hint"><Kbd>/</Kbd> to search <span aria-hidden="true">·</span> <Kbd>Esc</Kbd> to clear it</p>}
       </section>
 
       <Disclosure id="vault-gen" title="Password generator" sub="Strong passwords and passphrases" open={genOpen} onToggle={setGenOpenAndStore}>

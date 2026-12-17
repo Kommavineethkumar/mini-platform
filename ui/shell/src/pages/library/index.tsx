@@ -357,7 +357,10 @@ export function LibraryPage(props: PageProps) {
   const installedApps = installedAll.filter(({ app: a }) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
   const notices = installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => ({ a, n })));
 
-  const installedEmpty = inventory ? null : <Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />;
+  // With a search typed, the one next step is clearing it; with none, getting a first app.
+  const installedEmpty = inventory ? null : query.trim()
+    ? <Empty icon="search" title={`No installed apps match “${query.trim().length > 40 ? `${query.trim().slice(0, 39)}…` : query.trim()}”`} sub="Check the spelling, or look in the Apps tab." action={<Button onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}>Clear search</Button>} />
+    : <Empty icon="grid" title="No apps installed yet" sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />;
   const body = () => {
     if (tab === "installed") {
       if (apps.loading && !apps.data) return <Loading />;
@@ -432,7 +435,7 @@ export function LibraryPage(props: PageProps) {
     if (streetOn && tab === "apps" && streetMode === "street") {
       return <StreetView entries={listed} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
     }
-    return <CatalogGrid entries={listed} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
+    return <CatalogGrid query={query} entries={listed} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
   };
 
   return (
@@ -452,7 +455,7 @@ export function LibraryPage(props: PageProps) {
             options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organization unavailable" }] : scopeOptions} />}
           {/* A pill search: "/" jumps to it from anywhere on the page, Esc or the × clears it (the box keeps focus). */}
           <div ref={searchBox} class="lib-search" onKeyDown={(ev) => { if (ev.key === "Escape" && query) { ev.preventDefault(); ev.stopPropagation(); setQuery(""); } }}>
-            <Field width={240} icon="search" value={query} onInput={setQuery} placeholder="Search library" ariaLabel="Search library"
+            <Field width={240} icon="search" value={query} onInput={setQuery} placeholder={tab === "apps" && appsTotal > 1 ? `Search ${appsTotal} apps` : "Search library"} ariaLabel="Search library"
               trailing={query ? <button type="button" class="lib-search-x" aria-label="Clear search" title="Clear search (Esc)" onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}><Icon name="x" size={13} /></button>
                 : <kbd class="lib-search-key" aria-hidden="true" title="Press / to search">/</kbd>} />
           </div>
@@ -461,7 +464,20 @@ export function LibraryPage(props: PageProps) {
         </div>
         {/* The chips count the whole catalog, so on Updates ("26 apps" over "Everything is up to date") they only mislead; they stay while a kind is picked, to undo it. */}
         {tab !== "installed" && (tab !== "updates" || kind !== "all") && (kindChips.length > 2 || kind !== "all") && (
-          <div class="kind-chips" role="group" aria-label="Kind">
+          // Left and Right (Home, End) move between the chips, so a keyboard person need not Tab through each one.
+          // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys between the chip buttons inside the group
+          <div class="kind-chips" role="group" aria-label="Kind" onKeyDown={(ev) => {
+            const chips = [...(ev.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>(".kind-chip")];
+            const at = chips.indexOf(ev.target as HTMLButtonElement);
+            if (at < 0) return;
+            const rtl = getComputedStyle(ev.currentTarget as HTMLElement).direction === "rtl";
+            const next = ev.key === "Home" ? 0 : ev.key === "End" ? chips.length - 1
+              : ev.key === (rtl ? "ArrowLeft" : "ArrowRight") ? Math.min(chips.length - 1, at + 1)
+              : ev.key === (rtl ? "ArrowRight" : "ArrowLeft") ? Math.max(0, at - 1) : -1;
+            if (next < 0) return;
+            ev.preventDefault();
+            chips[next]?.focus();
+          }}>
             {kindChips.map((c) => <button type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => setKind(c.value)}>{c.label}<span class="num"> {counts[c.value]}</span></button>)}
           </div>
         )}
@@ -504,7 +520,7 @@ export function LibraryPage(props: PageProps) {
             <h3 id="lib-recent-h" class="lib-recent-h muted">Recently viewed</h3>
             <ul class="lib-recent-row">
               {recentEntries.map((e) => (
-                <li key={catalogKey(e)}><button type="button" class="lib-recent-chip" aria-haspopup="dialog" onClick={() => setSelected(catalogKey(e))}>
+                <li key={catalogKey(e)}><button type="button" class="lib-recent-chip" title={`Open details for ${e.name}`} aria-haspopup="dialog" onClick={() => setSelected(catalogKey(e))}>
                   <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={18} /><span>{e.name}</span>
                 </button></li>
               ))}
@@ -520,6 +536,12 @@ export function LibraryPage(props: PageProps) {
           </div>
         )}
         <div ref={panel} class="lib-panel">{body()}</div>
+        {/* A long catalogue ends with a way back up to the search, so nobody scrolls all the way back by hand. */}
+        {tab === "apps" && shown.length > 24 && (
+          <div class="lib-backtop">
+            <Button size="sm" kind="ghost" onClick={() => { const input = searchBox.current?.querySelector("input"); searchBox.current?.scrollIntoView({ block: "start", behavior: "smooth" }); input?.focus({ preventScroll: true }); }}>Back to top</Button>
+          </div>
+        )}
       </Body>
 
       {entry && <AppDetail entry={entry} engine={enginePackView(entry, engineRows.data)} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)}
@@ -543,7 +565,9 @@ export function LibraryPage(props: PageProps) {
  * grid reflows with the window), Home and End go to a row's ends (the grid's with Ctrl or ⌘), Enter or Space opens a card's
  * details. Tab from the focused card reaches its own Get or Update button, then leaves the grid.
  */
-export function CatalogGrid({ entries, all, sources, tree, apps, engines, selected, onOpen, onGet, onUpdate, mayStartUpdate }: {
+export function CatalogGrid({ entries, all, sources, tree, apps, engines, selected, onOpen, onGet, onUpdate, mayStartUpdate, query }: {
+  /** The search typed in the Library: the part of each name it matches is marked. */
+  query?: string;
   /** Every entry, filters aside: an add-on's foot names its host app from them (LIB-14). */
   all?: RichEntry[];
   /** The host's engines list (EUX1): an engine pack's card takes its size and availability from it. */
@@ -561,7 +585,7 @@ export function CatalogGrid({ entries, all, sources, tree, apps, engines, select
       <div {...grid.props} class="lib-grid" role="list" aria-label="Apps">
         {visible.map((e, i) => (
           <CatalogCard key={catalogKey(e)} entry={e} engine={enginePackView(e, engines)} all={all ?? entries} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
-            tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} mayStartUpdate={mayStartUpdate ? () => mayStartUpdate(e) : undefined} />
+            query={query} tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} mayStartUpdate={mayStartUpdate ? () => mayStartUpdate(e) : undefined} />
         ))}
       </div>
       {chunk.hasMore && <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />}
@@ -570,7 +594,8 @@ export function CatalogGrid({ entries, all, sources, tree, apps, engines, select
 }
 
 /** One card: its name is the button that opens the details, stretched over the card (styles.css `.lib-open`), so a press anywhere opens it; Get and Update sit above. */
-function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex, mayStartUpdate }: {
+function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex, mayStartUpdate, query }: {
+  query?: string;
   entry: WithSaved<RichEntry>; engine?: EnginePackView; all: RichEntry[]; sources: string[]; tree: ContextsTree | undefined; installedApp?: ShellApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean; tabIndex: 0 | -1;
   mayStartUpdate?: () => boolean;
 }) {
@@ -591,7 +616,7 @@ function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpe
       <div class="lib-top">
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={40} />
         <div class="lib-name">
-          <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t">{engine?.label ?? e.name}</span></button>
+          <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t"><Hit text={engine?.label ?? e.name} query={query} /></span></button>
           <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
         </div>
         {showUpdate && !updateButton && <UpdateButton appId={e.packageId} offer={offer} tabIndex={tabIndex} mayStart={mayStartUpdate} />}
@@ -624,4 +649,12 @@ function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpe
       <AddsToFoot entry={e} all={all} />
     </div>
   );
+}
+
+/** A name with the first part the search matches marked, so a person sees why a card is in the results. */
+function Hit({ text, query }: { text: string; query?: string }) {
+  const q = query?.trim().toLowerCase();
+  const at = q ? text.toLowerCase().indexOf(q) : -1;
+  if (!q || at < 0) return <>{text}</>;
+  return <>{text.slice(0, at)}<mark class="lib-hit">{text.slice(at, at + q.length)}</mark>{text.slice(at + q.length)}</>;
 }

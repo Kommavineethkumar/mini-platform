@@ -498,7 +498,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       </div>
       {count > 0 && searching && found === 0 && (
         <div class="no-match">
-          <Empty icon="search" title="No sessions match" sub={query.trim() === "" ? "No session of that kind is on the list." : "No session title has those words."} action={<Button size="sm" onClick={clearSearch}>Clear search</Button>} />
+          <Empty icon="search" title="No sessions match" sub={query.trim() === "" ? "No session of that kind is on the list." : "No session title has those words."} action={<Button size="sm" onClick={clearSearch}>{query.trim() === "" ? "Show all sessions" : "Clear search"}</Button>} />
         </div>
       )}
       {room && rs.status !== "loading" && count === 0 && (

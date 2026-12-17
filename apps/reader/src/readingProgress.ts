@@ -8,3 +8,25 @@ export function readFraction(page: number, pages: number): number {
 
 /** The same share as a whole percent, for words: "40%". */
 export const readPercent = (page: number, pages: number) => `${Math.round(readFraction(page, pages) * 100)}%`;
+
+/** Words a minute for the time-left estimate: an everyday reading pace for prose. */
+export const WORDS_PER_MINUTE = 230;
+
+/** Words on each page and every page after it: `left[i]` counts pages i + 1 to the end, so `left[page - 1]` is what is
+ *  still to read from the page now, that page included. */
+export function wordsLeftByPage(pages: { pageNumber: number; text: string }[], total: number): number[] {
+  const per = new Array<number>(Math.max(0, total)).fill(0);
+  for (const p of pages) if (p.pageNumber >= 1 && p.pageNumber <= total) per[p.pageNumber - 1] = (p.text.match(/\S+/g) ?? []).length;
+  for (let i = per.length - 2; i >= 0; i--) per[i] += per[i + 1]!;
+  return per;
+}
+
+/** "12 min left", "Under 1 min left", or "" when there are no words to time (a scanned PDF). */
+export function timeLeft(words: number): string {
+  if (!(words > 0)) return "";
+  const min = Math.round(words / WORDS_PER_MINUTE);
+  if (min < 1) return "Under 1 min left";
+  if (min < 60) return `${min} min left`;
+  const h = Math.floor(min / 60), m = min % 60;
+  return m ? `${h} hr ${m} min left` : `${h} hr left`;
+}

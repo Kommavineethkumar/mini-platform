@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
-import { entropy, filterItems, noMatchTitle, generatePassword, generatePassphrase, groups, kindLabel, passphraseEntropy, strength, visibleFilters, type Item } from "../src/core";
+import { entropy, filterItems, noMatchTitle, generatePassword, generatePassphrase, groups, kindLabel, passphraseEntropy, siteLabel, strength, visibleFilters, type Item } from "../src/core";
 
 Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
 const items: Item[] = [
@@ -66,5 +66,16 @@ describe("noMatchTitle", () => {
     expect(noMatchTitle("bank", "Logins")).toBe("No logins match “bank”");
     expect(noMatchTitle("", "2FA")).toBe("No 2FA items here");
     expect(noMatchTitle("", "")).toBe("No matches found");
+  });
+});
+
+describe("siteLabel", () => {
+  it("shows a web address as its bare domain", () => {
+    expect(siteLabel("https://www.github.com/login")).toBe("github.com");
+    expect(siteLabel("https://mail.example.com")).toBe("mail.example.com");
+  });
+  it("keeps anything else as saved", () => {
+    expect(siteLabel("github.com")).toBe("github.com");
+    expect(siteLabel("")).toBe("");
   });
 });

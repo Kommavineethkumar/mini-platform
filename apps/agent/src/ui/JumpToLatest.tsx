@@ -1,5 +1,6 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
+import { typingIn } from "./FindInChat";
 
 /** How far above the bottom (in px) the thread must be before the button shows. */
 export const JUMP_SHOW_PX = 240;
@@ -9,29 +10,64 @@ export function farFromBottom(el: { scrollHeight: number; scrollTop: number; cli
   return el.scrollHeight - el.scrollTop - el.clientHeight > px;
 }
 
-/** A small floating "Jump to latest" pill over the thread, shown once the person has scrolled well up. */
-export function JumpToLatest({ target, watch }: { target: () => HTMLElement | null; watch?: unknown }) {
+/** A small floating "Jump to latest" pill over the thread, shown once the person has scrolled well up. It wears a "New"
+ *  badge when messages arrived below while they read above, and the End key (outside a text box) does the same jump. */
+export function JumpToLatest({ target, watch, count }: { target: () => HTMLElement | null; watch?: unknown; /** How many items the thread holds; a rise while scrolled up marks the pill New. */ count?: number }) {
   const [show, setShow] = useState(false);
+  const [fresh, setFresh] = useState(false);
+  const seen = useRef(count);
   useEffect(() => {
     const el = target();
     if (!el) return;
-    const on = () => setShow(farFromBottom(el));
+    const on = () => { const far = farFromBottom(el); setShow(far); if (!far) setFresh(false); };
     on();
     el.addEventListener("scroll", on, { passive: true });
     return () => el.removeEventListener("scroll", on);
   }, [target, watch]);
-  if (!show) return null;
+  useEffect(() => { setFresh(false); seen.current = count; }, [watch]);
+  useEffect(() => {
+    if (count !== undefined && seen.current !== undefined && count > seen.current && show) setFresh(true);
+    seen.current = count;
+  }, [count]);
   const jump = () => {
     const el = target();
     if (!el) return;
     if (typeof el.scrollTo === "function") el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
     else el.scrollTop = el.scrollHeight;
     setShow(false);
+    setFresh(false);
   };
+  useEffect(() => {
+    if (!show) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "End" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
+      if (typingIn(document.activeElement)) return;
+      e.preventDefault();
+      jump();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [show]);
+  // Home (outside a text box) goes to the top of what the thread has loaded, the way End comes back down.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Home" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
+      if (typingIn(document.activeElement) || document.querySelector("[aria-modal='true']")) return;
+      const el = target();
+      if (!el) return;
+      e.preventDefault();
+      if (typeof el.scrollTo === "function") el.scrollTo({ top: 0, behavior: "smooth" });
+      else el.scrollTop = 0;
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [target]);
+  if (!show) return null;
   return (
-    <button type="button" class="ag-jump-latest" onClick={jump} aria-label="Jump to latest message" title="Jump to latest (End)">
+    <button type="button" class="ag-jump-latest" onClick={jump} aria-label={fresh ? "Jump to latest message: new messages below" : "Jump to latest message"} title="Jump to latest (End)">
       <Icon name="down" size={14} />
       <span>Jump to latest</span>
+      {fresh && <span class="ag-new-badge">New</span>}
     </button>
   );
 }

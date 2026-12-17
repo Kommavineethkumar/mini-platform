@@ -219,6 +219,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const openFolder = () => void run(async () => { await actions.openCacheFolder(); return "Opened the cache folder."; });
   // More: Refresh everywhere; the charts switch on Numbers; what asks the host about the disk only while it is allowed.
   const moreRows: MoreRow[] = [{ label: "Refresh", icon: "refresh", disabled: live.busy, onSelect: () => void live.tick() }];
+  if (!taken && shown === "numbers") moreRows.push({ label: "Pause updates", icon: "pause", check: live.paused, onSelect: () => live.setPaused(!live.paused) });
   if (shown === "numbers") {
     moreRows.push({ label: "Show charts as tables", icon: "chart", check: tables, onSelect: () => setTables(!tables) });
     if (!taken) {
@@ -233,7 +234,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <div>
           {/* Inside Mini the shell already names this view; the heading is kept for standalone use only. */}
           {!inShell() && <h1>Diagnostics</h1>}
-          <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : ""}.</p>
+          <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : live.paused ? " (paused)" : ""}.</p>
         </div>
         <div class="row-gap">
           {!taken && (() => { const st = loadStatus(snap); return <span class="sm-status" title={st.why} data-busy={st.busy ? "" : undefined}><Pill kind={st.busy ? "warn" : "ok"} dot>{st.label}</Pill><span class="sr-only">. {st.why}</span></span>; })()}
@@ -308,7 +309,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       <summary>Technical details</summary>
       <section class="card" aria-label="Processes">
         <header class="card-h">
-          <div><h2>Processes</h2><p class="muted">What you run inside a terminal is summed, not named.</p></div>
+          <div><h2>Processes <span class="muted num" title={procQ.trim() ? "Matching processes of all Mini runs right now" : "Processes Mini runs right now"}>{procQ.trim() ? `${procGroups.reduce((n, g) => n + g.processes, 0)} of ${snap.totals.processes}` : snap.totals.processes}</span></h2><p class="muted">What you run inside a terminal is summed, not named.</p></div>
           <div ref={filterBox} class="sm-filter" title="Filter processes (/)" onKeyDown={(e) => { if (e.key === "Escape" && procQ) { e.preventDefault(); setProcQ(""); } }}>
             <Field value={procQ} onInput={setProcQ} placeholder="Filter processes" ariaLabel="Filter processes" icon="search"
               trailing={procQ ? undefined : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
@@ -332,7 +333,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
             </tbody>
           </table>
         </div>}
-        {procQ.trim() && procGroups.length > 0 && <p class="muted note" role="status">Showing {plural(procGroups.length, "part")} of Mini that match.</p>}
+        {procQ.trim() && procGroups.length > 0 && <p class="muted note" role="status">Showing {plural(procGroups.length, "part")} of Mini that match. Press <Kbd>esc</Kbd> in the filter to clear it.</p>}
         {snap.notes.map((n) => <p class="muted note" key={n}>{n}</p>)}
       </section>
 

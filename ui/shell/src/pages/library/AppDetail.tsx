@@ -174,6 +174,7 @@ export function AppDetail(props: {
         ["Category", e.category ? e.category[0].toUpperCase() + e.category.slice(1) : "Other"],
         ["From", sourceText(e.source)],
         ["Where", e.availability === "required" ? "Required here" : e.scopeKind === "public" ? "Everyone" : e.scopeKind],
+        ["App ID", <CopyId id={e.packageId} toast={props.toast} />],
         ...(homepage ? [["Website", <a data-testid="listing-homepage" href={homepage} target="_blank" rel="noopener noreferrer">{new URL(homepage).host}</a>] satisfies [string, ComponentChildren]] : []),
       ]} />
       {/* LIB-16: a theme pack's preview, light and dark, in the pack's own colours. */}
@@ -251,5 +252,20 @@ export function AppDetail(props: {
             </div>}
       </div>
     </Sheet>
+  );
+}
+
+/** The package's ID, with a press to copy it (for a bug report, a command line or a developer). */
+function CopyId({ id, toast }: { id: string; toast?: (t: string) => void }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    const done = () => { setCopied(true); toast?.("App ID copied"); setTimeout(() => setCopied(false), 1600); };
+    try { void navigator.clipboard.writeText(id).then(done, () => toast?.("Select the ID and copy it.")); } catch { toast?.("Select the ID and copy it."); }
+  };
+  return (
+    <span class="lib-id">
+      <code class="lib-id-t" title={id}>{id}</code>
+      <Button size="sm" kind="ghost" label={`Copy the ID ${id}`} onClick={copy}>{copied ? "Copied" : "Copy"}</Button>
+    </span>
   );
 }

@@ -40,6 +40,7 @@ body {
 }
 .masthead p {
   margin: 0;
+  text-wrap: balance;
   font-size: calc(12.5px * var(--text-scale));
   color: var(--muted);
 }
@@ -246,6 +247,13 @@ body {
   align-items: center;
   gap: var(--sp-15);
 }
+/* When a running block ends, quiet under the dial. */
+.ends {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .hint {
   margin: 0;
   font-size: calc(11.5px * var(--text-scale));
@@ -365,7 +373,10 @@ body {
   display: grid;
   gap: var(--sp-1);
 }
+/* A long task name with no spaces wraps instead of pushing the column wider. */
+.recent li { overflow-wrap: anywhere; }
 .recent li strong { font-weight: var(--fw-medium); color: var(--ink2); }
+.recent li .again { margin-inline-start: var(--sp-2); vertical-align: middle; }
 
 .error {
   margin: 0;
@@ -439,3 +450,15 @@ body {
   :where(:root[data-look]:not([data-contrast="more"])) .sec-btn:hover { background: var(--sel-strong); }
 }
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
+
+.recent-count {
+  margin-inline-start: var(--sp-2);
+  padding: 0 var(--sp-15);
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: .8em;
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}

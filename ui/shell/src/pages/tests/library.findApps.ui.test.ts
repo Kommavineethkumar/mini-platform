@@ -112,3 +112,48 @@ describe("recently viewed", () => {
     expect(localStorage.getItem("mini.library.recentViewed")).toBeNull();
   });
 });
+
+describe("the details sheet", () => {
+  it("shows the app's ID with a Copy button", async () => {
+    const write = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+    await show();
+    act(() => { [...root.querySelectorAll<HTMLButtonElement>(".lib-open")].find((b) => b.textContent === "Timer")!.click(); });
+    expect(document.body.querySelector(".lib-id-t")?.textContent).toBe("dev.test.timer");
+    const copy = document.body.querySelector<HTMLButtonElement>('button[aria-label="Copy the ID dev.test.timer"]')!;
+    await act(async () => { copy.click(); await Promise.resolve(); });
+    expect(write).toHaveBeenCalledWith("dev.test.timer");
+    expect(copy.textContent).toBe("Copied");
+  });
+});
+
+describe("search hits", () => {
+  it("marks the part of each name the search matched", async () => {
+    await show();
+    type("TIM");
+    const marks = [...root.querySelectorAll(".lib-open-t mark.lib-hit")].map((m) => m.textContent);
+    expect(marks).toEqual(["Tim"]);
+    expect(names()).toEqual(["Timer"]);
+    type("");
+    expect(root.querySelector("mark.lib-hit")).toBeNull();
+  });
+});
+
+describe("kind chips", () => {
+  it("move with the arrow keys, Home and End", async () => {
+    vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [...ENTRIES, entry("Dusk", { kind: "plugin" } as never), entry("Clock", { kind: "service" } as never)], uncheckedUpdates: [] } as never);
+    await act(async () => render(h(LibraryPage, { params: { tab: "apps" }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const chips = [...root.querySelectorAll<HTMLButtonElement>(".kind-chip")];
+    expect(chips.length).toBeGreaterThanOrEqual(3);
+    chips[0].focus();
+    key(chips[0], "ArrowRight");
+    expect(document.activeElement).toBe(chips[1]);
+    key(chips[1], "End");
+    expect(document.activeElement).toBe(chips[chips.length - 1]);
+    key(chips[chips.length - 1], "Home");
+    expect(document.activeElement).toBe(chips[0]);
+    key(chips[0], "ArrowLeft");
+    expect(document.activeElement).toBe(chips[0]);
+  });
+});

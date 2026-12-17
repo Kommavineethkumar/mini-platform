@@ -31,6 +31,7 @@ vi.mock("../mini", () => ({
 
 const live = await import("../live");
 const { DownloadsPopover } = await import("./Downloads");
+const { ListFilterField } = await import("./ListFilterField");
 
 const row = (name: string, i: number): Download => ({ id: `r${i}`, name, url: `https://files.example/${name}`, state: "completed", startedAt: 1000 + i, endedAt: 2000 + i });
 let root: HTMLElement;
@@ -65,6 +66,31 @@ describe("searching and filtering downloads", () => {
     const showAll = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Show all downloads");
     await act(async () => { showAll?.click(); });
     expect(names()).toHaveLength(4);
+  });
+
+  it.each([2, 4])("keeps / in foreground Downloads over a page filter with %s rows", async (n) => {
+    live.downloads.value = Array.from({ length: n }, (_, i) => row(`fixture-${i}.pdf`, i));
+    const close = vi.fn();
+    const layer = (open: boolean) => render(<>
+      <ListFilterField value="" onInput={() => {}} label="Search the page behind Downloads" placeholder="Search the page" />
+      {open && <DownloadsPopover x={0} y={0} onClose={close} />}
+    </>, root);
+    const slash = (from: HTMLElement) => from.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+    await act(() => layer(false));
+    const pageSearch = root.querySelector<HTMLInputElement>('input[aria-label="Search the page behind Downloads"]');
+    await act(() => { document.body.focus(); slash(document.body); });
+    expect(document.activeElement).toBe(pageSearch);
+    await act(() => layer(true));
+    const panel = document.querySelector('[role="menu"][aria-label="Downloads"]');
+    const clear = [...(panel?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(b => b.textContent === "Clear");
+    if (!clear) throw new Error("missing focused Downloads action");
+    clear.focus();
+    await act(() => { slash(clear); });
+    expect(close).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(n < 4 ? clear : panel?.querySelector(".dl-search"));
+    await act(() => layer(false));
+    await act(() => { document.body.focus(); slash(document.body); });
+    expect(document.activeElement).toBe(pageSearch);
   });
 
   it("focuses the search on the / key", async () => {

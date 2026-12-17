@@ -2,7 +2,7 @@ import "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type EngineActionRequest } from "@mini/sdk";
 import { Button, Disclosure, ErrorNote, IconButton, MenuItem, MenuSep, Popover, Spinner, inShell } from "@mini/kit";
-import { formatBytes, problemOf, statusLine, statusTone, phaseLabel, downloadActive, type Status } from "./status";
+import { formatBytes, problemOf, statusLine, statusTone, phaseLabel, downloadActive, rate, timeLeft, type Status } from "./status";
 import "./runtime.css";
 
 interface Running { store: string; pid: number | null; pages: number; product: string; stats?: { processes: number; memoryBytes: number } | null }
@@ -32,6 +32,17 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [allNotes, setAllNotes] = useState(false);
+  const startedAt = useRef<number>();
+  const [copied, setCopied] = useState<"yes" | "no">();
+  // A start check that passed says so for a few seconds; otherwise nothing on screen would change.
+  const [checked, setChecked] = useState(false);
+  // Offline, a download can only fail: the button waits and says why.
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
+  useEffect(() => {
+    const on = () => setOnline(true), off = () => setOnline(false);
+    window.addEventListener("online", on); window.addEventListener("offline", off);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
+  }, []);
   // What the last render showed: the More menu closes once it has no rows (a download started from Settings, the remove
   // confirm opened), and the banner list folds again once fewer than two remain. Read after every render, below.
   const shown = useRef({ rows: 0, notes: 0 });
@@ -79,9 +90,19 @@ export function App() {
   // While an engine runs, every 5 s on screen only; coming back already re-reads (above), so no catch-up run.
   useEffect(() => (ready && hasRunning ? mini.activeInterval(() => { void refresh(); }, 5000, { resume: "never" }) : undefined), [ready, hasRunning]);
   const defaultSuffix = engine?.selected ? " · Used for new tabs" : "";
-  const titleString = engine ? `${statusLine(engine)}${defaultSuffix}`.slice(0, 200) : null;
+  // A download leads the window title with its percent, so it can be followed from the tab strip.
+  const dl = engine?.download;
+  const percent = dl && downloadActive(dl) && dl.total ? `${Math.round(Math.max(0, Math.min(1, dl.received / dl.total)) * 100)}% · ` : "";
+  const titleString = engine ? `${percent}${statusLine(engine)}${defaultSuffix}`.slice(0, 200) : null;
   useEffect(() => { if (titleString !== null) mini.ui.setTitle("Chromium", titleString); }, [titleString]);
   useEffect(() => { if (!shown.current.rows) setMenu(null); if (shown.current.notes < 2) setAllNotes(false); });
+  // Escape answers the remove question with Keep, as a dialog would.
+  useEffect(() => {
+    if (!confirmRemove) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) { e.preventDefault(); setConfirmRemove(false); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmRemove, busy]);
 
   const run = async (action: EngineActionRequest["action"]) => {
     const version = ++actionRevision.current;
@@ -98,6 +119,7 @@ export function App() {
     } else {
       setConfirmRemove(false);
       if (action === "cancel") setEngine((e) => e ? { ...e, download: null } : e);
+      if (action === "check") { setChecked(true); setTimeout(() => { if (alive.current) setChecked(false); }, 4000); }
     }
     await refresh();
   };
@@ -105,10 +127,15 @@ export function App() {
   const builtIn = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "engine", sub: "engine", switchEngine: "system" } });
   const hosted = inShell();
   if (engine === undefined) return <main class="runtime">{!hosted && <h1>Chromium</h1>}{(error || loadError) ? <><ErrorNote error={error || loadError} /><Button onClick={refresh}>Try again</Button></> : <Spinner />}</main>;
-  if (!engine) return <main class="runtime">{!hosted && <h1>Chromium</h1>}<p>This engine is not installed.</p><Button onClick={refresh}>Refresh</Button></main>;
+  if (!engine) return <main class="runtime">{!hosted && <h1>Chromium</h1>}<p>This engine is not installed.</p><div class="runtime-actions"><Button onClick={refresh}>Refresh</Button><Button kind="ghost" onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "engine", sub: "engine" } })}>Open engine settings</Button></div></main>;
   const d = engine.download;
   const active = downloadActive(d) || busy === "download" || busy === "repair";
   const fraction = d?.total ? Math.max(0, Math.min(1, d.received / d.total)) : undefined;
+  // When this download started, to guess the time left from its rate so far.
+  if (!active) startedAt.current = undefined;
+  else if (startedAt.current === undefined) startedAt.current = Date.now();
+  const elapsed = active && d?.phase === "downloading" && startedAt.current !== undefined ? Date.now() - startedAt.current : undefined;
+  const left = elapsed !== undefined && d ? [rate(d.received, elapsed), timeLeft(d.received, d.total, elapsed)].filter(Boolean).join(" · ") : undefined;
   const problem = problemOf(engine) ?? (d?.phase === "error" ? d.error || "The download did not finish." : failure);
   const running = engine.running ?? [];
   const tone = statusTone(engine);
@@ -142,7 +169,7 @@ export function App() {
   const menuRows = removeRow ? [...rareRows, ...(rareRows.length ? [<MenuSep key="sep" />] : []), removeRow] : rareRows;
   shown.current = { rows: menuRows.length, notes: notes.length };
   const actions = confirmRemove || active ? [] : !downloaded ? (available ? [
-    <Button key="download" kind="primary" disabled={disabled} onClick={() => void run("download")}>{problem ? "Try again" : "Download Chromium"}{engine.downloadBytes ? ` · ${formatBytes(engine.downloadBytes)}` : ""}</Button>,
+    <Button key="download" kind="primary" disabled={disabled || !online} title={online ? undefined : "You're offline. Connect to download Chromium."} onClick={() => void run("download")}>{problem ? "Try again" : "Download Chromium"}{engine.downloadBytes ? ` · ${formatBytes(engine.downloadBytes)}` : ""}</Button>,
   ] : []) : problem ? [
     <Button key="check" kind="primary" disabled={disabled || !available} onClick={() => void run("check")}>Try again</Button>,
   ] : !available ? [
@@ -179,22 +206,32 @@ export function App() {
       </>}
       {active ? <>
         <progress class="runtime-progress" max={1} value={fraction} aria-label="Chromium download progress" />
-        <div class="runtime-progress-copy"><span>{fraction !== undefined && d?.total ? `${Math.round(fraction * 100)}% · ${formatBytes(d.received)} / ${formatBytes(d.total)}` : formatBytes(d?.received)}</span></div>
+        <div class="runtime-progress-copy"><span>{fraction !== undefined && d?.total ? `${Math.round(fraction * 100)}% · ${formatBytes(d.received)} / ${formatBytes(d.total)}` : formatBytes(d?.received)}</span>{left && <span>{left}</span>}</div>
         <div class="runtime-actions"><Button onClick={() => void run("cancel")} disabled={busy === "cancel"}>Cancel</Button></div>
       </> : confirmRemove ? <div role="alert" class="runtime-confirm">
         <p>Remove Chromium?{engine.diskBytes ? ` It frees ${formatBytes(engine.diskBytes)}.` : ""} Open Chromium tabs may stop. You can download it again.</p>
         <div class="runtime-actions"><Button kind="danger" disabled={disabled} onClick={() => void run("remove")}>Remove</Button><Button disabled={disabled} onClick={() => setConfirmRemove(false)}>Keep</Button></div>
       </div> : actions.length > 0 && <div class="runtime-actions">{actions}</div>}
+      {!online && !downloaded && available && !active && <p class="runtime-note">You're offline. The download can start once you're connected.</p>}
+      {checked && healthy && !active && <p class="runtime-note" role="status">Chromium started fine.</p>}
       {showNote && <p class="runtime-note">Tabs already open keep their current engine.</p>}
       <Disclosure class="runtime-details" title="Details" sub={tabs > 0 ? tabsOpen(tabs) : undefined}>
-        {(engine.version || (engine.diskBytes ?? 0) > 0) && <dl class="runtime-facts">
+        {(engine.version || engine.channel || (engine.diskBytes ?? 0) > 0) && <dl class="runtime-facts">
           {engine.version && <><dt>Version</dt><dd>{engine.version}</dd></>}
+          {engine.channel && <><dt>Channel</dt><dd>{engine.channel.charAt(0).toUpperCase() + engine.channel.slice(1)}</dd></>}
           {(engine.diskBytes ?? 0) > 0 && <><dt>Space used</dt><dd>{formatBytes(engine.diskBytes)}</dd></>}
         </dl>}
         {profiles.length ? profiles.map(({ label, rows }) => <div class="runtime-profile" key={label}>
           <strong>{label}</strong> · {tabsOpen(rows.reduce((n, r) => n + r.pages, 0))}
-          {rows.every((r) => r.stats) && <span class="runtime-profile-meta"> · {rows.reduce((n, r) => n + (r.stats?.processes ?? 0), 0)} processes · {formatBytes(rows.reduce((n, r) => n + (r.stats?.memoryBytes ?? 0), 0))} memory</span>}
+          {rows.every((r) => r.stats) && <span class="runtime-profile-meta"> · {((p) => `${p} ${p === 1 ? "process" : "processes"}`)(rows.reduce((n, r) => n + (r.stats?.processes ?? 0), 0))} · {formatBytes(rows.reduce((n, r) => n + (r.stats?.memoryBytes ?? 0), 0))} memory</span>}
         </div>) : <p>No Chromium tabs are open.</p>}
+        <div class="runtime-actions"><Button kind="ghost" size="sm" onClick={() => {
+          // What a bug report needs, as plain lines: the engine, its state and how much is running.
+          const lines = [`Chromium ${engine.version ?? ""}`.trim(), engine.channel && `Channel: ${engine.channel}`, `Status: ${statusLine(engine)}`,
+            (engine.diskBytes ?? 0) > 0 && `Space used: ${formatBytes(engine.diskBytes)}`, tabsOpen(tabs)].filter(Boolean).join("\n");
+          navigator.clipboard.writeText(lines).then(() => setCopied("yes"), () => setCopied("no"));
+          setTimeout(() => { if (alive.current) setCopied(undefined); }, 2000);
+        }}>{copied === "yes" ? "Copied" : copied === "no" ? "Could not copy" : "Copy details"}</Button></div>
       </Disclosure>
     </section>
   </main>;

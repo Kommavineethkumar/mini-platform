@@ -423,6 +423,9 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 /* Notebook (labs): memory as plain lines, provenance first; struck lines stay, crossed out; used lines light up. */
 .nb { display: flex; flex-direction: column; gap: var(--sp-2); }
 .nb-tools { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding-top: var(--sp-1); }
+.ag-find-kbd { padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-micro); line-height: 1.6; }
+.tasks-count { min-width: 18px; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-micro); text-align: center; line-height: 1.6; }
+.tasks-picks { display: inline-flex; gap: var(--sp-1); margin-left: auto; flex-wrap: wrap; }
 .pb-find { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
 .pb-find > :first-child { flex: 1 1 12rem; }
 .nb-find { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
@@ -707,6 +710,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-switch-btn .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-switch-scrim { position: fixed; inset: 0; z-index: 34; }
 .ag-switch-menu { position: absolute; top: calc(100% + 4px); left: 0; width: min(280px, calc(100vw - 24px)); max-height: 360px; overflow: auto; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); z-index: 35; display: flex; flex-direction: column; gap: var(--sp-05); }
+.ag-switch-when { flex: none; padding-left: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); white-space: nowrap; }
 .ag-switch-menu .mrow .l .t { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------------------------------------------------------------- small screens and fingers
@@ -2046,3 +2050,22 @@ button.todo-strip:hover { background: var(--hover); }
 
 /* The word count of a long message, quiet beside the context meter. */
 .ag-text-count { font-size: var(--fs-micro); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); }
+
+/* Find in this chat: a pill search floating at the thread's top-right, opened with "/". */
+.ag-find { position: absolute; top: var(--sp-2); inset-inline-end: var(--sp-3); z-index: 4; /* style-ok: above the thread and the jump pill */ display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-05) var(--sp-05) var(--sp-25); border: var(--bw) solid var(--hair2); border-radius: var(--r-pill); background: var(--raised); color: var(--muted); box-shadow: var(--pop-shadow); width: min(440px, calc(100% - var(--sp-6))); }
+.ag-find:focus-within { border-color: var(--agent); }
+.ag-find-input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); padding: var(--sp-05) 0; }
+.ag-find-input::-webkit-search-cancel-button { display: none; }
+.ag-find-count { font-size: var(--fs-micro); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ag-find-count.none { color: var(--warn-ink); }
+[data-find-hit] { border-radius: var(--r-lg); }
+[data-find-hit="current"] { outline: 2px solid var(--agent); outline-offset: 2px; }
+/* A small "New" badge: on the jump pill when messages arrived below. */
+.ag-new-badge { display: inline-flex; align-items: center; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.5; }
+/* Find's chip filters: All, You, Agent. */
+.ag-find-who { display: inline-flex; gap: var(--sp-05); flex: none; }
+.ag-find-chip { border: 0; border-radius: var(--r-pill); padding: var(--sp-05) var(--sp-15); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-micro); cursor: pointer; }
+.ag-find-chip:hover { background: var(--hover); color: var(--ink); }
+.ag-find-chip.on { background: var(--fill2); color: var(--ink); }
+.ag-find-chip:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
+::highlight(ag-find) { background-color: var(--agent-wash); color: var(--ink); }

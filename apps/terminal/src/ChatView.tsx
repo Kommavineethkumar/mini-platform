@@ -1,0 +1,156 @@
+// Chat view: the same agent session, drawn as a conversation instead of a terminal screen. It reads the pane's own
+// scrollback (chatView.ts turns it into messages) and types what the person writes into the same shell, so nothing runs
+// that the terminal would not run. Switching back shows the terminal exactly as it is.
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Icon, IconButton } from "@mini/kit";
+import type { AgentInfo } from "./agents";
+import { statusText } from "./agents";
+import { composeInput, parseTranscript, type ChatItem } from "./chatView";
+import { parseClaudeJsonl } from "./chatTranscript";
+import { choiceQuestion, parseChoices, type Choice } from "./chatChoices";
+import { Markdown } from "./chatMarkdown";
+
+export interface ChatSource {
+  /** The pane's recent scrollback as plain text. */
+  read: () => string;
+  /** Type into the pane's shell. */
+  type: (data: string) => void;
+  /** The agent's own record of the conversation (Claude Code's file), when the host can give it; `null` when it cannot. */
+  transcript?: () => Promise<string | null>;
+}
+
+const sameItems = (a: ChatItem[], b: ChatItem[]) => a.length === b.length && a.every((x, i) => x.kind === b[i].kind && x.text === b[i].text && x.detail === b[i].detail);
+
+export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended: boolean; style: Record<string, string | number>; onTerminal: () => void }) {
+  const [screen, setScreen] = useState<ChatItem[]>(() => parseTranscript(p.source.read()));
+  // The agent's own record is exact and complete; the screen is the fallback (an older host, another agent, no file yet).
+  const [record, setRecord] = useState<ChatItem[] | null>(null);
+  const [choices, setChoices] = useState<{ list: Choice[]; question: string | null }>({ list: [], question: null });
+  const items = record?.length ? record : screen;
+  const [draft, setDraft] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const stick = useRef(true);
+  // Scrolled up to read: new messages no longer pull the view down, and a button offers the way back.
+  const [away, setAway] = useState(false);
+  const [copied, setCopied] = useState(-1);
+  const copy = (i: number, text: string) => {
+    void navigator.clipboard?.writeText(text).then(() => { setCopied(i); setTimeout(() => setCopied((c) => (c === i ? -1 : c)), 1500); }, () => {});
+  };
+  const toLatest = () => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; stick.current = true; setAway(false); };
+  const source = useRef(p.source);
+  source.current = p.source;
+
+  useEffect(() => {
+    let dead = false, asking = false, n = 0;
+    const tick = () => {
+      const text = source.current.read();
+      const next = parseTranscript(text);
+      setScreen((prev) => (sameItems(prev, next) ? prev : next));
+      const tail = text.split("\n").slice(-40).join("\n");
+      const list = parseChoices(tail);
+      setChoices((prev) => (prev.list.length === list.length && prev.list.every((c, i) => c.key === list[i].key && c.label === list[i].label && c.selected === list[i].selected) ? prev : { list, question: list.length ? choiceQuestion(tail) : null }));
+      const ask = source.current.transcript;
+      if (!ask || asking || n++ % 3) return;
+      asking = true;
+      ask().then((lines) => {
+        if (dead) return;
+        const got = lines ? parseClaudeJsonl(lines) : null;
+        setRecord((prev) => (got && prev && sameItems(prev, got) ? prev : got));
+      }, () => { if (!dead) setRecord(null); }).finally(() => { asking = false; });
+    };
+    tick();
+    const t = setInterval(tick, 600);
+    return () => { dead = true; clearInterval(t); };
+  }, []);
+  // Follow new messages unless the person scrolled up to read.
+  useLayoutEffect(() => { const el = list.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [items]);
+  useEffect(() => { box.current?.focus(); }, []);
+
+  const send = () => {
+    const parts = composeInput(draft);
+    if (!parts.length || p.ended) return;
+    p.source.type(parts[0]);
+    // Enter goes a moment later, so the agent takes it as "send" and not as part of the pasted text.
+    for (const part of parts.slice(1)) setTimeout(() => source.current.type(part), 60);
+    setDraft("");
+    toLatest();
+  };
+  const lastMine = () => { for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === "user") return items[i].text; return ""; };
+  const name = p.agent?.label ?? "the agent";
+  const working = p.agent?.status === "working";
+  const waiting = p.agent?.status === "waiting";
+  // The agent's own numbered choices, read off the screen; without them, a plain yes or no for a permission question.
+  const options = waiting ? choices.list : [];
+  const asks = waiting && (options.length > 0 || p.agent?.reason === "permission");
+
+  return (
+    <section class="chatview" style={p.style} aria-label={`Chat with ${name}`} data-chat-view>
+      <div class="chat-list" ref={list} role="log" aria-live="polite"
+        onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; setAway(!stick.current); }}>
+        <div class="chat-col">
+          {items.length === 0 && (
+            <div class="chat-empty">
+              <span class="chat-mark" aria-hidden="true"><Icon name="agent" size={20} /></span>
+              <h2>{p.agent ? `Chat with ${name}` : "No agent here yet"}</h2>
+              <p>{p.agent ? "Write a message below. It goes to the same session you see in the terminal." : "Start Claude Code in this terminal (type claude and press Enter), then chat with it here."}</p>
+            </div>
+          )}
+          {items.map((it, i) => it.kind === "user"
+            ? <div key={i} class="chat-msg user"><div class="chat-bubble">{it.text}</div></div>
+            : it.kind === "tool"
+              ? (
+                <details key={i} class="chat-tool">
+                  <summary><Icon name="term" size={12} /><span>{it.text}</span></summary>
+                  {it.detail && <pre>{it.detail}</pre>}
+                </details>
+              )
+              : it.kind === "assistant"
+                ? (
+                  <div key={i} class="chat-msg assistant">
+                    <div class="chat-text"><Markdown text={it.text} /></div>
+                    <span class="chat-copy"><IconButton icon={copied === i ? "check" : "copy"} label={copied === i ? "Copied" : "Copy this reply"} size={14} onClick={() => copy(i, it.text)} /></span>
+                  </div>
+                )
+                : <div key={i} class={`chat-msg ${it.kind}`}><div class="chat-text">{it.text}</div></div>)}
+          {p.agent && (working || p.agent.status === "waiting" || p.agent.status === "failed") && (
+            <div class={`chat-status ${p.agent.status}`} role="status">
+              {working && <span class="chat-dots" aria-hidden="true"><i /><i /><i /></span>}
+              <span class={working ? "chat-shimmer" : undefined}>{statusText(p.agent)}</span>
+            </div>
+          )}
+          {asks && (
+            <div class="chat-ask" role="group" aria-label={choices.question ?? "The agent is asking"}>
+              {options.length > 0 && choices.question && <p class="chat-q">{choices.question}</p>}
+              {options.length > 0
+                ? options.map((c, i) => <Button key={c.key} kind={i === 0 ? "primary" : undefined} size="sm" title={`Press ${c.key} in the terminal`} onClick={() => p.source.type(c.key)}>{c.label}</Button>)
+                : <>
+                    <Button kind="primary" size="sm" onClick={() => p.source.type("\r")}>Allow</Button>
+                    <Button size="sm" onClick={() => p.source.type("\x1b")}>Don’t allow</Button>
+                  </>}
+              <Button size="sm" onClick={p.onTerminal}>See it in the terminal</Button>
+            </div>
+          )}
+        </div>
+      </div>
+      {away && <span class="chat-latest"><Button size="sm" icon="down" onClick={toLatest}>Latest</Button></span>}
+      <form class="chat-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <div class="chat-field">
+          <textarea ref={box} rows={1} value={draft} disabled={p.ended} aria-label={`Message ${name}`}
+            placeholder={p.ended ? "This session has ended" : p.agent ? `Reply to ${name}…` : "Type a command or a message…"}
+            onInput={(e) => { const el = e.currentTarget; setDraft(el.value); el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 180)}px`; }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); e.currentTarget.style.height = "auto"; }
+              else if (e.key === "Escape" && !draft && working) { e.preventDefault(); p.source.type("\x1b"); }
+              // Up in an empty box brings back your last message, to send again or change.
+              else if (e.key === "ArrowUp" && !draft && lastMine()) { e.preventDefault(); setDraft(lastMine()); }
+            }} />
+          {working && !draft.trim()
+            ? <IconButton icon="stop" label="Stop" onClick={() => p.source.type("\x1b")} />
+            : <IconButton icon="up" label="Send" disabled={p.ended || !draft.trim()} onClick={send} />}
+        </div>
+        <p class="chat-hint"><kbd>Enter</kbd> to send · <kbd>Shift</kbd> <kbd>Enter</kbd> for a new line</p>
+      </form>
+    </section>
+  );
+}

@@ -382,11 +382,14 @@ export function downloadText(name: string, text: string, type = "text/csv;charse
 }
 
 /** Search box styled like the kit's inputs. */
+/** A search field for a list. Esc clears it. */
 export function SearchBox({ value, onInput, placeholder = "Search" }: { value: string; onInput: (v: string) => void; placeholder?: string }) {
   return (
     <div style={{ position: "relative", flex: 1, minWidth: 160, maxWidth: 320 }}>
       <span style={{ position: "absolute", left: 9, top: 7, color: "var(--muted)" }}><Icon name="search" size={15} /></span>
-      <input class="inp" type="search" aria-label={placeholder} placeholder={placeholder} value={value} onInput={(e) => onInput((e.target as HTMLInputElement).value)} style={{ paddingLeft: 30 }} />
+      <input class="inp" type="search" aria-label={placeholder} placeholder={placeholder} value={value} onInput={(e) => onInput((e.target as HTMLInputElement).value)} style={{ paddingLeft: 30 }}
+        // Esc empties a search that has words in it, and stays in the field; an empty search lets Esc through (a sheet closes).
+        onKeyDown={(e) => { if (e.key === "Escape" && value !== "" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onInput(""); } }} />
     </div>
   );
 }

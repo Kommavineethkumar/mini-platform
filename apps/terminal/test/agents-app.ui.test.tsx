@@ -53,6 +53,7 @@ vi.mock("../src/live", async (actual) => {
     fullText() { return ""; }
     insert() {}
     type() {}
+    text() { return "> Fix the build\n\n⏺ On it.\n"; }
     focus() {}
     preloadFind() {}
     find() { return Promise.resolve(false); }
@@ -437,4 +438,14 @@ it("recovers a recorded agent command save without writing again after a lost re
   await vi.waitFor(() => expect(fixture.update).toHaveBeenCalledExactlyOnceWith("one", { agentPatterns: [{ pattern: "recorded-agent", agent: null }] }));
   await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull());
   expect(fixture.agentCommandsWrite).toHaveBeenCalledExactlyOnceWith([{ pattern: "recorded-agent", agent: null }]);
+});
+
+it("offers Terminal or Chat once an agent runs in the pane, and Chat draws over it", async () => {
+  await start([shell("one", { agent: agent({ title: "Fix the build" }) })]);
+  await vi.waitFor(() => expect(document.querySelector("[data-view-switch]")).toBeTruthy());
+  const chat = [...document.querySelectorAll<HTMLButtonElement>("[data-view-switch] button")].find((b) => b.textContent === "Chat")!;
+  expect(chat.getAttribute("aria-pressed")).toBe("false");
+  await act(async () => { chat.click(); });
+  await vi.waitFor(() => expect(document.querySelector("[data-chat-view]")).toBeTruthy());
+  expect(chat.getAttribute("aria-pressed")).toBe("true");
 });

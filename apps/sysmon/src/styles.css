@@ -18,15 +18,15 @@ body:not(.compact-view) { background: var(--ground); }
 .sm .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
 .sm .btn.primary:hover:not(:disabled) { filter: none; opacity: .9; box-shadow: none; }
 .page-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; padding-bottom: var(--sp-05); }
-.page-h p { margin-top: 3px; max-width: 58ch; font-size: var(--fs-sm); }
+.page-h p { margin-top: 3px; max-width: 58ch; font-size: var(--fs-sm); text-wrap: pretty; }
 html[data-in-shell="true"] .page-h { align-items: center; }
 html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .row-gap { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 
 .card { background: var(--c-card-c, var(--raised)); border: 0; border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-35) var(--sp-4) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
-.card-h p { margin-top: var(--sp-05); font-size: var(--fs-sm); }
-.note { font-size: var(--fs-sm); }
+.card-h p { margin-top: var(--sp-05); font-size: var(--fs-sm); text-wrap: pretty; }
+.note { font-size: var(--fs-sm); text-wrap: pretty; }
 /* Technical details: Processes and Health folded into one card, closed at rest. The cards inside drop their own frame. */
 .sm .sm-disc { background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); min-width: 0; }
 .sm .sm-disc > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); font-weight: var(--fw-medium); color: var(--ink); border-radius: var(--c-card-r, var(--r-lg)); }
@@ -81,7 +81,7 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bar-fill { transition: none; } }
 
 .confirm { border-radius: var(--r-md); background: var(--danger-wash); box-shadow: inset 0 0 0 1px var(--hair); padding: var(--sp-3) var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-2); }
-.confirm .muted { font-size: var(--fs-sm); }
+.confirm .muted { font-size: var(--fs-sm); text-wrap: pretty; }
 
 /* tables */
 .tbl-wrap { overflow-x: auto; border-radius: var(--c-card-r, var(--r-md)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
@@ -119,7 +119,7 @@ body.compact-view { background: var(--side); }
    motion, and both stop under Reduce Motion: a still pond, no rings. */
 .pond-lead { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
 .pond-lead.warn { background: var(--warn-wash); }
-.pond-lead-t { font-size: var(--fs-lead); font-weight: var(--fw-medium); line-height: var(--lh-tight); color: var(--ink); }
+.pond-lead-t { font-size: var(--fs-lead); font-weight: var(--fw-medium); line-height: var(--lh-tight); color: var(--ink); text-wrap: balance; }
 .pond-card { gap: var(--sp-2); }
 .pond { position: relative; height: 280px; border-radius: var(--r-md); overflow: hidden; background: linear-gradient(to bottom, color-mix(in srgb, var(--s1) 5%, var(--raised)), color-mix(in srgb, var(--s1) 22%, var(--raised))); box-shadow: inset 0 0 0 1px var(--hair); }
 .pond .creature { position: absolute; transform: translate(-50%, -50%); padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--s1); border-radius: var(--r-md); transition: top var(--dur-slow) var(--ease), left var(--dur-slow) var(--ease); }

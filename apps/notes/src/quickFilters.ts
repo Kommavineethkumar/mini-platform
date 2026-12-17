@@ -6,9 +6,19 @@ export type QuickFilter = "pinned" | "tasks";
 
 export const QUICK_LABEL: Record<QuickFilter, string> = { pinned: "Pinned", tasks: "Open tasks" };
 
+/** A deep link's `filter` param: "pinned" or "tasks" turns that quick filter on; anything else turns quick filters off. */
+export function quickParam(v: unknown): QuickFilter | null {
+  return v === "pinned" || v === "tasks" ? v : null;
+}
+
 /** Whether a note has at least one unchecked task ("- [ ] ...") outside a code block. */
 export function hasOpenTasks(text: string): boolean {
   return text.includes("[ ]") && extractActionItemLines(text).length > 0;
+}
+
+/** How many unchecked tasks ("- [ ] ...") a note has outside code blocks. */
+export function openTaskCount(text: string): number {
+  return text.includes("[ ]") ? extractActionItemLines(text).length : 0;
 }
 
 export function matchesQuick(note: Pick<Note, "pinned" | "text">, quick: QuickFilter | null): boolean {

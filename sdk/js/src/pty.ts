@@ -88,6 +88,9 @@ export interface PtyApi {
   update(id: string, meta: { cwd?: string; title?: string; agentPatterns?: PtyAgentPattern[] }): Promise<PtySession>;
   /** Recent scrollback as plain text (ANSI stripped), for export or search. */
   snapshot(id: string, maxBytes?: number): Promise<PtySnapshot>;
+  /** The conversation Claude Code keeps for its run in this terminal: the newest part of its file (up to 1 MiB, whole
+   * lines of JSON, one entry per line). `null` when no Claude Code runs there or it has written nothing yet. */
+  transcript(id: string): Promise<PtyTranscript | null>;
   /** Whether shells outlive Mini quitting, per profile. */
   keep(): Promise<PtyKeep>;
   /** Change it for shells opened from now on: `off` ends them with Mini, `on` keeps them running in the background,
@@ -95,6 +98,13 @@ export interface PtyApi {
    * terminal host (Windows, or a build without one). */
   setKeep(mode: PtyKeepMode): Promise<PtyKeep>;
   connect(id: string): PtyConnection;
+}
+
+export interface PtyTranscript {
+  agent: "claude";
+  /** The file's name, not its full path. */
+  path: string;
+  lines: string;
 }
 
 export type PtyKeepMode = "off" | "ask" | "on";
@@ -128,6 +138,7 @@ export function makePty(d: PtyDeps): PtyApi {
     rename: (id, name) => d.cap<PtySession>("host.pty", "rename", { id, name: name || null }),
     update: (id, meta) => d.cap<PtySession>("host.pty", "update", { id, ...meta }),
     snapshot: (id, maxBytes) => d.cap<PtySnapshot>("host.pty", "snapshot", maxBytes ? { id, maxBytes } : { id }),
+    transcript: (id) => d.cap<PtyTranscript | null>("host.pty", "transcript", { id }),
     keep: () => d.cap<PtyKeep>("host.pty", "keep", {}),
     setKeep: (mode) => d.cap<PtyKeep>("host.pty", "setKeep", { mode }),
     connect(id) { return connectPty(d.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`), (u) => d.openSocket(u)); },

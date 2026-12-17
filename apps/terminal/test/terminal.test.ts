@@ -67,7 +67,7 @@ describe("terminal manifest and worker", () => {
     expect(Object.keys(worker)).toEqual(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id));
   });
   it("ui actions are the ones the view answers", () => {
-    expect(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id).sort()).toEqual(["terminal.clear.v1", "terminal.output.v1", "terminal.start.v1"]);
+    expect(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id).sort()).toEqual(["terminal.clear.v1", "terminal.output.v1", "terminal.start.v1", "terminal.view.v1"]);
   });
   it("asks only for host.pty, storage.kv for its own tabs/profiles/snippets, shell.views for the Ask-agent hand-off and shell.sidebar for its sessions", () => expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "storage.kv", "shell.views", "shell.sidebar"]));
 
