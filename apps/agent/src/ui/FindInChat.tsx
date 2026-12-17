@@ -15,11 +15,18 @@ export function typingIn(el: Element | null): boolean {
   return (el as HTMLElement).isContentEditable === true || el.closest?.("[contenteditable=''],[contenteditable='true']") != null;
 }
 
-/** The thread's messages and answers whose text holds the query, in order. */
-export function findHits(root: ParentNode, query: string): HTMLElement[] {
+/** Whose words to look in: everything, only your messages, or only the agent's answers. */
+export type FindWho = "all" | "you" | "agent";
+const WHO_LABEL: Record<FindWho, string> = { all: "All", you: "You", agent: "Agent" };
+
+/** The thread's messages and answers whose text holds the query, in order; `who` keeps your messages or the agent's answers only. */
+export function findHits(root: ParentNode, query: string, who: FindWho = "all"): HTMLElement[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  return Array.from(root.querySelectorAll<HTMLElement>("[data-item]")).filter((el) => (el.textContent ?? "").toLowerCase().includes(q));
+  return Array.from(root.querySelectorAll<HTMLElement>("[data-item]")).filter((el) => {
+    if (who !== "all" && (el.querySelector(".msg-user") !== null) !== (who === "you")) return false;
+    return (el.textContent ?? "").toLowerCase().includes(q);
+  });
 }
 
 /** "2 of 5", "No matches", or nothing before a query is typed. */
@@ -34,6 +41,7 @@ export function FindInChat({ target, chatId }: { target: () => HTMLElement | nul
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const [hits, setHits] = useState<HTMLElement[]>([]);
+  const [who, setWho] = useState<FindWho>("all");
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => { setOpen(false); setQuery(""); }, [chatId]);
@@ -53,10 +61,10 @@ export function FindInChat({ target, chatId }: { target: () => HTMLElement | nul
 
   useEffect(() => {
     const root = target();
-    const found = open && root ? findHits(root, query) : [];
+    const found = open && root ? findHits(root, query, who) : [];
     setHits(found);
     setAt(0);
-  }, [open, query, target]);
+  }, [open, query, who, target]);
 
   useEffect(() => {
     hits.forEach((el, i) => { if (i === at) el.setAttribute("data-find-hit", "current"); else el.setAttribute("data-find-hit", ""); });
@@ -67,7 +75,7 @@ export function FindInChat({ target, chatId }: { target: () => HTMLElement | nul
 
   if (!open) return null;
   const step = (by: number) => { if (hits.length) setAt((i) => (i + by + hits.length) % hits.length); };
-  const close = () => { setOpen(false); setQuery(""); };
+  const close = () => { setOpen(false); setQuery(""); setWho("all"); };
   const line = hitLine(query, at, hits.length);
   return (
     <div class="ag-find" role="search" aria-label="Find in this chat">
@@ -79,6 +87,11 @@ export function FindInChat({ target, chatId }: { target: () => HTMLElement | nul
           if (e.key === "Escape") { e.preventDefault(); close(); }
           else if (e.key === "Enter") { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
         }} />
+      <span class="ag-find-who" role="radiogroup" aria-label="Look in">
+        {(["all", "you", "agent"] as const).map((w) => (
+          <button key={w} type="button" role="radio" aria-checked={who === w} class={`ag-find-chip${who === w ? " on" : ""}`} onClick={() => { setWho(w); input.current?.focus(); }}>{WHO_LABEL[w]}</button>
+        ))}
+      </span>
       {line && <span class={`ag-find-count${hits.length ? "" : " none"}`} role="status">{line}</span>}
       <IconButton icon="up" size={13} label="Previous match" disabled={hits.length < 2} onClick={() => step(-1)} />
       <IconButton icon="down" size={13} label="Next match" disabled={hits.length < 2} onClick={() => step(1)} />

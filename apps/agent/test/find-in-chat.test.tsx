@@ -57,3 +57,13 @@ describe("find in this chat", () => {
     box.remove();
   });
 });
+
+describe("find in this chat: who said it", () => {
+  it("keeps your messages or the agent's answers only", () => {
+    const box = document.createElement("div");
+    box.innerHTML = `<div data-item="a"><div class="msg-user">deploy it</div></div><div data-item="b">deploying</div>`;
+    expect(findHits(box, "deploy", "you").map((el) => el.dataset.item)).toEqual(["a"]);
+    expect(findHits(box, "deploy", "agent").map((el) => el.dataset.item)).toEqual(["b"]);
+    expect(findHits(box, "deploy").length).toBe(2);
+  });
+});
