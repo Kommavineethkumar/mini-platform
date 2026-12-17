@@ -64,6 +64,7 @@ import { closeMainWindow } from "./closeMain";
 import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView } from "./focusReturn";
+import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
 import { goToWorkspace, orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
 import { askFor, makeStackAsk, pickMoreWords, pickedRows, pickedTabs } from "../state/makeStack";
 import { shortcutOs } from "../state/shortcuts";
@@ -225,6 +226,7 @@ export const COMMANDS: Record<string, () => void> = {
   reviewKitUpdate: () => { const w = activeWorkspaceId.value; if (w && kitAdoptions.value[w]) kitUpdateFor.value = w; },
   // Workspace search (P8, SRC-20): the palette, empty, scoped to the workspace in front; its results are grouped by app.
   workspaceSearch: () => { openWorkspaceSearch("", true); },
+  workspaceMenu: () => { workspaceMenuHost.value?.(); },
   workspacePrev: () => { stepWorkspace(-1); },
   workspaceNext: () => { stepWorkspace(1); },
   // Jump to workspace 1..9 of the switcher's order (Ctrl+N on a Mac, Alt+N elsewhere; state/shortcutsModel.ts `platformKeys`).
@@ -358,6 +360,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...PANE_COMMANDS.map((c) => ({ name: c.name, title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, available: paneAvailable(c) })),
   // One toggle whose title says what it does now (the getter reads the signal each time the palette builds its list).
   { name: "layoutEdit.toggleMine", get title() { return layoutEditSaved.value.enabled ? "My layout: on (turn off)" : "My layout: off (turn on)"; }, get sub() { return layoutEditSaved.value.enabled ? "Turn off your saved edits; they are kept" : "Turn your saved layout back on"; }, keywords: ["my layout", "layout", "custom", "restore", "edits", "revert", "original", "reset", "default", "toggle", "on", "off"], icon: "layers", available: () => hasSavedEdits.value },
+  { name: "workspaceMenu", title: "Go to workspace…", sub: "Pick a workspace from the list", keywords: ["workspace", "profile", "space", "switch", "go", "jump", "1", "2", "3"], icon: "layers", available: () => workspaceMenuHost.value !== null && orderedWorkspaces(contexts.value).length > 1 },
   { name: "workspacePrev", title: "Previous workspace", sub: "Switch to the previous workspace", keywords: ["workspace", "profile", "space", "previous", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+[" },
   { name: "makeStack", title: "Make a stack from the picked tabs…", sub: "Group the tabs you picked in the sidebar", keywords: ["stack", "group", "tabs", "picked", "selected", "folder"], icon: "layers", available: () => pickedTabs(sidebarLayoutEntries.value, pickedRows.value).length >= 2 },
   { name: "workspaceNext", title: "Next workspace", sub: "Switch to the next workspace", keywords: ["workspace", "profile", "space", "next", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+]" },

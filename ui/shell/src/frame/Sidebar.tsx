@@ -70,6 +70,7 @@ import { sidebarDetent } from "../state/sidebarDetents";
 import { PinnedLayouts } from "./sidebar/PinnedLayouts";
 import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
 import { WorkspaceMenu } from "./sidebar/WorkspaceMenu";
+import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
 import { fullScreen } from "../state/fullScreen";
 import { attachStage, enterSkin, enterStrip, exitSkin, openOnStage, shellSkin, shellStageMode, stagedSidebarMode, wireStageMode } from "../state/stageMode";
 import { CairnChip } from "./Cairn";
@@ -315,6 +316,16 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const pins = usePins();
   const tabPins = tabScope ? pins.filter((e) => e.appId === tabScope && e.kind === "tab") : [];
   const root = useRef<HTMLElement>(null);
+  // The palette's "Go to workspace…" opens the menu under the workspace button (or the rail's icon).
+  useEffect(() => {
+    const open = () => {
+      const b = root.current?.querySelector<HTMLElement>("[aria-label^='Workspace:']");
+      const r = b?.getBoundingClientRect();
+      setMenu({ kind: "ctx", x: r ? r.left : 12, y: r ? r.bottom + 4 : 48 });
+    };
+    workspaceMenuHost.value = open;
+    return () => { if (workspaceMenuHost.value === open) workspaceMenuHost.value = null; };
+  }, []);
   const cancelResize = useRef<() => void>();
   const resizeFrom = useRef(sidebarWidth.peek());
   useLayoutEffect(() => () => cancelResize.current?.(), [rail, sheet]);

@@ -12,6 +12,7 @@ import { stepWorkspace } from "../state/workspaceStep";
 import { runCommand } from "./commands";
 import { findShortcuts, ShortcutsSheet } from "./Overlays";
 import { WorkspaceMenu } from "./sidebar/WorkspaceMenu";
+import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
 
 const tree = (ws: string) => ({
   local: [{ id: "ws-a", name: "Personal" }, { id: "ws-b", name: "Atlas" }],
@@ -65,6 +66,21 @@ afterEach(() => {
   contexts.value = null; toasts.value = [];
   shortcutPrefs.value = { ...EMPTY_PREFS, overrides: {} };
   vi.unstubAllGlobals(); vi.clearAllMocks();
+});
+
+describe("Go to workspace… in the palette", () => {
+  afterEach(() => { workspaceMenuHost.value = null; });
+  it("is offered only while the sidebar can open the menu, and opens it", async () => {
+    const { PALETTE_COMMANDS } = await import("./commands");
+    const row = PALETTE_COMMANDS.find((c) => c.name === "workspaceMenu")!;
+    expect(row.title).toBe("Go to workspace…");
+    expect(row.available?.()).toBe(false);
+    const open = vi.fn();
+    workspaceMenuHost.value = open;
+    expect(row.available?.()).toBe(true);
+    expect(runCommand("workspaceMenu")).toBe(true);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("the toast after a step", () => {
