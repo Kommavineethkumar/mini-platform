@@ -1,13 +1,21 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import "./promoteDialog.css";
+
+/** Titles past this many characters still share, but read poorly on the board. */
+export const TITLE_SOFT_LIMIT = 80;
 
 export function PromoteDialog({title, onClose, onShare}: {title: string; onClose: () => void; onShare: (title: string, notes: string) => Promise<boolean>}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const phase = useRef<"open" | "sharing" | "closed">("open");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [length, setLength] = useState(title.length);
+  const titleField = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     phase.current = "open";
     dialog.current?.showModal();
+    titleField.current?.focus();
+    titleField.current?.select();
     return () => { phase.current = "closed"; };
   }, []);
   const cancel = () => {
@@ -38,7 +46,8 @@ export function PromoteDialog({title, onClose, onShare}: {title: string; onClose
     <h2 id="share-heading">Share to Board</h2>
     <p>Private scores, energy, focus and notes stay on this device. Only the title and notes below are shared.</p>
     <form onSubmit={e => { e.preventDefault(); void share(e.currentTarget); }}>
-      <label>Title to share<input name="title" required defaultValue={title} readOnly={busy}/></label>
+      <label>Title to share<input ref={titleField} name="title" required defaultValue={title} readOnly={busy} aria-describedby="share-title-count" onInput={e => setLength(e.currentTarget.value.length)}/></label>
+      <span id="share-title-count" class="share-count" data-over={length > TITLE_SOFT_LIMIT ? "true" : "false"} aria-live="polite">{length > TITLE_SOFT_LIMIT ? `${length} of ${TITLE_SOFT_LIMIT} characters. Shorter titles read better on the board.` : `${length} of ${TITLE_SOFT_LIMIT} characters`}</span>
       <label>Notes to share<textarea name="notes" readOnly={busy}/></label>
       {error && <p role="alert">{error}</p>}
       <button type="submit" class="primary" disabled={busy}>{busy ? "Sharing…" : "Share"}</button><button type="button" disabled={busy} onClick={cancel}>Cancel</button>

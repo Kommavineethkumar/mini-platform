@@ -26,6 +26,7 @@ describe("Your apps search", () => {
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
     const field = search();
     expect(field).toBeTruthy();
+    expect(field!.placeholder).toBe("Search 4 apps");
     // "/" from the describe box is a character, not the shortcut.
     (document.activeElement as HTMLElement | null)?.blur();
     await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
@@ -162,5 +163,74 @@ describe("Edited time", () => {
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: [app("a", "Tally", Date.UTC(2026, 11, 17, 12))] }), root); });
     const when = root.querySelector<HTMLElement>(".bd-app-when")!;
     expect(when.title).toMatch(/^Last edited .*2026/);
+  });
+});
+
+describe("Pin to top", () => {
+  it("keeps pinned apps first, and remembers them", async () => {
+    const { pinnedFirst } = await import("../src/ui/StartScreen");
+    expect(pinnedFirst(APPS, ["c"]).map((a) => a.id)).toEqual(["c", "a", "b", "d"]);
+    localStorage.removeItem("builder:pinned-apps");
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS, onDeleteApp: vi.fn() }), root); });
+    await act(async () => { root.querySelector<HTMLButtonElement>('[aria-label="More for Recipe box"]')!.click(); });
+    const pin = [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((b) => b.textContent?.trim() === "Pin to top");
+    await act(async () => { pin!.click(); });
+    expect(names()[0]).toBe("Recipe box");
+    expect(root.querySelectorAll(".bd-app-pin")).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem("builder:pinned-apps")!)).toEqual(["b"]);
+    localStorage.removeItem("builder:pinned-apps");
+  });
+});
+
+describe("Start shortcuts", () => {
+  it("? outside a field, or the link at the foot, lists Start's keys", async () => {
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn() }), root); });
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true, cancelable: true })); });
+    expect(document.body.textContent).toContain("Search your apps");
+    expect(document.body.textContent).toContain("Keyboard shortcuts");
+  });
+
+  it("? typed in the describe box is just a character", async () => {
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn() }), root); });
+    const area = root.querySelector("textarea")!;
+    await act(async () => { area.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true, cancelable: true })); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+describe("Describe hint", () => {
+  it("nudges for a few more words when the description is very short", async () => {
+    const { startHint } = await import("../src/ui/StartScreen");
+    expect(startHint("")).toMatch(/^Enter to make it/);
+    expect(startHint("timer")).toMatch(/^A few more words help/);
+    expect(startHint("a timer for my tea")).toMatch(/^Enter to make it/);
+  });
+});
+
+describe("Arrow keys in Your apps", () => {
+  it("move between apps, and back up to the search from the first", async () => {
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
+    const opens = [...root.querySelectorAll<HTMLButtonElement>(".bd-app-open")];
+    opens[0]!.focus();
+    await act(async () => { opens[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(opens[1]);
+    await act(async () => { opens[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(opens[0]);
+    await act(async () => { opens[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(search());
+  });
+});
+
+describe("Make from a search", () => {
+  it("a search with no match offers to make that app, filling the box and sending nothing", async () => {
+    const onSend = vi.fn();
+    await act(async () => { render(h(StartScreen, { model: null, onSend, onContinue: vi.fn(), apps: APPS }), root); });
+    const field = search()!;
+    await act(async () => { field.value = "tea timer"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    const make = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Make “tea timer”");
+    await act(async () => { make!.click(); });
+    expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe your app"]')!.value).toBe("tea timer");
+    expect(onSend).not.toHaveBeenCalled();
   });
 });

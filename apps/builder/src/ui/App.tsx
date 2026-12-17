@@ -241,6 +241,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [appsNotice, setAppsNotice] = useState<string | undefined>(undefined);
   // The app Start just deleted, kept in memory for a few seconds so its toast's Undo can put it back.
   const [deleted, setDeleted] = useState<Draft | null>(null);
+  // The copy Start's Duplicate just made, for its toast's Open.
+  const [duplicated, setDuplicated] = useState<{ id: string; name: string } | null>(null);
   const [changesAt, setChangesAt] = useState<number | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   // A prompt another app sent (Make an app from this, core/handoff.ts): it fills Start's box with a note of where it came
@@ -1024,6 +1026,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const fresh = await host.store.create(duplicateName(from.name, taken), from.blueprint);
       const { projectId: _p, id: _i, copyOf: _c, ...rest } = from;
       await host.store.save({ ...rest, projectId: fresh.projectId, id: fresh.id, name: fresh.name });
+      if (fresh.projectId) setDuplicated({ id: fresh.projectId, name: fresh.name });
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be duplicated."); }
     refreshApps();
   };
@@ -1143,6 +1146,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             id: `deleted-${deleted.projectId ?? ""}`, icon: "trash", text: `Deleted ${deleted.name.trim() || "Untitled app"}`, duration: 8000,
             actions: [{ label: "Undo", run: () => { void undoDelete(); } }],
           }]} onDismiss={() => setDeleted(null)} pauseOnHover />
+        )}
+        {duplicated && !deleted && (
+          <ToastStack label="Duplicated app" center items={[{
+            id: `duplicated-${duplicated.id}`, icon: "copy", text: `Made ${duplicated.name}`, duration: 6000,
+            actions: [{ label: "Open", run: () => { const id = duplicated.id; setDuplicated(null); void openApp(id); } }],
+          }]} onDismiss={() => setDuplicated(null)} pauseOnHover />
         )}
       </div>
     );

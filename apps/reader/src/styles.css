@@ -569,3 +569,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* The "/" keycap at the end of an empty find field: press / anywhere on the page to come back to it. */
 .findbar .find-key { display: inline-flex; color: var(--ink-soft); }
 .findbar:focus-within .find-key { display: none; }
+
+/* "40% read · 12 min left": quiet, in the corner, and only while the toolbar shows. */
+.readleft { position: absolute; right: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); margin: 0; padding: var(--sp-05) var(--sp-25); border: 1px solid var(--lg-edge); border-radius: var(--r-pill); background: var(--lg-tint-strong); color: var(--ink-soft); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; pointer-events: none; }
+.reader[data-chrome="away"] .readleft { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .readleft { transition: opacity var(--dur-slow) var(--ease); } }
+@media print { .readleft { display: none; } }

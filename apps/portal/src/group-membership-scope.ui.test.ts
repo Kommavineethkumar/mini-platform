@@ -42,3 +42,22 @@ it("does not offer projects from the previous workspace while the new workspace 
     projects.mockReset();
   }
 });
+
+it("counts the permissions that match a search in the role matrix", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  projects.mockImplementation(async () => []);
+  try {
+    await act(() => render(h(Groups, {}), root));
+    const field = root.querySelector<HTMLInputElement>("input[aria-label='Find a permission']");
+    if (!field) throw new Error("Missing Find a permission");
+    await act(() => { field.value = "listing"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    const rows = root.querySelectorAll("table[aria-label='Role permission matrix'] tbody th[scope='row']").length;
+    expect(rows).toBeGreaterThan(0);
+    expect(root.querySelector("[role='status']")?.textContent).toContain(`${rows} permission`);
+    await act(() => { field.value = "zzz"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.textContent).toContain("No permissions match");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

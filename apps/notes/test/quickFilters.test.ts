@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasOpenTasks, matchesQuick, quickCounts } from "../src/quickFilters";
+import { hasOpenTasks, matchesQuick, quickCounts, quickParam } from "../src/quickFilters";
 
 const a = { pinned: true, text: "Plan\n- [x] done" };
 const b = { pinned: false, text: "Shop\n- [ ] milk" };
@@ -16,5 +16,12 @@ describe("quick filters", () => {
     expect([a, b, c].filter((n) => matchesQuick(n, "tasks"))).toEqual([b]);
     expect([a, b, c].filter((n) => matchesQuick(n, null))).toHaveLength(3);
     expect(quickCounts([a, b, c])).toEqual({ pinned: 1, tasks: 1 });
+  });
+
+  it("reads a deep link's filter param", () => {
+    expect(quickParam("pinned")).toBe("pinned");
+    expect(quickParam("tasks")).toBe("tasks");
+    expect(quickParam("all")).toBe(null);
+    expect(quickParam(3)).toBe(null);
   });
 });

@@ -111,14 +111,14 @@ describe("the Export button and its menu", () => {
     expect(items()).toHaveLength(0);
     await click(button());
     expect(button().getAttribute("aria-expanded")).toBe("true");
-    expect(items().map((b) => (b.textContent ?? "").replace(/, .*/, ""))).toEqual(["Selection", "Frame", "Whole board", "Transparent background", "Download PNG", "Download SVG", "Copy as PNG"]);
+    expect(items().map((b) => (b.textContent ?? "").replace(/, .*/, "").replace(/New$/, ""))).toEqual(["Selection", "Frame", "Whole board", "Transparent background", "Download PNG", "Download SVG", "Copy as PNG", "Copy as text"]);
   });
 
   it("with nothing selected exports the whole board and offers no scope to pick", async () => {
     world();
     mount(board(), []);
     await click(button());
-    expect(items().map((b) => b.textContent)).toEqual(["Transparent background", "Download PNG", "Download SVG", "Copy as PNG"]);
+    expect(items().map((b) => b.textContent?.replace(/New$/, ""))).toEqual(["Transparent background", "Download PNG", "Download SVG", "Copy as PNG", "Copy as text"]);
     expect(document.querySelectorAll('[role="separator"]')).toHaveLength(1);
     expect(item("Download PNG").disabled).toBe(false);
   });
@@ -133,7 +133,7 @@ describe("the Export button and its menu", () => {
     expect(item("Selection").disabled).toBe(true);
     expect(item("Download PNG").disabled).toBe(true);
     await click(item("Whole board"));
-    expect(items().map((b) => b.textContent)).toEqual(["Transparent background", "Download PNG", "Download SVG", "Copy as PNG"]);   // the whole board is implied again
+    expect(items().map((b) => b.textContent?.replace(/New$/, ""))).toEqual(["Transparent background", "Download PNG", "Download SVG", "Copy as PNG", "Copy as text"]);   // the whole board is implied again
     expect(item("Download PNG").disabled).toBe(false);
   });
 

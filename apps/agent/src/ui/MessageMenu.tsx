@@ -1,4 +1,4 @@
-// AGT-23 · The ⋯ menu on a message or an answer: Copy (on a message; an answer has its copy icon always in view, so the menu
+// AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
 // does not offer it twice), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
 // version of the turn), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
@@ -14,6 +14,21 @@ import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn } from "./notesFromCh
 
 const MODE_WORD: Record<string, string> = { plan: "Plan mode", review: "Review mode" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** How much of a message "Quote in reply" carries into the message box. */
+export const QUOTE_MAX = 600;
+
+/** A message as a Markdown quote: each line after "> ", a long one cut at a word with "…", then an empty line to write under. */
+export function quoteText(text: string): string {
+  let t = text.trim();
+  if (t.length > QUOTE_MAX) {
+    t = t.slice(0, QUOTE_MAX);
+    const sp = t.lastIndexOf(" ");
+    if (sp > QUOTE_MAX * 0.7) t = t.slice(0, sp);
+    t = `${t.trimEnd()}…`;
+  }
+  return `${t.split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n")}\n\n`;
+}
 
 /** The confirm card's sentences, from what the fork would copy. */
 export function forkCardLines(p: ForkPreview): { lead: string; keeps: string[]; stays: string } | { error: string } {
@@ -160,6 +175,11 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegen
           {open.kind === "menu" ? (
             <>
               {text && what === "message" && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={13} />Copy</span></button>}
+              {text.trim() && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); c.set({ prefill: { text: quoteText(text), n: (c.state.prefill?.n ?? 0) + 1 } }); }}>
+                  <span class="l"><Icon name="left" size={13} />Quote in reply</span>
+                </button>
+              )}
               {notes && text.trim() && (
                 <button type="button" role="menuitem" class="mrow" onClick={toNotes}>
                   <span class="l"><Icon name="note" size={13} />{SAVE_TO_NOTES_LABEL}</span>

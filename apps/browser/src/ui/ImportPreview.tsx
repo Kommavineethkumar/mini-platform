@@ -6,6 +6,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Button, Checkbox, Dialog } from "@mini/kit";
 import { IMPORT_MAX, LOOSE_KEY, flattenImportTree, importFolderTree, selectImport, type BookmarkImport, type ImportFolderNode } from "../core/bookmarkImport";
 import { occlude } from "../shell";
+import { ListFilterField } from "./ListFilterField";
+import "./ImportPreview.css";
 
 const n = (k: number, w: string) => `${k.toLocaleString()} ${w}${k === 1 ? "" : "s"}`;
 
@@ -24,11 +26,26 @@ export function importChoiceLine(chosen: BookmarkImport): string {
   return `Imports ${n(chosen.items.length, "bookmark")}${over}`;
 }
 
+/** The folder rows a search shows: each folder whose name holds the words, with the folders around it and inside it, so
+ *  a match is seen in place. Hiding a row changes nothing about what is ticked. */
+export function matchFolderRows(rows: readonly ImportFolderNode[], query: string): Set<string> {
+  const q = query.trim().toLocaleLowerCase();
+  if (!q) return new Set(rows.map((r) => r.key));
+  const hits = rows.filter((r) => r.name.toLocaleLowerCase().includes(q)).map((r) => r.key);
+  const related = (a: string, b: string) => a === b || a.startsWith(`${b}\u001f`) || b.startsWith(`${a}\u001f`);
+  return new Set(rows.filter((r) => hits.some((k) => related(r.key, k))).map((r) => r.key));
+}
+
 export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; onImport: (chosen: BookmarkImport) => void | Promise<void>; onClose: () => void }) {
   // The page underneath steps aside while the dialog is up (as BookmarkDialog does through useOcclusion).
   useEffect(() => occlude("bookmark-import"), []);
   const tree = useMemo(() => importFolderTree(props.imp), [props.imp]);
   const rows = useMemo(() => flattenImportTree(tree.folders), [tree]);
+  const [query, setQuery] = useState("");
+  const shown = useMemo(() => matchFolderRows(rows, query), [rows, query]);
+  const looseShown = !query.trim() || "not in a folder".includes(query.trim().toLocaleLowerCase());
+  const folderTotal = rows.length + (tree.loose > 0 ? 1 : 0);
+  const shownTotal = rows.filter((r) => shown.has(r.key)).length + (tree.loose > 0 && looseShown ? 1 : 0);
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
   const chosen = useMemo(() => selectImport(props.imp, unticked), [props.imp, unticked]);
   // Row counts describe the folder selection before the import cap; the footer reports what will actually fit.
@@ -89,8 +106,15 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
       </>}>
       <div class="imp-line">{importPreviewLine(props.imp)}</div>
       {importUnconfirmed && <p role="alert">Couldn’t confirm the bookmark import. Your folder selection is still here. Try Import again to check what’s saved and add only what’s missing.</p>}
+      {folderTotal > 1 && (
+        <div class="imp-find">
+          <ListFilterField value={query} onInput={setQuery} label="Find a folder" placeholder="Find a folder"
+            count={query.trim() ? `${shownTotal.toLocaleString()} of ${n(folderTotal, "folder")}` : n(folderTotal, "folder")} />
+        </div>
+      )}
+      {query.trim() && shownTotal === 0 && <p class="imp-none muted">No folder named like “{query.trim()}”. Hidden folders keep their ticks.</p>}
       <ul class="imp-tree" aria-label="Folders in the file">
-        {rows.map((r) => {
+        {rows.filter((r) => shown.has(r.key)).map((r) => {
           const off = parentOff(r);
           const included = includedByFolder.get(r.key);
           const count = included !== undefined && included < r.total
@@ -105,7 +129,7 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
             </li>
           );
         })}
-        {tree.loose > 0 && (
+        {tree.loose > 0 && looseShown && (
           <li key="loose">
             <Checkbox checked={!unticked.has(LOOSE_KEY)} disabled={working} onChange={(on) => toggle(LOOSE_KEY, on)}
               label={<>Not in a folder <span class="muted imp-count">{tree.loose.toLocaleString()}</span></>} />

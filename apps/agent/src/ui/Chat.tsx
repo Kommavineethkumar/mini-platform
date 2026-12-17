@@ -28,6 +28,7 @@ import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { JumpToLatest } from "./JumpToLatest";
+import { FindInChat } from "./FindInChat";
 import { LongText } from "./LongText";
 import { SentAt } from "./SentAt";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
@@ -1103,7 +1104,8 @@ export function Chat({ c }: { c: Controller }) {
             </AgentViewContext.Provider>
           )}
         </div>
-        {conv && page === "chat" && <JumpToLatest target={scroller} watch={conv.id} />}
+        {conv && page === "chat" && <JumpToLatest target={scroller} watch={conv.id} count={conv.items.length} />}
+        {conv && page === "chat" && <FindInChat target={scroller} chatId={conv.id} />}
         </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}

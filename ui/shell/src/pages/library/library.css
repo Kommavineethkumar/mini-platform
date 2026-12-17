@@ -359,3 +359,13 @@
 .lib-recent-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-recent-chip:hover { background: var(--hover); }
 .lib-recent-chip:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
+
+/* The details sheet's App ID row (AppDetail.tsx): the ID in the code face, with Copy beside it. */
+.lib-id { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; }
+.lib-id-t { font-family: var(--mono); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; user-select: all; }
+
+/* The part of a card's name the search matched (index.tsx `Hit`): a soft accent wash, the text keeps its colour. */
+.lib-hit { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: var(--r-xs); padding: 0 1px; }
+/* Once the box has focus the "/" hint has done its job: it steps back so the typed text has the room. */
+.lib-search:focus-within .lib-search-key { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) { .lib-search-key { transition: opacity var(--dur-fast, 120ms) ease; } }

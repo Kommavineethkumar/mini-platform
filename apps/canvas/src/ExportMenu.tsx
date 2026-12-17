@@ -6,7 +6,8 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { CanvasRoom } from "./collab";
 import { copyPng, downloadPng, downloadSvg, type ExportResult } from "./exportImage";
-import { exportName, type ExportScope } from "./exportScope";
+import { boardText } from "./copyText";
+import { exportName, scopeIds, type ExportScope } from "./exportScope";
 import { buildTree, textOf, type Doc, type ShapeId } from "./model";
 import type { Palette } from "./render";
 import { FRAME_LABEL } from "./textLayout";
@@ -166,6 +167,17 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
     });
   };
 
+  const copyText = () => {
+    if (!at || busy?.id === at.id || !close(at.id)) return;
+    const d = doc(), scope = scopeNow(d), tree = buildTree(d);
+    const text = scope ? boardText(d, tree, scopeIds(d, tree, scope)) : "";
+    if (!text) { say("Nothing to copy: no shape here has words.", false); return; }
+    const lines = text.split("\n").length;
+    const failed = () => say("Couldn't copy the text. Try again.", false);
+    if (!navigator.clipboard) { failed(); return; }
+    void navigator.clipboard.writeText(text).then(() => say(`Copied ${lines} ${lines === 1 ? "line" : "lines"} of text.`, true), failed);
+  };
+
   const copyMermaid = () => {
     if (!at || busy?.id === at.id || !close(at.id)) return;
     const scope = scopeNow(doc());
@@ -197,6 +209,7 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
               {working === what ? <span class="export-busy" style={BUSY_STYLE}><span aria-hidden="true" style={SPIN_STYLE}><Spinner size={12} color="var(--muted)" /></span>Exporting…</span> : label}
             </MenuItem>
           ))}
+          <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyText}>Copy as text<span class="canvas-new" aria-hidden="true">New</span></MenuItem>
           {onCopyMermaid && <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
         </Popover>
       )}

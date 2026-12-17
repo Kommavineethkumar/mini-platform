@@ -6,6 +6,8 @@ import { anchorAll, articleTerms, echoesFor, highlightsFor, marksByBlock, runsOf
 import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, type HighlightPage } from "../highlights";
 import { quietToast } from "../live";
 import { HighlightBar, HighlightRail, jumpTo, useHighlightBar, type RailTab } from "./Highlights";
+import { ReaderProgress } from "./ReaderProgress";
+import { wordCount } from "./readerProgress";
 
 /**
  * `justify` (Typeset Reader): set text justified and hyphenated where the page says its language. On unless turned off.
@@ -95,9 +97,10 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
   return (
     <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title}
       onScroll={position ? e => { position.top = e.currentTarget.scrollTop; } : undefined}>
+      <ReaderProgress target={scroller} />
       <div ref={inEl} class="reader-in" style={{ fontSize: prefs.size }}>
         <h1 class="rt">{article.title}</h1>
-        <div class="rm">{[article.byline, article.siteName, `${article.minutes} min read`].filter(Boolean).join(" · ")}</div>
+        <div class="rm">{[article.byline, article.siteName, `${article.minutes} min read`, wordCount(article.words)].filter(Boolean).join(" · ")}</div>
         {zoom ? (
           <>
             <div class="reader-zoom"><ZoomControl level={level} onLevel={setLevel} label="Article length" /></div>

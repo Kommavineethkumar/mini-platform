@@ -1,0 +1,9 @@
+/* 7-day patterns: "vs last week" under the closed-hours tile, and the best-time-of-day tile. Tokens only. */
+.pt-vs {
+  margin: 0;
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.pt-vs.pt-up { color: var(--ink2); }
+.pt-best .kpi-v { font-family: inherit; font-size: var(--fs-lg); letter-spacing: 0; }

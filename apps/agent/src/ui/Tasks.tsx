@@ -17,12 +17,20 @@ const live = (r: RunSummary) => r.status === "running" || r.status === "waiting"
 const dayLabel = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" });
 
 /** One part of the page under a small capitals label, as the flow draws them (the words stay sentence case for readers). */
-function Group({ title, sub, label, children }: { title: string; sub?: string; label: string; children?: ComponentChildren }) {
+/** Which finished runs the Recent list shows: all of them, the ones that finished, or the ones stopped or failed. */
+export type RecentPick = "all" | "done" | "unfinished";
+export function recentOf<T extends { status: string }>(runs: readonly T[], pick: RecentPick): T[] {
+  return pick === "all" ? [...runs] : runs.filter((r) => (pick === "done" ? r.status === "done" : r.status === "stopped" || r.status === "error"));
+}
+
+function Group({ title, sub, label, count, tools, children }: { title: string; sub?: string; label: string; count?: number; tools?: ComponentChildren; children?: ComponentChildren }) {
   return (
     <section class="tasks-group" aria-labelledby={label}>
       <div class="tasks-group-head">
         <h2 id={label} class="cap" style={{ margin: 0 }}>{title}</h2>
+        {count !== undefined && count > 0 && <span class="tasks-count" aria-label={`${count} in ${title}`}>{count}</span>}
         {sub && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sub}</span>}
+        {tools}
       </div>
       {children}
     </section>
@@ -265,6 +273,8 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   const going = t.runs.filter(live);
   const interrupted = t.runs.filter((r) => r.status === "interrupted");
   const recent = t.runs.filter((r) => !live(r) && r.status !== "interrupted").slice(0, 20);
+  const [recentPick, setRecentPick] = useState<RecentPick>("all");
+  const recentShown = recentOf(recent, recentPick);
   const { limit, running, queued } = s.slots;
   // This view's own waiting runs are counted by its slots; the published list adds those of other Agent panes.
   const waiting = queued + t.queued.filter((q) => !c.ownsWaiting(q)).length;
@@ -301,7 +311,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
           !t.readError && <><Skeleton width="70%" /><Skeleton width="50%" /></>
         ) : (
           <>
-            <Group title="In progress" label="tasks-in-progress" sub={`up to ${limit} at once`}>
+            <Group title="In progress" label="tasks-in-progress" count={going.length} sub={`up to ${limit} at once`}>
               {!t.readError && going.length === 0 && shownQueued.length === 0 && (
                 t.queueReadError ? <p class="muted">No active runs are listed. {queueChecking ? "Checking the shared queue…" : "The shared queue couldn’t be checked."}</p>
                   : <Empty icon="agent" title="Nothing is running" sub="Start a task in a chat. Several can run side by side, each in its own tab." />
@@ -315,14 +325,20 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
               </Group>
             )}
             {interrupted.length > 0 && (
-              <Group title="Needs attention" label="tasks-needs-attention" sub="Interrupted runs you can resume or discard">
+              <Group title="Needs attention" label="tasks-needs-attention" count={interrupted.length} sub="Interrupted runs you can resume or discard">
                 {interrupted.map(runRow)}
               </Group>
             )}
             <Usage s={s} />
             {recent.length > 0 && (
-              <Group title="Recent" label="tasks-recent">
-                {recent.map(runRow)}
+              <Group title="Recent" label="tasks-recent" count={recent.length} tools={recent.some((r) => r.status !== "done") && (
+                <span class="tasks-picks" role="group" aria-label="Show recent runs">
+                  {([["all", "All"], ["done", "Done"], ["unfinished", "Stopped or failed"]] as const).map(([v, l]) => (
+                    <button key={v} type="button" class="pick" aria-pressed={recentPick === v} onClick={() => setRecentPick(v)}>{l}</button>
+                  ))}
+                </span>
+              )}>
+                {recentShown.length ? recentShown.map(runRow) : <p class="muted">No runs here. <button type="button" class="ag-look-reset" onClick={() => setRecentPick("all")}>Show all</button></p>}
               </Group>
             )}
           </>

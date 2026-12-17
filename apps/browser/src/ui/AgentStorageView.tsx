@@ -16,6 +16,8 @@ import { sizeWords } from "../core/xray";
 import { quietToast } from "../live";
 import { useOcclusion } from "../tabActions";
 import { useAgentStorage } from "./useAgentStorage";
+import { ListFilterField } from "./ListFilterField";
+import { AGENT_FILTER_FROM, agentFilterCount, matchesAgentRow } from "./agentStorageFilter";
 
 /** `tab` is the tab the person is on; the view follows it, so going to another site shows that site's storage. */
 export function AgentStorageView({ tab, onClose }: { tab: { url: string; private?: boolean } | null | undefined; onClose: () => void }) {
@@ -26,8 +28,9 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [problem, setProblem] = useState<string | undefined>();
+  const [query, setQuery] = useState("");
   // Another site is another question: an answer given to the last one never carries over.
-  useEffect(() => { setConfirming(false); setProblem(undefined); }, [origin]);
+  useEffect(() => { setConfirming(false); setProblem(undefined); setQuery(""); }, [origin]);
   // "Saved 5 minutes ago" is worked out when the list is drawn, so draw it again every minute while the dialog stays open.
   const [, setMinute] = useState(0);
   useEffect(() => {
@@ -35,6 +38,8 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
     return () => clearInterval(id);
   }, []);
   const count = store ? entryCount(store) : 0;
+  const searchable = count >= AGENT_FILTER_FROM;
+  const rows = store ? rowsOf(store).filter((r) => !searchable || matchesAgentRow(r, query)) : [];
   const change = async (work: () => Promise<unknown>, done: string) => {
     if (busy) return;
     setBusy(true);
@@ -79,9 +84,14 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
               Clear all {count} {count === 1 ? "entry" : "entries"} agents saved for {site.host}, including those kept for single pages? This can't be undone.
             </div>
           )}
-          {count > 0 && (
+          {searchable && (
+            <ListFilterField value={query} onInput={setQuery} label={`Search what agents saved for ${site.host}`} placeholder="Search keys, pages and values"
+              count={agentFilterCount(rows.length, count, query)} />
+          )}
+          {searchable && rows.length === 0 && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>Nothing saved matches “{query.trim()}”.</div>}
+          {rows.length > 0 && (
             <ul aria-label={`Saved by agents for ${site.host}`} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-              {rowsOf(store).map((r) => (
+              {rows.map((r) => (
                 <li key={r.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
                   <span style={{ minWidth: 0, flex: 1 }}>
                     <span style={{ fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{r.key}</span>

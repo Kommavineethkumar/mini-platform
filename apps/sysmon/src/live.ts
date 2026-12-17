@@ -30,6 +30,8 @@ export class Live {
   error: string | null = null;
   colors = new ColorMap();
   hidden = false;
+  /** The person paused updates: nothing is asked on a timer, and what is on screen stays. Refresh still looks once. */
+  paused = false;
   /** Set while a manual action (refresh disk, clear) runs, for buttons. */
   busy = false;
   /**
@@ -81,6 +83,14 @@ export class Live {
     else if (this.running) void this.tick();
   }
 
+  /** Pause or resume updates; resuming looks at once. */
+  setPaused(p: boolean) {
+    if (p === this.paused) return;
+    this.paused = p;
+    if (p) { this.clear(); this.notify(); }
+    else { this.notify(); if (this.running && !this.hidden && !this.taken) void this.tick(); }
+  }
+
   private clear() {
     if (this.timer !== null) (this.d.clearTimer ?? clearTimeout)(this.timer as never);
     this.timer = null;
@@ -89,7 +99,7 @@ export class Live {
 
   private schedule(ms: number) {
     this.clear();
-    if (!this.running || this.hidden || this.taken) return;
+    if (!this.running || this.hidden || this.taken || this.paused) return;
     const gen = this.tickGen;
     this.timer = (this.d.setTimer ?? setTimeout)(() => { if (gen === this.tickGen) void this.tick(); }, ms);
   }

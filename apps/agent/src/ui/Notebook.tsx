@@ -9,6 +9,7 @@ import { useRef, useState } from "preact/hooks";
 import { notebookPage, saidBy, saidByWords, whereWords, type MemoryItem } from "../core/memory";
 import type { Run } from "../core/types";
 import type { Controller, UiState } from "./controller";
+import { useSlashFind } from "./slashFind";
 
 /** Lines whose wording or source words hold every word of the query (any case). An empty query keeps them all. */
 export function matchNotebook<T extends { text: string }>(lines: readonly T[], query: string): T[] {
@@ -114,6 +115,7 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
 export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: boolean }) {
   const [showUsed, setShowUsed] = useState(false);
   const [query, setQuery] = useState("");
+  useSlashFind("Find a line in the notebook");
   const full = notebookPage(s.memory.items, hold);
   const page = { waiting: full.waiting.filter((w) => matchNotebook([w.item], query).length), lines: matchNotebook(full.lines, query), struck: matchNotebook(full.struck, query) };
   const total = full.waiting.length + full.lines.length + full.struck.length;
@@ -139,7 +141,7 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
       {total > 3 && (
         <div class="nb-find">
           <Field value={query} onInput={setQuery} icon="search" placeholder="Find a line" ariaLabel="Find a line in the notebook"
-            trailing={query ? <IconButton icon="x" size={12} label="Clear" onClick={() => setQuery("")} /> : undefined} />
+            trailing={query ? <IconButton icon="x" size={12} label="Clear" onClick={() => setQuery("")} /> : <kbd class="ag-find-kbd" title="Press / to find">/</kbd>} />
           {query.trim() && <span class="muted nb-count" role="status">{found ? `${found} of ${total} lines` : "No lines match."}</span>}
         </div>
       )}
@@ -151,7 +153,7 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
         </section>
       )}
       <section aria-label="What the agent knows" class="nb-section">
-        <div class="menu-head">What I know about you</div>
+        <div class="menu-head">What I know about you{page.lines.length ? ` · ${page.lines.length}` : ""}</div>
         {page.lines.length ? (
           <ul class="nb-list">{page.lines.map((i) => <Line key={i.id} c={c} s={s} it={i} used={used.has(i.id)} />)}</ul>
         ) : query.trim() && total ? (

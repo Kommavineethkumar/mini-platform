@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Field, Icon, Segmented, Table, ago, textPx } from "@mini/kit";
+import { Button, Card, Icon, Segmented, Table, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, toast, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useResource, PageHead } from "../kitx";
 import { can, canOpenSection } from "../perms";
 import { useSession } from "../session";
 import { bare } from "../util";
@@ -80,7 +80,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
       {!manage && <Note icon="lock">Only owners and admins can approve or revoke devices.</Note>}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 300px", gap: 26, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
-          {visible.data && findable && <div style={{ maxWidth: 320 }}><Field type="search" icon="search" ariaLabel="Find a device" placeholder="Find a device, owner or OS" value={q} onInput={setQ} /></div>}
+          {visible.data && findable && <SearchBox value={q} onInput={setQ} placeholder="Find a device" />}
           {(statuses > 1 || f !== "all") && <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "pending", label: visible.data ? `Waiting · ${waiting.length}` : "Waiting" }, { value: "revoked", label: "Revoked" }]} />}
           <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={words ? "No devices match" : f === "all" ? "No devices yet" : "No devices here"} sub={words ? "Try a device name, an owner or an OS." : "A device appears when someone signs in to this organisation from Mini."} />}>
             {() => (

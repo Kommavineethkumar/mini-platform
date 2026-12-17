@@ -63,7 +63,7 @@ describe("Diagnostics header and More", () => {
     await more();
     expect(moreButton().getAttribute("aria-expanded")).toBe("true");
     expect(menu()).not.toBeNull();
-    expect(rows().map((r) => r.textContent)).toEqual(["Refresh", "Show charts as tables", "Measure disk again", "Open cache folder"]);
+    expect(rows().map((r) => r.textContent)).toEqual(["Refresh", "Pause updates", "Show charts as tables", "Measure disk again", "Open cache folder"]);
     await more();
     expect(menu()).toBeNull();
   });
