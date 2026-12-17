@@ -135,6 +135,7 @@ export function LaneSwitch({ lanes, active, onPick }: { lanes: LaneTab[]; active
     if (focus) row.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[i]?.focus();
   };
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const rtl = row.current ? getComputedStyle(row.current).direction === "rtl" : false;
     const fwd = rtl ? "ArrowLeft" : "ArrowRight", back = rtl ? "ArrowRight" : "ArrowLeft";
     const to = e.key === fwd ? laneStep(active, lanes.length, 1) : e.key === back ? laneStep(active, lanes.length, -1)

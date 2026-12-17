@@ -139,6 +139,36 @@ describe("one lane at a time", () => {
     expect(document.activeElement).toBe(tabs()[0]);
   });
 
+  it.each([
+    ["Control+End", "End", { ctrlKey: true }],
+    ["Command+Home", "Home", { metaKey: true }],
+    ["Alt+Right", "ArrowRight", { altKey: true }],
+    ["Shift+Left", "ArrowLeft", { shiftKey: true }],
+    ["already handled End", "End", undefined],
+  ] as const)("does not switch lanes for %s, while plain navigation still works", async (_name, key, modifiers) => {
+    fx.narrow = true;
+    await open();
+    const short = tabs()[1];
+    if (!short) throw new Error("Missing Shortlist tab");
+    await act(() => { short.focus(); short.click(); });
+    expect(shownLanes()).toEqual(["Shortlist"]);
+    expect(document.activeElement).toBe(short);
+    const handled = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers });
+    if (!modifiers) handled.preventDefault();
+    await act(() => { short.dispatchEvent(handled); });
+    expect(shownLanes()).toEqual(["Shortlist"]);
+    expect(document.activeElement).toBe(short);
+    expect(handled.defaultPrevented).toBe(!modifiers);
+    expect(short.getAttribute("aria-selected")).toBe("true");
+    const plain = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    await act(() => { short.dispatchEvent(plain); });
+    expect(plain.defaultPrevented).toBe(true);
+    const index = key === "End" || key === "ArrowRight" ? 2 : 0;
+    expect(shownLanes()).toEqual([index === 2 ? "Decided" : "Ideas"]);
+    expect(document.activeElement).toBe(tabs()[index]);
+  });
+
+
   it("lets the cards play their own arrivals again once the lane has slid in (batch 42)", async () => {
     fx.narrow = true;
     await open();
