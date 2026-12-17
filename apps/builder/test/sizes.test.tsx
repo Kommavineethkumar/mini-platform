@@ -103,7 +103,9 @@ describe("what the checker leaves alone", () => {
     vi.spyOn(window.parent, "postMessage").mockImplementation((m: unknown) => { sent.push(m as { payload: string }); });
     bootFit(window, { channel: "ch", phone: false, minTap: 32, maxWords: 40 });
     vi.advanceTimersByTime(300);
-    return JSON.parse(sent.at(-1)!.payload);
+    const last = sent.at(-1);
+    if (!last) throw new Error("the page sent no report");
+    return JSON.parse(last.payload);
   }
 
   it("a wide table inside a box that scrolls sideways", () => {
@@ -158,7 +160,7 @@ describe("the stage's All", () => {
     expect(copies.map((f) => f.title)).toEqual(["Your app at phone size", "Your app at tablet size", "Your app at wide size"]);
     for (const f of copies) expect(f.getAttribute("sandbox")).toBe("allow-scripts allow-modals");
     expect(copies.map((f) => f.style.width)).toEqual(["390px", "768px", "1280px"]);
-    expect(copies[0]!.style.transform).toBe("scale(0.5)");
+    expect(copies.at(0)?.style.transform).toBe("scale(0.5)");
     expect(root.querySelector(".bd-stage-view")?.hasAttribute("hidden")).toBe(true);
     expect(root.textContent).toContain("Three sizes");
     expect(root.textContent).toContain("Checking…");
@@ -168,11 +170,10 @@ describe("the stage's All", () => {
     const onFix = vi.fn();
     stage({ sizes: { onFix } });
     await act(async () => { button("All")?.click(); });
-    const [phone, tablet, wide] = [...root.querySelectorAll<HTMLIFrameElement>(".bd-size iframe")];
+    const frames = [...root.querySelectorAll<HTMLIFrameElement>(".bd-size iframe")];
+    expect(frames).toHaveLength(3);
     await act(async () => {
-      fitFrom(phone!, { over: 84, small: 0, part: "the table" });
-      fitFrom(tablet!, { over: 0, small: 0 });
-      fitFrom(wide!, { over: 0, small: 0 });
+      for (const [i, f] of frames.entries()) fitFrom(f, i === 0 ? { over: 84, small: 0, part: "the table" } : { over: 0, small: 0 });
     });
     expect(root.querySelector(".bd-size-fit.bad")?.textContent).toBe("The table runs 84 px off the side.");
     await act(async () => { button("Ask for a fix")?.click(); });
@@ -192,8 +193,8 @@ describe("the stage's All", () => {
     const onWidth = vi.fn();
     stage({ sizes: {}, onWidth });
     await act(async () => { button("All")?.click(); });
-    const tablet = [...root.querySelectorAll<HTMLButtonElement>(".bd-size-name")][1]!;
-    await act(async () => { tablet.click(); });
+    const tablet = [...root.querySelectorAll<HTMLButtonElement>(".bd-size-name")].at(1);
+    await act(async () => { tablet?.click(); });
     expect(onWidth).toHaveBeenCalledWith("tablet");
     expect(root.querySelectorAll(".bd-size")).toHaveLength(0);
     expect(root.querySelector(".bd-stage-view")?.hasAttribute("hidden")).toBe(false);
