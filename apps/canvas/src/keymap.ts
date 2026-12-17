@@ -35,6 +35,9 @@ export interface KeyActs {
   cheerKey?(): boolean;
   /** Peek (Labs): Z held draws the view back to the whole board. True when it took the key. */
   peekKey?(): boolean;
+  /** Focus a frame (Labs): Shift+F focuses on the selected frame (or steps back out); Escape with nothing selected
+   * steps back out. True when the key was focus's. */
+  focusKey?(what: "toggle" | "escape"): boolean;
   /** The view keys: Mod+= and Mod+- step in and out, Shift+1 fits the board, Shift+0 (or Mod+0) shows it at 100%,
    * and Shift+2 fits the selection. They change only the view, so they work on a board I can only read too. */
   zoom?(what: ZoomKey): void;
@@ -98,7 +101,7 @@ export function useBoardKeys(host: KeyHost): void {
         return;
       }
       if (onCanvas && !mod && !e.altKey && mode.current.kind === "idle" && a.hopKey?.(e)) { if (e.key === "Enter") e.preventDefault(); return; }
-      if (e.key === "Escape") { if (onCanvas && a.laserKey?.("off")) return; if (mode.current.kind !== "idle") a.dispatch({ type: "cancel" }); else if (onCanvas) a.setSelection([]); return; }
+      if (e.key === "Escape") { if (onCanvas && a.laserKey?.("off")) return; if (onCanvas && mode.current.kind === "idle" && !selRef.current.length && a.focusKey?.("escape")) return; if (mode.current.kind !== "idle") a.dispatch({ type: "cancel" }); else if (onCanvas) a.setSelection([]); return; }
       if (mode.current.kind !== "idle") return;
       if (mod && k === "z") { e.preventDefault(); a.travel(e.shiftKey ? "redo" : "undo"); return; }
       if (mod && k === "y") { e.preventDefault(); a.travel("redo"); return; }
@@ -117,6 +120,8 @@ export function useBoardKeys(host: KeyHost): void {
       if (k === "e" && !mod && !e.altKey && onStage && a.cheerKey?.()) { e.preventDefault(); return; }
       // Peek (Labs): Z held, on a board I can only read too, since looking changes nothing.
       if ((e.code ? e.code === "KeyZ" : k === "z") && !mod && !e.altKey && onStage && a.peekKey?.()) { e.preventDefault(); return; }
+      // Focus a frame (Labs): Shift+F, on a board I can only read too, since focus is a way of looking. F alone is the Frame tool.
+      if (k === "f" && e.shiftKey && !mod && !e.altKey && onStage && a.focusKey?.("toggle")) { e.preventDefault(); return; }
       // Mod+Alt+C and Mod+Alt+V: by the key's place, since Option on a Mac types another letter.
       if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && a.borrowKey?.(e.code === "KeyC" ? "copy" : "paste")) { e.preventDefault(); return; }
       if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }

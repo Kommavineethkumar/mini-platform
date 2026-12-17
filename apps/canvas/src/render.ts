@@ -67,6 +67,8 @@ export interface Scene {
   lender?: Rect;
   /** Measure spacing (Labs, measure.ts): the spaces round the selection while Alt is held, each with its size. */
   measure?: readonly Guide[];
+  /** Focus a frame (Labs, focus.ts): the frame and what it holds, drawn at full strength; the rest at `alpha`. */
+  focus?: { keep: ReadonlySet<ShapeId>; alpha: number };
   /** The lit grid (Labs): lights that brighten the grid's dots around your pointer and each collaborator's selection. */
   lanterns?: readonly Lantern[];
   /** Side dots (Labs): the dots a line in hand can land on, `on` easing from 0 to 1 as a taken one grows in. */
@@ -984,6 +986,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   // Follow the flow: while its dots run, the shapes off the path step back so the path reads first.
   const hushed = scene.flow?.hush ? hushOf(scene.flow, scene.selection) : null;
   const hushAlpha = 1 - (1 - FLOW_HUSH) * (scene.flow?.hush ?? 0);
+  // Focus a frame (Labs): what is outside the focused frame steps back.
+  const focused = scene.focus ?? null;
   const resting = !!scene.depth && !!pal.shadow && zoom >= DEPTH_MIN_ZOOM && list.length <= DEPTH_MAX_SHAPES;
   const paintOne = (id: ShapeId, p: Placed | undefined, s: Shape, dim: number): void => {
     if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing, !!scene.loops?.has(id)); return; }
@@ -1003,10 +1007,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   for (const id of list) {
     const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
     cutTo(p ? p.clips : layout.clipOf(id));
-    const quiet = hushed !== null && !hushed.has(id);
-    if (quiet) { g.save(); g.globalAlpha = hushAlpha; }
-    paintOne(id, p, s, quiet ? hushAlpha : 1);
-    if (quiet) g.restore();
+    const quiet = hushed !== null && !hushed.has(id), faded = focused !== null && !focused.keep.has(id);
+    const alpha = (quiet ? hushAlpha : 1) * (faded ? focused.alpha : 1);
+    if (alpha < 1) { g.save(); g.globalAlpha = alpha; }
+    paintOne(id, p, s, alpha);
+    if (alpha < 1) g.restore();
   }
   for (const ghost of scene.leaving ?? []) {
     cutTo(ghost.clips);

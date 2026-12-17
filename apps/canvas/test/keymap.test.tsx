@@ -40,17 +40,17 @@ const press = (c: Chord, target: EventTarget = canvas, type: "keydown" | "keyup"
   target.dispatchEvent(e);
   return e.defaultPrevented;
 };
-/** Every act called, as `name(args)`, in order; not the Laser's look at Escape (whether it is in hand), which acts only when it says so. */
+/** Every act called, as `name(args)`, in order; not the Laser's or Focus's look at Escape (whether it is in hand, whether a frame has the focus), which act only when they say so. */
 const called = (): string[] =>
   (Object.keys(acts) as ActName[]).flatMap((name) => acts[name].mock.calls.map((args) => `${name}(${args.filter((a) => !(a instanceof KeyboardEvent)).map((a) => JSON.stringify(a)).join(",")})`))
-    .filter((c) => c !== 'laserKey("off")' && !c.startsWith("hopKey("));
+    .filter((c) => c !== 'laserKey("off")' && c !== 'focusKey("escape")' && !c.startsWith("hopKey("));
 /** The same, without the first looks at each key: the mind map's, and Frame hop's (Labs) whether an offer is up. */
-const did = (): string[] => called().filter((c) => !c.startsWith("mindKey(") && !c.startsWith("hopKey("));
+const did = (): string[] => called().filter((c) => !c.startsWith("mindKey(") && !c.startsWith("hopKey(") && !c.startsWith("focusKey("));
 
 beforeEach(() => {
   acts = {
     dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), mindKey: vi.fn(() => false),
+    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), mindKey: vi.fn(() => false), focusKey: vi.fn(() => false),
   };
   const store = new Layout();
   store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
@@ -408,5 +408,29 @@ describe("Frame hop (Labs) keys", () => {
     press({ key: "Enter", mod: true });
     press({ key: "ArrowUp", alt: true });
     expect(acts.hopKey).not.toHaveBeenCalled();
+  });
+});
+
+describe("Focus a frame (Labs) keys", () => {
+  it("Shift+F on the board asks Focus to toggle, and stops there when it takes the key", () => {
+    acts.focusKey.mockImplementation((what: string) => what === "toggle");
+    expect(press({ key: "F", shift: true })).toBe(true);
+    expect(acts.focusKey.mock.calls).toEqual([["toggle"]]);
+    expect(did()).toEqual([]);
+  });
+  it("leaves plain F to the Frame tool, and Shift+F falls through when Focus is off", () => {
+    press({ key: "f" });
+    expect(acts.focusKey).not.toHaveBeenCalled();
+    expect(did()).toContain('setTool("frame")');
+  });
+  it("Escape with nothing selected steps out of focus before anything else, and not while a gesture is in flight", () => {
+    acts.focusKey.mockImplementation((what: string) => what === "escape");
+    press({ key: "Escape" });
+    expect(acts.focusKey.mock.calls).toEqual([["escape"]]);
+    expect(did()).toEqual([]);
+    host.mode.current = DRAGGING;
+    press({ key: "Escape" });
+    expect(acts.focusKey.mock.calls).toHaveLength(1);
+    expect(did()).toEqual(['dispatch({"type":"cancel"})']);
   });
 });

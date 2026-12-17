@@ -1103,6 +1103,15 @@ Measure spacing is a Labs feature and is off by default. Turn it on in Settings 
 - A screen reader hears the spaces when you press `Alt`, for example "Left 24, right 24, centred across. Top 16."
 - With Borrow a look on too, pointing at a shape while holding `Alt` also shows its look on your selection, and a click still borrows it.
 
+## Focus a frame
+
+Focus a frame is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Focus a frame`; the Canvas also lists it under its own settings as `Labs: Focus a frame`.
+
+- Select a frame, or anything in one, and press `Shift+F`, or open the command menu (`/`) and choose `Focus on this frame`. With nothing selected, it focuses on the frame in the middle of your view.
+- The view settles on the frame, and everything outside it fades back, so the frame reads as a page of its own. A note at the top names the frame and who else has their pointer in it.
+- `Escape` with nothing selected, `Shift+F` again, `Done` on the note or `Leave focus` in the command menu steps back out, and the view goes back to where you were. If the frame is taken off the board, focus ends where you are.
+- Only your own view changes: nothing on the board is changed, nobody else sees the fade, and you can still select and edit anything, faded or not. `F` on its own is still the Frame tool.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.
