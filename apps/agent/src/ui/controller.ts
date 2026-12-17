@@ -1789,8 +1789,9 @@ export class Controller {
       }
       const name = openPdfName(res.output);
       this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === name)), { kind: "file", label: name, text: body, untrusted: true }] });
-    } catch {
-      error = openPdfError("failed");
+    } catch (e) {
+      // The host answers an app's own error (no PDF open, no text) as a failed call, which the SDK throws: its words are matched, never shown.
+      error = openPdfError("failed", e instanceof Error ? e.message : undefined);
     } finally {
       read.finish(error);
     }
