@@ -6,6 +6,7 @@ import { beforeLabel, clampSplit, splitKey, type Before } from "../core/compare"
 import { readRetext, type Retext } from "../core/words";
 import type { Look } from "../core/look";
 import { LOOK_WIDTH, LookPanel } from "./LookPanel";
+import { AllSizes } from "./AllSizes";
 
 /** The "Edit" menu on the stage bar, when it holds two or more ways to change the app by hand. */
 const EDIT_MENU_WIDTH = 260;
@@ -119,6 +120,11 @@ export interface AppStageProps {
   words?: StageWords;
   /** Quick style (Labs `labsLook`). Absent: no Style button and nothing in the frame to show a style with. */
   look?: StageLook;
+  /**
+   * Every size at once (Labs `labsAllSizes`). Absent: the Device size switch has no All. `onFix` puts a change request in the
+   * chat box when a size does not fit.
+   */
+  sizes?: { onFix?: (ask: string) => void };
 }
 
 /** What the stage needs for Quick style: where a kept look goes, and whether a change is running. */
@@ -151,8 +157,9 @@ export interface StagePoint {
  * with a label of its width, and Reload. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look }: AppStageProps) {
+export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes }: AppStageProps) {
   const [comparing, setComparing] = useState(false);
+  const [allSizes, setAllSizes] = useState(false);
   const [styling, setStyling] = useState<{ x: number; y: number } | null>(null);
   const before = compare?.before ?? null;
   const canCompare = before !== null;
@@ -165,6 +172,10 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   const grouped = [point, words, look && draft.app].filter(Boolean).length >= 2;
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const mode: "point" | "words" | null = point?.on ? "point" : editing ? "words" : null;
+  // Pointing, editing text and comparing work on the one live app, so starting any of them goes back to one size.
+  const canShowAll = Boolean(sizes) && !mode && !showCompare;
+  const showAll = canShowAll && allSizes;
+  useEffect(() => { if (!canShowAll) setAllSizes(false); }, [canShowAll]);
   const toggleCompare = () => {
     if (!showCompare && point?.on) point.onToggle(false);
     if (!showCompare && editing) words?.onToggle(false);
@@ -271,9 +282,15 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
         <span class="grow" />
         {/* The size label and the switch it describes stay on one row; on a narrow pane the label steps aside (styles.css). */}
         <span class="bd-stage-device">
-          <span class="bd-stage-size muted small num" aria-live="polite">{STAGE_SIZE[width]}</span>
-          <Segmented label="Device size" value={width} onChange={onWidth}
-            items={[{ value: "phone", label: "Phone" }, { value: "tablet", label: "Tablet" }, { value: "wide", label: "Wide" }]} />
+          <span class="bd-stage-size muted small num" aria-live="polite">{showAll ? "Three sizes" : STAGE_SIZE[width]}</span>
+          <Segmented<StageWidth | "all"> label="Device size" value={showAll ? "all" : width}
+            onChange={(v) => {
+              if (v === "all") { if (canShowAll) { setStyling(null); setAllSizes(true); } return; }
+              setAllSizes(false);
+              onWidth(v);
+            }}
+            items={[{ value: "phone", label: "Phone" }, { value: "tablet", label: "Tablet" }, { value: "wide", label: "Wide" },
+              ...(sizes ? [{ value: "all" as const, label: "All" }] : [])]} />
         </span>
         <IconButton icon="refresh" label="Reload the app" onClick={p.reload} />
       </div>
@@ -303,7 +320,12 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
           onKeep={look.onKeep} onClose={() => setStyling(null)} />
       )}
       {busy}
-      <div class={`bd-stage-view${width === "wide" ? "" : ` ${width}`}`}>
+      {showAll && draft.app && (
+        <AllSizes html={draft.app.html} theme={theme} kv={data === "sample" ? sample : undefined} sandbox={previewSandbox(draft)}
+          onPick={(w) => { setAllSizes(false); onWidth(w); }} {...(sizes?.onFix ? { onFix: sizes.onFix } : {})} />
+      )}
+      {/* While every size shows, the live app stays loaded behind them, so going back to one size keeps its state. */}
+      <div class={`bd-stage-view${width === "wide" ? "" : ` ${width}`}`} hidden={showAll}>
         {/* Opaque origin, scripts and the app's dialogs only: the app cannot reach Builder or the real Mini. */}
         <iframe ref={p.frame} title="Your app" sandbox={previewSandbox(draft)} srcDoc={p.doc} class="bd-stage-frame" onLoad={loaded} />
         {showCompare && before && (

@@ -21,7 +21,7 @@ import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
-  DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isKnown, moveOps, newClientId, removeOps, reorder, toLocal,
+  DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isKnown, moveOps, newClientId, removeOps, reorder, toLocal,
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
 import { DEFAULT_SIZE, TOOL_ENTRIES, } from "./kinds";
@@ -57,6 +57,9 @@ import { loopsLab } from "./loops";
 import { talliesLab } from "./tallies";
 import { gapsLab } from "./gaps";
 import { sproutLab } from "./sprout";
+import { turnLab, wrap, type Corner } from "./turn";
+import { borrowLab, borrowOps, lookOf, type Look } from "./borrow";
+import { turnOf } from "./transform";
 import { portsLab } from "./ports";
 import { sentKey } from "./agentReplies";
 import { boardPicture } from "./boardPicture";
@@ -255,6 +258,14 @@ export function App() {
   // Sprout (Labs): "+" buttons round one selected shape; the one under the pointer shows where the next shape lands.
   const sproutRef = useRef((() => { try { return sproutLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const sproutHot = useRef<Dir | null>(null);
+  // Turn (Labs): a drag just outside a corner of one selected shape turns it; the corner under the pointer shows an arrow.
+  const turnRef = useRef((() => { try { return turnLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
+  const turnHot = useRef<{ id: ShapeId; corner: Corner } | null>(null);
+  // Borrow a look (Labs): Alt over another shape shows the selection wearing its look; a click keeps it. A copied look
+  // waits here for Paste look, so it can go to shapes far apart on the board.
+  const borrowRef = useRef((() => { try { return borrowLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
+  const borrowHot = useRef<ShapeId | null>(null);
+  const copiedLook = useRef<Look | null>(null);
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
   const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -407,7 +418,7 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
-    flowRef, sayFlow: (text) => say((last) => last === text ? `${text}\u00a0` : text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot,
+    flowRef, sayFlow: (text) => say((last) => last === text ? `${text}\u00a0` : text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
@@ -416,6 +427,8 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = talliesLab(s); if (on !== talliesRef.current) { talliesRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { gapsRef.current = gapsLab(s); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = sproutLab(s); if (on !== sproutRef.current) { sproutRef.current = on; sproutHot.current = null; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = turnLab(s); if (on !== turnRef.current) { turnRef.current = on; turnHot.current = null; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = borrowLab(s); if (on !== borrowRef.current) { borrowRef.current = on; borrowHot.current = null; if (!on) copiedLook.current = null; invalidate(); } }), []);
 
   const setSelection = (ids: ShapeId[]) => {
     selRef.current = ids;
@@ -531,6 +544,47 @@ export function App() {
     const wrote = commit([{ op: "update", id, patch: round(localRect(id, rect)) }], gesture.current);
     gesture.current = !final && (gesture.current || wrote);
   };
+  /** Turn (Labs): `rot` is the angle on the canvas; the shape keeps its own, under whatever frame holds it. */
+  const turnShape = (id: ShapeId, rot: number, final: boolean) => {
+    const layout = store.current, s = layout.doc.get(id);
+    if (!isBox(s)) return;
+    const own = Math.round(wrap(rot - turnOf(layout.space(s.parent.id))) * 1e6) / 1e6;
+    const wrote = commit([{ op: "update", id, patch: { rot: own } }], gesture.current);
+    gesture.current = !final && (gesture.current || wrote);
+  };
+  /** Borrow a look (Labs): give the selection `look`, as one undo step; says so when nothing could take it. */
+  const wearLook = (look: Look | null) => {
+    if (!borrowRef.current || readOnly || !look || !selRef.current.length) return false;
+    const ops = borrowOps(store.current.doc, selRef.current, look);
+    if (!ops.length) { setToast("The selection already looks like that."); return true; }
+    commit(ops);
+    return true;
+  };
+  const borrowFrom = (from: ShapeId) => { borrowHot.current = null; wearLook(lookOf(store.current.doc.get(from))); invalidate(); };
+  /** Copy look (Mod+Alt+C) and Paste look (Mod+Alt+V), with Borrow a look on; false when it is off, so the keys do nothing. */
+  const borrowKey = (what: "copy" | "paste"): boolean => {
+    if (!borrowRef.current) return false;
+    if (what === "paste") {
+      if (copiedLook.current) return wearLook(copiedLook.current);
+      setToast("Copy a look first: select a shape and press Copy look.");
+      return true;
+    }
+    const one = selRef.current.length === 1 ? lookOf(store.current.doc.get(selRef.current[0] as ShapeId)) : null;
+    if (!one) { setToast("Select one shape to copy its look."); return true; }
+    copiedLook.current = one;
+    setToast("Look copied. Select other shapes and press Paste look.");
+    return true;
+  };
+  const borrowAct = useRef(borrowKey);
+  borrowAct.current = borrowKey;
+  useEffect(() => {
+    const on = (ctx: CommandContext) => borrowRef.current && !ctx.presenting && ctx.selection.length > 0;
+    const undo = [
+      commands.register({ id: "look.copy", label: "Copy look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && ctx.selection.length === 1, run: () => void borrowAct.current("copy") }),
+      commands.register({ id: "look.paste", label: "Paste look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && needsEditable(ctx) && !!copiedLook.current, run: () => void borrowAct.current("paste") }),
+    ];
+    return () => { for (const u of undo) u(); };
+  }, []);
   const nextId = () => `${client.current.id}:${++client.current.n}` as ShapeId;
   /** Whether `more` new shapes still fit; says so when they do not. */
   const fits = (more: number) => {
@@ -645,7 +699,7 @@ export function App() {
   const { dispatch, finishText, keepRemovedText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
-    sproutRef, sproutHot, sprout: (dir) => quickAdd(dir),
+    sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom,
     connectorChanged: () => setToast("Someone moved this connector end. Drag it again from its current position."),
     resizeInterrupted: () => {
       gesture.current = false;
@@ -676,8 +730,8 @@ export function App() {
     },
   });
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, mindKey: mind.key };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({

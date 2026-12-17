@@ -136,6 +136,20 @@
       "default": false
     },
     {
+      "key": "labsBorrow",
+      "type": "boolean",
+      "title": "Labs: Borrow a look",
+      "description": "With shapes selected, hold Alt (Option on a Mac) and point at another shape: the selection shows wearing that shape's look, and the shape lending it is ringed. Click to keep the look, or let go of Alt to leave things as they were. A box lends its fill and outline, a line its colour, route, arrowheads and dashes; between a box and a line only the colour carries. Copy look and Paste look in the command menu (Mod+Alt+C, Mod+Alt+V) carry a look to shapes far apart. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTurn",
+      "type": "boolean",
+      "title": "Labs: Turn by a corner",
+      "description": "Just outside each corner of one selected shape, the pointer shows a small curved arrow: drag there to turn the shape about its centre. The angle shows beside the pointer, the shape settles on upright or a quarter turn when it comes within a few degrees, and holding Shift turns it in 15 degree steps. Escape puts it back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsSprout",
       "type": "boolean",
       "title": "Labs: Sprout",
@@ -208,7 +222,7 @@
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
-  "provides": [{ "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.0.0" }],
+  "provides": [{ "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.1.0", "features": ["answered"] }],
   "consumes": [
     { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
     { "id": "work.here.creative", "range": "^1.0.0", "optional": true }

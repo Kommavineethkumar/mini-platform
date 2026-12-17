@@ -61,6 +61,10 @@ export interface Scene {
   tallies?: ReadonlyMap<ShapeId, ShownTally>;
   /** Sprout (Labs): the "+" buttons round the one selected shape, the one under the pointer, and what it would add (sprout.ts). */
   sprout?: { buttons: readonly SproutButton[]; hot: Dir | null; ghost: SproutGhost | null };
+  /** Turn (Labs, turn.ts): the corner whose turning zone the pointer is in, and the way out from the shape there. */
+  turnHint?: { at: { x: number; y: number }; out: { x: number; y: number } };
+  /** Borrow a look (Labs): the bounds of the shape lending its look, ringed with a dashed accent line. */
+  lender?: Rect;
   /** The lit grid (Labs): lights that brighten the grid's dots around your pointer and each collaborator's selection. */
   lanterns?: readonly Lantern[];
   /** Side dots (Labs): the dots a line in hand can land on, `on` easing from 0 to 1 as a taken one grows in. */
@@ -537,6 +541,46 @@ function drawSprout(g: CanvasRenderingContext2D, sp: NonNullable<Scene["sprout"]
   g.restore();
 }
 
+/** In screen pixels: how far out from the corner the curved arrow sits, and its radius. */
+const TURN_HINT_OUT = 14;
+const TURN_HINT_R = 7;
+
+/** A small curved arrow just outside a corner, bending round it, with a head at each end: this corner turns the shape. */
+function drawTurnHint(g: CanvasRenderingContext2D, hint: NonNullable<Scene["turnHint"]>, pal: Palette, zoom: number, dpr: number) {
+  const k = 1 / zoom, r = TURN_HINT_R * k, c = { x: hint.at.x + hint.out.x * TURN_HINT_OUT * k, y: hint.at.y + hint.out.y * TURN_HINT_OUT * k };
+  // The arc faces the corner: it bends round the side away from the shape.
+  const face = Math.atan2(hint.out.y, hint.out.x), a0 = face - Math.PI / 2, a1 = face + Math.PI / 2;
+  g.save();
+  g.lineWidth = 1.5 * hairline(1, zoom, dpr); g.strokeStyle = pal.accent; g.lineCap = "round";
+  g.beginPath(); g.arc(c.x, c.y, r, a0, a1); g.stroke();
+  const head = 3 * k;
+  for (const [a, turn] of [[a0, -1], [a1, 1]] as const) {
+    const p = { x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r }, t = { x: -Math.sin(a) * turn, y: Math.cos(a) * turn };
+    const n = { x: Math.cos(a), y: Math.sin(a) };
+    g.beginPath();
+    g.moveTo(p.x - t.x * head + n.x * head, p.y - t.y * head + n.y * head); g.lineTo(p.x, p.y);
+    g.lineTo(p.x - t.x * head - n.x * head, p.y - t.y * head - n.y * head);
+    g.stroke();
+  }
+  g.restore();
+}
+
+/** In screen pixels: how far the lender's ring stands off its shape, and the dash. */
+const LENDER_GAP = 4;
+const LENDER_DASH = 4;
+
+/** A dashed accent ring a little outside the shape lending its look: this is where the look comes from. */
+function drawLender(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, dpr: number) {
+  const k = 1 / zoom, gap = LENDER_GAP * k;
+  g.save();
+  g.lineWidth = 1.5 * hairline(1, zoom, dpr); g.strokeStyle = pal.accent; g.setLineDash([LENDER_DASH * k, LENDER_DASH * k]);
+  g.beginPath();
+  const x = r.x - gap, y = r.y - gap, w = r.w + gap * 2, h = r.h + gap * 2;
+  if (typeof g.roundRect === "function") g.roundRect(x, y, w, h, 4 * k); else g.rect(x, y, w, h);
+  g.stroke();
+  g.restore();
+}
+
 /** How far inside its top-left corner a placeholder's label starts. */
 const PLACEHOLDER_PAD = 6;
 /** How long a placeholder's label may be before it is cut. */
@@ -1004,6 +1048,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.restore();
   }
   if (scene.sprout) drawSprout(g, scene.sprout, pal, zoom, dpr);
+  if (scene.turnHint) drawTurnHint(g, scene.turnHint, pal, zoom, dpr);
+  if (scene.lender) drawLender(g, scene.lender, pal, zoom, dpr);
   if (scene.draft) {
     g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
     path(g, scene.draft.kind, scene.draft.rect);

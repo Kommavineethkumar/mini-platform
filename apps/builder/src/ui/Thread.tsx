@@ -67,7 +67,7 @@ export interface ThreadProps {
 
 /** Ask without changing (Labs) as the chat shows it. */
 export interface ThreadAsk {
-  /** Questions answered so far, each after the number of turns there were when it was asked. */
+  /** Questions answered so far, each after the turn on show when it was asked. */
   asked: readonly (Asked & { after: number })[];
   /** The question being answered now, and the answer so far. */
   answering?: { q: string; soFar: string };

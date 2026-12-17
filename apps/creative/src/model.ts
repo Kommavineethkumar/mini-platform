@@ -105,7 +105,18 @@ export const LABEL_TEXT: Record<Label, string> = { idea: "Idea", question: "Ques
 export const LABEL_ICON: Record<Label, string> = { idea: "zap", question: "info", risk: "warn", action: "flag" };
 export const isLabel = (x: unknown): x is Label => typeof x === "string" && (LABELS as readonly string[]).includes(x);
 
-export interface Card { t: "card"; text: string; lane: string; by: Person; at: number; label?: Label | null }
+export interface Card {
+  t: "card"; text: string; lane: string; by: Person; at: number; label?: Label | null;
+  /** Closing the loop (Trail, Labs): marked "Changed in Builder"; absent or null when it is not. */
+  changed?: ChangedMark | null;
+}
+/**
+ * Closing the loop (Trail, Labs): a card that was dealt with in Builder. Only when and, if the hand-off kept one, the Builder
+ * app's name; never who pressed Done. `null` is "taken back" (a field edit cannot remove a key).
+ */
+export interface ChangedMark { at: number; app?: string }
+/** The longest app name a mark keeps. */
+export const MAX_CHANGED_APP = 80;
 /** One person's vote for one card. Each vote is an entry of its own, so two people voting at once never collide. */
 export interface Vote { t: "vote"; card: string; by: Person; at: number }
 /**
@@ -192,7 +203,14 @@ export function itemProblem(x: unknown): string | null {
   if (x.text.length > LIMITS.text) return `Keep a card under ${LIMITS.text} characters.`;
   if (!isText(x.lane, 64)) return "The card does not say where it belongs.";
   if (x.label !== undefined && x.label !== null && !isLabel(x.label)) return "Choose one of the card labels.";
+  if (x.changed !== undefined && x.changed !== null && !isChangedMark(x.changed)) return "The card's Builder mark cannot be read.";
   return null;
+}
+
+/** A mark holds a time and maybe an app's name, nothing else: no person can ride along in it. */
+export function isChangedMark(c: unknown): c is ChangedMark {
+  if (!isRecord(c) || !isTime(c.at) || Object.keys(c).some((k) => k !== "at" && k !== "app")) return false;
+  return c.app === undefined || isText(c.app, MAX_CHANGED_APP);
 }
 
 /** A value is the voting rules only under their own id: a rules value under any other id is refused. */
@@ -376,7 +394,7 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by.id, c.card.by.name, c.card.label ?? "", c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, c.card.at, c.card.by.id, c.card.by.name, c.card.label ?? "", c.card.changed?.at ?? "", c.card.changed?.app ?? "", c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }

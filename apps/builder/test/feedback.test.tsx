@@ -12,7 +12,7 @@ import { commit, withApp } from "../src/core/app/history";
 import type { HostModel } from "../src/core/app/model";
 import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
-import { changeRequest, doneFor, FEEDBACK_DONE_LIMITS, feedbackLine, homeNotes, markDone, readDoneBook, storedDone } from "../src/core/feedback";
+import { changeRequest, doneFor, doneLine, FEEDBACK_DONE_LIMITS, feedbackLine, homeNotes, markDone, noteOf, readDoneBook, storedDone, unmarkDone } from "../src/core/feedback";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
@@ -71,6 +71,26 @@ describe("Feedback comes home, as Builder reads it", () => {
   });
 });
 
+describe("Closing the loop, as Builder reads it", () => {
+  it("a note already marked changed where it was written counts as done here, unless its Done was undone on this visit", () => {
+    const back: WorkFeedbackBack = { canvas: { notes: [{ id: "n1", text: "A", at: 2, answered: true }, { id: "n2", text: "B", at: 1 }], place: BOARD }, creative: null };
+    expect(homeNotes(back).map((n) => n.key)).toEqual(["canvas:n2"]);
+    expect(homeNotes(back, new Set(), new Set(["canvas:n1"])).map((n) => n.key)).toEqual(["canvas:n1", "canvas:n2"]);
+  });
+  it("splits a key back into the app and its opaque id, and undoes a Done", () => {
+    expect(noteOf("creative:n0a1b")).toEqual({ from: "creative", id: "n0a1b" });
+    expect(noteOf("evil:n1")).toBeNull();
+    const book = markDone(markDone([], PROJECT, "canvas:n1"), PROJECT, "canvas:n2");
+    expect(doneFor(unmarkDone(book, PROJECT, "canvas:n1"), PROJECT)).toEqual(new Set(["canvas:n2"]));
+    expect(unmarkDone(book, "other", "canvas:n1")).toBe(book);
+  });
+  it("says Marked done, and that the app will show it only once the app said so", () => {
+    expect(doneLine("canvas", true)).toBe("Marked done. Canvas will show it was changed.");
+    expect(doneLine("creative", true)).toBe("Marked done. Creative will show it was changed.");
+    expect(doneLine("canvas", false)).toBe("Marked done.");
+  });
+});
+
 const header: AppHeader = { name: "Tally", description: "Count things.", icon: "check", permissions: [] };
 const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Tally</title></head><body><main><h1>Tally</h1><button>Sign up</button></main></body></html>`;
 async function appDraft(): Promise<Draft> {
@@ -89,12 +109,13 @@ const button = (name: string, within: ParentNode = root) =>
   [...within.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
 const line = () => root.querySelector<HTMLButtonElement>(".bd-feedback-line");
 
-function fakeHost(settings: Record<string, unknown> = { labsTrail: true }, answer: WorkFeedbackBack = BACK, kept: unknown = undefined) {
+type Answer = (project: string, app: "canvas" | "creative", id: string, done: boolean) => Promise<boolean>;
+function fakeHost(settings: Record<string, unknown> = { labsTrail: true }, answer: WorkFeedbackBack = BACK, kept: unknown = undefined, answered?: Answer) {
   const asked: string[] = [];
   const rest = vi.fn();
   const stored: unknown[] = [];
   let active: ((a: boolean) => void) | null = null;
-  const source = vi.fn(() => ({ ask: async (p: string) => { asked.push(p); return answer; }, rest }));
+  const source = vi.fn(() => ({ ask: async (p: string) => { asked.push(p); return answer; }, rest, ...(answered ? { answer: answered } : {}) }));
   const opened: unknown[] = [];
   const host: Host = {
     store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
@@ -351,5 +372,97 @@ describe("Feedback comes home on the working screen (Labs, Trail)", () => {
     expect(f.source).not.toHaveBeenCalled();
     expect(f.asked).toEqual([]);
     expect(root.querySelector(".bd-feedback")).toBeNull();
+  });
+});
+
+describe("Closing the loop on the working screen (Labs, Trail)", () => {
+  const leftLine = () => root.querySelector<HTMLElement>(".bd-feedback-after");
+
+  it("Done tells the app the note came from; once it marked it, the line says so, and Undo takes the mark back", async () => {
+    const answered = vi.fn<Answer>(async () => true);
+    const f = fakeHost(undefined, BACK, undefined, answered);
+    await mount(f);
+    const list = await openList();
+    await act(async () => { button("Done", list?.querySelector("li") ?? root)?.click(); });
+    await settle();
+    expect(answered).toHaveBeenCalledWith(PROJECT, "canvas", "n1", true);
+    expect(f.stored.at(-1)).toEqual({ v: 1, projects: [{ project: PROJECT, notes: ["canvas:n1"] }] });
+    expect(leftLine()?.textContent).toContain("Marked done. Canvas will show it was changed.");
+    expect(leftLine()?.getAttribute("role")).toBe("status");
+    await act(async () => { button("Undo", leftLine() ?? root)?.click(); });
+    await settle();
+    expect(answered).toHaveBeenLastCalledWith(PROJECT, "canvas", "n1", false);
+    expect(f.stored.at(-1)).toEqual({ v: 1, projects: [{ project: PROJECT, notes: [] }] });
+    expect(leftLine()?.textContent).toBe("");
+    expect(line()?.textContent).toContain("3 notes came back");
+    // The note is back in the list, and has the focus.
+    expect(document.activeElement).toBe(button("Change this", root.querySelector('[data-note="canvas:n1"]') ?? root));
+  });
+
+  it("keeps Undo after a slow Done write and leaves a newly focused composer alone", async () => {
+    const prior = markDone(markDone([], "other", "canvas:old"), PROJECT, "canvas:n2");
+    const f = fakeHost(undefined, BACK, storedDone(prior));
+    if (!f.host.feedback?.done) throw new Error("Missing Done storage");
+    let release!: () => void;
+    const first = new Promise<void>((resolve) => { release = resolve; });
+    const save = f.host.feedback.done.set;
+    vi.spyOn(f.host.feedback.done, "set").mockImplementationOnce(async (value) => { await first; await save(value); });
+    await mount(f);
+    await openList();
+    await act(async () => { button("Done")?.click(); });
+    await new Promise(requestAnimationFrame);
+    const undo = button("Undo", leftLine() ?? root);
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]');
+    if (!undo || !box) throw new Error("Missing Undo or composer");
+    undo.focus();
+    await act(async () => { undo.click(); });
+    box.focus();
+    await new Promise(requestAnimationFrame);
+    expect(document.activeElement).toBe(box);
+    expect(f.stored).toEqual([]);
+    await act(async () => { release(); await first; });
+    await settle();
+    expect(f.stored).toEqual([storedDone(markDone(prior, PROJECT, "canvas:n1")), storedDone(prior)]);
+    expect(line()?.textContent).toContain("2 notes came back: 1 from the board, 1 from the review session");
+  });
+
+  it("an older Canvas that does not know the call, or one that fails: Done still holds here, and nothing more is said", async () => {
+    for (const answered of [undefined, vi.fn<Answer>(async () => false), vi.fn<Answer>(async () => { throw new Error("gone"); })]) {
+      render(null, root);
+      const f = fakeHost(undefined, BACK, undefined, answered);
+      await mount(f);
+      const list = await openList();
+      await act(async () => { button("Done", list?.querySelector("li") ?? root)?.click(); });
+      await settle();
+      expect(f.stored.at(-1)).toEqual({ v: 1, projects: [{ project: PROJECT, notes: ["canvas:n1"] }] });
+      expect(leftLine()?.textContent).toBe("Marked done.Undo");
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(line()?.textContent).toContain("2 notes came back");
+    }
+  });
+
+  it("after the last note's Done, the line with its Undo stays and keeps the focus", async () => {
+    const one: WorkFeedbackBack = { canvas: { notes: [{ id: "n1", text: "Only one", at: 1 }], place: BOARD }, creative: null };
+    const answered = vi.fn<Answer>(async () => true);
+    await mount(fakeHost(undefined, one, undefined, answered));
+    const list = await openList();
+    await act(async () => { button("Done", list?.querySelector("li") ?? root)?.click(); });
+    await settle();
+    expect(line()).toBeNull();
+    expect(leftLine()?.textContent).toContain("Marked done. Canvas will show it was changed.");
+    expect(document.activeElement).toBe(button("Undo", leftLine() ?? root));
+  });
+
+  it("a note marked changed on another device is not shown here", async () => {
+    const back: WorkFeedbackBack = { canvas: { notes: [{ id: "n1", text: "A", at: 2, answered: true }, { id: "n2", text: "B", at: 1 }], place: BOARD }, creative: null };
+    await mount(fakeHost(undefined, back));
+    expect(line()?.textContent).toContain("1 note came back from the board");
+  });
+
+  it("with the lab off, there is nothing to mark and nothing is said", async () => {
+    const answered = vi.fn<Answer>(async () => true);
+    await mount(fakeHost({}, BACK, undefined, answered));
+    expect(root.querySelector(".bd-feedback")).toBeNull();
+    expect(answered).not.toHaveBeenCalled();
   });
 });

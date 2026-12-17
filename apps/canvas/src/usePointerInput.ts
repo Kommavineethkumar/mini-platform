@@ -10,6 +10,8 @@ import { TEXT_SIZE } from "./render";
 import type { PresentState } from "./slides";
 import { snapModeFor, type createSnapper } from "./snap";
 import { sproutAt, sproutFor } from "./sprout";
+import { TURN_REACH, TURN_REACH_WIDE, turnCornerAt, type Corner } from "./turn";
+import { lender } from "./borrow";
 import type { Dir } from "./connectorOps";
 import { boxAtPoint, endAt, handleAt, hitTest, ownBox, within, type Layout } from "./spatial";
 import type { SnapKeys } from "./Tidy";
@@ -113,6 +115,14 @@ export interface PointerHost {
   sproutRef?: { readonly current: boolean };
   sproutHot?: { current: Dir | null };
   sprout?(dir: Dir): void;
+  /** Turn (Labs, turn.ts): a drag just outside a corner of the one selected shape turns it; `turn` writes the angle. */
+  turnRef?: { readonly current: boolean };
+  turnHot?: { current: { id: ShapeId; corner: Corner } | null };
+  turn?(id: ShapeId, rot: number, final: boolean): void;
+  /** Borrow a look (Labs, borrow.ts): with Alt held, the shape under the pointer lends its look; a click keeps it. */
+  borrowRef?: { readonly current: boolean };
+  borrowHot?: { current: ShapeId | null };
+  borrow?(from: ShapeId): void;
 }
 
 export interface PointerApi {
@@ -216,6 +226,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       case "connect": connect(e); break;
       case "move": moveBy(e.ids, e.dx, e.dy, e.final); break;
       case "resize": resizeTo(e.id, e.rect, e.final); break;
+      case "turn": hostRef.current.turn?.(e.id, e.rot, e.final); break;
     }
   };
   /** Fingers on the board, where each is on the stage. Two of them pinch to zoom and pull the board along together. */
@@ -247,6 +258,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
         return;
       }
       reviewed.doc = layout.doc;
+    }
+    if (before.kind === "turning" && !isBox(layout.doc.get(before.id))) {
+      mode.current = { kind: "idle" };
+      activePointer.current = null;
+      invalidate();
+      return;
     }
     if (before.kind === "resizing") {
       const reviewed = resizeStart.current;
@@ -371,7 +388,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const toWorld = (p: Pt): Pt => { const v = hostRef.current.vpRef.current; return { x: v.x + p.x / v.zoom, y: v.y + p.y / v.zoom }; };
   const sendCursor = (cursor: { x: number; y: number } | null) => {
     // Off the board: no "+" stays lit.
-    if (cursor === null) setSproutHot(null);
+    if (cursor === null) { setSproutHot(null); setTurnHot(null); setBorrowHot(null); hoverAt.current = null; }
     const room = hostRef.current.roomRef.current, ct = cursorThrottle.current;
     if (cursor === null || ct.room !== room) {
       if (ct.timer !== null) { clearTimeout(ct.timer); ct.timer = null; }
@@ -527,6 +544,9 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const layout = store.current, sel = selRef.current;
     // Comments to the Agent: no selecting or dragging; no mousedown either, so the canvas does not take focus back from the composer.
     if (annotating.current.picking && e.button === 0 && !spaceDown.current) { e.preventDefault(); setComposeFor(hitTest(layout, at.x, at.y, 3 / z)); return; }
+    // Borrow a look (Labs): Alt and a click on another shape gives the selection its look, and does nothing else.
+    const lends = e.button === 0 && !spaceDown.current ? borrowUnder(at, e.altKey) : null;
+    if (lends) { e.preventDefault(); setBorrowHot(null); hostRef.current.borrow?.(lends); return; }
     // Sprout (Labs): a press on a "+" round the one selected shape grows a joined copy that way, and nothing else.
     const grow = sproutUnder(at, e.pointerType === "touch" || e.pointerType === "pen");
     if (grow && e.button === 0 && !spaceDown.current) { e.preventDefault(); setSproutHot(null); hostRef.current.sprout?.(grow); return; }
@@ -545,24 +565,37 @@ export function usePointerInput(host: PointerHost): PointerApi {
     setFinger(hostRef.current.mode, finger);
     // What was selected before a finger's press: a second finger turns the press into a pinch and puts it back.
     touchSelection.current = finger ? selRef.current : null;
-    dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, side, end, ...(finger ? { finger } : {}) });
+    const turn = !handle && !end && e.button === 0 && !!turnUnder(at, wide);
+    setTurnHot(null);
+    dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, side, end, ...(finger ? { finger } : {}), ...(turn ? { turn } : {}) });
   };
   const onPointerMove = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchMove(e)) return;
-    const { mode, store, canvasRef } = hostRef.current;
+    const { mode, store } = hostRef.current;
     const screen = local(e), at = toWorld(screen);
     sendCursor({ x: Math.round(at.x), y: Math.round(at.y) });
     const m = mode.current;
     if (activePointer.current === e.pointerId) lastPoint.current = { at, screen };
     if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, ...(m.kind === "connecting" ? aimAt(store.current, at, startOf(store.current, m)) : { over: null }), shift: e.shiftKey });
-    // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; a closed hand while the
-    // board is pulled along; elsewhere the stylesheet's cursor for the tool.
-    const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;
-    const sprouting = now.kind === "idle" && !grip ? sproutUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
-    setSproutHot(sprouting);
-    const cursor = grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" ? "grabbing" : sprouting ? "pointer" : "";
-    const el = canvasRef.current;
+    const wide = e.pointerType === "touch" || e.pointerType === "pen";
+    hoverAt.current = { at, wide };
+    pointerHints(at, wide, e.altKey);
+  };
+  const showCursor = (cursor: string) => {
+    const el = hostRef.current.canvasRef.current;
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
+  };
+  const pointerHints = (at: Pt, wide: boolean, alt: boolean) => {
+    const now = hostRef.current.mode.current;
+    // Borrow wins the press over the other hints. Show the same choice even while the pointer is still.
+    const borrowing = now.kind === "idle" ? borrowUnder(at, alt) : null;
+    const grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" && !borrowing ? handleUnder(at) : null;
+    const sprouting = now.kind === "idle" && !grip && !borrowing ? sproutUnder(at, wide) : null;
+    const turning = now.kind === "idle" && !grip && !sprouting && !borrowing ? turnUnder(at, wide) : null;
+    setBorrowHot(borrowing);
+    setSproutHot(sprouting);
+    setTurnHot(turning);
+    showCursor(grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" ? "grabbing" : borrowing ? "copy" : sprouting ? "pointer" : turning ? "grab" : "");
     // The handle under the pointer grows a little (the draw loop eases it), so it is clear what a press takes hold of.
     if (now.kind === "idle" || now.kind === "resizing") hover(now.kind === "resizing" ? now.handle : grip?.handle ?? null);
   };
@@ -577,6 +610,56 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const { sproutHot, invalidate } = hostRef.current;
     if (!sproutHot || sproutHot.current === dir) return;
     sproutHot.current = dir;
+    invalidate();
+  };
+  /** Borrow a look (Labs): the shape under canvas point `at` that would lend its look, while Alt is held. */
+  const borrowUnder = (at: Pt, alt: boolean): ShapeId | null => {
+    const { borrowRef, toolRef, readOnly, mode, store, selRef, vpRef, roomRef } = hostRef.current;
+    if (!alt || !borrowRef?.current || readOnly || roomRef.current?.readOnly || toolRef.current !== "select" || mode.current.kind !== "idle") return null;
+    const layout = store.current;
+    return lender(layout.doc, selRef.current, hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom));
+  };
+  const setBorrowHot = (id: ShapeId | null) => {
+    const { borrowHot, invalidate } = hostRef.current;
+    if (!borrowHot || borrowHot.current === id) return;
+    borrowHot.current = id;
+    invalidate();
+  };
+  /** Where the pointer last hovered on the board: pressing or letting go of Alt there starts or ends a borrow at once. */
+  const hoverAt = useRef<{ at: Pt; wide: boolean } | null>(null);
+  useEffect(() => {
+    const onAlt = (e: KeyboardEvent) => {
+      const point = hoverAt.current;
+      if (e.key === "Alt" && point && hostRef.current.mode.current.kind === "idle") pointerHints(point.at, point.wide, e.type === "keydown");
+    };
+    const off = () => {
+      hoverAt.current = null;
+      setBorrowHot(null);
+      if (hostRef.current.mode.current.kind === "idle") {
+        setSproutHot(null); setTurnHot(null); showCursor(""); hover(null);
+      }
+    };
+    window.addEventListener("keydown", onAlt);
+    window.addEventListener("keyup", onAlt);
+    window.addEventListener("blur", off);
+    return () => { window.removeEventListener("keydown", onAlt); window.removeEventListener("keyup", onAlt); window.removeEventListener("blur", off); };
+  }, []);
+  /** Turn (Labs): the corner of the one selected shape whose turning zone holds canvas point `at`, when the switch is on. */
+  const turnUnder = (at: Pt, wide: boolean): { id: ShapeId; corner: Corner } | null => {
+    const { turnRef, toolRef, readOnly, mode, store, selRef, vpRef, roomRef } = hostRef.current;
+    if (!turnRef?.current || readOnly || roomRef.current?.readOnly || toolRef.current !== "select" || mode.current.kind !== "idle") return null;
+    const sel = selRef.current, id = sel.length === 1 ? sel[0] : undefined;
+    const s = id === undefined ? undefined : store.current.doc.get(id), m = id === undefined ? undefined : store.current.transform(id);
+    if (id === undefined || !isBox(s) || !m) return null;
+    const corner = turnCornerAt(s.w, s.h, m, at, vpRef.current.zoom, wide ? TURN_REACH_WIDE : TURN_REACH);
+    return corner ? { id, corner } : null;
+  };
+  const setTurnHot = (hot: { id: ShapeId; corner: Corner } | null) => {
+    const { turnHot, invalidate } = hostRef.current;
+    if (!turnHot) return;
+    const was = turnHot.current;
+    if (was === hot || (was && hot && was.id === hot.id && was.corner === hot.corner)) return;
+    turnHot.current = hot;
     invalidate();
   };
   const hover = (handle: Handle | null) => {

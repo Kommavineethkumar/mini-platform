@@ -950,6 +950,30 @@ When it is on and one shape is selected, a small round `+` sits just outside the
 - The buttons show with the select tool only, not for a frame, a connector or two or more shapes, not on a board you can only read, and not when you are zoomed out below 30%.
 - A finger or a pen reaches a `+` from a little further away.
 
+## Turn by a corner
+
+Turn by a corner is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Turn by a corner`; the Canvas also lists it under its own settings as `Labs: Turn by a corner`.
+
+When it is on and one shape is selected, the space just outside each of its corners turns it. The resize handles on the corners themselves still resize.
+
+- Point just outside a corner and a small curved arrow shows there, and the pointer becomes a hand.
+- Drag to turn the shape about its centre. Its angle on the board shows beside the pointer, in whole degrees.
+- Within 3 degrees of upright or a quarter turn, it settles there. Hold `Shift` to turn it in 15 degree steps instead.
+- `Escape` while dragging puts the shape back as it was. One drag is one undo step, and others see the shape turn as you go.
+- It works for one shape at a time, with the select tool, and not on a board you can only read. A finger or a pen reaches the corner from a little further away.
+
+## Borrow a look
+
+Borrow a look is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Borrow a look`; the Canvas also lists it under its own settings as `Labs: Borrow a look`.
+
+When it is on, one shape can give its look to others without opening Inspect.
+
+- Select the shapes to change, then hold `Alt` (`Option` on a Mac) and point at another shape. The selection shows wearing that shape's look, and the shape lending it gets a dashed ring.
+- Click to keep the look; it is one undo step. Let go of `Alt` or move off the shape to leave things as they were.
+- A box lends its fill and outline; a text box takes only the outline colour. A line lends its colour, route, arrowheads and dashes. Between a box and a line only the colour carries.
+- For shapes far apart, select one and choose `Copy look` in the command menu (`Mod+Alt+C`), then select others and choose `Paste look` (`Mod+Alt+V`).
+- It works with the select tool, and not on a board you can only read.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.
@@ -1242,7 +1266,7 @@ The dialog opens with the cursor in the `Mermaid text` box. `Enter` in that box 
 These things are not built on this branch.
 
 - A mind map written as Mermaid mind map text keeps each node's text, shape and colour. A diamond or cylinder is written as a box, and a node's size, fold and side of the root are not written, because the format has nowhere to put them. This text is only used by `Describe a diagram`, which puts those back from the map on the board for every node it can match.
-- Rotating by a handle. A shape is still rotated only from the `Rotation` field in Inspect.
+- Rotating by a handle with Labs › Turn by a corner off. Without it, a shape is rotated only from the `Rotation` field in Inspect.
 - Moving a shape into or out of a frame from the keyboard. The arrow keys never change a shape's frame, so this needs a drag.
 - Linux and Windows handling of a `mini://` link clicked outside Mini is written but was not run; only macOS was tried in a built app.
 

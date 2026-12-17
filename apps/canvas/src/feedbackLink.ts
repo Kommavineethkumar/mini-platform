@@ -6,10 +6,18 @@
 //
 // What leaves: each comment's words, the words of the frame or sticky it is on, when, and whether it was resolved; and the
 // board's frames as the way back. Never who wrote it, a reply, a person's id or the thread's own id. Off, nothing answers.
+//
+// Closing the loop (1.1, `answered`): when the person presses Done on a note in Builder, the thread it came from is marked
+// "Changed in Builder" in the comments room, where everyone on the board sees it; done: false takes the mark off. The mark is
+// one field on the thread (as resolved is), holding when and the Builder app's name, never who. It does not resolve the thread:
+// the people who wrote it decide that.
 import { useEffect, useRef } from "preact/hooks";
 import type { TrailEntry } from "@mini/kit";
-import { feedbackNoteId, fitFeedback, mini, serveWorkFeedback, type FeedbackNote, type Kv, type LinkProvider, type MiniCollab, type MiniLink, type WorkFeedback } from "@mini/sdk";
-import { FEEDBACK_ROOM, validNote, type Note } from "./feedback";
+import {
+  feedbackNoteId, fitFeedback, mini, serveWorkFeedback, type FeedbackAnswer, type FeedbackNote, type Kv, type LinkProvider, type MiniCollab, type MiniLink,
+  type WorkFeedback,
+} from "@mini/sdk";
+import { FEEDBACK_ROOM, MAX_CHANGED_APP, validNote, type Note, type Thread, type ThreadId } from "./feedback";
 import { LINK_RULES } from "./links";
 import { textOf, type Doc, type ShapeId } from "./model";
 import type { FeedbackRoom } from "./panelHooks";
@@ -58,7 +66,10 @@ export function boardFeedback(project: string, input: BoardFeedbackInput): WorkF
     if (doc && !doc.has(t.frame)) continue;
     const on = doc ? (t.shape && doc.get(t.shape)) || doc.get(t.frame) : undefined;
     const part = on ? oneLine(textOf(on) ?? "") : "";
-    notes.push({ id: feedbackNoteId("canvas", input.board, e.id), text: t.text, ...(part ? { part } : {}), at: t.created, ...(t.resolved ? { resolved: true } : {}) });
+    notes.push({
+      id: feedbackNoteId("canvas", input.board, e.id), text: t.text, ...(part ? { part } : {}), at: t.created,
+      ...(t.resolved ? { resolved: true } : {}), ...(t.changed ? { answered: true } : {}),
+    });
   }
   // The way back: the newest arrival's frames still on the board (or all of them when the board is not open here), as a link.
   const ids = (newest.ids ?? []).filter((id) => !doc || doc.has(id as ShapeId)).slice(0, 24);
@@ -90,26 +101,91 @@ export interface BoardFeedbackPane {
   doc: Doc | null;
 }
 
-/** Read what came back for `project`, from Trail's book and the comments room, without joining any room's presence. */
-export async function readBoardFeedback(project: string, pane: BoardFeedbackPane): Promise<WorkFeedback | null> {
+/**
+ * Use the shared board's comments room: the one this pane has open, or one opened just for this with presence off (so nobody
+ * is shown on the board) and closed after. Null when there is no such room to use.
+ */
+async function withCommentsRoom<R>(pane: BoardFeedbackPane, scope: string, use: (room: FeedbackRoom) => R | Promise<R>): Promise<R | null> {
+  const open = pane.feedbackRoom && pane.feedbackRoom.scope.key === scope && pane.feedbackRoom.status !== "closed" ? pane.feedbackRoom : null;
+  if (open) return use(open);
+  if (!pane.collab) return null;
+  const room = await pane.collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 });
+  try {
+    await settled(room);
+    if (room.scope.key !== scope || room.status === "access-removed") return null;
+    return await use(room);
+  } finally {
+    room.close();
+  }
+}
+
+/** Where the provider looks: the shared board of the current scope and Trail's book, or null without a host to read. */
+async function boardOf(pane: BoardFeedbackPane): Promise<{ scope: string; board: string; book: TrailEntry[] } | null> {
   const { collab, kv } = pane;
   if (!collab || !kv) return null;
   let scope: string;
   try { scope = collab.scope().key; } catch { return null; }
-  const board = sharedBoardKey(scope);
-  const book = readBook(await kv.get(TRAIL_BOOK_KEY));
-  if (!arrivalsFrom(book, board, project).length) return null;
-  const open = pane.feedbackRoom && pane.feedbackRoom.scope.key === scope && pane.feedbackRoom.status !== "closed" ? pane.feedbackRoom : null;
-  if (open) return boardFeedback(project, { book, board, entries: open.entries(), doc: pane.doc });
-  // Presence off: reading the comments must never show this person on the board.
-  const room = await collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 });
-  try {
-    await settled(room);
-    if (room.scope.key !== scope || room.status === "access-removed") return null;
-    return boardFeedback(project, { book, board, entries: room.entries(), doc: pane.doc });
-  } finally {
-    room.close();
+  return { scope, board: sharedBoardKey(scope), book: readBook(await kv.get(TRAIL_BOOK_KEY)) };
+}
+
+/** Read what came back for `project`, from Trail's book and the comments room, without joining any room's presence. */
+export async function readBoardFeedback(project: string, pane: BoardFeedbackPane): Promise<WorkFeedback | null> {
+  const at = await boardOf(pane);
+  if (!at || !arrivalsFrom(at.book, at.board, project).length) return null;
+  const { book, board } = at;
+  return withCommentsRoom(pane, at.scope, (room) => boardFeedback(project, { book, board, entries: room.entries(), doc: pane.doc }));
+}
+
+// ------------------------------------------------------------------ closing the loop
+
+/** A thread one of that project's notes came from, with the Builder app's name its arrival kept. */
+export interface BoardNote { id: ThreadId; value: Thread; app?: string }
+
+/**
+ * The thread behind note `id` among those `project` sent out to this board (on the frames its arrivals put down), or null. The
+ * id is matched as `boardFeedback` made it, so no thread outside that project's frames can ever be reached.
+ */
+export function findBoardNote(project: string, id: string, input: Omit<BoardFeedbackInput, "doc">): BoardNote | null {
+  const arrivals = arrivalsFrom(input.book, input.board, project);
+  for (const e of input.entries) {
+    if (validNote(e.id, e.value) !== null) continue;
+    const t = e.value as Note;
+    if (t.kind !== "thread" || feedbackNoteId("canvas", input.board, e.id) !== id) continue;
+    // The newest arrival that put this frame down names the app.
+    const from = [...arrivals].reverse().find((a) => a.ids?.includes(t.frame));
+    if (!from) return null;
+    const app = oneLine(from.trail.at(-1)?.title ?? "").slice(0, MAX_CHANGED_APP);
+    return { id: e.id as ThreadId, value: t, ...(app ? { app } : {}) };
   }
+  return null;
+}
+
+/** The one field Done (or its undo) changes on a thread: when and the app, never who. */
+export const changedField = (done: boolean, app: string | undefined, now: number): Pick<Thread, "changed"> =>
+  ({ changed: done ? { at: now, ...(app ? { app } : {}) } : null });
+
+/**
+ * Mark the thread behind note `id` "Changed in Builder" (done) or take the mark off (not done). True when the board now says
+ * what was asked, including when it already did; false when the note is not one of that project's, the board is view only,
+ * or the change was not confirmed.
+ */
+export async function markBoardNote(a: FeedbackAnswer, pane: BoardFeedbackPane, now: () => number = Date.now): Promise<boolean> {
+  const at = await boardOf(pane);
+  if (!at || !arrivalsFrom(at.book, at.board, a.project).length) return false;
+  const { book, board } = at;
+  const out = await withCommentsRoom(pane, at.scope, async (room) => {
+    const found = findBoardNote(a.project, a.id, { book, board, entries: room.entries() });
+    if (!found) return false;
+    if (!!found.value.changed === a.done) return true;
+    if (room.readOnly || room.status === "access-removed" || room.status === "closed") return false;
+    try {
+      const wrote = await room.patch(found.id, changedField(a.done, found.app, now()), found.value);
+      return !wrote.pending;
+    } catch {
+      return false;
+    }
+  });
+  return out === true;
 }
 
 const linkApi = (): MiniLink | undefined => { try { return (mini as { link?: MiniLink }).link; } catch { return undefined; } };
@@ -122,7 +198,12 @@ export function useServeBoardFeedback(on: boolean, pane: () => BoardFeedbackPane
     const link = linkApi();
     if (!on || !link) return;
     let served: LinkProvider | null = null;
-    try { served = serveWorkFeedback(link, "canvas", (project) => readBoardFeedback(project, now.current())); } catch { return; }
+    try {
+      served = serveWorkFeedback(link, "canvas", {
+        notes: (project) => readBoardFeedback(project, now.current()),
+        answered: (a) => markBoardNote(a, now.current()),
+      });
+    } catch { return; }
     return () => served?.close();
   }, [on]);
 }

@@ -121,6 +121,46 @@ describe("the chat", () => {
     expect(stopped).toBe(1);
   });
 
+  it("reads the selected earlier version and keeps its answer beside that turn, not an undone change", async () => {
+    const first = await commit(undefined, {
+      html: "<html><body>Only a tally</body></html>",
+      header: { name: "Tally", description: "Count things.", icon: "check", permissions: [] },
+      ask: "A tally", status: "done", at: 1,
+    });
+    const second = await commit(first, { html: "<html><body>Tally with reset</body></html>", ask: "Add a reset", status: "done", at: 2 });
+    const initial = { ...withApp(draftOf("focus"), second), projectId: "tally" };
+    const requests: PromptMessage[][] = [];
+    const complete: EngineModel = async function* (messages) {
+      requests.push(messages);
+      yield { type: "text", text: "Only a tally.\nChange: Add a timer" };
+    };
+    const host: Host = {
+      store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
+      model: { complete, catalog: async () => ({ access: "ready" }) },
+      settings: () => ({ labsAskAbout: true, labsVersions: true }),
+    };
+    await act(() => { render(h(App, { initial, host }), root); });
+    const versions = () => root.querySelectorAll<HTMLButtonElement>(".bd-versions button");
+    await act(() => { versions()[0].click(); });
+    expect(versions()[0].getAttribute("aria-current")).toBe("true");
+    await type("What can I do here?");
+    await act(async () => { askBtn()?.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(requests[0]?.[1].content).toContain("<body>Only a tally</body>");
+    expect(requests[0]?.[1].content).not.toContain("Tally with reset");
+    const answer = root.querySelector(".bd-asked");
+    expect(answer?.textContent).toContain("Only a tally.");
+    const use = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Put in the box");
+    await act(() => { use?.click(); });
+    expect(root.querySelector("textarea")?.value).toBe("Add a timer");
+    expect(requests).toHaveLength(1);
+    expect(versions()).toHaveLength(2);
+    expect(answer?.previousElementSibling?.textContent).toContain("A tally");
+    expect(answer?.nextElementSibling?.textContent).toContain("Undone");
+    await act(() => { versions()[1].click(); });
+    expect(versions()[1].getAttribute("aria-current")).toBe("true");
+    expect(root.querySelector(".bd-asked")?.previousElementSibling?.textContent).toContain("A tally");
+  });
+
   it.each(["switch apps", "turn Ask off"])("drops a pending answer and its context when you %s, even if the stream closes cleanly", async (action) => {
     const draft = async (name: string) => {
       const app = await commit(undefined, {

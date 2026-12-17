@@ -157,6 +157,20 @@ describe("keepViews", () => {
     expect(after.votes).toBe(1);
   });
 
+  it("redraws an open card when Builder marks it changed and when Undo removes the mark", () => {
+    const before = keepViews(null, boardOf(base(), "brainstorm", "u1"));
+    const entries = base();
+    const mark = { at: T0 + 3, app: "Launch tracker" };
+    entries[0] = card("a", { at: T0 + 1, changed: mark });
+    const cards = (board: ReturnType<typeof boardOf>) => requireFixture(board.lanes[0], "first lane").cards;
+    const marked = keepViews(before, boardOf(entries, "brainstorm", "u1"));
+    expect(requireFixture(cards(marked)[0], "marked card").card.changed).toEqual(mark);
+    expect(cards(marked)[1]).toBe(requireFixture(cards(before)[1], "other card"));
+    const undone = keepViews(marked, boardOf(base(), "brainstorm", "u1"));
+    expect(requireFixture(cards(undone)[0], "unmarked card").card.changed).toBeUndefined();
+    expect(cards(undone)[1]).toBe(requireFixture(cards(before)[1], "other card"));
+  });
+
   it("returns the same board when nothing in it changed", () => {
     const before = keepViews(null, boardOf(base(), "brainstorm", "u1"));
     expect(keepViews(before, boardOf(base(), "brainstorm", "u1"))).toBe(before);

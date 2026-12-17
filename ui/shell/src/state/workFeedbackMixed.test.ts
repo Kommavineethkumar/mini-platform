@@ -2,7 +2,7 @@
 // link with the real `serveWorkFeedback`; Builder is bound by the real LinkBroker and reads the answer with the real
 // `parseWorkFeedback`. Provider absent, switched off, undeclared, or with nothing from that project: Builder reads nothing.
 import { describe, expect, it } from "vitest";
-import { parseWorkFeedback, serveWorkFeedback, WORK_FEEDBACK_LINKS, type WorkFeedback } from "@mini/sdk";
+import { parseWorkFeedback, parseWorkFeedbackAnswered, serveWorkFeedback, WORK_FEEDBACK_LINKS, type FeedbackAnswer, type WorkFeedback } from "@mini/sdk";
 import type { ProvideOptions } from "@mini/sdk/link";
 import { LinkBroker, type BrokerApp, type BrokerFrame } from "./islandLink";
 
@@ -11,9 +11,9 @@ const CONSUMES = [{ id: WORK_FEEDBACK_LINKS.canvas, range: "^1.0.0", optional: t
 const app = (id: string, provides?: string): BrokerApp => ({ id, version: "1.0.0", enabled: true, consumes: CONSUMES, ...(provides ? { provides: [{ id: provides, version: "1.0.0" }] } : {}) });
 
 /** A provider frame: the real SDK helper registers its options, and the broker's commands reach them as an app frame would. */
-function providerFrame(frameId: string, appId: string, which: "canvas" | "creative", answer: (project: string) => WorkFeedback | null) {
+function providerFrame(frameId: string, appId: string, which: "canvas" | "creative", answer: (project: string) => WorkFeedback | null, answered?: (a: FeedbackAnswer) => boolean) {
   let opts: ProvideOptions | undefined;
-  serveWorkFeedback({ provide: (_id, o) => { opts = o; return { publish() {}, signal() {}, close() {} }; } }, which, answer, { freshMs: 0 });
+  serveWorkFeedback({ provide: (_id, o) => { opts = o; return { publish() {}, signal() {}, close() {} }; } }, which, answered ? { notes: answer, answered } : answer, { freshMs: 0 });
   const frame: BrokerFrame & { posted: Record<string, unknown>[] } = {
     frameId, appId, posted: [], post(m) { this.posted.push(m); },
     command: async (name, args) => {
@@ -91,5 +91,34 @@ describe("work.feedback through the shell", () => {
     const other = w.consumer("f-x", "x.other");
     w.b.hello(other, { type: "link.hello", link: WORK_FEEDBACK_LINKS.creative, role: "consumer", range: "^1.0.0", features: [] });
     expect(lastStatus(other, WORK_FEEDBACK_LINKS.creative)).toMatchObject({ state: "down", reason: "refused" });
+  });
+
+  it("closing the loop: Done travels back as `answered`, and an older provider that does not know the call reads as not marked", async () => {
+    const marks: FeedbackAnswer[] = [];
+    const w = world([app("dev.mini.builder"), app("dev.mini.canvas", WORK_FEEDBACK_LINKS.canvas), app("dev.mini.creative", WORK_FEEDBACK_LINKS.creative)]);
+    // Canvas is 1.1 and marks; Creative is an older 1.0 provider without the call.
+    const canvas = w.add(providerFrame("f-cv", "dev.mini.canvas", "canvas", () => BOARD, (a) => { marks.push(a); return a.id === "n1"; }));
+    const creative = w.add(providerFrame("f-cr", "dev.mini.creative", "creative", () => SESSION));
+    w.b.hello(canvas, { type: "link.hello", link: WORK_FEEDBACK_LINKS.canvas, role: "provider", version: "1.1.0", features: ["answered"] });
+    w.b.hello(creative, { type: "link.hello", link: WORK_FEEDBACK_LINKS.creative, role: "provider", version: "1.0.0", features: [] });
+    const builder = w.consumer("f-bd", "dev.mini.builder");
+    for (const link of [WORK_FEEDBACK_LINKS.canvas, WORK_FEEDBACK_LINKS.creative]) w.b.hello(builder, { type: "link.hello", link, role: "consumer", range: "^1.0.0", features: [] });
+    await tick();
+    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.canvas)).toMatchObject({ state: "up", peer: { appId: "dev.mini.canvas", version: "1.1.0" } });
+    const answer = async (link: string, args: unknown) => {
+      await w.b.call(builder.frameId, { type: "link.call", id: `a${builder.posted.length}`, link, name: "answered", args });
+      for (let i = 0; i < 5; i++) await tick();
+      const r = result(builder) as { ok?: boolean; output?: unknown } | undefined;
+      return { output: r?.output, marked: r?.ok === true && parseWorkFeedbackAnswered(r.output) };
+    };
+    const done = await answer(WORK_FEEDBACK_LINKS.canvas, { project: "p1", id: "n1", done: true });
+    expect(done).toEqual({ output: { ok: true }, marked: true });
+    expect((await answer(WORK_FEEDBACK_LINKS.canvas, { project: "p1", id: "n1", done: false })).marked).toBe(true);
+    expect((await answer(WORK_FEEDBACK_LINKS.canvas, { project: "p1", id: "n7", done: true })).marked).toBe(false);
+    expect((await answer(WORK_FEEDBACK_LINKS.canvas, { project: "p1", id: "n1", done: true, by: "Asha" })).marked).toBe(false);
+    expect(marks).toEqual([{ project: "p1", id: "n1", done: true }, { project: "p1", id: "n1", done: false }, { project: "p1", id: "n7", done: true }]);
+    // The 1.0-style provider (no mark handler) says no, and its notes still come back.
+    expect((await answer(WORK_FEEDBACK_LINKS.creative, { project: "p1", id: "n2", done: true })).marked).toBe(false);
+    expect(await ask(w, builder, WORK_FEEDBACK_LINKS.creative, "p1")).toEqual(SESSION);
   });
 });

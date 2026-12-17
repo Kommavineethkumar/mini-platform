@@ -13,12 +13,17 @@ vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
   return { ...real, mini: new Proxy(real.mini, { get: (t, k) => (k === "link" ? mocks.link : Reflect.get(t, k)) }) };
 });
-import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
-import { readSessionFeedback, sessionNotes, sessionsFrom, useServeSessionFeedback } from "../src/feedbackLink";
-import { roomOf, validItem, type Item, type SessionInfo } from "../src/model";
+import { createCollabRoom, feedbackNoteId, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { findSessionCard, markSessionNote, readSessionFeedback, sessionNotes, sessionsFrom, useServeSessionFeedback } from "../src/feedbackLink";
+import { roomOf, validItem, type Card, type Item, type SessionInfo } from "../src/model";
+import { ChangedMark } from "../src/ChangedMark";
 import { keepOpenRoom, TRAIL_BOOK_KEY } from "../src/trail";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
 function fakeKv() {
   const store = new Map<string, unknown>();
   return {
@@ -151,5 +156,109 @@ describe("work.feedback.creative (Labs, Trail)", () => {
     mocks.link = l.link;
     await act(async () => { render(h(Serve, { on: false, pane: () => ({ collab: undefined, kv: undefined, listed: () => undefined }) }), root); });
     expect(l.served.size).toBe(0);
+  });
+});
+
+describe("closing the loop: Done in Builder marks the card in the session", () => {
+  async function seeded() {
+    const f = fakeCollab(SCOPE);
+    const r = await f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+    await r.batch(ITEMS.map((e) => ({ op: "set" as const, id: e.id, value: e.value, ifSeq: 0 })));
+    r.close();
+    f.opened.length = 0; f.closed.length = 0;
+    const kv = fakeKv();
+    await kv.set(TRAIL_BOOK_KEY, [started("s1")]);
+    const pane = { collab: f.collab, kv: kv as never, listed: (s: string) => LISTED[s] };
+    const stored = async (id = "c1") => {
+      const room = await f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+      try { return room.get(id)?.value as Card; } finally { room.close(); }
+    };
+    return { f, pane, stored, id: feedbackNoteId("creative", "s1", "c1") };
+  }
+
+  it("marks the card for everyone in the session, with when and the app's name and nothing about who; undo takes it off", async () => {
+    const { f, pane, stored, id } = await seeded();
+    expect(await markSessionNote({ project: "p1", id, done: true }, pane, () => 55)).toBe(true);
+    expect(f.opened.every((o) => o.opts.presenceMs === 0)).toBe(true);
+    expect(f.closed).toEqual([roomOf("s1")]);
+    const c = await stored();
+    expect(c.changed).toEqual({ at: 55, app: "Launch tracker" });
+    expect(c.text).toBe("Make the list sort by date");
+    expect(JSON.stringify(c.changed)).not.toMatch(/Asha|u_asha|Ben/);
+    const notes = must(await readSessionFeedback("p1", pane)).notes;
+    expect(notes.find((n) => n.id === id)?.answered).toBe(true);
+    expect(notes.find((n) => n.id !== id)?.answered).toBeUndefined();
+    expect(await markSessionNote({ project: "p1", id, done: false }, pane)).toBe(true);
+    expect((await stored()).changed).toBeNull();
+  });
+
+  it("uses a session room that is open here, without opening another", async () => {
+    const { f, pane, id } = await seeded();
+    const room = await f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+    f.opened.length = 0;
+    expect(await markSessionNote({ project: "p1", id, done: true }, { ...pane, openRoom: () => room }, () => 9)).toBe(true);
+    expect(f.opened).toEqual([]);
+    expect((room.get("c1")?.value as Card | undefined)?.changed).toEqual({ at: 9, app: "Launch tracker" });
+    room.close();
+  });
+
+  it("an unknown card, another project's, a session not listed here or no host: not marked", async () => {
+    const { pane, stored, id } = await seeded();
+    expect(await markSessionNote({ project: "p1", id: "n0000000000000000", done: true }, pane)).toBe(false);
+    expect(await markSessionNote({ project: "p2", id, done: true }, pane)).toBe(false);
+    expect(await markSessionNote({ project: "p1", id, done: true }, { ...pane, listed: () => undefined })).toBe(false);
+    expect(await markSessionNote({ project: "p1", id, done: true }, { ...pane, collab: undefined })).toBe(false);
+    // A vote's id is not a card's.
+    expect(findSessionCard("s1", feedbackNoteId("creative", "s1", "v:c1:u_ben"), ITEMS)).toBeNull();
+    expect((await stored()).changed).toBeUndefined();
+  });
+
+  it("a mark carries a time and an app's name only: a write with a person in it is refused", () => {
+    const base = card("x", 1);
+    expect(validItem("c1", { ...base, changed: { at: 1, app: "Launch tracker" } })).toBeNull();
+    expect(validItem("c1", { ...base, changed: null })).toBeNull();
+    for (const bad of [{ at: 1, by: ASHA }, { at: -1 }, { app: "x" }, { at: 1, app: " " }, { at: 1, app: "x".repeat(81) }, "yes"]) {
+      expect(validItem("c1", { ...base, changed: bad })).not.toBeNull();
+    }
+  });
+
+  it("served with the lab on, `answered` answers { ok } and nothing else", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const served = new Map<string, { onCall?: (name: string, args: unknown, from: { appId: string }) => unknown }>();
+    mocks.link = { provide: (lid: string, opts: { onCall?: (name: string, args: unknown, from: { appId: string }) => unknown }) => { served.set(lid, opts); return { publish() {}, signal() {}, close: () => { served.delete(lid); } }; } };
+    const { pane, id } = await seeded();
+    const Serve = () => { useServeSessionFeedback(true, () => pane); return null; };
+    await act(async () => { render(h(Serve, {}), root); });
+    const p = served.get("work.feedback.creative");
+    expect(await p?.onCall?.("answered", { project: "p1", id, done: true }, { appId: "dev.mini.builder" })).toEqual({ ok: true });
+    expect(await p?.onCall?.("answered", { project: "p1", id: "nope", done: true }, { appId: "dev.mini.builder" })).toEqual({ ok: false });
+    render(null, root);
+    root.remove();
+    mocks.link = undefined;
+  });
+});
+
+describe("the mark on a card", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  afterEach(() => { render(null, host); document.documentElement.removeAttribute("data-motion"); });
+  const shown = () => host.querySelector<HTMLElement>(".changed-mark");
+
+  it("says Changed in Builder and the app; fades in once only when it arrives while on screen, not with reduced motion", async () => {
+    document.documentElement.setAttribute("data-motion", "full");
+    await act(async () => { render(h(ChangedMark, { mark: { at: 1, app: "Launch tracker" } }), host); });
+    expect(shown()?.textContent).toBe("Changed in Builder · Launch tracker");
+    expect(shown()?.hasAttribute("data-arriving")).toBe(false);
+    await act(async () => { render(h(ChangedMark, { mark: null }), host); });
+    expect(shown()).toBeNull();
+    await act(async () => { render(h(ChangedMark, { mark: { at: 2 } }), host); });
+    expect(shown()?.textContent).toBe("Changed in Builder");
+    expect(shown()?.hasAttribute("data-arriving")).toBe(true);
+    render(null, host);
+    document.documentElement.setAttribute("data-motion", "reduced");
+    await act(async () => { render(h(ChangedMark, { mark: null }), host); });
+    await act(async () => { render(h(ChangedMark, { mark: { at: 2 } }), host); });
+    expect(shown()?.hasAttribute("data-arriving")).toBe(false);
   });
 });

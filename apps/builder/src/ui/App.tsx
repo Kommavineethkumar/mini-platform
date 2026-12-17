@@ -35,6 +35,7 @@ import { NotesDialog } from "./NotesDialog";
 import { waysOn } from "../core/ways";
 import { versionsOf, versionsOn } from "../core/versions";
 import { type Asked, askAbout, askOn } from "../core/askabout";
+import { sizesOn } from "../core/sizes";
 import { Versions } from "./Versions";
 import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
@@ -314,6 +315,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Ask without changing. Off unless the Builder setting `labsAskAbout` is on. Questions and answers live only while the app
   // is open; nothing in the app changes.
   const [askLab, setAskLab] = useState(() => { try { return askOn(host.settings?.()); } catch { return false; } });
+  // Labs: Every size at once. Off unless the Builder setting `labsAllSizes` is on: the Device size switch gains All.
+  const [sizesLab, setSizesLab] = useState(() => { try { return sizesOn(host.settings?.()); } catch { return false; } });
   const [asked, setAsked] = useState<(Asked & { after: number })[]>([]);
   const [answering, setAnswering] = useState<{ q: string; soFar: string } | undefined>(undefined);
   const [askProblem, setAskProblem] = useState<string | undefined>(undefined);
@@ -361,6 +364,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setWaysLab(waysOn(s));
     setVersionsLab(versionsOn(s));
     const ask = askOn(s); setAskLab(ask); if (!ask && askCtl.current) stopAsking();
+    setSizesLab(sizesOn(s));
     notesLabNow.current = notesOn(s);
     setNotesLab(notesLabNow.current);
     if (!notesLabNow.current) setNotesOpen(false);
@@ -780,6 +784,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const model = host.model;
     if (!d?.app || !model) return;
     askCtl.current?.abort();
+    // Undo keeps newer turns in history. Anchor this answer to the version sent with the question.
+    const after = d.app.head + 1;
     const ctl = new AbortController();
     askCtl.current = ctl;
     setAskProblem(undefined);
@@ -791,7 +797,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         onText: (soFar) => { if (askCtl.current === ctl) setAnswering({ q, soFar }); },
       });
       if (askCtl.current !== ctl) return;
-      setAsked((now) => [...now, { ...a, after: d.app?.turns.length ?? 0 }]);
+      setAsked((now) => [...now, { ...a, after }]);
     } catch (e) {
       if (askCtl.current !== ctl || ctl.signal.aborted) return;
       setAskProblem(`That question got no answer: ${e instanceof Error ? e.message : String(e)}`);
@@ -1051,8 +1057,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Keep unsent chat edits only in this Builder view, separate for each project, including edits to feedback.
   const unsentAsks = useRef(new Map<string, string>());
   const project = draft.projectId;
-  const [fillAsk, setFillAsk] = useState<{ project: string; ask: string; key: number }>();
-  // Change this is a one-shot handoff, never a default to replay when a chat mounts again.
+  const fillScope = project ?? draft;
+  const [fillAsk, setFillAsk] = useState<{ scope: string | Draft; from: "trail" | "sizes"; ask: string; key: number }>();
+  const fillFrom = (from: "trail" | "sizes", ask: string) => {
+    const active = currentDraft.current;
+    if (!active || (active.projectId ?? active) !== fillScope) return;
+    setFillAsk((prior) => ({ scope: fillScope, from, ask, key: (prior?.key ?? 0) + 1 }));
+  };
+  // A handoff is one-shot, never a default to replay when a chat mounts again.
   useEffect(() => { if (fillAsk) setFillAsk(undefined); }, [fillAsk]);
 
   if (atStart) {
@@ -1097,7 +1109,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {keptTrail.length > 0 && <div class="bd-trail-line">{trailView(keptTrail, activeTitle, shownHere)}</div>}
         {/* Feedback comes home (Labs, Trail): what came back from the board or the review session, one quiet line. */}
         <FeedbackHome notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
-          onChange={(n) => { if (project) setFillAsk((f) => ({ project, ask: changeRequest(n), key: (f?.key ?? 0) + 1 })); }}
+          after={feedbackHome.after} onUndo={feedbackHome.undo} onHold={feedbackHome.hold}
+          onChange={(n) => fillFrom("trail", changeRequest(n))}
           {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})} />
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
@@ -1131,7 +1144,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {...(project ? { composer: { initial: unsentAsks.current.get(project) ?? "", keep: (value: string) => {
               if (value) unsentAsks.current.set(project, value); else unsentAsks.current.delete(project);
             } } } : {})}
-            {...(trailLab && fillAsk && fillAsk.project === project ? { fill: fillAsk } : {})}
+            {...(fillAsk && fillAsk.scope === fillScope && (fillAsk.from === "trail" ? trailLab : sizesLab) ? { fill: fillAsk } : {})}
             {...(askLab && draft.app && host.model ? { ask: {
               asked, ...(answering ? { answering } : {}), ...(askProblem ? { problem: askProblem } : {}),
               onAsk: (q: string) => { void askQuestion(q); }, onStop: stopAsking,
@@ -1149,6 +1162,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 ? <previewMod.AppStage draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
                     onWidth={setStageWidth} sample={sample}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
+                    {...(sizesLab ? { sizes: { onFix: (ask: string) => fillFrom("sizes", ask) } } : {})}
                     {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
                     {...(lookLab ? { look: { onKeep: (l: Look) => { void lookApp(l); }, busy: Boolean(running) } } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
