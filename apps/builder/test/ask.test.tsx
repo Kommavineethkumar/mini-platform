@@ -8,7 +8,8 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkAsked, WorkFeedbackBack } from "@mini/sdk";
 import {
-  ASK_REFUSED_LINE, ASKED_LINE, ASKS_LIMITS, asksFor, EARLIER_QUESTION, keepAsk, listRows, questionHeading, questionOf, readAskBook, rowNotes, storedAsks,
+  ASK_REFUSED_LINE, ASKED_LINE, ASKS_LIMITS, asksFor, EARLIER_QUESTION, keepAsk, listRows, markAnswered, questionHeading, questionOf, readAskBook, rowNotes, storedAsks,
+  waitingQuestions,
 } from "../src/core/ask";
 import type { AppHeader } from "../src/core/app/format";
 import { commit, withApp } from "../src/core/app/history";
@@ -70,6 +71,19 @@ describe("Ask the session, as Builder keeps it", () => {
     const [first] = listRows(notes, []);
     expect(first?.kind === "question" && first.text).toBe(EARLIER_QUESTION);
     expect(questionHeading({ text: Q, answers: notes.slice(0, 1) })).toBe(`${Q} · 1 answer`);
+  });
+
+  it("a question is waiting until an answer comes back, and stays answered after its answers are marked done", () => {
+    const book = keepAsk(keepAsk([], PROJECT, { id: "nq1", text: Q, at: 1 }), PROJECT, { id: "nq2", text: "Too long?", at: 2 });
+    const notes = homeNotes(ANSWERED);
+    expect(waitingQuestions(asksFor(book, PROJECT), []).map((q) => q.id)).toEqual(["nq2", "nq1"]);
+    expect(waitingQuestions(asksFor(book, PROJECT), notes).map((q) => q.id)).toEqual(["nq2"]);
+    const marked = markAnswered(book, PROJECT, notes);
+    expect(asksFor(marked, PROJECT).map((q) => [q.id, q.answered])).toEqual([["nq1", true], ["nq2", undefined]]);
+    expect(markAnswered(marked, PROJECT, notes)).toBe(marked);
+    expect(markAnswered(book, PROJECT, [])).toBe(book);
+    expect(waitingQuestions(asksFor(marked, PROJECT), []).map((q) => q.id)).toEqual(["nq2"]);
+    expect(readAskBook(storedAsks(marked))).toEqual(marked);
   });
 });
 
@@ -200,6 +214,36 @@ describe("Ask the session on the working screen (Labs, Trail)", () => {
     await act(async () => { button("Done", answers[0])?.click(); });
     await settle();
     expect(root.querySelector('[data-question="nq1"] .bd-ask-heading')?.textContent).toBe(`${Q} · 1 answer`);
+  });
+
+  it("with no notes yet, \"Ask the session\" opens just the field, focused; the question then waits under it", async () => {
+    const f = fakeHost({ answer: { canvas: null, creative: { notes: [], place: SESSION } } });
+    await mount(f);
+    const acts = [...root.querySelectorAll<HTMLButtonElement>(".bd-around .bd-around-act")];
+    expect(acts.map((b) => b.textContent)).toEqual(["Ask the session"]);
+    await act(async () => { acts[0]?.click(); });
+    await settle();
+    expect(document.activeElement).toBe(field());
+    expect(root.querySelector(".bd-ask-none")?.textContent).toBe("No notes yet.");
+    await type(Q);
+    await submit();
+    expect(f.question).toHaveBeenCalledWith(PROJECT, Q);
+    expect(said()?.textContent).toBe(ASKED_LINE);
+    expect(root.querySelector(".bd-ask-waiting .bd-ask-heading")?.textContent).toBe("Waiting for answers");
+    expect([...root.querySelectorAll("[data-waiting]")].map((q) => q.textContent)).toEqual([Q]);
+  });
+
+  it("with no notes: no \"Ask the session\" for an older Creative, no review session, or the lab off", async () => {
+    for (const f of [
+      fakeHost({ asks: false, answer: { canvas: null, creative: { notes: [], place: SESSION } } }),
+      fakeHost({ answer: { canvas: { notes: [], place: BOARD }, creative: null } }),
+      fakeHost({ settings: {}, answer: { canvas: null, creative: { notes: [], place: SESSION } } }),
+    ]) {
+      await mount(f);
+      expect(root.querySelectorAll(".bd-around .bd-around-act")).toHaveLength(0);
+      expect(field()).toBeNull();
+      render(null, root);
+    }
   });
 
   it("with the lab off, nothing is asked and nothing shows", async () => {

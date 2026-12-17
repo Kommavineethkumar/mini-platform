@@ -6,7 +6,9 @@
 // The path (the kit's Trail chips) sits on the left. On the right, at most ONE thing to do, chosen by priority:
 //   1. a place shows an older version of the app: "Older version on the board" and Update (ui/BoardInStep.tsx asks);
 //   2. else notes came back from the board or the review session: "4 notes" and Read, which opens the list (ui/FeedbackHome.tsx);
-//   3. else nothing.
+//   3. else, when the app has a review session that takes questions, "Ask the session", which opens the list with just the
+//      field (and "No notes yet."), the focus in it;
+//   4. else nothing.
 // The other item, when there is one, stays as a plain count, never a second action. What a press just did ("Marked done." with
 // Undo, "Updated: …", a place that could not be reached) is said in one shared polite live region inside the strip, never as a
 // row of its own. On a narrow window the strip wraps to two lines at most, the path first.
@@ -18,16 +20,20 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, frameHidden, Icon, linkButtonClass, motionLevel, TRAIL_APP_ICON, TRAIL_APP_NAME } from "@mini/kit";
-import { listRows, questionHeading, rowNotes, type AskedQuestion } from "../core/ask";
+import { ASK_SESSION_WORDS, listRows, NO_NOTES_LINE, questionHeading, rowNotes, WAITING_HEADING, waitingQuestions, type AskedQuestion } from "../core/ask";
 import { doneLine, feedbackLine, noteCount, READ_WORDS, type HomeNote } from "../core/feedback";
 import { AskField } from "./AskSession";
 import { behindShort, behindWords, UPDATE_WORDS, updateLabel, type InStepTo } from "../core/inStep";
 import type { Said } from "./BoardInStep";
 import type { DoneAfter } from "./FeedbackHome";
 
-/** The one thing the strip asks for, by priority: bring a place up to date, else read the notes, else nothing. */
-export type StripAsk = "update" | "read" | null;
-export const stripAsk = (behind: boolean, notes: number): StripAsk => (behind ? "update" : notes > 0 ? "read" : null);
+/**
+ * The one thing the strip asks for, by priority: bring a place up to date, else read the notes, else (no notes, and the review
+ * session takes questions) ask it one, else nothing.
+ */
+export type StripAsk = "update" | "read" | "ask" | null;
+export const stripAsk = (behind: boolean, notes: number, canAsk = false): StripAsk =>
+  behind ? "update" : notes > 0 ? "read" : canAsk ? "ask" : null;
 
 export interface AroundThisAppProps {
   /** Where this app's work has been: the kit's Trail. Absent when the app came from no hand-off. */
@@ -68,6 +74,8 @@ const COUNT_ID = "bd-around-notes";
 export function AroundThisApp(p: AroundThisAppProps) {
   const { notes, after, inStep } = p;
   const [open, setOpen] = useState(false);
+  // The list was opened from "Ask the session": the field takes the focus.
+  const [askFirst, setAskFirst] = useState(false);
   const strip = useRef<HTMLElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const said = useRef<HTMLParagraphElement>(null);
@@ -84,7 +92,9 @@ export function AroundThisApp(p: AroundThisAppProps) {
   const still = motionLevel() !== "full" || frameHidden();
   const step = (key: string) => (!still && fresh.includes(key) ? { "data-arriving": "", style: { "--fb-i": fresh.indexOf(key) } } : {});
 
-  const ask = stripAsk(inStep.behind, notes.length);
+  const ask = stripAsk(inStep.behind, notes.length, !!p.ask);
+  // The list opens once notes came back, or, with none yet, to ask the review session.
+  const listOpen = open && (notes.length > 0 || !!p.ask);
   // What a press said: Update's result ("Updated: …" for a few seconds, or which place could not be reached while it is still
   // behind), and the line Done left with its Undo.
   const updated = inStep.said?.ok && !inStep.behind ? inStep.said : null;
@@ -93,6 +103,8 @@ export function AroundThisApp(p: AroundThisAppProps) {
   // Answers to a question asked here stand under it; the rest stay as they come (core/ask.ts).
   const rows = useMemo(() => listRows(notes, p.questions ?? []), [notes, p.questions]);
   const order = useMemo(() => rowNotes(rows), [rows]);
+  // Questions sent here that nothing has answered yet: they stand under the field, so the person sees their question went somewhere.
+  const waiting = useMemo(() => (p.ask ? waitingQuestions(p.questions ?? [], notes) : []), [p.ask, p.questions, notes]);
 
   const close = () => { setOpen(false); toggle()?.focus(); };
   // After a note leaves the list, the next one (else the count, else Undo) keeps the focus, so the keyboard is never dropped.
@@ -120,7 +132,7 @@ export function AroundThisApp(p: AroundThisAppProps) {
     <span aria-hidden="true">{noteCount(notes)}</span>
     <span class="sr-only">{feedbackLine(notes)}</span>
   </>;
-  const toggleProps = { "aria-expanded": open, "aria-controls": LIST_ID, onClick: () => setOpen((o) => !o) };
+  const toggleProps = { "aria-expanded": open, "aria-controls": LIST_ID, onClick: () => { setAskFirst(false); setOpen((o) => !o); } };
   // The items after what a press said, each one plain words or the one action, a quiet dot between them.
   const items: { key: string; node: ComponentChildren }[] = [];
   if (notes.length > 0 && ask === "read") {
@@ -129,6 +141,10 @@ export function AroundThisApp(p: AroundThisAppProps) {
   } else if (notes.length > 0) {
     // Update is the one action: the count still opens the list, as a quiet word, not a second action.
     items.push({ key: "notes", node: <button type="button" class={linkButtonClass("muted", "inline", "hover", "bd-feedback-line bd-around-count")} {...toggleProps}>{countInner}</button> });
+  }
+  if (ask === "ask") {
+    items.push({ key: "ask", node: <button type="button" class={linkButtonClass("accent", "inline", "hover", "bd-feedback-line bd-around-act")} aria-expanded={listOpen}
+      aria-controls="bd-ask" onClick={() => { setAskFirst(!listOpen); setOpen(!listOpen); }}>{ASK_SESSION_WORDS}</button> });
   }
   if (ask === "update") {
     if (!problem) items.push({ key: "behind", node: <span class="bd-around-words" title={behindWords(inStep.to)}>{behindShort(inStep.to)}</span> });
@@ -184,10 +200,19 @@ export function AroundThisApp(p: AroundThisAppProps) {
           {items.map((x) => <span key={x.key} class="bd-around-item">{x.node}</span>)}
         </div>
       </div>
-      {open && notes.length > 0 && p.ask && <AskField busy={p.ask.busy} onAsk={p.ask.onAsk} onClose={close} />}
-      {open && notes.length > 0 && (
+      {listOpen && p.ask && <AskField busy={p.ask.busy} onAsk={p.ask.onAsk} onClose={close} focus={askFirst} />}
+      {listOpen && notes.length === 0 && <p class="bd-ask-none">{NO_NOTES_LINE}</p>}
+      {listOpen && (rows.length > 0 || waiting.length > 0) && (
         <ul id={LIST_ID} ref={list} class="bd-feedback-list" aria-label="Notes that came back"
           onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>
+          {waiting.length > 0 && (
+            <li key="waiting" class="bd-ask-group bd-ask-waiting">
+              <p class="bd-ask-heading">{WAITING_HEADING}</p>
+              <ul class="bd-ask-answers" aria-label={WAITING_HEADING}>
+                {waiting.map((q) => <li key={q.id} class="bd-ask-question" data-waiting={q.id}>{q.text}</li>)}
+              </ul>
+            </li>
+          )}
           {rows.map((r) => (r.kind === "note" ? noteRow(r.note) : (
             <li key={`q-${r.id}`} class="bd-ask-group" data-question={r.id}>
               <p class="bd-ask-heading">{questionHeading(r)}</p>

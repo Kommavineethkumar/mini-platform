@@ -30,8 +30,18 @@ export const ASKED_MS = 5000;
 /** A group's heading when its question was asked on another device, or is no longer among the newest kept here. */
 export const EARLIER_QUESTION = "An earlier question";
 
-/** A question asked here: the opaque id Creative gave it, its words and when. */
-export interface AskedQuestion { id: string; text: string; at: number }
+/** What the list says when it opens from "Ask the session" with nothing come back yet. */
+export const NO_NOTES_LINE = "No notes yet.";
+/** The strip's action when there are no notes but the review session takes questions. */
+export const ASK_SESSION_WORDS = "Ask the session";
+/** The heading over the questions sent here that nothing has answered yet. */
+export const WAITING_HEADING = "Waiting for answers";
+
+/**
+ * A question asked here: the opaque id Creative gave it, its words and when; `answered` once an answer to it has come back (so
+ * it never reads as waiting again after its answers are marked done).
+ */
+export interface AskedQuestion { id: string; text: string; at: number; answered?: true }
 export type AskBook = { project: string; questions: AskedQuestion[] }[];
 
 const PROJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
@@ -44,7 +54,8 @@ const readQuestion = (v: unknown): AskedQuestion | null => {
   const o = v as { id?: unknown; text?: unknown; at?: unknown } | null;
   if (!o || typeof o.id !== "string" || !ID.test(o.id) || typeof o.at !== "number" || !Number.isFinite(o.at)) return null;
   const text = parseWorkQuestion(o.text);
-  return text ? { id: o.id, text, at: o.at } : null;
+  if (!text) return null;
+  return (o as { answered?: unknown }).answered === true ? { id: o.id, text, at: o.at, answered: true } : { id: o.id, text, at: o.at };
 };
 
 /** The book as stored: well-formed entries only, each app once (the last kept), the newest apps last. */
@@ -70,6 +81,19 @@ export function keepAsk(book: AskBook, project: string, q: AskedQuestion): AskBo
   const questions = [...asksFor(book, project).filter((x) => x.id !== q.id), q].slice(-ASKS_LIMITS.questions);
   return [...book.filter((e) => e.project !== project), { project, questions }].slice(-ASKS_LIMITS.projects);
 }
+
+/** The book with every question of `project` that one of `notes` answers marked answered; the same book when nothing changes. */
+export function markAnswered(book: AskBook, project: string | null | undefined, notes: readonly HomeNote[]): AskBook {
+  const ids = new Set(notes.map((n) => n.answers).filter((a): a is string => !!a));
+  const asked = asksFor(book, project);
+  if (!project || !ids.size || !asked.some((q) => !q.answered && ids.has(q.id))) return book;
+  const questions = asked.map((q) => (!q.answered && ids.has(q.id) ? { ...q, answered: true as const } : q));
+  return book.map((e) => (e.project === project ? { project, questions } : e));
+}
+
+/** The questions sent here that nothing has answered yet, newest first: "Waiting for answers". */
+export const waitingQuestions = (asked: readonly AskedQuestion[], notes: readonly HomeNote[]): AskedQuestion[] =>
+  asked.filter((q) => !q.answered && !notes.some((n) => n.answers === q.id)).sort((a, b) => b.at - a.at);
 
 /** What is stored: a versioned record, so a later shape can be told apart. */
 export const storedAsks = (book: AskBook) => ({ v: 1, projects: book });

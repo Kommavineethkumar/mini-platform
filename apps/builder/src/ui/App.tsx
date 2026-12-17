@@ -1175,7 +1175,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Feedback comes home (Labs, Trail): notes left on this app's board frames or in its review session, on its working screen.
   const feedbackHome = useFeedbackHome(working && !atStart ? draft.projectId : null, trailLab, host.feedback);
   // Ask the session (Labs, Trail; ui/AskSession.tsx): one question to the app's review session, from the top of the notes list.
-  const askSession = useAskSession(working && !atStart ? draft.projectId : null, feedbackHome.source, feedbackHome.hasSession, host.feedback?.asks);
+  const askSession = useAskSession(working && !atStart ? draft.projectId : null, feedbackHome.source, feedbackHome.hasSession, host.feedback?.asks, feedbackHome.notes);
   const [fillAsk, setFillAsk] = useState<{ ask: string; key: number }>();
 
   if (atStart) {

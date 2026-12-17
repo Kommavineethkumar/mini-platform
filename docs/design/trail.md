@@ -312,8 +312,12 @@ under that question.
 - **Where.** At the top of the notes list (opened from the strip's **Read**, or its count), one small field, "Ask the review
   session…", with **Ask**. Enter sends; Escape clears what was typed, and on an empty field closes the list as Escape does
   anywhere in it. One line, at most 140 characters. Nothing new in the strip itself and no new toolbar item. The field shows only
-  when the app has a review session (Creative answered `notes` for it) and that Creative says it takes questions; the list
-  itself opens only once notes came back, so a session that has said nothing yet has no field either.
+  when the app has a review session (Creative answered `notes` for it) and that Creative says it takes questions. Before any
+  note came back, the strip's one action is **Ask the session** (lowest priority: Update, then Read, then this); it opens the
+  same place with just the field, the focus in it, and "No notes yet.".
+- **Waiting.** Questions sent from here that nothing has answered yet stand under the field as "Waiting for answers", with their
+  words (from `mini.builder.asks.v1`), so the person sees their question went somewhere; once an answer comes back the question
+  heads its answers instead, and it is marked answered so it never reads as waiting again.
 - **After sending.** The strip's one live region says "Asked. Answers will come back here." for a few seconds, the field clears
   and keeps the focus. When Creative would not take it, "The review session can't take a question now." and what was typed
   stays; when Creative did not answer, "Creative isn't open. Open it and try again." Builder keeps the questions it asked on this

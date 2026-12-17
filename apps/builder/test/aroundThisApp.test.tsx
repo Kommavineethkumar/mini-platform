@@ -39,6 +39,11 @@ describe("One calm line: which one thing the strip asks for", () => {
     expect(stripAsk(true, 0)).toBe("update");
     expect(stripAsk(false, 4)).toBe("read");
     expect(stripAsk(false, 0)).toBeNull();
+    // Asking the review session is the lowest: only with no notes and nothing behind.
+    expect(stripAsk(true, 0, true)).toBe("update");
+    expect(stripAsk(false, 4, true)).toBe("read");
+    expect(stripAsk(false, 0, true)).toBe("ask");
+    expect(stripAsk(false, 0, false)).toBeNull();
   });
 
   it("with both, Update is the one action and the notes stay a quiet count that still opens the list", async () => {
@@ -121,5 +126,58 @@ describe("One calm line: one motion", () => {
     await draw(props({ notes: NOTES }));
     expect(strip()?.hasAttribute("data-still")).toBe(true);
     expect(root.querySelectorAll("[data-arriving]")).toHaveLength(0);
+  });
+});
+
+describe("One calm line: ask the session before any note came back", () => {
+  const asking = (o: Partial<NonNullable<AroundThisAppProps["ask"]>> = {}) => ({ busy: false, onAsk: vi.fn(async () => true), ...o });
+  const field = () => root.querySelector<HTMLInputElement>("#bd-ask-in");
+
+  it("with no notes and a session that takes questions, \"Ask the session\" is the one action; without one, nothing", async () => {
+    await draw(props({ ask: asking() }));
+    expect(acts().map((b) => b.textContent)).toEqual(["Ask the session"]);
+    expect(field()).toBeNull();
+    await draw(props({ ask: null }));
+    expect(acts()).toHaveLength(0);
+    // Notes or an older version win; the field is then at the top of the list as before.
+    await draw(props({ ask: asking(), notes: NOTES }));
+    expect(acts().map((b) => b.textContent)).toEqual(["Read"]);
+    await draw(props({ ask: asking(), behind: true }));
+    expect(acts().map((b) => b.textContent)).toEqual(["Update"]);
+  });
+
+  it("opens with just the field, the focus in it, and a plain line; Escape closes and gives the focus back", async () => {
+    await draw(props({ ask: asking() }));
+    const act0 = acts()[0];
+    await act(async () => { act0?.click(); });
+    await act(async () => { await new Promise((r) => requestAnimationFrame(r)); });
+    expect(act0?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(field());
+    expect(root.querySelector(".bd-ask-none")?.textContent).toBe("No notes yet.");
+    expect(root.querySelector("#bd-feedback-list")).toBeNull();
+    await act(async () => { field()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(field()).toBeNull();
+    expect(document.activeElement).toBe(acts()[0]);
+    expect(acts()[0]?.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("questions sent and not yet answered stand under the field as \"Waiting for answers\", newest first", async () => {
+    const questions = [
+      { id: "nq1", text: "Is the tour too long?", at: 1 },
+      { id: "nq2", text: "Should sign-up come first?", at: 2 },
+      { id: "nq3", text: "Answered already?", at: 3, answered: true as const },
+    ];
+    await draw(props({ ask: asking(), questions }));
+    await act(async () => { acts()[0]?.click(); });
+    const waiting = root.querySelector<HTMLElement>("#bd-feedback-list .bd-ask-waiting");
+    expect(waiting?.querySelector(".bd-ask-heading")?.textContent).toBe("Waiting for answers");
+    expect([...(waiting?.querySelectorAll("[data-waiting]") ?? [])].map((q) => q.textContent)).toEqual(["Should sign-up come first?", "Is the tour too long?"]);
+    // Waiting questions are not notes: no buttons, and the strip still says nothing came back.
+    expect(waiting?.querySelectorAll("button")).toHaveLength(0);
+    // A question with an answer in the list is no longer waiting; it heads its answers instead.
+    const answer: HomeNote = { key: "creative:a1", from: "creative", text: "Yes, first", at: 5, answers: "nq2", place: { title: "Review: Launch tracker" } };
+    await draw(props({ ask: asking(), questions, notes: [answer] }));
+    expect([...root.querySelectorAll("[data-waiting]")].map((q) => q.textContent)).toEqual(["Is the tour too long?"]);
+    expect(root.querySelector('[data-question="nq2"] .bd-ask-heading')?.textContent).toBe("Should sign-up come first? · 1 answer");
   });
 });

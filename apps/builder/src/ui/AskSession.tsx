@@ -8,9 +8,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { WorkAsked } from "@mini/sdk";
 import {
-  ASK_ABSENT_LINE, ASK_PLACEHOLDER, ASK_REFUSED_LINE, ASK_WORDS, ASKED_LINE, ASKED_MS, asksFor, keepAsk, QUESTION_MAX, questionOf, readAskBook, storedAsks,
-  type AskBook, type AskedQuestion,
+  ASK_ABSENT_LINE, ASK_PLACEHOLDER, ASK_REFUSED_LINE, ASK_WORDS, ASKED_LINE, ASKED_MS, asksFor, keepAsk, markAnswered, QUESTION_MAX, questionOf, readAskBook,
+  storedAsks, type AskBook, type AskedQuestion,
 } from "../core/ask";
+import type { HomeNote } from "../core/feedback";
 import type { Said } from "./BoardInStep";
 
 /** What asking needs: the link (only a Creative that takes questions is asked) and this device's kv for the questions asked. */
@@ -22,9 +23,11 @@ export interface AskStore { get(): Promise<unknown>; set(value: unknown): Promis
 
 /**
  * Whether this app's review session can be asked, the questions asked about it here, and `send`. `hasSession`: Creative answered
- * for this app (a review session from it is there). Asks Creative whether it takes questions each time that changes.
+ * for this app (a review session from it is there). Asks Creative whether it takes questions each time that changes. `notes`: the
+ * notes that came back; a question one of them answers is marked answered and kept so, so it is never "waiting" again.
  */
-export function useAskSession(project: string | null | undefined, source: AskSource | null, hasSession: boolean, store: AskStore | undefined) {
+export function useAskSession(project: string | null | undefined, source: AskSource | null, hasSession: boolean, store: AskStore | undefined,
+  notes: readonly HomeNote[] = []) {
   const [book, setBook] = useState<AskBook>([]);
   const [canAsk, setCanAsk] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -39,6 +42,14 @@ export function useAskSession(project: string | null | undefined, source: AskSou
     store.get().then((v) => { if (alive) setBook(readAskBook(v)); }, () => {});
     return () => { alive = false; };
   }, [live, store]);
+
+  useEffect(() => {
+    if (!live || !project) return;
+    const next = markAnswered(bookRef.current, project, notes);
+    if (next === bookRef.current) return;
+    setBook(next);
+    void store?.set(storedAsks(next)).catch(() => {});
+  }, [live, project, notes, book, store]);
 
   useEffect(() => {
     setCanAsk(false);
@@ -84,15 +95,18 @@ export interface AskFieldProps {
   onAsk: (question: string) => Promise<boolean>;
   /** Escape on an empty field: close the list. */
   onClose: () => void;
+  /** Take the focus when it first shows (opened from the strip's "Ask the session"). */
+  focus?: boolean;
 }
 
 /** The one small field: "Ask the review session…" and Ask. One line, at most 140 characters. */
-export function AskField({ busy, onAsk, onClose }: AskFieldProps) {
+export function AskField({ busy, onAsk, onClose, focus }: AskFieldProps) {
   const [text, setText] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (focus) input.current?.focus(); }, []);
   const ok = questionOf(text) !== null;
   return (
-    <form class="bd-ask" aria-label="Ask the review session" onSubmit={(e) => {
+    <form id="bd-ask" class="bd-ask" aria-label="Ask the review session" onSubmit={(e) => {
       e.preventDefault();
       if (!ok || busy) return;
       void onAsk(text).then((went) => { if (went) setText(""); input.current?.focus(); });
