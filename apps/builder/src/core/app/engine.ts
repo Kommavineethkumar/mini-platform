@@ -12,6 +12,7 @@ import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
 import { type AppHeader, type AppPermission, parseReply } from "./format";
 import { commit, withApp } from "./history";
+import { type AskedUse, type CatalogAction, addedUses, catalogText, useProblems } from "./crossApp";
 import { deriveCaps } from "./permissions";
 import {
   BRIEF_MAX_TOKENS,
@@ -71,6 +72,16 @@ export interface TurnRequest {
    * and never for a small-memory model. A plan that fails or says nothing is skipped; the build goes on without it.
    */
   plan?: boolean;
+  /**
+   * Cross-app data (core/app/crossApp.ts): the read-only actions of other apps on this Mini. The planner is shown them,
+   * and an app may `mini.use` only these. Absent: every `mini.use` is a problem the model is asked to take out.
+   */
+  actions?: readonly CatalogAction[];
+  /**
+   * Asked before an app that reads from other apps' actions it did not read from before is kept, a new app included:
+   * true is Allow, false is Not now, which drops the turn. Absent: it is kept (Mini's install review still asks).
+   */
+  approveUses?: (added: readonly AskedUse[]) => Promise<boolean>;
 }
 
 export interface TurnResult {
@@ -195,6 +206,12 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     const prev = app?.header.permissions ?? [];
     const caps = deriveCaps(candidate.html, [ask], prev);
     if (app && caps.added.length > 0 && request.approve && !(await request.approve(caps.added))) return unchanged("stopped");
+    // Cross-app data: an app that still names an action it may not read from is never kept, because the ids in its code
+    // become its manifest. What it newly reads from other apps is put to the person, for a new app too.
+    const refused = useProblems(candidate.html, request.actions);
+    if (refused.length > 0) return unchanged("failed", refused);
+    const uses = addedUses(app?.html, candidate.html, request.actions);
+    if (uses.length > 0 && request.approveUses && !(await request.approveUses(uses))) return unchanged("stopped");
     check(signal);
 
     const status: TurnStatus = problems.length > 0 ? "failed" : "done";
@@ -229,7 +246,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
 async function planBrief(request: TurnRequest): Promise<string | undefined> {
   request.emit(PROGRESS.planning);
   try {
-    return cleanBrief(await stream(request, briefMessages(request.ask, request.appNotes), "", false, BRIEF_MAX_TOKENS)) ?? undefined;
+    return cleanBrief(await stream(request, briefMessages(request.ask, request.appNotes, catalogText(request.actions, request.ask)), "", false, BRIEF_MAX_TOKENS)) ?? undefined;
   } catch (e) {
     if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
     return undefined;
@@ -318,6 +335,7 @@ async function findProblems(request: TurnRequest, candidate: Candidate): Promise
   const found: RepairProblem[] = checkApp(candidate.html, candidate.header, candidate.fixes)
     .filter((problem) => problem.severity === "error")
     .map(({ severity: _severity, ...problem }) => problem);
+  found.push(...useProblems(candidate.html, request.actions));
   if (found.length > 0 || !request.smoke) return found;
   check(request.signal);
   const smoked = await request.smoke(candidate.html, request.signal);

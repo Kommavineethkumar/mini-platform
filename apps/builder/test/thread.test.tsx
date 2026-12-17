@@ -137,6 +137,17 @@ describe("Thread", () => {
     expect(onNotNow).toHaveBeenCalledOnce();
   });
 
+  it("asks before an app that reads from other apps is kept, with Allow and Not now", async () => {
+    const onAllow = vi.fn();
+    const onNotNow = vi.fn();
+    show({ running: { ask: "My notes at a glance", uses: 'read "List notes" from Notes' }, onAllow, onNotNow });
+    expect(root.textContent).toContain('This lets the app read "List notes" from Notes. It can only read, never change anything there.');
+    await click("Allow");
+    expect(onAllow).toHaveBeenCalledOnce();
+    await click("Not now");
+    expect(onNotNow).toHaveBeenCalledOnce();
+  });
+
   it("names several capabilities in one plain sentence", () => {
     expect(capsSentence(["storage.kv", "notify"])).toBe("keep its own data on this Mac and show progress and messages in Mini");
   });

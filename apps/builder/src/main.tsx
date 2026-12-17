@@ -60,7 +60,7 @@ async function fetchInstalledActions(inside: boolean): Promise<InstalledAction[]
   try {
     const result: unknown = await mini.request("GET", "/api/v1/actions?context=current");
     const rows = Array.isArray(result) ? result : result && typeof result === "object" && "actions" in result && Array.isArray(result.actions) ? result.actions : [];
-    return rows.filter(a => a && typeof a.id === "string").map(a => ({ id: a.id, title: String(a.title ?? a.id), appName: String(a.appName ?? a.appId ?? "Mini"), sideEffect:String(a.sideEffect??"local"), ...(a.input && typeof a.input === "object" ? { input: a.input } : {}) }));
+    return rows.filter(a => a && typeof a.id === "string").map(a => ({ id: a.id, title: String(a.title ?? a.id), appName: String(a.appName ?? a.appId ?? "Mini"), sideEffect:String(a.sideEffect??"local"), ...(a.input && typeof a.input === "object" ? { input: a.input } : {}), ...(typeof a.description === "string" ? { description: a.description } : {}), ...(typeof a.handler === "string" ? { handler: a.handler } : {}), ...(a.output && typeof a.output === "object" ? { output: a.output } : {}) }));
   } catch { /* The visual studio works without connected actions. */ return []; }
 }
 

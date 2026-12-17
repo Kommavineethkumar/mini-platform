@@ -14,6 +14,8 @@ import { createPreviewRuntime, type PreviewConfig, type PreviewEnv } from "./pre
 import type { AppDraft, Draft } from "./types";
 import preactSrc from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSrc from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
+import { usesActions } from "./app/crossApp";
+import { appKitStyle } from "./app/kit";
 import tokensCss from "../../node_modules/@mini/kit/src/tokens.css?raw";
 
 export interface PreviewOptions {
@@ -168,14 +170,14 @@ export const DIALOG_LOOP_MESSAGE = "The app kept opening dialogs without a click
 export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): string {
   const page = sanitize(html).html;
   const notify = deriveCaps(page, [], []).caps.includes("notify");
-  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, loop: DIALOG_LOOP_MESSAGE };
+  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, use: usesActions(page), loop: DIALOG_LOOP_MESSAGE };
   const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)})`;
   const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })});` : "";
   const words = o.words && !o.smoke ? `\n(${inScript(bootWords.toString())})(window, ${asJson({ channel, max: MAX_WORDS })});` : "";
   const look = o.look && !o.smoke ? `\n(${inScript(bootLook.toString())})(window, ${asJson({ channel })});` : "";
   const fit = o.fit && !o.smoke ? `\n(${inScript(bootFit.toString())})(window, ${asJson({ channel, phone: o.fit.phone, minTap: MIN_TAP, maxWords: MAX_PART_WORDS })});` : "";
   const boot = `${inScript(appBootSource())}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${fit}`;
-  return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n<script>${boot}</script>\n`);
+  return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
 }
 
 /**
@@ -204,10 +206,10 @@ const lines = (text: string) => text.split("\n").length - 1;
  * Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. Returns the
  * in-frame store, for `AppPreviewOptions.smoke`.
  */
-function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; loop: string }) {
-  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean }): unknown; memory(seed: Record<string, unknown>): unknown };
+function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; loop: string }) {
+  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; use?: boolean }): unknown; memory(seed: Record<string, unknown>): unknown };
   const store = mb.memory(cfg.kv);
-  mb.kv(store, { notify: cfg.notify });
+  mb.kv(store, { notify: cfg.notify, use: cfg.use });
   const root = win.document.documentElement;
   const setTheme = (theme: "light" | "dark") => {
     root.classList.toggle("dark", theme === "dark");

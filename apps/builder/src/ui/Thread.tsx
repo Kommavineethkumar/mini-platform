@@ -18,6 +18,8 @@ export interface ThreadRun {
   progress?: string;
   /** Capabilities an edit would add, while the engine waits for Allow or Not now (§1.7). */
   approval?: readonly string[];
+  /** What the app would read from other apps (core/app/crossApp.ts `usesSentence`), while the engine waits for Allow or Not now. */
+  uses?: string;
   /** The step the progress line belongs to (BuildProgress.tsx), for the stage's checklist. */
   step?: BuildStep;
 }
@@ -294,7 +296,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
-  }, [turns.length, running?.progress, running?.approval, problem, lineUp?.waiting.length, lineUp?.hold]);
+  }, [turns.length, running?.progress, running?.approval, running?.uses, problem, lineUp?.waiting.length, lineUp?.hold]);
 
   const lastIndex = turns.length - 1;
   const last = turns[lastIndex];
@@ -361,6 +363,15 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             {/* The kit's shimmer says "still working" without a spinner; under reduced motion it is plain muted text. The clock
                 beside it says the change is alive when one step takes long (affectUI's Thinking State keeps the same count). */}
             {running.progress && <div class="bd-turn-run"><p class="bd-turn-progress mini-shimmer">{running.progress}</p><RunClock /></div>}
+            {running.uses && (
+              <div class="bd-turn-cap">
+                <p>This lets the app {running.uses}. It can only read, never change anything there.</p>
+                <div class="bd-turn-foot">
+                  <Button size="sm" onClick={onAllow}>Allow</Button>
+                  <Button kind="ghost" size="sm" onClick={onNotNow}>Not now</Button>
+                </div>
+              </div>
+            )}
             {running.approval && running.approval.length > 0 && (
               <div class="bd-turn-cap">
                 <p>This change lets the app {capsSentence(running.approval)}.</p>

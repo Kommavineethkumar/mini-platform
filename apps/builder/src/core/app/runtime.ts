@@ -12,7 +12,8 @@
 //                              model's file, so error lines point at what the model wrote.
 //
 // The model's script never sees the host: it gets two Storage-like shims and a frozen `mini` that
-// has only `notify`, and only when the app's derived capabilities include it. This runs in the
+// has only `notify`, and only when the app's derived capabilities include it, and `use` (another
+// app's read-only action, core/app/crossApp.ts) only when its script calls it. This runs in the
 // app's own realm, so it is a convenience boundary, not a security one; the derived capabilities
 // (storage.kv for its own namespace, notify) bound what a hostile script can reach.
 //
@@ -113,15 +114,18 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
 
   let host: { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown> } | null = null;
   let notify = false;
+  // Cross-app data (core/app/crossApp.ts): true when the app's script calls `mini.use`, so `mini` is given it.
+  let use = false;
   let local: ReturnType<typeof storage> | null = null;
   let ready: Promise<void> | null = null;
   let flush: () => Promise<void> = async () => {};
   const session = storage(new Map());
 
-  const kv = (h: typeof host, opts?: { notify?: boolean }) => {
+  const kv = (h: typeof host, opts?: { notify?: boolean; use?: boolean }) => {
     if (ready) return local;
     host = h;
     notify = !!opts?.notify;
+    use = !!opts?.use;
     const values = new Map<string, string>();
     const sets = new Map<string, string>();
     const dels = new Set<string>();
@@ -190,6 +194,8 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     for (const [k, v] of Object.entries(seed ?? {})) data.set(config.prefix + k, v);
     return Object.freeze({
       async cap(capability: string, op: string, args: Record<string, unknown>) {
+        // The preview and the smoke run never reach another app: `mini.use` fails here, with words the app can show.
+        if (capability === "actions.invoke") throw new Error("Other apps' data shows once this app is installed in Mini.");
         if (capability !== "storage.kv") return { ok: true };
         if (op === "getPrefix") {
           const prefix = String(args.prefix ?? "");
@@ -276,9 +282,16 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     await ready;
     patch();
     const h = host;
-    const mini = Object.freeze(
-      notify && h ? { notify: (text: unknown) => h.cap("notify", "toast", { text: String(text) }).then(() => undefined) } : {},
-    );
+    const api: Record<string, unknown> = {};
+    if (notify && h) api.notify = (text: unknown) => h.cap("notify", "toast", { text: String(text) }).then(() => undefined);
+    // `mini.use(id, input)`: the answer of another app's read-only action. The host behind `cap` decides what is allowed.
+    if (use && h) {
+      api.use = async (action: unknown, input?: unknown) => {
+        const res = (await h.cap("actions.invoke", "invoke", { action: String(action), input: input ?? {} })) as { output?: unknown } | null;
+        return res && typeof res === "object" && "output" in res ? res.output : null;
+      };
+    }
+    const mini = Object.freeze(api);
     try {
       await fn(shim, session, mini);
     } catch (err) {

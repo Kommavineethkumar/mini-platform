@@ -5,6 +5,7 @@
 // Pure: no DOM, no Preact.
 import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
 import type { AppHeader } from "./format";
+import { APP_KIT_PROMPT } from "./kit";
 import { notesText } from "../appnotes";
 
 /** One chat message, the shape `mini.models` takes. */
@@ -42,6 +43,21 @@ export const SMALL_MEMORY_WINDOW = 16384;
 export const SMALL_MEMORY_SOURCE_BYTES = 12 * 1024;
 export const SMALL_MEMORY_NOTE = "This model has a small memory, so keep apps simple.";
 
+// The size numbers, read together (they were looked at again when the app kit, core/app/kit.ts, took the shared CSS out
+// of every app, and kept):
+//   - A new app is written with an empty source, so its reply budget is MIN_TOKENS. `maxTokens` counts 1.3 tokens per
+//     3 bytes, so 9,000 tokens hold about 20 KB of file after the @@SAY line and the header; a file denser in tokens
+//     (2 bytes each) is cut off near 17.5 KB. The 16 KB target in the prompts is the largest round number that leaves
+//     a margin under both, so it stays. A higher target would need a higher MIN_TOKENS first, and that is the whole
+//     reply a small model can give.
+//   - The kit saves an app about 2.5 KB of palette, card, button, input and empty-state CSS (roughly 15% of the
+//     file), which now goes to behaviour inside the same 16 KB: fuller features, not more of them, so the feature
+//     guidance (three to five) stays too.
+//   - Above 16 KB the checks warn (check.ts SIZE_WARN_BYTES); a whole-file reply is trusted up to 24 KB
+//     (edits.ts FULL_DOCUMENT_WINS_BYTES), which at 1.3 tokens per 3 bytes plus headroom is 12,650 tokens, inside
+//     MAX_TOKENS; 48 KB is the hard error (SIZE_ERROR_BYTES), reachable only by edits, which reply in blocks.
+//   - A small-memory model (under 16,384 tokens of context) holds the prompt, a 12 KB file (about 5,300 tokens) and
+//     its reply, so SMALL_MEMORY_SOURCE_BYTES stays at 12 KB.
 const MIN_TOKENS = 9000;
 const MAX_TOKENS = 14000;
 const REPLY_HEADROOM_TOKENS = 2000;
@@ -69,13 +85,8 @@ HARD RULES
 
 DESIGN BRIEF (calm, modern, spacious)
 - Lead with the person's content: the list/board/result is the main card; the "add" control is a compact single row (or a small form that opens from a primary button), not a tall form.
-- System font stack (system-ui, -apple-system, "Segoe UI", sans-serif). Page title 28px/700, section 16px/600, body 14px/400, muted captions 12px. Tabular numbers for counts.
-- Colours only through CSS variables on :root: --page #f8f8fa, --card #ffffff, --border #e8e8ee, --text #18181b, --muted #71717a, --accent #6d5efc, --accent-soft (accent at 12% opacity), --danger #e5484d, --on-accent #ffffff (text on accent fills).
-- Dark theme: define the same variables for dark (page #0f0f12, card #17171c, border #2a2a33, text #f4f4f5, muted #a1a1aa) BOTH under @media (prefers-color-scheme: dark) { :root:not(.light) {...} } AND under :root.dark, :root[data-theme="dark"] {...}. Never hard-code a colour outside the variables. Do not add a theme switch; Mini sets light and dark.
-- Cards: 14px radius, 1px border, shadow 0 1px 2px rgba(0,0,0,.04), 20-24px padding; 16-24px gaps; centred column max 760px (1040px for boards), 32px page padding (16px under 480px).
-- Buttons 36px high, 10px radius; primary = accent fill, var(--on-accent) text; secondary = card colour with border; one primary button per view; hover, active and :focus-visible states; 150ms transitions.
-- Inputs 40px high, 10px radius, focus ring 3px var(--accent-soft) plus accent border.
-- Every list has an empty state: a 40px inline-SVG icon in a soft circle, one heading line, one help line, and the main action.
+${APP_KIT_PROMPT}
+- One primary button per view. Every list has an empty state.
 - Plain human words in labels and messages. No ids, keys or technical terms on screen.`;
 
 export const EDIT_INSTRUCTION = `Apply this change by editing the current file. Reply ONLY with edit blocks, in exactly this format, and nothing else (you may start with one @@SAY line):
@@ -156,11 +167,15 @@ export function createMessages(request: string, notes?: readonly string[], brief
   return [system(), { role: "user", content: fitted ? `${asked}\n\n${BRIEF_INTRO}\n${fitted}` : asked }];
 }
 
-/** The planning turn before a new app is written: the meta-prompt, then the person's request and notes. */
-export function briefMessages(request: string, notes?: readonly string[]): PromptMessage[] {
+/**
+ * The planning turn before a new app is written: the meta-prompt, then the person's request and notes. `catalog` is the
+ * text of the other apps' actions this Mini has (`catalogText`, core/app/crossApp.ts), shown when there are any.
+ */
+export function briefMessages(request: string, notes?: readonly string[], catalog?: string): PromptMessage[] {
+  const others = catalog ? `\n\n${catalog}` : "";
   return [
     { role: "system", content: BRIEF_SYSTEM_PROMPT },
-    { role: "user", content: `The person's request:\n${request}${notesText(notes)}\n\nWrite the build brief.` },
+    { role: "user", content: `The person's request:\n${request}${notesText(notes)}${others}\n\nWrite the build brief.` },
   ];
 }
 
