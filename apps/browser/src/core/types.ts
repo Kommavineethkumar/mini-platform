@@ -123,6 +123,8 @@ export interface Settings {
   /** Tidy inactive tabs by itself, once a day (autoTidy.ts). Off by default; it does nothing while `tidyAfterDays` is 0. */
   autoTidy: boolean;
   blockThirdPartyCookies: boolean;
+  /** Warn before opening an address that looks like a fake of another site (core/linkSafety.ts). On by default. */
+  linkSafety: boolean;
   /** Compact tab strip inside the Browser: `auto` shows it only while Mini's own sidebar is hidden. */
   tabStrip: TabStripMode;
   /** New tabs opened with no place named go under the pinned tabs instead of at the end. Links opened beside a tab, pop-ups, Duplicate, reopened tabs, peek, private and agent-panel tabs keep their place. */
@@ -172,6 +174,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tidyAfterDays: 0,
   autoTidy: false,
   blockThirdPartyCookies: true,
+  linkSafety: true,
   tabStrip: "auto",
   newTabsOnTop: false,
   newTabsInGroup: false,

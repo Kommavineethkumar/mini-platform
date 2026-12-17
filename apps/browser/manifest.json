@@ -3189,6 +3189,13 @@
       "default": true
     },
     {
+      "key": "linkSafety",
+      "type": "boolean",
+      "title": "Warn about look-alike sites",
+      "description": "Stop and say so before opening an address that looks like a fake of another site or is known to be harmful. Nothing is sent anywhere to check.",
+      "default": true
+    },
+    {
       "key": "tabStrip",
       "type": "enum",
       "title": "Horizontal tabs",

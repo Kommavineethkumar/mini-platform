@@ -19,6 +19,7 @@ import { takeNotes } from "./agentNotes";
 import { STORAGE_ACTIONS } from "./agentStorage";
 import { CLOSE_ACTIONS } from "./agentCloseAction";
 import { assertAllowed } from "./orgPolicy";
+import { assertLinkSafe } from "./linkWarn";
 import { runOf } from "./agent";
 import { foundByOn, runWithChat, sameRun } from "./core/kinFound";
 
@@ -29,6 +30,7 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
   const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
   if (!url) throw new MiniApiError("invalid_input", "url must be a web address such as https://example.com.");
   await assertAllowed(url, { agent: true });
+  assertLinkSafe(url);
   let tab: Tab | undefined;
   if (!input.newTab) {
     try { tab = await pickTab(input); } catch (e) { if (input.tabId) throw e; }
