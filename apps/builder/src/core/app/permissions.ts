@@ -7,6 +7,8 @@
 // (engine.ts `approve`), and again by Mini's install review. `net.fetch` comes with `sites`, the
 // only websites the app may reach: each is an https address written as a literal inside a
 // `mini.fetch(` call (reach.ts `fetchUse`), never a wildcard, a number address or a local name.
+// Anything else that reaches outside the app (files, the model, the activity log) is not derived
+// here: it must be declared with a reason and called (core/app/uses.ts), and the person is asked first.
 // Pure: no DOM, no Preact.
 import type { AppPermission } from "./format";
 import { PLATFORM } from "./platform";

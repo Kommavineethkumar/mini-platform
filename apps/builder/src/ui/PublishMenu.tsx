@@ -2,7 +2,8 @@ import { surfaceNotes } from "../core/app/surfaces";
 import { Button, MenuItem, Popover, ToastStack, type StackToast } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SmokeResult } from "../core/app/smoke";
-import { draftToManifest } from "../core/generate";
+import { asksSentence } from "../core/capabilities";
+import { appCapabilities, draftToManifest } from "../core/generate";
 import type { Draft } from "../core/types";
 import { isReservedId, suggestId } from "../core/validate";
 import type { FixtureRun } from "../core/workshop";
@@ -204,6 +205,8 @@ export function PublishMenu(p: PublishMenuProps) {
     }
   };
 
+  // What the app reaches outside itself, said before the person adds it (Mini's install review says it again).
+  const reach = p.draft.app ? asksSentence(appCapabilities(p.draft.app)) : "";
   const failed = phase.kind === "failed" ? phase : null;
   const working = phase.kind === "checking" || phase.kind === "sending";
   const note = !p.install
@@ -214,7 +217,7 @@ export function PublishMenu(p: PublishMenuProps) {
         ? "Checking the app first…"
         : p.busy
           ? "Wait for the change to finish."
-          : ["Install it here so it opens like any other app.", ...(p.draft.app ? surfaceNotes(p.draft.app) : [])].join(" ");
+          : [reach ? `It will be able to ${reach}. Mini asks you before it is added.` : "Install it here so it opens like any other app.", ...(p.draft.app ? surfaceNotes(p.draft.app) : [])].join(" ");
   const shareNote = !p.draft.app
     ? "Only an app you described can be shared for now."
     : phase.kind === "checking"

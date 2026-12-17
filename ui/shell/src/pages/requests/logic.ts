@@ -4,6 +4,7 @@ import { actorIcon, actorLabel, actorSub, type AppNames } from "../common/actors
 import { dayHeading } from "../common/format";
 import { numbersMasked } from "../../state/stainNumber";
 import { cardFor, hostCard } from "../../state/trustModel";
+import { capabilityInfo } from "../common/capabilities";
 
 export type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
 
@@ -266,6 +267,81 @@ export function detailView(detail: unknown): DetailView {
   }
   return out;
 }
+
+// ---------------------------------------------------------------- what an install asks for
+
+/** One permission line of an install request, in the words the Library's install review uses (`capabilityInfo`). */
+export interface InstallLine { id: string; title: string; sentence: string; sensitive: boolean; reason?: string; perUse: boolean }
+
+export interface InstallAsk {
+  /** The lines in sight: every sensitive one, filled up to `INSTALL_LINES_SHOWN` with the others in the app's order. */
+  lines: InstallLine[];
+  /** The lines behind the disclosure, none of them sensitive unless the list is longer than `INSTALL_LINES_MAX`. */
+  rest: InstallLine[];
+  /** Lines past `INSTALL_LINES_MAX`: counted, not listed ("and N more"). */
+  more: number;
+  /** The app's own one-line description. */
+  description?: string;
+  /** Said for an app that came with a Mini update (`detail.reason === "bundled_addition"`). */
+  note?: string;
+  /** What is left of the detail (version, publisher, checksum), for "Technical details". */
+  rows: [string, string][];
+}
+
+export const INSTALL_LINES_SHOWN = 4;
+export const INSTALL_LINES_MAX = 24;
+/** No more entries than this are read from a request: the detail is whatever the asker sent. */
+const INSTALL_LINES_READ = 200;
+const INSTALL_TEXT_MAX = 300;
+/** The detail keys the install view says in its own way, so they are not repeated as raw rows. */
+const INSTALL_SAID = ["capabilities", "reason", "app", "name", "description"];
+
+/** Plain names for the rows under "Technical details". */
+const INSTALL_ROW: Record<string, string> = { "Package Id": "App id", Sha256: "Checksum" };
+
+const plainObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const clip = (t: string, max = INSTALL_TEXT_MAX): string => (t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t);
+
+/** One entry of `detail.capabilities` as a line, or nothing when it is not an object with a permission id. */
+function installLine(c: unknown): InstallLine | undefined {
+  if (!plainObject(c) || typeof c.id !== "string" || !c.id.trim() || c.id.length > 120) return undefined;
+  const reason = typeof c.reason === "string" && c.reason.trim() ? clip(c.reason.trim()) : undefined;
+  const info = capabilityInfo(c.id, { ...(plainObject(c.constraints) ? c.constraints : {}), reason });
+  return { id: c.id, title: info.title, sentence: info.sentence, sensitive: info.sensitive, ...(reason ? { reason } : {}), perUse: c.perUse === true };
+}
+
+/** The sentence for an app that came with a Mini update. Saying no installs nothing; the Library still has the app. */
+export const bundledNote = (name?: string): string =>
+  `${name ?? "This app"} is part of Mini and was added in an update. If you choose ${DONT_ALLOW}, nothing changes, and you can still add it from the Library.`;
+
+/**
+ * What an install request would let the app do, read from its untyped `detail`: the permission lines an install review shows
+ * (sensitive ones first), the app's description, and a sentence for an app that came with a Mini update. Undefined for any
+ * other kind, and for a detail with no usable permission line: the page then shows the request as it always has.
+ */
+export function installAsk(kind: RequestKind, detail: unknown): InstallAsk | undefined {
+  if (kind !== "install" || !plainObject(detail) || !Array.isArray(detail.capabilities)) return undefined;
+  const read = detail.capabilities.slice(0, INSTALL_LINES_READ).map(installLine).filter((l): l is InstallLine => Boolean(l));
+  if (!read.length) return undefined;
+  const hot = read.filter((l) => l.sensitive);
+  const sorted = [...hot, ...read.filter((l) => !l.sensitive)];
+  const kept = sorted.slice(0, INSTALL_LINES_MAX);
+  const front = Math.min(kept.length, Math.max(INSTALL_LINES_SHOWN, hot.length));
+  const app = plainObject(detail.app) ? detail.app : {};
+  const name = [app.name, detail.name].find((x): x is string => typeof x === "string" && Boolean(x.trim()));
+  const description = typeof detail.description === "string" && detail.description.trim() ? clip(detail.description.trim()) : undefined;
+  const others = Object.fromEntries(Object.entries(detail).filter(([k]) => !INSTALL_SAID.includes(k)));
+  return {
+    lines: kept.slice(0, front), rest: kept.slice(front),
+    more: sorted.length - kept.length + Math.max(0, detail.capabilities.length - INSTALL_LINES_READ),
+    ...(description ? { description } : {}),
+    ...(detail.reason === "bundled_addition" ? { note: bundledNote(name ? clip(name.trim(), 80) : undefined) } : {}),
+    rows: detailView(others).rows.map(([k, v]) => [INSTALL_ROW[k] ?? k, v]),
+  };
+}
+
+/** The disclosure over the lines not in sight: "5 more permissions". */
+export const morePermissionsLabel = (n: number): string => (n === 1 ? "1 more permission" : `${n} more permissions`);
 
 // ---------------------------------------------------------------- lists
 

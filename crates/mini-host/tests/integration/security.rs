@@ -1318,3 +1318,224 @@ async fn the_save_login_card_says_when_a_saved_password_will_be_replaced() {
     assert_eq!(summary_for("other.example", "ava").await, "dev.test.keys wants to save the login “ava” for other.example to your vault");
     t.host.stop().await.unwrap();
 }
+
+// ---------------------------------------------------------------- platform tools (apps/platform)
+
+/// An app shaped like the bundled Platform tools (`dev.mini.platform`): the actions and the capability lines are read from
+/// `apps/platform/manifest.json` itself, so a change there (a wider allow-list, a root outside the workspace, a destructive
+/// action reclassified) is what these tests run against. Only the id and the publisher differ: a file may not claim Mini's
+/// namespace (`another_publisher_cannot_take_over_an_app_id_or_its_actions` and `namespace.rs` cover that refusal).
+fn platform_manifest() -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/platform/manifest.json");
+    serde_json::from_slice(&std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).unwrap()
+}
+
+fn platform_cap(real: &Value, id: &str) -> Value {
+    real["capabilities"].as_array().unwrap().iter().find(|c| c["id"] == id).cloned().unwrap_or_else(|| panic!("apps/platform no longer declares {id}"))
+}
+
+/// The host with the real `host.process`, `net.fetch` and `host.git` providers, the platform-shaped app installed with
+/// every permission it asks for allowed, and a workspace folder that is a git repository. Returns the app's token, the
+/// workspace folder and a folder outside it (also a repository, with a file the app must never reach).
+async fn platform_host() -> (T, String, PathBuf, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("profile");
+    std::fs::create_dir_all(&profile).unwrap();
+    let host = HostBuilder::new(&profile).memory_keystore()
+        .port(0)
+        .capability(Arc::new(StubKv))
+        .capability(Arc::new(mini_caps::process::ProcessCap::default()))
+        .capability(Arc::new(mini_caps::net::NetCap))
+        .capability(Arc::new(mini_caps::git::GitCap))
+        .worker(Arc::new(EchoWorker))
+        .ui_dir(None)
+        .write_runtime_file(false)
+        .build()
+        .unwrap()
+        .serve()
+        .await
+        .unwrap();
+    let (base, shell, pkgs) = (host.url(), host.shell_token.clone(), dir.path().join("pkgs"));
+    std::fs::create_dir_all(&pkgs).unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (ws, outside) = (root.join("ws"), root.join("outside"));
+    for repo in [&ws, &outside] {
+        std::fs::create_dir_all(repo).unwrap();
+        let init = std::process::Command::new("git").arg("init").arg("-q").arg(repo).status().unwrap();
+        assert!(init.success());
+    }
+    std::fs::write(ws.join("notes.txt"), "mine").unwrap();
+    std::fs::write(outside.join("secret.txt"), "not yours").unwrap();
+    std::os::unix::fs::symlink(&outside, ws.join("linked")).unwrap();
+    let t = T { _dir: dir, host, base, shell, pkgs };
+
+    let (st, contexts) = t.get("/api/v1/contexts", &t.shell).await;
+    assert_eq!(st, 200, "{contexts}");
+    let url = t.url(&format!("/api/v1/local/workspaces/{}", contexts["active"]["workspace"].as_str().unwrap()));
+    let (auth, body) = (format!("Bearer {}", t.shell), serde_json::to_vec(&json!({ "folder": ws })).unwrap());
+    let st = tokio::task::spawn_blocking(move || {
+        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        a.patch(&url).header("Authorization", &auth).header("Content-Type", "application/json").send(body).unwrap().status().as_u16()
+    })
+    .await
+    .unwrap();
+    assert_eq!(st, 200, "the workspace folder was not set");
+
+    let real = platform_manifest();
+    let m = json!({
+        "schema": "mini.app/v1", "id": "dev.test.platform", "name": "Platform tools (test)", "version": "1.0.0",
+        "publisher": { "id": "test", "name": "test" },
+        "entry": { "worker": "worker.js" },
+        "actions": real["actions"],
+        "capabilities": real["capabilities"],
+    });
+    let accept: Vec<String> = real["capabilities"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_string()).collect();
+    let accept: Vec<&str> = accept.iter().map(String::as_str).collect();
+    t.install(&pkg(&t.pkgs, "platform", m), &accept).await;
+    let app = t.app_token("dev.test.platform").await;
+    (t, app, ws, outside)
+}
+
+fn code(r: &Value) -> &str {
+    r["error"]["code"].as_str().unwrap_or_default()
+}
+
+/// (a) The destructive "Run a program" action: an external agent's call does not run. It waits for the person, a no stays
+/// a no, and it is never offered a yes that outlives one call. (`allow_once_covers_only_the_input_the_person_saw_and_only_once`
+/// covers the binding of the yes to the exact input for any destructive action; this is the platform action itself.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_external_agent_cannot_run_a_program_through_platform_tools_without_the_person() {
+    let real = platform_manifest();
+    let run = real["actions"].as_array().unwrap().iter().find(|a| a["id"] == "platform.command.run.v1").expect("apps/platform has no platform.command.run.v1");
+    assert_eq!(run["sideEffect"], "destructive", "running a program must stay classified as destructive: the approval depends on it");
+
+    let (t, _app, _ws, _outside) = platform_host().await;
+    let ext = t.external_token("Agent").await;
+    let input = json!({ "command": "ls", "args": ["-la"] });
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "platform.command.run.v1", "input": input })).await;
+    assert_eq!(st, 202, "the call must wait for the person, not run: {r}");
+    let rid = r["request"].as_str().unwrap().to_string();
+    let (_, req) = t.get(&format!("/api/v1/requests/{rid}"), &t.shell).await;
+    assert_eq!((req["status"].as_str(), req["kind"].as_str(), req["actor"]["kind"].as_str()), (Some("pending"), Some("action"), Some("external")), "{req}");
+    // The agent cannot answer its own request.
+    let (st, e) = t.post(&format!("/api/v1/requests/{rid}/decide"), &ext, json!({ "decision": "allow_once" })).await;
+    assert_eq!(st, 403, "{e}");
+    // Not for a task and not for good: once, or not at all.
+    for (decision, task) in [("allow_task", "t1"), ("allow_always", "t2")] {
+        let (_, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "platform.command.run.v1", "input": input, "task": task })).await;
+        let (st, e) = t.post(&format!("/api/v1/requests/{}/decide", r["request"].as_str().unwrap()), &t.shell, json!({ "decision": decision })).await;
+        assert_eq!(st, 400, "{decision}: {e}");
+    }
+    // A no is a no, and the next call asks again instead of running.
+    t.decide(&rid, "deny").await;
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "platform.command.run.v1", "input": input, "request": rid })).await;
+    assert_ne!(st, 200, "a denied call ran: {r}");
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "platform.command.run.v1", "input": input })).await;
+    assert_eq!(st, 202, "{r}");
+    // An input the action does not declare is refused before anyone is asked (agents may only pass declared keys).
+    let (st, e) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "platform.command.run.v1", "input": { "command": "ls", "shell": true } })).await;
+    assert_eq!((st, code(&e)), (400, "invalid_input"), "{e}");
+    t.host.stop().await.unwrap();
+}
+
+/// (b) `host.process` with the platform allow-list: a program that is not on the list does not run, whatever was approved
+/// one level up (the capability checks its own grant again on every call), and a folder outside the workspace is no place
+/// to run one. A listed program in the workspace does run, so the refusals are the provider's and not a missing provider.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn platform_tools_run_only_listed_programs_and_only_in_the_workspace() {
+    let real = platform_manifest();
+    let cap = platform_cap(&real, "host.process");
+    let listed: Vec<&str> = cap["commands"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    for shell in ["sh", "bash", "zsh", "env", "sudo", "curl", "rm", "xargs"] {
+        assert!(!listed.contains(&shell), "{shell} on the allow-list makes every other entry pointless");
+    }
+    assert_eq!(cap["roots"], json!(["${workspace}"]), "programs run in the workspace folder only");
+
+    let (t, app, ws, outside) = platform_host().await;
+    let (st, r) = t.post("/api/v1/cap/host.process/run", &app, json!({ "command": "ls", "args": ["-a"] })).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(r["stdout"].as_str().unwrap_or_default().contains("notes.txt"), "ran in the workspace folder: {r}");
+    for command in ["sh", "bash", "/bin/sh", "/bin/ls", "./ls", "env", "curl", "rm", "ls -la", "LS", ""] {
+        for op in ["run", "start"] {
+            let (st, e) = t.post(&format!("/api/v1/cap/host.process/{op}"), &app, json!({ "command": command, "args": ["-c", "echo hi"] })).await;
+            assert!(matches!((st, code(&e)), (403, "forbidden") | (400, "invalid_input")), "{op} {command:?}: {st} {e}");
+        }
+    }
+    for cwd in [outside.to_str().unwrap(), "/", "..", "linked", "${home}"] {
+        let (st, e) = t.post("/api/v1/cap/host.process/run", &app, json!({ "command": "ls", "cwd": cwd })).await;
+        assert_eq!((st, code(&e)), (403, "forbidden"), "cwd {cwd:?}: {e}");
+        assert!(!e.to_string().contains("secret.txt"), "cwd {cwd:?} listed a folder outside the workspace: {e}");
+    }
+    assert!(ws.join("notes.txt").exists());
+    t.host.stop().await.unwrap();
+}
+
+/// (c) `net.fetch` with `hosts: ["*"]`: any public host, and no address of this computer or the local network. A star is not
+/// an exact entry, so loopback (the host's own API is there), private ranges and the cloud metadata address are refused
+/// before any connection is made.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn platform_tools_cannot_fetch_loopback_or_private_addresses() {
+    let real = platform_manifest();
+    assert_eq!(platform_cap(&real, "net.fetch")["hosts"], json!(["*"]), "an exact loopback or private entry here would open this computer to agents");
+
+    let (t, app, _ws, _outside) = platform_host().await;
+    let own = format!("http://{}/api/v1/contexts", t.host.addr);
+    for url in [
+        own.as_str(),
+        "http://127.0.0.1/",
+        "http://localhost/",
+        "http://localhost:8080/admin",
+        "http://[::1]/",
+        "http://0.0.0.0/",
+        "http://10.0.0.1/",
+        "http://172.16.0.1/",
+        "http://192.168.1.1/",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://[::ffff:127.0.0.1]/",
+        "https://127.0.0.1:8443/",
+    ] {
+        let (st, e) = t.post("/api/v1/cap/net.fetch/request", &app, json!({ "url": url })).await;
+        assert_eq!((st, code(&e)), (403, "forbidden"), "{url}: {e}");
+    }
+    // Other schemes and credentials in the address never reach a connection either.
+    for url in ["file:///etc/passwd", "ftp://example.com/", "http://user:pw@127.0.0.1/"] {
+        let (st, e) = t.post("/api/v1/cap/net.fetch/request", &app, json!({ "url": url })).await;
+        assert_eq!((st, code(&e)), (400, "invalid_input"), "{url}: {e}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+/// (d) `host.git` is confined to the workspace folder, and `host.fs` is not declared at all. A repository outside the
+/// workspace is refused by name, through `..` and through a link inside the workspace; so is a path that leaves the
+/// repository. The workspace's own repository answers, so the refusals are the provider's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn platform_tools_reach_git_only_inside_the_workspace_and_no_files_outside_it() {
+    let real = platform_manifest();
+    assert_eq!(platform_cap(&real, "host.git")["roots"], json!(["${workspace}"]));
+    for wide in ["host.fs", "host.pty", "host.desktop", "vault", "actions.invoke"] {
+        assert!(!real["capabilities"].as_array().unwrap().iter().any(|c| c["id"] == wide), "apps/platform declares {wide}: add its refusal tests here first");
+    }
+
+    let (t, app, _ws, outside) = platform_host().await;
+    let (st, r) = t.post("/api/v1/cap/host.git/status", &app, json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(r["files"].as_array().is_some_and(|f| f.iter().any(|f| f["path"] == "notes.txt")), "{r}");
+    for repo in [outside.to_str().unwrap(), "/", "..", "../outside", "linked", "${home}"] {
+        for op in ["status", "log", "diff", "commit"] {
+            let (st, e) = t.post(&format!("/api/v1/cap/host.git/{op}"), &app, json!({ "repo": repo, "message": "x", "all": true })).await;
+            assert_eq!((st, code(&e)), (403, "forbidden"), "{op} in {repo:?}: {e}");
+            assert!(!e.to_string().contains("secret.txt"), "{op} in {repo:?} read outside the workspace: {e}");
+        }
+    }
+    for paths in [json!(["../outside/secret.txt"]), json!([outside.join("secret.txt")]), json!(["linked/secret.txt"])] {
+        for op in ["diff", "stage", "commit"] {
+            let (st, e) = t.post(&format!("/api/v1/cap/host.git/{op}"), &app, json!({ "paths": paths, "message": "x" })).await;
+            assert!(matches!((st, code(&e)), (403, "forbidden") | (400, "invalid_input")), "{op} {paths}: {st} {e}");
+        }
+    }
+    assert!(!outside.join(".git/COMMIT_EDITMSG").exists(), "nothing was committed outside the workspace");
+    // Files are not this app's to read: the capability is not in its manifest, so no grant can exist for it.
+    let (st, e) = t.post("/api/v1/cap/host.fs/read", &app, json!({ "path": outside.join("secret.txt") })).await;
+    assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{e}");
+    t.host.stop().await.unwrap();
+}

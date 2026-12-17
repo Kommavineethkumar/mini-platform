@@ -209,9 +209,10 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.0.0",
+    "version": "1.1.0",
     "permissions": {
       "activity.read": {},
+      "condense": {},
       "host.git": {
         "mode": "rw",
         "roots": [
@@ -224,7 +225,6 @@
           "node",
           "npm",
           "pnpm",
-          "npx",
           "python3",
           "cargo",
           "make",
@@ -232,7 +232,6 @@
           "cat",
           "grep",
           "rg",
-          "find",
           "wc",
           "head",
           "tail",

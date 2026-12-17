@@ -85,6 +85,8 @@ export interface Turn {
   say?: string;
   /** sha-256 (hex) of the html this turn left, a key of `AppDraft.snapshots` unless it was pruned. */
   sha: string;
+  /** Older turns stored only the page, not its capability declarations. */
+  header?: AppHeader;
   /** The sha the turn started from. Absent on the first turn. */
   parent?: string;
   status: TurnStatus;

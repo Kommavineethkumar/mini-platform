@@ -211,3 +211,8 @@ canvas-features.e2e.mjs
 # Make an app from this, Start a session about this, Get feedback in a session, and each way back), with Builder's model stubbed
 # in the page. 10 of 10 checks, three runs in a row against a debug binary built from the same tree. About a minute.
 handoffs.e2e.mjs
+
+# Added 2026-12-17: Platform tools (dev.mini.platform) called by an outside agent on the real host, and through `mini mcp`.
+# No browser; a local mock model, so nothing reaches a real provider. 16 of 16 checks, six runs in a row against a debug
+# binary built from the same tree. About 10 seconds. The one public GET prints "skipped" where the machine has no way out.
+platform.e2e.mjs

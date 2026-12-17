@@ -37,7 +37,7 @@ export function branchApp(app: AppDraft, at = app.head): AppDraft | undefined {
   const snapshots: Record<string, string> = {};
   for (const t of turns) if (app.snapshots[t.sha] !== undefined) snapshots[t.sha] = app.snapshots[t.sha];
   const { lastReply: _left, ...rest } = app;
-  return { ...rest, html, turns, head: at, snapshots };
+  return { ...rest, header: turn.header ?? app.header, html, turns, head: at, snapshots };
 }
 
 /** Whether turn `at` can start a copy: it exists and its source is still kept. */

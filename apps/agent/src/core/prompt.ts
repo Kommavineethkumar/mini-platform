@@ -206,7 +206,7 @@ export function interactionPrompt(mode?: InteractionMode, activePlan?: PlanArtif
       "Call submit_review once with a summary, a verdict (approve, changes_requested or comment) and findings (severity, title, explanation, file and line when known, and a prompt that would fix it). Then stop with a one-paragraph recap.",
     ].join("\n");
   }
-  if (activePlan && activePlan.steps.length && activePlan.status !== "completed" && activePlan.status !== "draft") {
+  if (activePlan?.steps.length && activePlan.status !== "completed" && activePlan.status !== "draft") {
     const steps = activePlan.steps.slice(0, 30).map((st, i) => `${i + 1}. (${st.id}) [${st.status}] ${clipLine(st.text, 200)}${st.verification ? ` (verify: ${clipLine(st.verification, 120)})` : ""}`);
     return [
       `You are executing the approved plan "${clipLine(activePlan.title, 120)}". Work through its steps in order and verify each one.`,
@@ -332,7 +332,7 @@ export function summarize(output: unknown): string {
 
 function oneLine(s: string, max = 120): string {
   const t = s.replace(/\s+/g, " ").trim();
-  return t.length > max ? t.slice(0, max - 1) + "…" : t;
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
 /** Store-safe copy of an output (bounded size). */
@@ -358,7 +358,7 @@ export function extractSources(action: string, output: unknown): Source[] {
   const visit = (v: unknown, depth: number) => {
     if (!v || typeof v !== "object" || depth > 2 || out.length >= 12) return;
     if (Array.isArray(v)) {
-      v.slice(0, 12).forEach((x) => visit(x, depth + 1));
+      for (const x of v.slice(0, 12)) visit(x, depth + 1);
       return;
     }
     const o = v as Record<string, unknown>;

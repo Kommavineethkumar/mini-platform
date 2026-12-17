@@ -54,6 +54,14 @@ describe("app history (§1.11)", () => {
     await expect(commit(undefined, { ...turn(1, { html: page(1, 49 * 1024) }), header })).rejects.toThrow(/too large to save/);
   });
 
+  it("restores declared capabilities with each saved version", async () => {
+    const one = await commit(undefined, { ...turn(1), header: { ...header, uses: [{ id: "activity.read", reason: "Show recent runs." }] } });
+    const two = await commit(one, { ...turn(2), header });
+    const back = undo(reviveApp(JSON.parse(JSON.stringify(two)))!);
+    expect(back.header.uses).toEqual(one.header.uses);
+    expect(redo(back).header.uses).toBeUndefined();
+  });
+
   it("moves head with undo and redo, without changing the turns", async () => {
     const app = await build(3);
     expect(canRedo(app)).toBe(false);

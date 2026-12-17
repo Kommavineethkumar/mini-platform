@@ -187,7 +187,7 @@ export function installedHost(): InstalledHost {
       const { ok, data, message } = await post(
         `/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`,
         args,
-        "Open this app inside Mini to keep what it saves.",
+        "Open this app inside Mini to use this.",
       );
       if (!ok) throw Error(message ?? `Mini refused ${capability} ${op}.`);
       return data;
@@ -221,9 +221,12 @@ export function installedRuntime(
  * Mini): the host's header also allows its WebSocket and the other loopback name, and a meta CSP can only narrow it.
  * Without `storage.kv` in the manifest nothing goes to the host: what the app saves stays in the page. `caps.use` is the
  * list of other apps' actions the manifest names (`mini.use`); absent or empty, the app is not given `mini.use` at all.
+ * `caps.uses` names the declared capabilities (core/app/uses.ts) beyond those: `mini.fs` and `mini.activity` exist only
+ * for a use the manifest declares, and the host checks the declaration, the grant and the constraints on every call.
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[] }) {
-  const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean }): unknown } }).__mb;
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }) {
+  const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean; uses?: string[] }): unknown } }).__mb;
+
   if (!mb) return;
   const host = connect();
   let fenced: Promise<void> | null = null;
@@ -250,6 +253,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
       },
     },
     // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
-    { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length },
+    { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length, uses: caps.uses ? [...caps.uses] : [] },
+
   );
 }

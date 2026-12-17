@@ -297,6 +297,17 @@ export function LibraryPage(props: PageProps) {
     setBackToEngine(true);
     getNow(packToGet);
   }, [packToGet, props.params]); // eslint-disable-line react-hooks/exhaustive-deps
+  // `library {tab: "apps", show: <package id>}` (Settings › Connected agents' "Add Platform tools") opens that app's details
+  // once the catalogue has it and it is not installed here. Nothing is installed: the person presses Get there.
+  const showId = typeof p.show === "string" ? p.show : undefined;
+  const shownFor = useRef<unknown>();
+  useEffect(() => {
+    if (!showId || shownFor.current === props.params) return;
+    const e = entries.find((x) => x.packageId === showId && !x.installed && !isEnginePack(x));
+    if (!e) return;
+    shownFor.current = props.params;
+    setSelected(catalogKey(e));
+  }, [showId, entries, props.params]); // eslint-disable-line react-hooks/exhaustive-deps
   // A kind with nothing in it is not a filter yet: its chip shows once it has apps, or while it is the one pressed.
   const kindChips = KIND_CHIPS.filter((c) => c.value === "all" || counts[c.value] > 0 || kind === c.value);
   const tabEntries = tab === "updates" ? updates : entries;

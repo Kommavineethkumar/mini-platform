@@ -33,7 +33,7 @@ import { RequestStainPlaces } from "./RequestStainPlaces";
 import { narrowDecisions } from "../../state/refusalWords";
 import { AppIcon, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, FACET_LABEL, filterRequests, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, mergeRequests, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
+import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, FACET_LABEL, filterRequests, installAsk, morePermissionsLabel, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, mergeRequests, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type InstallLine, type LimitChoice } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
@@ -251,7 +251,10 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
   const risk = RISK_META[r.risk];
   // Round two hundred and twenty-one: the summary and what the request carries are shown with every card or routing number
   // masked (`summaryShown`, `detailMasked`); the request, its limits and its decision use the request as it is.
-  const dv = detailView(detailMasked(r.detail));
+  const detailShown = detailMasked(r.detail);
+  // An install request that carries its permission lines shows them in the install review's words, in place of the raw rows.
+  const ask = installAsk(r.kind, detailShown);
+  const dv = detailView(detailShown);
   const nodes = chain(r, names);
   const site = siteOf(r);
   const [limits, setLimits] = useState<LimitChoice>({ for: "default", where: "default" });
@@ -322,9 +325,9 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
 
         <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <div class="cap">{r.status === "pending" ? "What happens if you allow" : "What was asked"}</div>
-          {dv.text && <div style={{ fontSize: "var(--fs-body)" }}>{dv.text}</div>}
-          {dv.rows.length > 0 && <KV keyWidth={160} rows={dv.rows.map(([a, b]) => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: "var(--fs-sm)" }}>{b}</span>])} />}
-          {!dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No more detail was given. {r.action ? `It wants to run ${r.action}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
+          {ask ? <InstallAskLines ask={ask} /> : dv.text && <div style={{ fontSize: "var(--fs-body)" }}>{dv.text}</div>}
+          {!ask && dv.rows.length > 0 && <KV keyWidth={160} rows={dv.rows.map(([a, b]) => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: "var(--fs-sm)" }}>{b}</span>])} />}
+          {!ask && !dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No more detail was given. {r.action ? `It wants to run ${r.action}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every decision is saved in Activity.</div>
         </div>
 
@@ -402,6 +405,57 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
         </div>
       )}
     </div>
+  );
+}
+
+/** One permission line: its plain title, Sensitive said in words (never by colour alone), the sentence, and the app's reason. */
+function InstallLineRow({ l }: { l: InstallLine }) {
+  return (
+    <li class="req-perm" data-sensitive={l.sensitive ? "" : undefined} style={{ display: "flex", gap: "var(--sp-25)", padding: "var(--sp-25) 0", borderTop: "1px solid var(--hair)" }}>
+      <span style={{ color: l.sensitive ? "var(--warn-ink)" : "var(--muted)", display: "flex", paddingTop: "var(--sp-05)" }}><Icon name={l.sensitive ? "warn" : "shield"} size={14} /></span>
+      <div style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-sm)" }}>
+          <span style={{ fontWeight: "var(--fw-semibold)" }}>{l.title}</span>
+          {l.sensitive && <Pill kind="warn">Sensitive</Pill>}
+        </div>
+        <div style={{ fontSize: "var(--fs-sm)" }}>{l.sentence}</div>
+        {l.reason && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Why: {l.reason}</div>}
+        {l.perUse && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Allowing this only lets the app ask. You decide each time.</div>}
+      </div>
+    </li>
+  );
+}
+
+const PERM_LIST = { listStyle: "none", margin: 0, padding: 0 } as const;
+
+/**
+ * What an install would let the app do, before Allow: the install review's lines (pages/library/InstallFlow.tsx
+ * `PermissionLines`, same titles, sentences and reasons), sensitive ones first and in sight, the others behind one disclosure.
+ */
+function InstallAskLines({ ask }: { ask: NonNullable<ReturnType<typeof installAsk>> }) {
+  const hidden = ask.rest.length + ask.more;
+  return (
+    <>
+      {ask.description && <div style={{ fontSize: "var(--fs-body)" }}>{ask.description}</div>}
+      {ask.note && <div class="req-install-note" style={{ fontSize: "var(--fs-sm)" }}>{ask.note}</div>}
+      <div>
+        <h3 class="cap" style={{ margin: "0 0 var(--sp-1)" }}>Permissions</h3>
+        <ul class="req-perms" style={PERM_LIST}>{ask.lines.map((l, i) => <InstallLineRow key={i} l={l} />)}</ul>
+        {hidden > 0 && (
+          <details class="req-perms-more" style={{ borderTop: "1px solid var(--hair)", paddingTop: "var(--sp-2)" }}>
+            <summary style={{ fontSize: "var(--fs-sm)", color: "var(--ink2)" }}>{morePermissionsLabel(hidden)}</summary>
+            <ul style={{ ...PERM_LIST, marginTop: "var(--sp-2)" }}>{ask.rest.map((l, i) => <InstallLineRow key={i} l={l} />)}</ul>
+            {ask.more > 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-2) 0", borderTop: "1px solid var(--hair)" }}>{ask.rest.length ? "and " : ""}{ask.more} more</div>}
+          </details>
+        )}
+      </div>
+      {ask.rows.length > 0 && (
+        <details class="req-install-tech">
+          <summary style={{ fontSize: "var(--fs-sm)", color: "var(--ink2)" }}>Technical details</summary>
+          <div style={{ paddingTop: "var(--sp-2)" }}><KV keyWidth={160} rows={ask.rows.map(([a, b]) => [a, <span style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{b}</span>])} /></div>
+        </details>
+      )}
+    </>
   );
 }
 

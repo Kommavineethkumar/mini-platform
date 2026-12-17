@@ -7,6 +7,7 @@ import type { ActionInfo, ActivityEvent, Rule } from "@mini/types";
 import { api, type ExternalAgent } from "../../api/client";
 import type { PageProps } from "../common/shell";
 import { Agents } from "./Agents";
+import { CORE_TOOLS } from "./mcp";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -72,7 +73,7 @@ describe("Connect an agent, per client (AGT-53)", () => {
     const box = root.querySelector("[data-testid='connect-tools']") as HTMLElement;
     expect(box.textContent).toContain("mini_list_apps");
     expect(box.textContent).toContain("notes__create__v1");
-    expect(root.querySelector('[data-setting="connect-agent-tools"]')?.textContent).toContain("4 core tools, and 1 tool");
+    expect(root.querySelector('[data-setting="connect-agent-tools"]')?.textContent).toContain(`${CORE_TOOLS.length} core tools, and 1 tool`);
   });
 });
 
@@ -88,7 +89,7 @@ describe("A connected agent's detail (AGT-55)", () => {
     expect(document.querySelector("[data-testid='agent-token']")?.textContent).toContain("never shown");
     expect(document.querySelector("[data-testid='agent-scopes']")?.textContent).toContain("Notes");
     expect(document.querySelector("[data-testid='agent-scopes']")?.textContent).not.toContain("files");
-    expect(panel.textContent).toContain("4 core tools and 1 action");
+    expect(panel.textContent).toContain(`${CORE_TOOLS.length} core tools and 1 action`);
     expect(document.body.textContent).not.toContain(SECRET);
     expect(revoke).not.toHaveBeenCalled();
   });

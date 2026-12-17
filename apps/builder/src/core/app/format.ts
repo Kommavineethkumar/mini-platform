@@ -4,6 +4,7 @@
 // made here, before anyone spends a repair turn, and each one is recorded in `fixes`.
 // Pure: no DOM, no Preact. The only import is the kit's icon table (a plain object).
 import { ICONS } from "@mini/kit/src/icons";
+import { APP_USES, type AppUse, parseUses } from "./uses";
 
 /** What a generated app may ask for. The model's list is only a hint; §1.7 derives the real one. */
 export type AppPermission = "storage.kv" | "notify" | "net.fetch" | "model";
@@ -14,6 +15,11 @@ export interface AppHeader {
   /** A kit `ICONS` key. */
   icon: string;
   permissions: AppPermission[];
+  /**
+   * What the app uses beyond its own storage and notifications (core/app/uses.ts), each with its reason. Absent when it
+   * uses nothing more, which is most apps.
+   */
+  uses?: AppUse[];
 }
 
 export interface EditBlock {
@@ -24,8 +30,8 @@ export interface EditBlock {
 export type FormatCode = "no-html" | "truncated" | "bad-header" | "no-blocks";
 
 export type ParsedReply =
-  | { kind: "full"; say?: string; header: AppHeader; html: string; fixes: string[] }
-  | { kind: "edits"; say?: string; blocks: EditBlock[] }
+  | { kind: "full"; say?: string; header: AppHeader; html: string; fixes: string[]; useProblems?: string[] }
+  | { kind: "edits"; say?: string; blocks: EditBlock[]; uses?: AppUse[]; useProblems?: string[] }
   | { kind: "error"; code: FormatCode; detail: string };
 
 /** Names small models reach for that the kit spells differently. */
@@ -61,11 +67,20 @@ export function parseReply(reply: string): ParsedReply {
     text = text.slice(0, sayLine.index) + text.slice(sayLine.index + sayLine[0].length + 1);
   }
 
+  // `@@USES [ … ]`: the whole list of what the app uses, sent with an edit (a full reply carries it in the header).
+  let line: ReturnType<typeof parseUses> | undefined;
+  const usesLine = /^[ \t]*@@USES\b[ \t]*(.*)$/m.exec(text);
+  if (usesLine) {
+    line = usesFromLine(usesLine[1].trim());
+    text = text.slice(0, usesLine.index) + text.slice(usesLine.index + usesLine[0].length + 1);
+  }
+
   const docStart = documentStart(text);
   const search = SEARCH_ANYWHERE.exec(text);
   if (search && (docStart < 0 || search.index < docStart)) {
     const parsed = parseBlocks(text);
-    return "code" in parsed ? { kind: "error", ...parsed } : { kind: "edits", ...(say ? { say } : {}), blocks: parsed.blocks };
+    if ("code" in parsed) return { kind: "error", ...parsed };
+    return { kind: "edits", ...(say ? { say } : {}), blocks: parsed.blocks, ...(line ? { uses: line.uses } : {}), ...(line?.problems.length ? { useProblems: line.problems } : {}) };
   }
 
   if (docStart < 0) return { kind: "error", code: "no-html", detail: "The reply has no html document and no edits." };
@@ -76,7 +91,28 @@ export function parseReply(reply: string): ParsedReply {
   const fixes: string[] = [];
   const raw = headerJson(text.slice(0, docStart), html, fixes);
   if (typeof raw === "string") return { kind: "error", code: "bad-header", detail: raw };
-  return { kind: "full", ...(say ? { say } : {}), header: normaliseHeader(raw, fixes), html, fixes };
+  const header = normaliseHeader(raw, fixes);
+  // The header's own list wins; an `@@USES` line stands in when the header has none.
+  const declared = raw.uses !== undefined ? parseUses(raw.uses) : (line ?? parseUses(undefined));
+  const moved = movedUses(raw.permissions).filter((m) => !declared.uses.some((use) => use.id === m.id));
+  const uses = moved.length ? parseUses([...declared.uses, ...moved]) : declared;
+  const useProblems = [...declared.problems, ...(moved.length ? uses.problems : [])];
+  if (uses.uses.length) header.uses = uses.uses;
+  return { kind: "full", ...(say ? { say } : {}), header, html, fixes, ...(useProblems.length ? { useProblems } : {}) };
+}
+
+/** The list on an `@@USES` line. Text that is not a JSON list is a problem the model can fix. */
+function usesFromLine(text: string): ReturnType<typeof parseUses> {
+  try {
+    return parseUses(JSON.parse(text.replace(/[“”]/g, '"')));
+  } catch {
+    return { uses: [], problems: ['The @@USES line must be one JSON list on one line, like @@USES [{"id":"model","reason":"…"}].'] };
+  }
+}
+
+/** Ids the model put under "permissions" that belong under "uses": read as declarations, so the missing parts are asked for. */
+function movedUses(permissions: unknown): { id: string }[] {
+  return Array.isArray(permissions) ? permissions.filter((p): p is string => APP_USES.some((id) => id === p) && !PERMISSIONS.some((id) => id === p)).map((id) => ({ id })) : [];
 }
 
 /** SEARCH/REPLACE blocks, read tolerantly: 5–9 marker characters, trailing spaces, CRLF. */
@@ -188,7 +224,9 @@ function normaliseHeader(raw: Record<string, unknown>, fixes: string[]): AppHead
     if (known) {
       if (!permissions.includes(known)) permissions.push(known);
     } else {
-      fixes.push(`Dropped the permission ${JSON.stringify(p)}: an app made here can only ask for ${PERMISSIONS.join(", ")}.`);
+      // The ids an app may declare as a use (core/app/uses.ts) live in "uses", not here.
+      if (!APP_USES.some((id) => id === p))
+        fixes.push(`Dropped the permission ${JSON.stringify(p)}: an app made here can only ask for ${PERMISSIONS.join(", ")}.`);
     }
   }
   return { name, description, icon, permissions };

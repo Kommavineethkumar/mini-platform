@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Icon, IconButton, TextArea, ago } from "@mini/kit";
+import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
 import { askWords, isReachAsk } from "../core/app/reach";
@@ -9,7 +9,7 @@ import type { Idea } from "../core/ideas";
 import type { Asked } from "../core/askabout";
 import { planForPeople } from "../core/app/planread";
 import { holdLine, type LineHold, type LinedUp, MAX_LINED_UP } from "../core/lineUp";
-import type { Turn } from "../core/types";
+import type { CapDraft, Turn } from "../core/types";
 import type { BuildStep } from "./BuildProgress";
 import { useEnterSend } from "./useEnterSend";
 
@@ -22,6 +22,8 @@ export interface ThreadRun {
   approval?: readonly string[];
   /** What the app would read from other apps (core/app/crossApp.ts `usesSentence`), while the engine waits for Allow or Not now. */
   uses?: string;
+  /** The same requests in full (hosts, folders, the app's reason), when the engine gave them: the words name the exact site. */
+  asks?: readonly CapDraft[];
   /** The step the progress line belongs to (BuildProgress.tsx), for the stage's checklist. */
   step?: BuildStep;
   /** Plan first: the plan this turn is being made from, once it is known. Shown behind "See the plan". */
@@ -155,14 +157,15 @@ function tweaksForPins(pins: readonly Pointed[]) {
 }
 
 /** "Keep its own data on this Mac and show progress and messages in Mini": the plain words for what a change adds. */
-export function capsSentence(ids: readonly string[]): string {
+export function capsSentence(ids: readonly string[], asks: readonly CapDraft[] = []): string {
   // The internet (each website by name) and the AI model have their own words (core/app/reach.ts); the rest are the install review's.
   const parts = [
-    ...ids.filter((id) => !isReachAsk(id)).map((id) => {
-      const s = capabilityInfo(id).sentence;
+    ...ids.filter((id) => !isReachAsk(id) || asks.some((a) => a.id === id)).map((id) => {
+      const ask = asks.find((a) => a.id === id);
+      const s = capabilityInfo(id, ask ? { hosts: ask.hosts, roots: ask.roots, mode: ask.mode } : {}).sentence;
       return s.charAt(0).toLowerCase() + s.slice(1);
     }),
-    ...askWords(ids),
+    ...askWords(ids.filter((id) => !asks.some((a) => a.id === id))),
   ];
   return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
@@ -426,7 +429,16 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             )}
             {running.approval && running.approval.length > 0 && (
               <div class="bd-turn-cap">
-                <p>{turns.length === 0 ? "This app wants to" : "This change lets the app"} {capsSentence(running.approval)}.{running.approval.some(isReachAsk) ? " Allow it only if that is what you asked for." : ""}</p>
+                <p>{turns.length === 0 ? running.asks?.length ? "This app will be able to" : "This app wants to" : "This change lets the app"} {capsSentence(running.approval, running.asks)}.{running.approval.some(isReachAsk) ? " Allow it only if that is what you asked for." : ""}</p>
+                {/* The app's own reason for each thing that reaches outside it, and a mark in words on what deserves a second look. */}
+                {(running.asks ?? []).filter((a) => a.reason.trim()).map((a) => {
+                  const info = capabilityInfo(a.id, { hosts: a.hosts, roots: a.roots, mode: a.mode });
+                  return (
+                    <p key={a.id} class="muted small">
+                      {info.title}: {a.reason.trim()} {info.sensitive && <Pill kind="warn">Look closely</Pill>}
+                    </p>
+                  );
+                })}
                 <div class="bd-turn-foot">
                   <Button size="sm" onClick={onAllow}>Allow</Button>
                   <Button kind="ghost" size="sm" onClick={onNotNow}>Not now</Button>

@@ -12,16 +12,20 @@
 //                              model's file, so error lines point at what the model wrote.
 //
 // The model's script never sees the host: it gets two Storage-like shims and a frozen `mini` that
-// has `notify`, `fetch`, `ask` and `use` (another app's read-only action, crossApp.ts), each only when the app's derived capabilities include it
-// (`fetch` and `ask` come from reach.ts, through `__mbReach`). This runs in the app's own realm, so
-// it is a convenience boundary, not a security one; the derived capabilities in the manifest
-// (storage.kv for its own namespace, notify, net.fetch for the sites the code names, model) and the
-// host's own checks bound what a hostile script can reach.
+// has `notify`, `fetch`, `ask` and `use` (another app's read-only action, crossApp.ts), each only when the app's derived
+// capabilities include it (`fetch` and `ask` come from reach.ts, through `__mbReach`), and `fs` and `activity` only for the
+// uses the app declared and calls (core/app/uses.ts; `net.fetch` and `model` reach through `mini.fetch` and `mini.ask`).
+// In the preview and the smoke run nothing outside the frame reaches anything: `__mb.memory` refuses it with a plain
+// sentence (`PREVIEW_NOTES` for the declared uses), which the app shows where the result would be. This runs in the
+// app's own realm, so it is a convenience boundary, not a security one; the derived capabilities in the manifest
+// (storage.kv for its own namespace, notify, net.fetch for the sites the code names, model), the manifest's declared
+// uses, which the host checks on every call, and the host's own checks bound what a hostile script can reach.
 //
 // `bootRuntime` is serialised with `toString()` (as package.ts does with installedRuntime), so it
 // must not reference anything outside its own body: constants come in through `config`.
 
 import { type AppSurfaces, surfaceBootSource } from "./surfaces";
+import { PREVIEW_NOTES } from "./uses";
 
 /** The kv key prefix the shim keeps localStorage under, so it never collides with other keys. */
 export const KV_PREFIX = "ls:";
@@ -59,11 +63,13 @@ interface BootConfig {
   limit: number;
   flushMs: number;
   batch: number;
+  /** Capability id → what the in-frame host answers instead of reaching outside the preview. */
+  notes: Record<string, string>;
 }
 
 /** The source the generated page runs before the model's script. */
 export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders">): string {
-  const config: BootConfig = { prefix: KV_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX };
+  const config: BootConfig = { prefix: KV_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, notes: PREVIEW_NOTES };
   // An app that uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`.
   return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}`;
 }
@@ -124,17 +130,20 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   let reach: unknown;
   // Cross-app data (core/app/crossApp.ts): true when the app's script calls `mini.use`, so `mini` is given it.
   let use = false;
+  // The declared uses (core/app/uses.ts) present in the manifest, passed through the host.
+  let uses: string[] = [];
   let local: ReturnType<typeof storage> | null = null;
   let ready: Promise<void> | null = null;
   let flush: () => Promise<void> = async () => {};
   const session = storage(new Map());
 
-  const kv = (h: typeof host, opts?: { notify?: boolean; reach?: unknown; use?: boolean }) => {
+  const kv = (h: typeof host, opts?: { notify?: boolean; reach?: unknown; use?: boolean; uses?: string[] }) => {
     if (ready) return local;
     host = h;
     notify = !!opts?.notify;
     reach = opts?.reach;
     use = !!opts?.use;
+    uses = Array.isArray(opts?.uses) ? opts.uses.map(String) : [];
     const values = new Map<string, string>();
     const sets = new Map<string, string>();
     const dels = new Set<string>();
@@ -203,8 +212,10 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     for (const [k, v] of Object.entries(seed ?? {})) data.set(config.prefix + k, v);
     return Object.freeze({
       async cap(capability: string, op: string, args: Record<string, unknown>) {
-        // The preview and the smoke run never reach another app: `mini.use` fails here, with words the app can show.
+        // Nothing leaves the frame: what would reach the internet, files, a model or the activity log is refused in words
+        // (`PREVIEW_NOTES` for the declared uses); another app's data is refused with its own sentence.
         if (capability === "actions.invoke") throw new Error("Other apps' data shows once this app is installed in Mini.");
+        if (capability !== "storage.kv" && Object.hasOwn(config.notes, capability)) throw new Error(config.notes[capability]);
         if (capability !== "storage.kv") return { ok: true };
         if (op === "getPrefix") {
           const prefix = String(args.prefix ?? "");
@@ -292,7 +303,43 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     patch();
     const h = host;
     const more = (win as { __mbReach?: (host: typeof h, reach: unknown) => object }).__mbReach?.(h, reach);
+    const api: Record<string, unknown> = {};
+    if (h && uses.includes("net.fetch")) {
+      api.net = Object.freeze({
+        fetch: async (url: unknown, init?: { method?: unknown; headers?: unknown; body?: unknown }) => {
+          const args: Record<string, unknown> = { method: String(init?.method ?? "GET"), url: String(url), headers: init?.headers && typeof init.headers === "object" ? init.headers : {} };
+          if (init?.body !== undefined && init.body !== null) args.body = typeof init.body === "string" ? init.body : JSON.stringify(init.body);
+          const r = ((await h.cap("net.fetch", "request", args)) ?? {}) as { status?: unknown; headers?: unknown; body?: unknown; bodyBase64?: unknown };
+          const status = typeof r.status === "number" ? r.status : 0;
+          const text = () => {
+            if (typeof r.body === "string") return r.body;
+            if (typeof r.bodyBase64 !== "string") return "";
+            return new TextDecoder().decode(Uint8Array.from(atob(r.bodyBase64), (c) => c.charCodeAt(0)));
+          };
+          return Object.freeze({
+            status,
+            ok: status >= 200 && status < 300,
+            headers: r.headers && typeof r.headers === "object" ? r.headers : {},
+            text: async () => text(),
+            json: async () => JSON.parse(text()) as unknown,
+          });
+        },
+      });
+    }
+    if (h && uses.includes("model")) {
+      api.model = Object.freeze({
+        ask: async (input: unknown) => {
+          const o = (input && typeof input === "object" ? input : { prompt: input }) as { system?: unknown; prompt?: unknown; maxTokens?: unknown };
+          const max = typeof o.maxTokens === "number" && o.maxTokens > 0 ? Math.min(Math.floor(o.maxTokens), 4000) : 1000;
+          const args: Record<string, unknown> = { messages: [{ role: "user", content: String(o.prompt ?? "") }], maxTokens: max, stream: false };
+          if (typeof o.system === "string" && o.system) args.system = o.system;
+          const r = (await h.cap("model", "complete", args)) as { text?: unknown } | null;
+          return typeof r?.text === "string" ? r.text : "";
+        },
+      });
+    }
     const mini = Object.freeze({
+      ...api,
       ...(notify && h ? { notify: (text: unknown) => h.cap("notify", "toast", { text: String(text) }).then(() => undefined) } : {}),
       // `mini.use(id, input)`: the answer of another app's read-only action. The host behind `cap` decides what is allowed.
       ...(use && h
@@ -304,6 +351,36 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
           }
         : {}),
       ...more,
+      // Declared uses beyond what reach.ts covers (core/app/uses.ts): the app's page gets `mini.fs` and `mini.activity`
+      // only for the uses its header declares and its script calls. (`net.fetch` and `model` are reached through
+      // `mini.fetch` and `mini.ask` from reach.ts above.)
+      ...(h && uses.includes("host.fs")
+        ? {
+            fs: Object.freeze({
+              list: async (p?: unknown) => {
+                const path = (p === undefined || p === null || p === "" ? "." : String(p));
+                const r = (await h.cap("host.fs", "list", { path })) as { entries?: unknown } | null;
+                return Array.isArray(r?.entries) ? r.entries : [];
+              },
+              read: async (p: unknown) => {
+                const path = (p === undefined || p === null || p === "" ? "." : String(p));
+                const r = (await h.cap("host.fs", "read", { path })) as { content?: unknown } | null;
+                return typeof r?.content === "string" ? r.content : "";
+              },
+            }),
+          }
+        : {}),
+      ...(h && uses.includes("activity.read")
+        ? {
+            activity: Object.freeze({
+              list: async (o?: { limit?: unknown }) => {
+                const limit = typeof o?.limit === "number" && o.limit > 0 ? Math.min(Math.floor(o.limit), 100) : 20;
+                const r = (await h.cap("activity.read", "list", { limit })) as { items?: unknown } | null;
+                return Array.isArray(r?.items) ? r.items : [];
+              },
+            }),
+          }
+        : {}),
     });
     // What a plug adds to `mini` (surfaces.ts: `inbox`). The built-in members above win over a plug's.
     let given: unknown = mini;

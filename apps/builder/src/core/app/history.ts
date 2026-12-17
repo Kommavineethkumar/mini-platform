@@ -10,6 +10,7 @@
 // Pure apart from `commit`, which hashes with Web Crypto. No DOM, no Preact.
 import type { AppHeader, AppPermission } from "./format";
 import type { AppDraft, Draft, Turn, TurnStatus } from "../types";
+import { reviveUses } from "./uses";
 
 /** Most distinct sources kept. */
 export const MAX_SNAPSHOTS = 30;
@@ -68,6 +69,7 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
   const parent = kept[kept.length - 1]?.sha;
   const turn: Turn = {
     id: globalThis.crypto.randomUUID(),
+    header,
     at: input.at ?? Date.now(),
     ask: input.ask,
     ...(input.say ? { say: input.say } : {}),
@@ -99,7 +101,7 @@ function nextHead(app: AppDraft, step: -1 | 1): number {
 }
 
 function moveTo(app: AppDraft, i: number): AppDraft {
-  return i < 0 ? app : { ...app, head: i, html: app.snapshots[app.turns[i].sha] };
+  return i < 0 ? app : { ...app, head: i, header: app.turns[i].header ?? app.header, html: app.snapshots[app.turns[i].sha] };
 }
 
 export const canUndo = (app: AppDraft): boolean => nextHead(app, -1) >= 0;
@@ -177,7 +179,8 @@ const isString = (v: unknown): v is string => typeof v === "string";
 function reviveHeader(raw: unknown): AppHeader | undefined {
   if (!isRecord(raw) || !isString(raw.name) || !isString(raw.description) || !isString(raw.icon)) return undefined;
   const permissions = Array.isArray(raw.permissions) ? raw.permissions.filter((p): p is AppPermission => isString(p) && PERMISSIONS.has(p)) : [];
-  return { name: raw.name, description: raw.description, icon: raw.icon, permissions: [...new Set(permissions)] };
+  const uses = reviveUses(raw.uses);
+  return { name: raw.name, description: raw.description, icon: raw.icon, permissions: [...new Set(permissions)], ...(uses.length ? { uses } : {}) };
 }
 
 function reviveTurn(raw: unknown, index: number): Turn | undefined {
@@ -188,6 +191,7 @@ function reviveTurn(raw: unknown, index: number): Turn | undefined {
     ask: raw.ask,
     ...(isString(raw.say) ? { say: raw.say } : {}),
     sha: raw.sha,
+    header: reviveHeader(raw.header),
     ...(isString(raw.parent) ? { parent: raw.parent } : {}),
     status: raw.status as TurnStatus,
     fixes: typeof raw.fixes === "number" && Number.isInteger(raw.fixes) && raw.fixes >= 0 ? raw.fixes : 0,

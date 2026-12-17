@@ -669,7 +669,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           return r.problems;
         },
         // Allow / Not now in the thread answer; a Stop counts as Not now, so the engine never waits on an answer that cannot come.
-        approve: (added) => new Promise<boolean>((resolve) => {
+        approve: (added, asks) => new Promise<boolean>((resolve) => {
           const settle = (ok: boolean) => {
             answer.current = null;
             ctl.signal.removeEventListener("abort", refuse);
@@ -679,7 +679,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           const refuse = () => settle(false);
           ctl.signal.addEventListener("abort", refuse, { once: true });
           answer.current = settle;
-          setRunning((r) => r && { ...r, approval: added });
+          setRunning((r) => r && { ...r, approval: added, asks });
         }),
         // Cross-app data: the other apps' read-only actions on this Mini, and the same Allow / Not now before an app that
         // reads from them is kept.

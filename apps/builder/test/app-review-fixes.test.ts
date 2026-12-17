@@ -41,7 +41,7 @@ describe("consent follows the file, not the header", () => {
     const approve = vi.fn(async () => false);
     const edit = `<<<<<<< SEARCH\nconst n = document.getElementById("n");\n=======\nconst n = document.getElementById("n");\nasync function tip() { try { n.title = await mini.ask("A tip"); } catch (e) { n.title = "No tip"; } }\nn.addEventListener("click", tip);\n>>>>>>> REPLACE`;
     const result = await runTurn(turn({ draft: stale, ask: "Add a tip", model: model([edit]), approve }));
-    expect(approve).toHaveBeenCalledWith(["model"]);
+    expect(approve).toHaveBeenCalledWith(["model"], []);
     expect(result).toMatchObject({ status: "stopped", committed: false });
   });
 });

@@ -6,6 +6,7 @@ import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, type P
 import { appBootSource } from "./app/runtime";
 import { runnableScript, sanitize } from "./app/sanitize";
 import { surfacesOf } from "./app/surfaces";
+import { calledUses } from "./app/uses";
 import { blueprint, partsOf } from "./blueprints";
 import { appCapabilities, draftToManifest } from "./generate";
 import { bootPointer } from "./point";
@@ -182,7 +183,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const page = sanitize(html).html;
   const derived = deriveCaps(page, [], []);
   const notify = derived.caps.includes("notify");
-  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, use: usesActions(page), loop: DIALOG_LOOP_MESSAGE };
+  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE };
   // The internet and the AI model (app/reach.ts): never the real thing here. The smoke run is offline and the same every time.
   const reachConfig: PreviewReachConfig = {
     channel,
@@ -228,10 +229,10 @@ const lines = (text: string) => text.split("\n").length - 1;
  * Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. Returns the
  * in-frame store, for `AppPreviewOptions.smoke`.
  */
-function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; loop: string }, reach?: unknown) {
-  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean }): unknown; memory(seed: Record<string, unknown>): unknown };
+function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string }, reach?: unknown) {
+  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>): unknown };
   const store = mb.memory(cfg.kv);
-  mb.kv(store, { notify: cfg.notify, reach, use: cfg.use });
+  mb.kv(store, { notify: cfg.notify, reach, use: cfg.use, uses: cfg.uses });
   const root = win.document.documentElement;
   const setTheme = (theme: "light" | "dark") => {
     root.classList.toggle("dark", theme === "dark");

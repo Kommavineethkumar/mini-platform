@@ -1,15 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import type { CapabilityGuide } from "@mini/types";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { COMMANDS } from "../src/core";
 
-function ctx(over: Record<string, (args: any) => unknown> = {}) {
-  const calls: { capability: string; op: string; args: any }[] = [];
+type Args = Record<string, unknown>;
+type Call = { capability: string; op: string; args: Args };
+type Coded = Error & { code?: string };
+type Handler = (input: unknown, c: WorkerCtx) => unknown;
+
+function ctx(over: Record<string, (args: Args) => unknown> = {}) {
+  const calls: Call[] = [];
   const c = {
     actor: { kind: "agent", appId: "dev.mini.agent" }, context: {}, settings: {}, log: () => {},
     async invoke() { throw new Error("unused"); },
-    async cap(capability: string, op: string, args: any) {
+    async cap(capability: string, op: string, args: Args = {}) {
       calls.push({ capability, op, args });
       const f = over[`${capability}/${op}`];
       return f ? f(args) : {};
@@ -17,8 +24,20 @@ function ctx(over: Record<string, (args: any) => unknown> = {}) {
   } as unknown as WorkerCtx;
   return { c, calls };
 }
-const run = (id: string, input: unknown, c: WorkerCtx) => (worker as any)[id](input, c);
-const refused = async (p: Promise<unknown>) => { const e: any = await p.then(() => null, (x) => x); expect(e?.code).toBe("invalid_input"); return e as Error; };
+const handlers = worker as unknown as Record<string, Handler>;
+async function run<T = Args>(id: string, input: unknown, c: WorkerCtx): Promise<T> {
+  const handler = handlers[id];
+  if (!handler) throw new Error(`no handler ${id}`);
+  return (await handler(input, c)) as T;
+}
+const refused = async (p: Promise<unknown>): Promise<Coded> => {
+  const e = await p.then(() => null, (x: Coded) => x);
+  expect(e?.code).toBe("invalid_input");
+  return e ?? new Error("not refused");
+};
+type Guide = { capabilities: CapabilityGuide[] };
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("platform worker", () => {
   it("has a handler for every action in the manifest, and no others", () => {
@@ -27,21 +46,37 @@ describe("platform worker", () => {
 
   it("guide returns every capability, one by id, and names the valid ids for an unknown one", async () => {
     const { c, calls } = ctx();
-    const all = await run("platform.guide.v1", {}, c);
+    const all = await run<Guide>("platform.guide.v1", {}, c);
     expect(all.capabilities.length).toBeGreaterThan(20);
-    const one = await run("platform.guide.v1", { capability: "net.fetch" }, c);
+    const one = await run<Guide>("platform.guide.v1", { capability: "net.fetch" }, c);
     expect(one.capabilities).toHaveLength(1);
-    expect(one.capabilities[0].tools).toContain("platform.web.fetch.v1");
+    expect(one.capabilities[0]?.tools).toContain("platform.web.fetch.v1");
     expect((await refused(run("platform.guide.v1", { capability: "nope" }, c))).message).toMatch(/net\.fetch/);
     expect(calls).toEqual([]);
   });
 
   it("web fetch asks net.fetch and cuts a long body", async () => {
     const { c, calls } = ctx({ "net.fetch/request": () => ({ status: 200, headers: { a: "b" }, body: "x".repeat(200_010) }) });
-    const r = await run("platform.web.fetch.v1", { url: "https://example.com/a", method: "post", headers: { "content-type": "application/json" }, body: "{}" }, c);
+    const r = await run<{ body: string }>("platform.web.fetch.v1", { url: "https://example.com/a", method: "post", headers: { "content-type": "application/json" }, body: "{}" }, c);
     expect(calls[0]).toEqual({ capability: "net.fetch", op: "request", args: { method: "POST", url: "https://example.com/a", headers: { "content-type": "application/json" }, body: "{}" } });
     expect(r).toMatchObject({ status: 200, truncated: true, binary: false });
     expect(r.body).toHaveLength(200_000);
+  });
+  // Found on the real host: its worker runtime (QuickJS) has no `URL`, so `new URL(...)` refused every address.
+  it("web fetch needs no URL global, as in the host's worker runtime", async () => {
+    vi.stubGlobal("URL", undefined);
+    const { c, calls } = ctx({ "net.fetch/request": () => ({ status: 200, headers: {}, body: "pong" }) });
+    expect(await run("platform.web.fetch.v1", { url: " https://registry.npmjs.org/-/ping?x=1#y " }, c)).toMatchObject({ status: 200, body: "pong" });
+    expect(await run("platform.web.fetch.v1", { url: "http://127.0.0.1:8080/x" }, c)).toMatchObject({ status: 200 });
+    expect(calls.map((x) => x.args.url)).toEqual(["https://registry.npmjs.org/-/ping?x=1#y", "http://127.0.0.1:8080/x"]);
+    for (const url of ["https://", "https:///path", "https://exa mple.com", "https://user:pw@example.com/", "example.com", "//example.com", "ftp://example.com/a", "javascript:alert(1)", "https://example.com/a\nb", "https://example.com/a\u0000b"]) {
+      await refused(run("platform.web.fetch.v1", { url }, c));
+    }
+    expect(calls).toHaveLength(2);
+  });
+  it("uses only globals the host's worker runtime has", () => {
+    const source = ["worker.ts", "core.ts"].map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")).join("\n");
+    for (const missing of ["new URL(", "URLSearchParams", "fetch(", "structuredClone(", "atob(", "btoa(", "process.", "Buffer."]) expect(source, missing).not.toContain(missing);
   });
   it("web fetch refuses other schemes, methods and a body on GET", async () => {
     const { c, calls } = ctx();
@@ -60,10 +95,10 @@ describe("platform worker", () => {
   });
   it("command run refuses a program off the list, and every shell", async () => {
     const { c, calls } = ctx();
-    for (const command of ["sh", "bash", "rm", "curl", ""]) await refused(run("platform.command.run.v1", { command, args: [] }, c));
+    for (const command of ["sh", "bash", "rm", "curl", "npx", "find", ""]) await refused(run("platform.command.run.v1", { command, args: [] }, c));
     await refused(run("platform.command.run.v1", { command: "git", args: [1] }, c));
     expect(calls).toEqual([]);
-    for (const shell of ["sh", "bash", "zsh", "cmd", "powershell"]) expect(COMMANDS as readonly string[]).not.toContain(shell);
+    for (const never of ["sh", "bash", "zsh", "cmd", "powershell", "npx", "find"]) expect(COMMANDS as readonly string[]).not.toContain(never);
   });
 
   it("git tools call host.git", async () => {
@@ -123,7 +158,25 @@ describe("platform worker", () => {
     expect(await run("platform.model.list.v1", {}, c)).toEqual({ models: [{ id: "m" }] });
     const bad = ctx({ "model/complete": () => [{ type: "error", message: "No model is set up." }] });
     await expect(run("platform.model.ask.v1", { prompt: "Hi" }, bad.c)).rejects.toThrow("No model is set up.");
-    expect(bad.calls[0]!.args.maxTokens).toBe(800);
+    expect(bad.calls[0]?.args.maxTokens).toBe(800);
+  });
+
+  it("shorten asks condense with a level and a kind, and passes the answer on", async () => {
+    const { c, calls } = ctx({ "condense/text": () => ({ text: "Short.", level: "line", words: 1, sourceWords: 90, unchanged: false }) });
+    expect(await run("platform.text.shorten.v1", { text: "long words", level: "line", kind: "mail" }, c)).toEqual({ text: "Short.", level: "line", words: 1, sourceWords: 90, unchanged: false });
+    expect(await run("platform.text.shorten.v1", { text: "long words" }, c)).toMatchObject({ text: "Short." });
+    expect(calls).toEqual([
+      { capability: "condense", op: "text", args: { text: "long words", level: "line", kind: "mail" } },
+      { capability: "condense", op: "text", args: { text: "long words", level: "short", kind: "text" } },
+    ]);
+  });
+  it("shorten refuses no text, text over 100,000 characters, and an unknown level or kind", async () => {
+    const { c, calls } = ctx();
+    await refused(run("platform.text.shorten.v1", { text: " " }, c));
+    await refused(run("platform.text.shorten.v1", { text: "x".repeat(100_001) }, c));
+    await refused(run("platform.text.shorten.v1", { text: "x", level: "tiny" }, c));
+    await refused(run("platform.text.shorten.v1", { text: "x", kind: "poem" }, c));
+    expect(calls).toEqual([]);
   });
 
   it("activity reads the log with a bounded limit", async () => {
@@ -140,9 +193,9 @@ describe("platform worker", () => {
       { capability: "schedule", op: "set", args: { id: "reminder-water", action: "platform.reminder.fire.v1", input: { id: "water" }, label: "Drink water", every: "30m" } },
     ]);
     const d = ctx();
-    const made = await run("platform.reminder.set.v1", { text: "Stand up", daily: "09:00", tzOffsetMinutes: 330 }, d.c);
+    const made = await run<{ id: string }>("platform.reminder.set.v1", { text: "Stand up", daily: "09:00", tzOffsetMinutes: 330 }, d.c);
     expect(made.id).toMatch(/^r[a-z0-9]+$/);
-    expect(d.calls[1]!.args).toMatchObject({ daily: "09:00", tzOffsetMinutes: 330, input: { id: made.id } });
+    expect(d.calls[1]?.args).toMatchObject({ daily: "09:00", tzOffsetMinutes: 330, input: { id: made.id } });
     await refused(run("platform.reminder.set.v1", { text: "x" }, d.c));
     await refused(run("platform.reminder.set.v1", { text: "x", every: "30m", daily: "09:00" }, d.c));
     await refused(run("platform.reminder.set.v1", { text: "x", daily: "25:00" }, d.c));

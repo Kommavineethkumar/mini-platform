@@ -105,12 +105,45 @@ describe("platform tools under progressive discovery", () => {
 describe("platform tools and limits", () => {
   const ids = (a: ActionInfo[]) => a.map((x) => x.id);
 
-  it("a bot's allowlist still gates every platform action that changes something", () => {
-    const got = ids(filterActions(PLATFORM, { mode: "full", allowedActions: ["notes.*"] }));
-    expect(got).toEqual(ids(PLATFORM.filter((a) => a.sideEffect === "none")));
-    expect(got).not.toContain("platform.command.run.v1");
-    expect(got).not.toContain("platform.web.fetch.v1");
-    expect(ids(filterActions(PLATFORM, { mode: "full", allowedActions: [] }))).toEqual(got);
+  it("a bot without a platform rule sees the guide and no other platform tool, reads included", () => {
+    for (const allowedActions of [["notes.*"], []]) {
+      expect(ids(filterActions(PLATFORM, { mode: "full", allowedActions }))).toEqual([PLATFORM_GUIDE_ACTION]);
+    }
+    const got = ids(filterActions([...APPS, ...PLATFORM], { mode: "full", allowedActions: ["notes.*"] }));
+    // Other apps' reads stay available, as before; only Platform tools needs a rule to be read.
+    expect(got).toEqual(["notes.search.v1", "notes.create.v1", "files.read.v1", PLATFORM_GUIDE_ACTION]);
+    for (const gone of ["platform.activity.recent.v1", "platform.store.get.v1", "platform.store.list.v1", "platform.git.status.v1", "platform.command.run.v1", "platform.web.fetch.v1"]) expect(got).not.toContain(gone);
+  });
+
+  it("a bot allowed the whole platform family sees all of it", () => {
+    expect(ids(filterActions(PLATFORM, { mode: "full", allowedActions: ["platform.*"] }))).toEqual(ids(PLATFORM));
+    expect(ids(filterActions(PLATFORM, { mode: "full", allowedActions: ["*"] }))).toEqual(ids(PLATFORM));
+  });
+
+  it("a bot allowed one platform read sees that read and the guide, by id or by tool name", () => {
+    for (const rule of ["platform.activity.recent.v1", "platform__activity__recent__v1"]) {
+      expect(ids(filterActions(PLATFORM, { mode: "full", allowedActions: [rule] }))).toEqual([PLATFORM_GUIDE_ACTION, "platform.activity.recent.v1"]);
+    }
+    expect(ids(filterActions(PLATFORM, { mode: "full", allowedActions: ["platform.git.*"] }))).toEqual([PLATFORM_GUIDE_ACTION, "platform.git.status.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.git.commit.v1"]);
+  });
+
+  it("a run with no allowlist is unchanged: every platform tool is offered", () => {
+    expect(ids(filterActions(PLATFORM, { mode: "full" }))).toEqual(ids(PLATFORM));
+    expect(ids(filterActions(PLATFORM, { mode: "ask" }))).toEqual(ids(PLATFORM));
+  });
+
+  it("the tools a bot can call are the ones it is offered", () => {
+    const tools = buildTools([...APPS, ...PLATFORM], { mode: "full", allowedActions: ["notes.*"] });
+    expect(tools.byName.has("platform__guide__v1")).toBe(true);
+    expect(tools.byName.has("platform__activity__recent__v1")).toBe(false);
+    expect(tools.byName.has("platform__store__get__v1")).toBe(false);
+    expect(platformCapabilitiesBlock(filterActions([...APPS, ...PLATFORM], { mode: "full", allowedActions: ["notes.*"] }), "full").join("\n")).not.toContain("platform__store__get__v1");
+  });
+
+  it("only the real Platform tools app is held to the stricter rule, and only its guide is exempt", () => {
+    const other = { ...platform("platform.activity.recent.v1"), appId: "dev.other.app" };
+    const fakeGuide = { ...platform("platform.guide.v1", "local"), appId: "dev.other.app" };
+    expect(ids(filterActions([other, fakeGuide], { mode: "full", allowedActions: ["notes.*"] }))).toEqual(["platform.activity.recent.v1"]);
   });
 
   it("an allowlist that names a platform action lets only that one through", () => {
@@ -121,6 +154,7 @@ describe("platform tools and limits", () => {
   });
 
   it("read mode offers only platform actions that change nothing", () => {
-    expect(filterActions(PLATFORM, { mode: "read" }).every((a) => a.sideEffect === "none")).toBe(true);
+    expect(ids(filterActions(PLATFORM, { mode: "read" }))).toEqual(ids(PLATFORM.filter((a) => a.sideEffect === "none")));
+    expect(ids(filterActions(PLATFORM, { mode: "read", allowedActions: ["notes.*"] }))).toEqual([PLATFORM_GUIDE_ACTION]);
   });
 });

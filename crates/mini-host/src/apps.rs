@@ -11,6 +11,7 @@ use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub mod additions;
 pub mod migrate;
 #[cfg(feature = "first-party-release-review")]
 pub mod release_review;

@@ -10,6 +10,7 @@ import type { PageProps } from "../common/shell";
 import { CORE_TOOLS, MCP_CLIENTS, clientForRow, mcpHelp, type McpClient } from "./mcp";
 import { WEEK_MS, WEEK_READ_LIMIT, agentTools, callsWord, isActive, paneScopes, tokenWords, weekCalls } from "./connectedAgentModel";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { PlatformTools } from "./PlatformTools";
 
 const statusPill = (a: ExternalAgent) => (
   <Pill kind={isActive(a) ? "ok" : a.status === "pending" ? "warn" : "neutral"} dot>{a.status.charAt(0).toUpperCase() + a.status.slice(1)}</Pill>
@@ -52,6 +53,8 @@ export function Agents(props: PageProps) {
             )}
         </div>
       </SettingGroup>
+
+      <PlatformTools navigate={props.navigate} row={row} />
 
       {/* Simple first: the copy-and-paste instructions are needed once per agent, so they wait under one disclosure. A search
           hit or a link to one of its rows opens it (focusSetting), and so does arriving with that row named. */}

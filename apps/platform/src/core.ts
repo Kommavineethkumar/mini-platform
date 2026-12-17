@@ -1,6 +1,10 @@
 // Pure rules for the Platform tools worker: what an agent may ask for, and how answers are cut to size. No I/O.
 
-export const COMMANDS = ["git", "node", "npm", "pnpm", "npx", "python3", "cargo", "make", "ls", "cat", "grep", "rg", "find", "wc", "head", "tail", "date", "uname", "which"] as const;
+export const COMMANDS = ["git", "node", "npm", "pnpm", "python3", "cargo", "make", "ls", "cat", "grep", "rg", "wc", "head", "tail", "date", "uname", "which"] as const;
+/** Longest text one shorten call takes, as the host's condense capability sets it. */
+export const MAX_SHORTEN_CHARS = 100_000;
+export const SHORTEN_LEVELS = ["short", "line"] as const;
+export const SHORTEN_KINDS = ["reply", "article", "mail", "message", "trace", "text"] as const;
 export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"] as const;
 export const MAX_TEXT = 200_000;
 export const MAX_VALUE_BYTES = 100_000;
@@ -18,15 +22,21 @@ export function clip(text: string, max = MAX_TEXT): { text: string; truncated: b
   return text.length > max ? { text: text.slice(0, max), truncated: true } : { text, truncated: false };
 }
 
-/** A checked http(s) request for net.fetch. */
+// http or https, a host with no sign-in part (user@), then an optional path, query or fragment; no spaces or control characters.
+// Checked by pattern, not with `URL`: the worker runtime (QuickJS) has no `URL`, so constructing one throws there for every address.
+const WEB_ADDRESS = /^https?:\/\/[^\s/?#@\\]+(?:[/?#]\S*)?$/i;
+const hasControl = (text: string) => { for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); if (c < 0x20 || c === 0x7f) return true; } return false; };
+
+/** A checked http(s) request for net.fetch. The host decides which addresses may be reached (private ones are refused there). */
 export function webRequest(input: { method?: string; url?: unknown; headers?: unknown; body?: unknown }): { method: string; url: string; headers?: Record<string, string>; body?: string } {
   const method = String(input.method ?? "GET").toUpperCase();
   if (!(METHODS as readonly string[]).includes(method)) throw invalid(`The method must be one of ${METHODS.join(", ")}.`);
-  if (typeof input.url !== "string" || !input.url) throw invalid("Give the full address, starting with https://.");
-  let url: URL;
-  try { url = new URL(input.url); } catch { throw invalid("That is not a full web address. It should start with https://."); }
-  if (url.protocol !== "https:" && url.protocol !== "http:") throw invalid("Only http and https addresses can be fetched.");
-  const out: ReturnType<typeof webRequest> = { method, url: url.toString() };
+  if (typeof input.url !== "string" || !input.url.trim()) throw invalid("Give the full address, starting with https://.");
+  const url = input.url.trim();
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase();
+  if (scheme && scheme !== "https" && scheme !== "http") throw invalid("Only http and https addresses can be fetched.");
+  if (!WEB_ADDRESS.test(url) || hasControl(url)) throw invalid("That is not a full web address. It should start with https://, name a host, and have no spaces or sign-in part.");
+  const out: ReturnType<typeof webRequest> = { method, url };
   if (input.headers != null) {
     if (typeof input.headers !== "object" || Array.isArray(input.headers)) throw invalid("Headers must be an object of text values.");
     const headers: Record<string, string> = {};
@@ -119,4 +129,15 @@ export function modelAnswer(chunks: unknown): string {
   const failed = list.find((c) => c?.type === "error");
   if (failed) throw new Error(failed.message ?? "The model could not answer.");
   return list.filter((c) => c?.type === "text").map((c) => c.text ?? "").join("");
+}
+
+/** A checked request for condense: the text, a level (short unless given) and what kind of text it is (text unless given). */
+export function shortenRequest(input: { text?: unknown; level?: unknown; kind?: unknown }): { text: string; level: (typeof SHORTEN_LEVELS)[number]; kind: (typeof SHORTEN_KINDS)[number] } {
+  if (typeof input.text !== "string" || !input.text.trim()) throw invalid("Give the text to shorten.");
+  if (input.text.length > MAX_SHORTEN_CHARS) throw invalid(`Shorten at most ${MAX_SHORTEN_CHARS} characters at a time. Send the first part of a longer text.`);
+  const level = SHORTEN_LEVELS.find((l) => l === (input.level ?? "short"));
+  if (!level) throw invalid(`level is one of: ${SHORTEN_LEVELS.join(", ")}.`);
+  const kind = SHORTEN_KINDS.find((k) => k === (input.kind ?? "text"));
+  if (!kind) throw invalid(`kind is one of: ${SHORTEN_KINDS.join(", ")}.`);
+  return { text: input.text, level, kind };
 }
