@@ -120,6 +120,10 @@ export interface Navigation {
   startPresent: () => void;
   /** The menu and the presentation, when open. */
   overlay: ComponentChildren;
+  /** Copy a link to these shapes (the toolbar's Copy link for a selection or one frame), as the command menu does. */
+  copyLink(ids: readonly ShapeId[], what: "frame" | "selection"): void;
+  /** Pan and zoom to these shapes and select them (Zoom to selection). */
+  goTo(ids: readonly ShapeId[]): void;
 }
 
 export async function copyText(text: string, current = () => true): Promise<boolean> {
@@ -554,5 +558,5 @@ export function useNavigation(host: NavigationHost): Navigation {
       {menuOpen && <CommandMenu commands={available} recents={recents} onRun={run} onClose={() => { if (activeMenu.current === menu) setMenuOpen(false); }} />}
     </>
   );
-  return { presenting, openParams, retirePresentation, openMenu: () => setMenuOpen(true), menuOpen, canPresent: hasSlides, startPresent, overlay };
+  return { presenting, openParams, retirePresentation, openMenu: () => setMenuOpen(true), menuOpen, canPresent: hasSlides, startPresent, overlay, copyLink, goTo };
 }

@@ -287,6 +287,14 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   }
   const box: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
   path(g, s.kind, box);
+  // A sticky note sits a little above the board: a soft shadow in the theme's hairline colour (the screen's own pixels,
+  // so it is as soft at any zoom). Only where it is big enough to see, as drawing a shadow costs more than a fill.
+  if (s.kind === "sticky" && s.fill !== "none" && pal.hair && maxPx >= 40) {
+    g.save();
+    g.shadowColor = pal.hair; g.shadowBlur = 8 * dpr; g.shadowOffsetY = 2 * dpr;
+    g.fillStyle = fill; g.fill();
+    g.restore();
+  }
   if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
   if (s.stroke !== "none") { g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = stroke; g.stroke(); }
   if (s.kind === "text" && s.text && showText) {
@@ -347,7 +355,7 @@ function drawPlaceholder(g: CanvasRenderingContext2D, kind: string, w: number, h
 function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: number, dashed: boolean, dpr = 1) {
   g.save();
   g.strokeStyle = color;
-  g.lineWidth = hairline(dashed ? 2 : 1.5, zoom, dpr);
+  g.lineWidth = hairline(2, zoom, dpr);
   if (dashed) g.setLineDash([3 / zoom, 3 / zoom]);
   const pad = (dashed ? 4 : 0) / zoom;
   g.strokeRect(r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2);

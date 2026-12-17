@@ -12,26 +12,42 @@ A canvas is an unbounded board made of shapes. A shape is one box on the board: 
 
 ### The toolbar
 
-The row along the top of the Canvas starts with a group labelled `Tool`. It has eleven buttons, in this order: `Select`, `Rectangle`, `Ellipse`, `Text`, `Frame`, `Diamond`, `Pill`, `Hexagon`, `Cylinder`, `Sticky note` and `Connector`. The current tool is the pressed one. Each button shows its name, and its tooltip adds the key that picks it, for example `Connector (L)`. The letters are also listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
+The row along the top of the Canvas starts with a group labelled `Tool`. It shows five tabs, each a small drawing and its name: `Select`, `Rectangle` (or the shape picked last), `Text`, `Sticky note` and `Connector`. The current tool is the pressed one. The chevron after them (`Pick a shape`) opens the other shapes: `Rectangle`, `Ellipse`, `Diamond`, `Pill`, `Hexagon`, `Cylinder` and `Frame`, each with its key; it shows as active while one of them is the tool. Each tab's tooltip adds the key that picks it, for example `Connector (L)`. The letters are also listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
 
-After the tools, the toolbar holds the following controls, left to right. Some of them only appear when a setting or a condition is met.
+After the tools, the toolbar holds the following controls, left to right. It stays one calm row: controls that apply only now and then appear when they apply, and everything else is in `More` (the `...` button at the end).
 
 | Control | What it does | When it is there |
 | --- | --- | --- |
-| `Describe a diagram` (wand icon) | Opens the dialog that drafts a flowchart or mind map from a description. | Only with the Labs setting `Labs: Describe a diagram` on and edit access. |
-| `Comment for the Agent` | Switches to picking a shape to comment on; also reached with `C` on one selected shape. | Only with the Labs setting `Labs: Comments to the Agent` on and edit access. |
-| `Delete`, `Bring to front`, `Send to back` | Act on the selection. They are greyed out when nothing is selected. | Always shown. Greyed out when the canvas is view only. |
-| `Undo`, `Redo` | Step back or forward through your changes to this board. The board keeps the last 200 steps, and starts with none each time you open it. | Always shown. Greyed out when there is nothing to undo or redo, and when the canvas is view only. |
-| Align and distribute buttons | Line up or space out the selected shapes. See Snapping, guides, align and distribute. | Only while two or more shapes are selected, and not on a view-only canvas. |
-| `Zoom out`, the zoom percentage (its label reads `Zoom to fit, now 100%` with the current figure), `Zoom in` | Zoom out or in by a quarter step at a time, or fit the whole board in the window. The zoom stays between 10% and 800%, and fitting never zooms in past 100%. | Always shown. |
-| `Layers` | Opens a list of every shape on the board, frontmost first, with shapes inside a frame indented under it. Clicking a name selects that shape; `Shift`+click adds it to or removes it from the selection. | Always shown. |
-| `Mind map` | Starts a new mind map. | Hidden when the canvas is view only. |
+| `Undo`, `Redo` (icon buttons; their tooltips add `Mod+Z` and `Mod+Shift+Z`) | Step back or forward through your changes to this board. The board keeps the last 200 steps, and starts with none each time you open it. | Always shown, in the same place, so the bar never shifts. Greyed out when there is nothing to undo or redo. Hidden when the canvas is view only. |
+| `Comment for the Agent` | Switches to picking a shape to comment on; also reached with `C` on one selected shape. | Only while that mode is on (it is turned on from `More`), with the Labs setting `Labs: Comments to the Agent` and edit access. |
+| `Delete`, `Arrange`, `Copy link to selection` (or `Copy link to this frame` with one frame selected) | Act on the selection. `Arrange` holds `Bring to front`, `Send to back`, and align and distribute for two or more shapes. | While something is selected. `Delete` and `Arrange` need edit access; `Copy link` works on a view-only board too. |
+| `Comment` | Starts a comment on the one selected frame. | While one frame is selected and you can comment. |
+| The zoom figure (its label reads `Zoom, now 100%` with the current figure) | Opens the zoom menu: `Zoom to fit`, `Zoom to 100%`, `Zoom to selection` (while something is selected), `Zoom in` and `Zoom out`. The zoom stays between 10% and 800%, and fitting never zooms in past 100%. | Always shown on a wide pane. |
+| Export, `Comments` (with the number of open threads), `Chat` (while there are unread messages) | See their own sections. | As described there. |
+| `More` | `Present frames as slides`, `Start from a layout…`, `New mind map`, `Describe a diagram`, `Layers`, `Chat`, `Workshop`, `Inspect`, then `Command menu`, then `More…` for the rest (`Overview`, `Board history`, `Comment for the Agent`, `Pin this board`, `Keyboard shortcuts`). Each row shows only when it applies. | Always shown. |
 
-The toolbar goes on with export, pinning, comments, the `Inspect` button, chat and the command menu, which are covered in their own sections.
+On a narrow pane (560 pixels wide or less) the bar keeps one row: the tool tabs show only their drawings (the name stays in the tooltip and for screen readers), `Comments` moves into `More` (with the number of open threads beside it), `Zoom to fit`, `Zoom in` and `Zoom out` move into `More…`, and `Delete`, `Arrange`, `Comment` and `Copy link` float in a small bar at the foot of the board while something is selected. Every one of them is still in the command menu and keeps its key.
+
+The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a close button. A panel with nothing in it yet says so in one line with what to do next: `No shapes yet` in Layers, `No comments yet.` (or `No comments on this frame yet.`) in Comments and `No messages yet` in Chat. On a narrow pane Layers and Comments open as a sheet from the bottom and Chat covers the board.
+
+### Starting a board
+
+An empty board shows a card in the middle titled `Start your board`, with one main button and a row of starter layouts. `Add a sticky note` puts a sticky note in the middle of the view and opens it for typing. The four layout cards each add a ready-made arrangement made of ordinary shapes:
+
+| Layout | What it adds |
+| --- | --- |
+| `Brainstorm` | A `Brainstorm` title and six sticky notes in a grid. |
+| `Retro` | Three frames, `Went well`, `To improve` and `Next steps`, with two sticky notes in each. |
+| `Flow` | A short flowchart: `Start`, `First step`, `Decision`, `Next step` and `Done`, joined by arrows. |
+| `User journey` | Four stage headings (`Discover`, `Try`, `Buy`, `Use`) over three lanes (`Doing`, `Thinking`, `Feeling`), with a sticky note for each stage in each lane. |
+
+A layout goes in the middle of the view, in front of everything else. It is added as one step (one `Undo` takes all of it away), it is shared with everyone on the board like anything drawn by hand, and its shapes are selected and brought into view once it is in. A layout that would take the board past its limit is refused whole with the board's usual message. Under the cards, a quiet line lists the keys for `Sticky note`, `Rectangle`, `Text` and the command menu.
+
+The layouts stay available after the first shape: `Start from a layout…` in `More` opens the same cards in a dialog, and the command menu has `Start from a layout…` and one `Add layout: …` command for each (`Add layout: Brainstorm` and so on). None of them is offered on a view-only board.
 
 ### What view-only members can do
 
-When your access to a canvas is view only, the `Tool` group, the align and distribute buttons and the `Mind map` button are hidden, and `Delete`, `Bring to front`, `Send to back`, `Undo` and `Redo` are greyed out. You can still select shapes (by clicking, with the marquee, with `Mod+A` or from the `Layers` list), pan, zoom, fit the board to the window, and open the panels. Dragging a shape does nothing, no resize handles appear, double-clicking does not start text editing, and the tool and editing keys are ignored. If your access changes to view only while you are working, the tool goes back to `Select` and a message says `Your access changed to view only.` An empty view-only board shows `Nothing on this board yet. Shapes appear here when someone who can edit adds them.`
+When your access to a canvas is view only, the `Tool` group, `Undo`, `Redo`, `Delete` and `Arrange` are hidden. You can still select shapes (by clicking, with the marquee, with `Mod+A` or from the `Layers` list), pan, zoom, fit the board to the window, and open the panels. Dragging a shape does nothing, no resize handles appear, double-clicking does not start text editing, and the tool and editing keys are ignored. If your access changes to view only while you are working, the tool goes back to `Select` and a message says `Your access changed to view only.` An empty view-only board shows `Nothing on this board yet. Shapes appear here when someone who can edit adds them.`
 
 ### Shape kinds
 
@@ -192,7 +208,7 @@ A guide is a thin line drawn on the board while a drag or resize is snapped to a
 
 ### Align and distribute
 
-With two or more shapes selected, the align and distribute buttons appear in the toolbar after `Undo` and `Redo` and before the zoom controls. Align needs two shapes. Distribute needs three, and its buttons stay greyed out until then. Each button has the name in its label and its shortcut in its tooltip.
+With two or more shapes selected, align and distribute are in the toolbar's `Arrange` menu, after `Undo` and `Redo`. Align needs two shapes. Distribute needs three, and its buttons stay greyed out until then. Each button has the name in its label and its shortcut in its tooltip.
 
 | Button | Shortcut | What it does |
 | --- | --- | --- |
@@ -280,6 +296,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Undo` (`Mod+Z`), `Redo` (`Mod+Shift+Z`) | You can edit, and there is something to undo or redo. |
 | `Delete selection` (`Delete`), `Duplicate selection`, `Bring to front` (`]`), `Send to back` (`[`) | You can edit and something is selected. |
 | `Select all` (`Mod+A`) | The board has shapes. |
+| `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Retro`, `Add layout: Flow`, `Add layout: User journey` | You can edit the board. |
 | `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
 | `Open Layers`, `Open Comments`, `Open Inspect`, `Open Workshop`, `Open Chat` | The panel exists for this board and is not already open. `Inspect`, `Workshop` and `Chat` are offered only where those features are on. |
 | `Present frames as slides` | The board has at least one top-level frame. |

@@ -1193,7 +1193,8 @@ describe("Canvas in a team workspace", () => {
     net.release("usr_me");
     await tick();
     expect(asha.get("asha1:1")?.value).toMatchObject({ x: 300 });
-    expect(button("Redo"), "Redo shows only when there is something to redo").toBeNull();
+    // Redo keeps its place in the toolbar (so the bar never shifts), greyed out while there is nothing to redo.
+    expect(button("Redo")?.disabled, "Redo is greyed out when there is nothing to redo").toBe(true);
   });
 
   it("undo preserves another field and redo refuses a later edit to the same field", async () => {

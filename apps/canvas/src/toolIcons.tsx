@@ -1,0 +1,28 @@
+// The toolbar's tool glyphs: one small line drawing per tool, in the button's own ink (currentColor), so the chrome stays
+// greyscale and follows the theme. The kit's icon set has no shapes, so they are drawn here. Each is decoration: the
+// button's words (shown, or kept for screen readers on a narrow board) and its tooltip say what it is.
+import type { JSX } from "preact";
+import type { ToolEntry } from "./kinds";
+
+const PATHS: Record<ToolEntry["value"], JSX.Element> = {
+  select: <path d="M4 2.5l8.5 5-3.7.9 2.2 4.1-1.6.9-2.2-4.1-2.6 2.6z" />,
+  rect: <rect x="2.5" y="4" width="11" height="8" rx="1.5" />,
+  ellipse: <ellipse cx="8" cy="8" rx="5.5" ry="5.5" />,
+  text: <path d="M3.5 4V3h9v1M8 3v10M6 13h4" />,
+  frame: <path d="M4.5 1.5v13M11.5 1.5v13M1.5 4.5h13M1.5 11.5h13" />,
+  diamond: <path d="M8 2l6 6-6 6-6-6z" />,
+  pill: <rect x="1.5" y="5" width="13" height="6" rx="3" />,
+  hexagon: <path d="M5 2.5h6l3 5.5-3 5.5H5L2 8z" />,
+  cylinder: <path d="M3 4c0-2 10-2 10 0v8c0 2-10 2-10 0zM3 4c0 2 10 2 10 0" />,
+  sticky: <path d="M2.5 2.5h11v7l-4 4h-7zM13.5 9.5h-4v4" />,
+  connector: <path d="M2.5 13.5l11-11M9 2.5h4.5V7" />,
+};
+
+/** The glyph of a tool, 16 px square. */
+export function ToolIcon({ tool }: { tool: ToolEntry["value"] }) {
+  return (
+    <svg class="tool-ico" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+      {PATHS[tool]}
+    </svg>
+  );
+}

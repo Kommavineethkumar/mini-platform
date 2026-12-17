@@ -38,7 +38,21 @@ export async function moreRow(label: string, root: ParentNode = document): Promi
       row = menuRows("More").find((b) => rowLabel(b) === label) ?? null;
     }
   }
+  if (!row) row = await zoomRow(label, root);
   return row;
+}
+
+/** The zoom menu (the zoom figure in the toolbar) and its row with these words, or null. Closes More first. */
+export async function zoomRow(label: string, root: ParentNode = document): Promise<HTMLButtonElement | null> {
+  const more = openMenu("More");
+  if (more) { await act(async () => { more.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await settle(); }
+  if (!openMenu("Zoom")) {
+    const button = root.querySelector<HTMLButtonElement>('.bar button[aria-label^="Zoom, now"]');
+    if (!button) return null;
+    await act(async () => { button.click(); });
+    await settle();
+  }
+  return menuRows("Zoom").find((b) => rowLabel(b) === label) ?? null;
 }
 
 /** The More menu's row with these words, pressed. Throws when the row is not there. */
