@@ -58,6 +58,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "alt+up", label: "Move a focused queued message up (alt+down: down)", group: "Composer" },
   { keys: "/", label: "Commands, templates and skills", group: "Composer" },
   { keys: "/", label: "Find in this chat (outside the message box)", group: "This chat" },
+  { keys: "end", label: "Jump to the latest message (outside the message box)", group: "This chat" },
   { keys: "@", label: "Mention a bot, skill, memory or file", group: "Composer" },
 ];
 

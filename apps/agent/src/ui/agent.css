@@ -2059,3 +2059,5 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-find-count.none { color: var(--warn-ink); }
 [data-find-hit] { border-radius: var(--r-lg); }
 [data-find-hit="current"] { outline: 2px solid var(--agent); outline-offset: 2px; }
+/* A small "New" badge: on the jump pill when messages arrived below. */
+.ag-new-badge { display: inline-flex; align-items: center; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.5; }
