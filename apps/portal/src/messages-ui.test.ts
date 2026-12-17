@@ -1564,3 +1564,44 @@ it.skipIf(!liveChannel)("creates the exact project channel once on a real dispos
   expect(peer.conversations.map(c => [c.id, c.title, c.scope])).toEqual([[author.conversations[0]!.id, "Exact fixture channel", { kind: "project", id: f.project, workspaceId: f.workspace }]]);
   expect(control.conversations).toHaveLength(0);
 });
+
+it("shows Mail recipient suggestions again on a focused edit after Escape", async () => {
+  world.equalNames = true;
+  await mount();
+  await act(() => button(/^New$/).click());
+  const dialog = must(root.querySelector('[role="dialog"]'));
+  await act(() => must([...dialog.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(el => el.textContent === "Mail")).click());
+  const to = must(dialog.querySelector<HTMLInputElement>("#msg-new-to"));
+  const list = () => dialog.querySelector('[role="listbox"]');
+  const subject = must(dialog.querySelector<HTMLInputElement>('input[id]:not(#msg-new-to)'));
+  await type(subject, "Private unsent subject");
+  to.focus();
+  await type(to, "Da");
+  expect(list()?.querySelectorAll('[role="option"]')).toHaveLength(2);
+  await key(to, "Escape");
+  expect(dialog.isConnected).toBe(true);
+  expect(list()).toBeNull();
+  expect(subject.value).toBe("Private unsent subject");
+  expect(to.value).toBe("Da");
+  expect(document.activeElement).toBe(to);
+  await type(to, "Dana");
+  expect(to.getAttribute("aria-expanded")).toBe("true");
+  await key(to, "ArrowDown");
+  expect(list()?.querySelector('[aria-selected="true"]')?.textContent).toContain("dana.second@acme.test");
+  await key(to, "Enter");
+  expect(dialog.querySelector(".msg-chip")?.getAttribute("title")).toBe("user:dana-second");
+  expect(to.value).toBe("");
+
+  subject.focus();
+  await type(to, "Dana");
+  expect(list()).toBeNull();
+  expect(document.activeElement).toBe(subject);
+  expect(subject.value).toBe("Private unsent subject");
+  await act(() => { to.focus(); });
+  expect(list()).not.toBeNull();
+  await key(to, "Escape");
+  expect(dialog.isConnected).toBe(true);
+  await key(to, "Escape");
+  expect(dialog.isConnected).toBe(false);
+  expect(world.calls.some(([k]) => k === "send" || k === "mail.send" || k === "create")).toBe(false);
+});

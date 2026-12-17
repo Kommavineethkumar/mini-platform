@@ -1014,7 +1014,13 @@ function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label:
         <input ref={input} id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
           aria-activedescendant={options.length ? `${listId}-${active}` : undefined} aria-invalid={r.error ? true : undefined} aria-describedby={`${id}-hint`}
           placeholder={r.chips.length && r.o.single ? "" : "Name, email or address"}
-          onInput={(e) => { picked.current = false; edit(() => r.setText(e.currentTarget.value)); setActive(0); }} onKeyDown={onKey}
+          onInput={e => {
+            const field = e.currentTarget;
+            picked.current = false;
+            edit(() => r.setText(field.value));
+            setActive(0);
+            if (field.ownerDocument.activeElement === field && field.ownerDocument.hasFocus()) setFocused(true);
+          }} onKeyDown={onKey}
           onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); if (current() && !picked.current) r.commit(); }} />
       </div>
       {options.length > 0 && (
@@ -1188,16 +1194,23 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
       }
     } catch (e) { if (live.current) setError(explain(e)); } finally { submitting.current = false; if (live.current) setBusy(false); }
   };
+  const recipientFields = useRef<HTMLFieldSetElement>(null);
+  const canEscape = () => {
+    const fields = recipientFields.current;
+    const active = fields?.ownerDocument.activeElement;
+    // The dialog's capture listener runs before the focused recipient picker can dismiss its suggestions.
+    return !active || !fields?.contains(active) || !active.matches('.msg-chips input[aria-expanded="true"]');
+  };
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (
-    <Dialog title="New conversation" width={520} onClose={close}
+    <Dialog title="New conversation" width={520} canEscape={canEscape} onClose={close}
       footer={<><Button onClick={close} disabled={busy || !!target}>Cancel</Button><Button kind="primary" disabled={busy || !!target || unfinishedMail} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
       {target && <div role="status">
         <p>A link to message {target} arrived. Your draft still has its original recipients.</p>
         <Button disabled={busy} onClick={() => { if (pendingTarget.current === target) setTarget(""); }}>Keep editing draft</Button>
         <Button disabled={busy} onClick={() => { if (pendingTarget.current === target) switchTo(target, true); }}>Discard draft and open direct message</Button>
       </div>}
-      <fieldset disabled={busy || !!target} style={{ display: "contents" }}>
+      <fieldset ref={recipientFields} disabled={busy || !!target} style={{ display: "contents" }}>
       <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => changeDestination(setKind, k)} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
       {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" onEdit={() => { editedDmRecipient.current = true; destinationRevision.current++; }} label="To" hint={outsideHint} />}
       {kind === "dm" && <OutsideRoute hosts={outsideHosts(dmTo.chips.map((c) => c.address))} />}
