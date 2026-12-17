@@ -1,7 +1,7 @@
 // mini://extensions (BRW-19, the v1 answer): Mini runs no browser extensions, so this page says so in one sentence, says how a store
 // listing gets its answer (the extension-shaped hole, a Labs idea), and lists what in Mini does the job of the common kinds. It is
 // read from the Browser's own table (core/extHole.ts `KINDS`): nothing is fetched, installed or run, and nothing is kept.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, PageHead } from "@mini/kit";
 import { insteadRows } from "../core/extHole";
 import { ListFilterField } from "./ListFilterField";
@@ -47,11 +47,20 @@ export function ExtensionsPage() {
   const all = insteadRows();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<ExtFilter>("all");
+  const page = useRef<HTMLDivElement>(null);
   const found = all.filter((r) => matchesQuery(r, q));
   const rows = found.filter((r) => inFilter(r, filter));
   const empty = found.length ? EXT_FILTERS.find((f) => f.id === filter)?.empty : EXT_FILTERS[0].empty;
+  const showAll = (e: MouseEvent) => {
+    const from = e.currentTarget;
+    if (e.detail === 0 && from instanceof HTMLButtonElement && from.ownerDocument.hasFocus() && from.ownerDocument.activeElement === from) {
+      page.current?.querySelector<HTMLInputElement>('input[role="searchbox"]')?.focus();
+    }
+    setQ("");
+    setFilter("all");
+  };
   return (
-    <div class="int"><div class="int-in" data-testid="extensions-page">
+    <div class="int"><div ref={page} class="int-in" data-testid="extensions-page">
       <PageHead icon="puzzle" title="Extensions" />
       <div class="xh-alt">
         <b class="xh-alt-t" data-testid="extensions-one">Mini doesn't run browser extensions.</b>
@@ -76,7 +85,7 @@ export function ExtensionsPage() {
       {rows.length === 0 && (
         <div class="lff-empty" data-testid="extensions-empty">
           <span>{q.trim() ? empty : "Nothing here yet."}</span>
-          <Button size="sm" kind="ghost" onClick={() => { setQ(""); setFilter("all"); }}>Show all kinds</Button>
+          <Button size="sm" kind="ghost" onClick={showAll}>Show all kinds</Button>
         </div>
       )}
       {rows.length > 0 && <ul class="xh-list" aria-label="What Mini does instead of common extensions">

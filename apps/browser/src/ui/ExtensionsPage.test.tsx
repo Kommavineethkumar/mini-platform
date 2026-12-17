@@ -110,6 +110,56 @@ describe("search and filter chips", () => {
     expect(rowsShown()).toBe(insteadRows().length);
   });
 
+  it.each([
+    { label: "query has no match", query: "zzz-nothing", filtered: false },
+    { label: "kind matches outside the selected chip", query: "password manager", filtered: true },
+  ])("continues in the exact searchbox after keyboard Show all kinds when $label", ({ query, filtered }) => {
+    show();
+    const box = root.querySelector<HTMLInputElement>('input[role="searchbox"]');
+    if (!box) throw new Error("Missing Extensions search");
+    if (filtered) act(() => chip("Not in Mini")?.click());
+    type(query);
+    expect(rowsShown()).toBe(0);
+    const reset = [...root.querySelectorAll("button")].find((b) => b.textContent === "Show all kinds");
+    if (!reset) throw new Error("Missing Extensions reset");
+    reset.focus();
+    expect(document.activeElement).toBe(reset);
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      act(() => { reset.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
+      expect(document.activeElement).toBe(box);
+      expect(box.value).toBe("");
+      expect(chip("All")?.getAttribute("aria-pressed")).toBe("true");
+      expect(rowsShown()).toBe(insteadRows().length);
+      type("translator");
+      expect(rowsShown()).toBe(1);
+      expect(root.querySelector('[data-testid="extensions-row"]')?.textContent).toContain("Translator");
+      expect(openView).not.toHaveBeenCalled();
+    } finally { foreground.mockRestore(); }
+  });
+
+  it.each(["pointer", "newer focus", "inactive page"] as const)("resets without taking search focus for %s", (mode) => {
+    show();
+    type("zzz-nothing");
+    const box = root.querySelector<HTMLInputElement>('input[role="searchbox"]');
+    const reset = [...root.querySelectorAll("button")].find((b) => b.textContent === "Show all kinds");
+    if (!box || !reset) throw new Error("Missing Extensions search or reset");
+    const other = document.createElement("button");
+    root.after(other);
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(mode !== "inactive page");
+    try {
+      (mode === "newer focus" ? other : reset).focus();
+      const focusSearch = vi.spyOn(box, "focus");
+      try {
+        act(() => { reset.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: mode === "pointer" ? 1 : 0 })); });
+        expect(rowsShown()).toBe(insteadRows().length);
+        expect(chip("All")?.getAttribute("aria-pressed")).toBe("true");
+        expect(focusSearch).not.toHaveBeenCalled();
+        if (mode === "newer focus") expect(document.activeElement).toBe(other);
+      } finally { focusSearch.mockRestore(); }
+    } finally { foreground.mockRestore(); other.remove(); }
+  });
+
   it("distinguishes a search with no known kind from one answered by Mini outside the current filter", () => {
     show();
     act(() => chip("Not in Mini")?.click());
