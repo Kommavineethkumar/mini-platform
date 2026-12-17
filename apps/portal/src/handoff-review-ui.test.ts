@@ -772,3 +772,44 @@ it("distinguishes same-title run handoffs using only the current unambiguous pro
   expect(fx.request).not.toHaveBeenCalled();
   expect(fx.go).not.toHaveBeenCalled();
 });
+
+it("takes a focused keyboard activation to the exact inline handoff review, but leaves pointer and unfocused clicks alone", async () => {
+  fx.request.mockResolvedValueOnce({ received: [offer, { ...offer, id: "next-offer", task: "Next release" }], sent: [] });
+  document.body.append(root);
+  try {
+    await open();
+    await waitText("Next release");
+    const [first, next] = root.querySelectorAll<HTMLButtonElement>("button.portal-rowbtn");
+    if (!first || !next) throw new Error("missing handoff rows");
+    const activate = async (row: HTMLButtonElement, detail: number) => {
+      await act(() => { row.dispatchEvent(new MouseEvent("click", { bubbles: true, detail })); });
+    };
+    first.focus();
+    await activate(first, 0);
+    expect(document.activeElement).toBe(root.querySelector('h3 [tabindex="-1"]'));
+    expect(document.activeElement?.textContent).toBe("Release notes");
+
+    next.focus();
+    await activate(next, 1);
+    expect(document.activeElement).toBe(next);
+    expect(next.getAttribute("aria-current")).toBe("true");
+    const refresh = button("Refresh handoffs");
+    refresh?.focus();
+    await activate(first, 0);
+    expect(document.activeElement).toBe(refresh);
+    expect(first.getAttribute("aria-current")).toBe("true");
+
+    // An immediate second activation must not focus the outgoing review before the new one renders.
+    next.focus();
+    await act(() => {
+      const click = () => next.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+      click();
+      click();
+      expect(document.activeElement).toBe(next);
+    });
+    expect(document.activeElement?.textContent).toBe("Next release");
+    expect(fx.request.mock.calls).toEqual([["receipt-fixture", "GET", "/orgs/org/handoffs", undefined]]);
+  } finally {
+    root.remove();
+  }
+});

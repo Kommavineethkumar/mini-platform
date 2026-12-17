@@ -1,3 +1,4 @@
+import type { RefObject } from "preact";
 import { useState, useRef, useLayoutEffect, useMemo } from "preact/hooks";
 import { Button, Pill, Section, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import * as api from "../portal";
@@ -19,6 +20,11 @@ export function RunHandoffs({ account, org }: { account: string; org: string }) 
 
 type ResponseDraft = { choice: string; step: string };
 
+function focusReviewTitle(source: HTMLButtonElement, title: HTMLSpanElement | null) {
+  const doc = source.ownerDocument;
+  if (title?.isConnected && title.ownerDocument === doc && source.isConnected && doc.hasFocus() && doc.activeElement === source) title.focus();
+}
+
 function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   const s = useSession();
   // The receipt identifies a project, but only this viewer's current directory can name its location.
@@ -39,13 +45,24 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   const active = useRef<typeof open>(null);
   const sequence = useRef(0);
   const responseDraft = useRef<{ key: string; draft: ResponseDraft }>();
-  const reviewOffer = (id: string | null) => {
-    if (id === active.current?.id) return;
+  const reviewTitle = useRef<HTMLSpanElement>(null);
+  const keyboardReviewFrom = useRef<HTMLButtonElement | null>(null);
+  const reviewOffer = (id: string | null, source?: HTMLButtonElement) => {
+    if (id === active.current?.id) {
+      if (source && open === active.current) focusReviewTitle(source, reviewTitle.current);
+      return;
+    }
+    keyboardReviewFrom.current = source ?? null;
     const next = id === null ? null : { id, selection: ++sequence.current };
     active.current = next;
     responseDraft.current = undefined;
     setOpen(next);
   };
+  useLayoutEffect(() => {
+    const source = keyboardReviewFrom.current;
+    keyboardReviewFrom.current = null;
+    if (source) focusReviewTitle(source, reviewTitle.current);
+  }, [open]);
   const receipts = useRef(new Map<string, RunHandoff>());
   const inboxActive = useRef(false);
   const decisionsInFlight = useRef(new Set<string>());
@@ -132,7 +149,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
               const status = offer.status === "offered" && offer.expiresAt <= now ? "expired" : offer.status;
               return (
                 <li class="portal-row" key={offer.id}>
-                  <button type="button" class="portal-rowbtn" aria-current={offer.id === open?.id ? "true" : undefined} onClick={() => reviewOffer(offer.id)}>
+                  <button type="button" class="portal-rowbtn" aria-current={offer.id === open?.id ? "true" : undefined} onClick={e => reviewOffer(offer.id, e.detail === 0 ? e.currentTarget : undefined)}>
                     <span style={{ flex: 1 }}><b>{offer.task}</b>
                       <span class="muted" style={{ display: "block" }}>{placeOf(offer)}</span>
                       <span class="muted" style={{ display: "block" }}>{direction === "received" ? "From" : "To"} {person.name ?? s.nameOf(person.id)}</span>
@@ -145,7 +162,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
           </ul>
         ) : null}
       </Async>
-      {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} place={placeOf(current)} now={now}
+      {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} place={placeOf(current)} now={now} titleRef={reviewTitle}
         refreshing={res.loading || !!behind} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
         keptDraft={keptDraft} rememberDraft={rememberDraft}
         decisionPending={pendingDecisions.has(current.id)} onBeginDecision={beginDecision} onEndDecision={endDecision}
@@ -166,8 +183,8 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   );
 }
 
-function Review({ account, offer, place, now, refreshing, refresh, currentReview, onExpired, onReceipt, decisionPending, onBeginDecision, onEndDecision, decisionUnconfirmed, onUnconfirmed, keptDraft, rememberDraft }: {
-  account: string; offer: RunHandoff; place: string; now: number; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean; onExpired: (at: number) => void;
+function Review({ account, offer, place, now, titleRef, refreshing, refresh, currentReview, onExpired, onReceipt, decisionPending, onBeginDecision, onEndDecision, decisionUnconfirmed, onUnconfirmed, keptDraft, rememberDraft }: {
+  account: string; offer: RunHandoff; place: string; now: number; titleRef: RefObject<HTMLSpanElement>; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean; onExpired: (at: number) => void;
   onReceipt: (offer: RunHandoff) => void;
   decisionPending: boolean; decisionUnconfirmed: boolean; onUnconfirmed: (offer: RunHandoff) => void; onBeginDecision: (offer: RunHandoff) => boolean; onEndDecision: (id: string) => void;
   keptDraft?: ResponseDraft | undefined;
@@ -295,7 +312,7 @@ function Review({ account, offer, place, now, refreshing, refresh, currentReview
   };
 
   return (
-    <Section title={offer.task} sub={`${place} · ${status === "offered" ? `Respond by ${fmtTime(offer.expiresAt)}` : handoffStatus[status]}`} gap={10}>
+    <Section title={<span ref={titleRef} tabIndex={-1}>{offer.task}</span>} sub={`${place} · ${status === "offered" ? `Respond by ${fmtTime(offer.expiresAt)}` : handoffStatus[status]}`} gap={10}>
       {offer.note && <div style={{ whiteSpace: "pre-wrap" }}>{offer.note}</div>}
       {offer.completedSteps.length > 0 && <div><b>Completed steps</b><ul>{offer.completedSteps.map((item) => <li key={item.id}>{item.title}</li>)}</ul></div>}
       {offer.evidence.length > 0 && <div><b>Shared evidence</b><ul>{offer.evidence.map((item) => (
