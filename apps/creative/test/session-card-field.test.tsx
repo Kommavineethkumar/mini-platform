@@ -62,7 +62,8 @@ const paste = (el: HTMLTextAreaElement, text: string) => act(() => {
   Object.defineProperty(e, "clipboardData", { value: { getData: (t: string) => (t === "text/plain" ? text : "") } });
   el.dispatchEvent(e);
   // The browser then inserts the text and fires input.
-  el.value = text;
+  if (e.defaultPrevented) return;
+  el.setRangeText(text, el.selectionStart, el.selectionEnd, "end");
   el.dispatchEvent(new Event("input", { bubbles: true }));
 });
 const button = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
@@ -181,6 +182,38 @@ it("offers to add a pasted list of 2 to 10 lines as one card each", async () => 
   expect(field.value).toBe("");
   expect(button(lane("Ideas"), "Add 3 cards")).toBeUndefined();
   expect(document.activeElement).toBe(field);
+});
+
+it.each([[10, 10, "Left rightOne\nTwo"], [4, 5, "LeftOne\nTworight"]] as const)(
+  "keeps the existing draft when a multiline paste only replaces selection %s–%s",
+  async (start, end, combined) => {
+    const room = await open();
+    const field = addField();
+    field.focus();
+    await type(field, "Left right");
+    field.setSelectionRange(start, end);
+    await paste(field, "One\nTwo");
+    expect(field.value).toBe(combined);
+    expect(button(lane("Ideas"), "Add 2 cards")).toBeUndefined();
+    expect(document.activeElement).toBe(field);
+    expect(room.update).not.toHaveBeenCalled();
+    key(field, "Enter");
+    expect(room.update).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ text: combined, lane: "ideas" }));
+  },
+);
+
+it("offers to split a multiline paste that replaces the entire previous draft", async () => {
+  const room = await open();
+  const field = addField();
+  field.focus();
+  await type(field, "Replace this draft");
+  field.select();
+  await paste(field, "One\nTwo");
+  const offer = button(lane("Ideas"), "Add 2 cards");
+  expect(offer).toBeTruthy();
+  expect(room.update).not.toHaveBeenCalled();
+  await act(() => { offer?.click(); });
+  expect((room.update.mock.calls as unknown as [string, { text: string }][]).map((c) => c[1].text)).toEqual(["One", "Two"]);
 });
 
 it("pastes as text when the paste is one line or more than ten, and puts the offer away once you type", async () => {

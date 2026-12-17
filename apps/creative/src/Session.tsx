@@ -849,7 +849,9 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const [offer, setOffer] = useState<string[] | null>(null);
   const pasting = useRef(false);
   const onPaste = (e: ClipboardEvent) => {
-    const lines = pastedCards(e.clipboardData?.getData("text/plain") ?? "");
+    const input = field();
+    const replacesDraft = input !== null && input.selectionStart === 0 && input.selectionEnd === input.value.length;
+    const lines = replacesDraft && !e.defaultPrevented ? pastedCards(e.clipboardData?.getData("text/plain") ?? "") : [];
     const fits = lines.length >= PASTE_CARDS.min && lines.length <= PASTE_CARDS.max;
     pasting.current = fits;
     setOffer(fits ? lines : null);
