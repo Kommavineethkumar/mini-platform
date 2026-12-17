@@ -67,19 +67,23 @@ const cardRow = (id: string, text: string, lane = "ideas", at = 1): Row => ({ id
 function fakeRoom(entries: Row[], readOnly = false) {
   type Listener = (e: { status: CollabStatus }) => void;
   const watch = new Set<Listener>();
+  const presenceWatch = new Set<Listener>();
+  let peers: Array<{ id: string; name: string; role: "member"; hue: number }> = [];
   const status: CollabStatus = "live";
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by },
     status, readOnly,
     capabilities: { canArrange: true, canRead: true },
-    entries: () => [...entries], arrangement: () => ({}), presence: () => [],
+    entries: () => [...entries], arrangement: () => ({}), presence: () => [...peers],
     setPresence: vi.fn(), arrange: async () => {},
     subscribe(event: string, cb: Listener) {
+      if (event === "presence") { presenceWatch.add(cb); return () => { presenceWatch.delete(cb); }; }
       if (event !== "change") return () => {};
       watch.add(cb);
       return () => { watch.delete(cb); };
     },
     change: () => { for (const cb of watch) cb({ status }); },
+    showPeers: (next: typeof peers) => { peers = next; for (const cb of presenceWatch) cb({ status }); },
     get: (id: string) => entries.find(e => e.id === id), close: vi.fn(),
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
   };
@@ -310,4 +314,34 @@ describe("the board making room in styles.css", () => {
     expect(block).toContain(".creative-app .work:has(> .creative-reconnect[data-shown]) { padding-top: calc(var(--sp-3) + var(--fs-sm) * 2);");
     expect(css).toContain(":root[data-motion=\"reduced\"] .creative-app .work, :root[data-motion=\"reduced\"] .creative-app .work:has(> .creative-reconnect[data-shown]) { transition: none; }");
   });
+});
+
+it.each(["still here", "teammate left", "focus moved away"] as const)("gives the Creative roster a keyboard return: %s", async state => {
+  const room = await open([cardRow("card-1", "Fixture agenda")]);
+  const peers = ["Asha", "Ben", "Cleo", "Dev", "Eli"].map((name, hue) =>
+    ({ id: name.toLowerCase(), name, role: "member" as const, hue }));
+  await act(() => room.showPeers(peers));
+  const overflow = root.querySelector<HTMLButtonElement>(".presence-more");
+  const more = root.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]');
+  if (!overflow || !more) throw new Error("Missing Creative people or session controls");
+  overflow.focus();
+  await click(overflow);
+  const roster = root.querySelector<HTMLElement>('aside[aria-label="People"]');
+  if (!roster) throw new Error("Missing Creative roster");
+  await vi.waitFor(() => expect(document.activeElement).toBe(roster));
+
+  if (state === "teammate left") {
+    await act(() => room.showPeers(peers.slice(0, 4)));
+    expect(overflow.isConnected).toBe(false);
+    expect(document.activeElement).toBe(roster);
+  }
+  if (state === "focus moved away") more.focus();
+  const escapeKey = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  await act(() => { roster.dispatchEvent(escapeKey); });
+  expect(escapeKey.defaultPrevented).toBe(state !== "focus moved away");
+  expect(document.activeElement).toBe(state === "still here" ? overflow : more);
+  expect(roster.isConnected).toBe(true);
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(room.batch).not.toHaveBeenCalled();
+  expect(room.update).not.toHaveBeenCalled();
 });

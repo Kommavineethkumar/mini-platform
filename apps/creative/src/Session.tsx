@@ -2855,7 +2855,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           </div>
           {showPeople && live && (
             <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
-              onKeyDown={(e) => { const from = peopleFrom.current; if (e.key === "Escape" && !e.defaultPrevented && from?.isConnected) { e.preventDefault(); peopleFrom.current = null; from.focus(); } }}>
+              onKeyDown={e => {
+                const from = peopleFrom.current, session = screen.current, panel = e.currentTarget;
+                if (!from || !session || e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.repeat ||
+                    !panel.contains(panel.ownerDocument.activeElement)) return;
+                // The overflow button may have vanished when somebody left. Keep a way back to this session’s controls.
+                const to = from.isConnected && session.contains(from) ? from : session.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]');
+                if (!to?.isConnected) return;
+                e.preventDefault();
+                peopleFrom.current = null;
+                to.focus();
+              }}>
               <h2>People</h2>
               <PeopleList session={live} focusLabel={focusLabel} doorway={doorway} />
             </aside>
