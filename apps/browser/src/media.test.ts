@@ -44,6 +44,13 @@ describe("controlTabMedia", () => {
     expect(A.mediaPaused.value.has("t1")).toBe(false);
   });
 
+  it("a second press on a page Mini already paused is not an error and keeps the mark", async () => {
+    evalIn.mockResolvedValueOnce(answer(1, 1)).mockResolvedValueOnce(answer(0, 0));
+    await M.controlTabMedia("t1", "pause");
+    await expect(M.controlTabMedia("t1", "pause")).resolves.toBeUndefined();
+    expect(A.mediaPaused.value.has("t1")).toBe(true);
+  });
+
   it("marks nothing when the page was replaced while the script ran", async () => {
     evalIn.mockImplementationOnce(async () => { setPages({ t1: page({ wvId: "wv9" }) }); return answer(1, 1); });
     await M.controlTabMedia("t1", "pause");

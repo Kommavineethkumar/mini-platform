@@ -52,6 +52,8 @@ export async function controlTabMedia(tabId: string, op: MediaOp, evaluate: Eval
   const wvId = info.wvId, loadStart = info.loadStart;
   if (op === "pause") {
     const r = await ask(tabId, "pause", evaluate);
+    // A second press right after the first finds nothing left to pause: the page is already paused by Mini, so that is done.
+    if ((r.found === 0 || r.changed === 0) && mediaPaused.value.has(tabId)) return;
     if (r.found === 0 || r.changed === 0) throw new MediaError("Nothing is playing sound in this tab now.");
     // The page, or the load, may have changed while the script ran: a pause of the old one marks nothing.
     const now = pages.value[tabId];
