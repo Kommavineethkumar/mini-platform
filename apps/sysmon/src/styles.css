@@ -162,3 +162,7 @@ body.compact-view { background: var(--side); }
   .pond .creature { color: CanvasText; filter: none; }
   .pond .creature.heavy { color: Highlight; }
 }
+
+/* Processes filter: a pill search field in the card's header, with a "/" keycap while empty. */
+.sm .sm-filter { flex: 0 1 220px; min-width: 0; }
+.sm .sm-filter .inp { border-radius: var(--r-pill); }
