@@ -239,7 +239,7 @@ Aside: [tasks](https://docs.aside.com/help/tasks), [permissions](https://docs.as
 | H19 | Sub-agents (own model, grouped activity), todo checklist | M+A | done: `delegate` and `todo` virtual tools (`core/virtual.ts`, `core/loop.ts`), action `agent.delegate.v1` | app | L | H3 | – |
 | H19b | Side chat; tasks message each other (same account or project) | A | missing: no side chat or task messaging | agent actions + project scope | M | H19 | – |
 | H20 | Configurable hooks | M | done: user settings and `.mini/hooks.json` (`hook-config.ts`, `hooks.ts`) | trust and permissions enforced | M | H5 | – |
-| H21 | Research mode / Ultrabrowse: 120 steps, plan, cross-check sources in separate tabs | M+A | partial: Research setting and prompt text (`core/prompt.ts`, `core/settings.ts`); no 120-step plan or separate-tab cross-check | app | M | H3, H4a | – |
+| H21 | Research mode / Ultrabrowse: 120 steps, plan, cross-check sources in separate tabs | M+A | partial: Research setting and prompt text (`core/prompt.ts`, `core/settings.ts`); no 120-step plan or separate-tab cross-check; the Agent has a one-step web search from the person's own engine (`browser.search.v1`), but its sources are not added to research citations (a snippet is not a page read) | app | M | H3, H4a | – |
 | H21b | Evidence ledger, quote-validated citations, saved Markdown report, isolated research store + egress guard | M | missing: no evidence ledger or report | separate store; loopback proxy per engine where hookable (win/cr request interception, lin/mac proxy setting) | L | H21 | – |
 | H22 | Site playbooks | M | missing: no site playbooks | kv per site | S | H4a | – |
 | H24 | MCP server (stdio and HTTP) | M+A | done: `crates/mini-mcp`, `docs/EXTERNAL_AGENTS.md` | – | – | – | – |
