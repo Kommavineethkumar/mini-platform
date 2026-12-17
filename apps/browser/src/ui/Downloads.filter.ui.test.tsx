@@ -1,0 +1,76 @@
+// @vitest-environment happy-dom
+// The Downloads list's pill search ("/" focuses it) and kind chips with counts.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
+import { DEFAULT_SETTINGS, type Settings } from "../core/types";
+import type { Download } from "../core/downloads";
+
+const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
+const kvSet = vi.fn(async (..._a: unknown[]) => {});
+const tabsState = signal<{ tabs: { id: string; url: string; private: boolean; agent: boolean }[] }>({ tabs: [] });
+const pagesState = signal<Record<string, { wvId?: string; loading: boolean; loadStart?: number; loadCompletion?: number }>>({});
+const navigate = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ navigated: true }));
+const control = vi.fn(async (..._a: unknown[]) => {});
+const pageLeftBy = vi.fn((..._a: unknown[]) => {});
+
+vi.mock("../state", () => ({ settings, tabs: tabsState }));
+vi.mock("../pages", () => ({ pages: pagesState, webviewIdOf: (id: string) => pagesState.value[id]?.wvId, control }));
+vi.mock("../webview", () => ({ wv: { answerPermission: vi.fn(async () => ({})), navigate } }));
+vi.mock("../tabActions", () => ({ useOcclusion: () => {}, copyAndToast: vi.fn() }));
+vi.mock("../landing", () => ({ downloadsLandOn: signal(false), openShelf: vi.fn() }));
+vi.mock("../lookAgainPageSignIn", () => ({ pageLeftBy }));
+vi.mock("../mini", () => ({
+  standalone: false, isVisible: () => true,
+  mini: {
+    kv: { get: async () => undefined, set: kvSet, delete: async () => {}, list: async () => [] },
+    ui: { toast: vi.fn(), toastError: vi.fn() }, cap: vi.fn(async () => ({})), vault: { list: async () => [] }, on: () => () => {}, handle: () => {},
+  },
+}));
+
+const live = await import("../live");
+const { DownloadsPopover } = await import("./Downloads");
+
+const row = (name: string, i: number): Download => ({ id: `r${i}`, name, url: `https://files.example/${name}`, state: "completed", startedAt: 1000 + i, endedAt: 2000 + i });
+let root: HTMLElement;
+const mount = () => act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+const names = () => [...document.body.querySelectorAll(".dl-name")].map((n) => n.textContent);
+const chip = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>(".dl-chip")].find((b) => b.textContent?.startsWith(label));
+
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); settings.value = { ...DEFAULT_SETTINGS }; });
+afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; live.downloads.value = []; });
+
+describe("searching and filtering downloads", () => {
+  it("stays out of the way for a short list", async () => {
+    live.downloads.value = [row("a.pdf", 1), row("b.png", 2)];
+    await mount();
+    expect(document.body.querySelector(".dl-search")).toBeNull();
+  });
+
+  it("filters by kind with counts, searches, and says when nothing matches", async () => {
+    live.downloads.value = [row("a.pdf", 1), row("b.png", 2), row("c.png", 3), row("d.zip", 4)];
+    await mount();
+    expect(chip("All")?.getAttribute("aria-pressed")).toBe("true");
+    expect(chip("Images")?.textContent).toBe("Images2");
+    expect(chip("Media")).toBeUndefined();
+    await act(async () => { chip("Images")?.click(); });
+    expect(names()).toEqual(["b.png", "c.png"]);
+    expect(chip("Images")?.getAttribute("aria-pressed")).toBe("true");
+    const search = document.body.querySelector<HTMLInputElement>(".dl-search");
+    if (!search) throw new Error("missing search");
+    await act(async () => { search.value = "zzz"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(names()).toEqual([]);
+    expect(document.body.textContent).toContain("No images match “zzz”");
+    const showAll = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Show all downloads");
+    await act(async () => { showAll?.click(); });
+    expect(names()).toHaveLength(4);
+  });
+
+  it("focuses the search on the / key", async () => {
+    live.downloads.value = [row("a.pdf", 1), row("b.png", 2), row("c.png", 3), row("d.zip", 4)];
+    await mount();
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })); });
+    expect(document.activeElement).toBe(document.body.querySelector(".dl-search"));
+  });
+});

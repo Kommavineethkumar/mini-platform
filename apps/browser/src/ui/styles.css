@@ -874,3 +874,13 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-closed-chip { max-width: 100%; }
 .start-closed-chip .site-badge { width: var(--sp-4); height: var(--sp-4); background: transparent; }
 .start-closed-chip .site-badge img { width: var(--sp-35); height: var(--sp-35); }
+/* Downloads: a pill search ("/" focuses it) and kind chips with counts. */
+.dl-filter { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-2) var(--sp-2); }
+.dl-search { width: 100%; height: 28px; padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.dl-search:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.dl-chips { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.dl-chip { display: inline-flex; align-items: center; gap: var(--sp-1); height: 24px; padding: 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.dl-chip:hover { background: var(--hover); color: var(--ink); }
+.dl-chip[aria-pressed="true"] { background: var(--fill2); color: var(--ink); font-weight: var(--fw-medium); }
+.dl-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.dl-chip-n { color: var(--muted); font-variant-numeric: tabular-nums; }

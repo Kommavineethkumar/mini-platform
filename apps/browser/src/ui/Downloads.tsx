@@ -11,11 +11,35 @@ import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
+import { DOWNLOAD_FILTERS, downloadFilterCounts, emptyFilterTitle, filterDownloads, type DownloadFilter } from "../core/downloadKinds";
+
+/** The search and kind chips show once the list is long enough to need them. */
+const FILTERS_FROM = 4;
 
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
-  const chunk = useAutoChunk(list.length, { initial: 40, step: 40 });
-  const visible = chunk.shown < list.length ? list.slice(0, chunk.shown) : list;
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<DownloadFilter>("all");
+  const searchBox = useRef<HTMLInputElement>(null);
+  const filtering = list.length >= FILTERS_FROM;
+  const counts = downloadFilterCounts(list, filtering ? query : "");
+  const shown = filtering ? filterDownloads(list, kind, query) : list;
+  const chips = DOWNLOAD_FILTERS.filter(f => f.id === "all" || f.id === kind || counts[f.id] > 0);
+  const chunk = useAutoChunk(shown.length, { initial: 40, step: 40 });
+  const visible = chunk.shown < shown.length ? shown.slice(0, chunk.shown) : shown;
+  useEffect(() => {
+    if (!filtering) return;
+    // "/" jumps to the search, as on most lists, unless the person is already typing somewhere.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || t.matches("input, textarea, select"))) return;
+      e.preventDefault();
+      searchBox.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [filtering]);
   const finished = list.filter(d => d.state !== "started");
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
@@ -189,6 +213,18 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         <EmptyPanel size="compact" kind="error" title="Saved downloads couldn’t be loaded"
           action={{ label: "Retry downloads", icon: "refresh", onClick: () => void readHistory(retryButton()) }} />
       </div>}
+      {filtering && <div class="dl-filter">
+        <input ref={searchBox} type="search" class="dl-search" placeholder="Search downloads  /" aria-label="Search downloads by file name or site"
+          value={query} onInput={(e) => setQuery(e.currentTarget.value)}
+          onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
+        {chips.length > 2 && <fieldset class="dl-chips" aria-label="Show downloads of one kind">
+          {chips.map(f => <button type="button" key={f.id} class="dl-chip" aria-pressed={kind === f.id} onClick={() => setKind(f.id)}>
+            {f.label}<span class="dl-chip-n">{counts[f.id]}</span>
+          </button>)}
+        </fieldset>}
+      </div>}
+      {filtering && shown.length === 0 && <EmptyPanel size="compact" icon="search" title={emptyFilterTitle(kind, query)}
+        action={{ label: "Show all downloads", onClick: () => { setQuery(""); setKind("all"); } }} />}
       {history === "ready" && list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
       {visible.map((d) => {
         // Labs, Ask from where it asked, round sixty (core/askDownload.ts): where this download came from, while the row is listed.
