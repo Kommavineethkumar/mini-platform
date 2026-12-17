@@ -1305,6 +1305,13 @@ button.bot-working-open:hover { background: var(--wash); }
 /* diff: open in editor */
 .diff-hunk-open { cursor: pointer; }
 .diff-hunk-open:hover { color: var(--ink); text-decoration: underline; }
+/* Changed words inside a changed line (ui/wordDiff.ts): a stronger wash of the line's own colour, so a one-word fix reads
+   as one word. Not a colour of its own, so it follows every theme the line colours do. */
+.diff-word { padding: 0; border-radius: var(--r-xs); background: color-mix(in srgb, currentColor 18%, transparent); color: inherit; }
+.diff-row.del .diff-word { text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); }
+@media (forced-colors: active) {
+  .diff-word { background: Mark; color: MarkText; forced-color-adjust: none; }
+}
 
 /* checklist: blocked items, owners, notes, and the one-line strip */
 .todo-blocked-count { display: inline-flex; align-items: center; gap: 3px; color: var(--warn-ink); font-size: var(--fs-meta); }
