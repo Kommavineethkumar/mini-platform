@@ -3458,6 +3458,24 @@ describe("Import bookmarks or tabs…: open tabs", () => {
     expect(live.toasts.value.at(-1)?.action?.label).toBe("Undo");
   });
 
+  it.each([
+    { kind: "tabs", name: "StorableSidebar.json", text: () => ARC },
+    { kind: "bookmarks", name: "bookmarks.html", text: () => CHROME },
+  ])("Escape on the $kind window puts focus back on the Import button", async ({ name, text }) => {
+    await mount();
+    const opener = must(btn("Import bookmarks or tabs…"), "the Import button");
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+    await pickFile(text(), name);
+    await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    // Chrome drops focus from a button the moment it becomes disabled; the window then opens with focus on the page body.
+    if (document.activeElement === opener) opener.blur();
+    await act(async () => { must(preview(), "the window").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await vi.waitFor(() => expect(preview()).toBeNull());
+    expect(opener.disabled).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
   it("a bookmarks file still opens the folder window (unchanged)", async () => {
     await mount();
     await pickFile(CHROME, "bookmarks.html");
