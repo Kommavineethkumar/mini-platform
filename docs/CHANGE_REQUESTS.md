@@ -512,7 +512,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** browser-app (branch `host/raycast-focus`).
 - **Why:** `apps/browser/manifest.json` now sets `outsideLinks: true` on the `main` view, so `mini://open?app=dev.mini.browser&view=main&tab=<id>` works from another program (Raycast script, `docs/apps/browser-raycast.md`). `docs/CONTRACT.md` § 5 and D81 name only the Canvas as opted in.
 - **Needs:** Integrator: (a) `docs/CONTRACT.md` § 5 "Links from outside Mini": where it says a view opted in today is `dev.mini.canvas` `main`, also list `dev.mini.browser` `main` ("it brings one open personal tab forward by id; it writes nothing and ignores an id that is closed, private, an agent's or snoozed"); (b) `docs/DECISIONS.md` D81, consequence column: the same sentence. `developer/manifest.md` needs no change.
-- **Status:** open
+- **Status:** done (wave 7 open-items pass): applied to the docs named above.
 
 ## presenting-indicator-SHARING — `state.sharing` joins the sidebar entry state and the privacy rule
 
@@ -526,18 +526,18 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** agent (branch `agent/closed-window-and-split-context`).
 - **Why:** `ContextAttachment` (`apps/agent/src/core/types.ts`) gains an optional `updatedAt` (when the note a `doc` chip holds last changed). A chip made from "What's beside this" has `refId` `beside:note:<id>` or `beside:page:<tabId>`; the message wraps a note as `<context kind="doc" label=… note-id=… updated-at=…>` and the system prompt tells the model to write to it with `notes.update.v1` and `expectedUpdatedAt`. The Agent also answers a `beside.add` command from the shell by adding those chips. `docs/CONTRACT.md` § 5 (`beside.list`, `BesideView`) does not mention the command's receiving side.
 - **Needs:** Integrator: (a) `docs/CONTRACT.md` § 5, in the `beside.list` paragraph: "The Agent handles `{type:"command", command:"beside.add"}` by reading each listed view (a page by its tab, a note by `notes.get.v1`) into a chip on the message being written." (b) Nothing for `packages/catalog.json` until the Agent's version is raised at merge. The Agent manifest needs no change (it already holds `notes.get.v1` and `browser.read.v1` reads as ordinary actions).
-- **Status:** open
+- **Status:** done (wave 7 open-items pass): applied to the docs named above.
 
 ## skills-in-palette-DOCS — Run a skill by typing its name in the command bar, and browse skills
 
 - **From:** agent-app and shell-frame (branch `agent/skills-in-palette`).
 - **Why:** the shell's bar now runs a skill when its whole name is typed, offers skill rows from any open Agent view, and opens a Skills sheet in the Agent. `docs/CONTRACT.md` § 5 "Skills in the palette (SRC-21)" still says the rows come from a focused Agent and that `palette.skill` only fills the message box.
 - **Needs:** Integrator: (a) `docs/CONTRACT.md` § 5 "Skills in the palette (SRC-21)": skill rows are offered from any open Agent view (the focused one first, else the first ready one), not only a focused one; (b) `palette.skill {name, run?}`: with `run: true` (sent only when the person typed the skill's whole name) and an empty message box, no running task and a model ready, the Agent sends `/name` at once; otherwise it fills the box as before. Answered `{ok: true, ran?: boolean, note?: string}` or `{ok: false, reason}`, where `note` is a plain sentence the shell shows as a toast; (c) new shell to app command `palette.skills.browse {}`: opens the Agent's Skills sheet, answered `{ok: true}`; (d) the Agent view param `skills: true` opens that sheet. And `docs/PARITY_PLAN.md` H10b: note the Skills sheet (Try opens a new chat and sends `/name`, with the viewed page attached when ticked). No `sdk/types` or `crates/mini-contract` change: both commands are shell to app `command`s that no manifest declares, like the existing two.
-- **Status:** open
+- **Status:** done (wave 7 open-items pass): applied to the docs named above.
 
 ## address-bar-gestures-DOCS — § 3 top-band bar: `toolbar.paste`, and `shift` on `toolbar.commit`
 
 - **From:** browser-app (branch `browser/address-bar-gestures`).
 - **Why:** The band's address bar now has a right-click menu (Paste and go, and Copy link) and Shift+Return. Paste and go sends one new command, `toolbar.paste {text, tabId?}`: the shell reads the clipboard on the person's press (never in the background), sends at most 32768 characters, and the Browser opens the text the way the same text typed and sent with Return would open (`pasteAndGo`), answering `{ok}`. `toolbar.commit` gains an optional `shift` (true only when Shift was held): the Browser then searches the text instead of opening it as an address and ignores the highlighted row. Copy link reuses the existing `toolbar.item {id: "menu:copyLink"}`. No new field in `toolbar.state`, no manifest, permission or capability change.
 - **Needs:** Integrator: (a) `docs/CONTRACT.md` (the "An app's bar in the top band" paragraph, ~line 1489): add `toolbar.paste` to the list of commands the shell sends, and say that `toolbar.commit` carries `{text, row, alt, meta, shift?, tabId?}`; an older app ignores a field it does not know. (b) `docs/PARITY.md` row B6 (Omnibox): add "Paste and go and ⇧↩ search in both address bars; Copy link in the address menu". The code does not wait for either.
-- **Status:** open
+- **Status:** done (wave 7 open-items pass): applied to the docs named above.
