@@ -116,8 +116,9 @@ describe("the Agent storage view", () => {
     const now = Date.now();
     data.set(KEY, { site: { cart: { value: "two items", at: now }, theme: { value: "dark", at: now } }, pages: { "/cart": { note: { value: "ask before paying", at: now } } } });
     await show({ url: "https://shop.example/cart" });
-    const box = document.body.querySelector<HTMLInputElement>("input[type=search]");
+    const box = document.body.querySelector<HTMLInputElement>('input[aria-label="Search what agents saved for shop.example"]');
     if (!box) throw new Error("no search box");
+    expect(box.type === "search" || box.getAttribute("role") === "searchbox").toBe(true);
     expect(box.getAttribute("aria-label")).toBe("Search what agents saved for shop.example");
     const type = async (v: string) => { await act(async () => { box.value = v; box.dispatchEvent(new Event("input", { bubbles: true })); }); };
     await type("paying");

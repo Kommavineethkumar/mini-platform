@@ -124,6 +124,29 @@ describe("search and filter chips", () => {
     expect(rowsShown()).toBe(1);
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])("leaves a composing Escape with the search input (%o)", (flags) => {
+    show();
+    const total = rowsShown();
+    const box = root.querySelector<HTMLInputElement>('input[aria-label="Search kinds of extension"]');
+    if (!box) throw new Error("Missing Extensions search");
+    box.focus();
+    type("password");
+    const filtered = rowsShown();
+    expect(filtered).toBeLessThan(total);
+    const imeEscape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...flags });
+    act(() => { box.dispatchEvent(imeEscape); });
+    expect(imeEscape.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(box);
+    expect(box.value).toBe("password");
+    expect(rowsShown()).toBe(filtered);
+
+    const normal = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => { box.dispatchEvent(normal); });
+    expect(normal.defaultPrevented).toBe(true);
+    expect(box.value).toBe("");
+    expect(rowsShown()).toBe(total);
+  });
+
   it("the / key focuses the search, but not while typing elsewhere", () => {
     show();
     const box = root.querySelector('input[aria-label="Search kinds of extension"]') as HTMLInputElement;

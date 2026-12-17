@@ -32,10 +32,15 @@ export function ListFilterField({ value, onInput, label, placeholder, count }: {
   return (
     <div class="lff">
       <span class="lff-icon" aria-hidden="true"><Icon name="search" size={14} /></span>
-      <input ref={box} class="lff-input" type="search" aria-label={label} placeholder={placeholder} value={value} spellcheck={false}
+      {/* biome-ignore lint/a11y/useSemanticElements: Native search clears the whole value on a composing Escape. Retain the searchbox role without the native clear. */}
+      <input ref={box} class="lff-input" type="text" role="searchbox" inputMode="search" enterKeyHint="search" aria-label={label} placeholder={placeholder} value={value} spellcheck={false}
         aria-keyshortcuts="/"
         onInput={(e) => onInput((e.target as HTMLInputElement).value)}
-        onKeyDown={(e) => { if (e.key === "Escape" && value) { e.preventDefault(); e.stopPropagation(); onInput(""); } }} />
+        onKeyDown={(e) => {
+          // Escape belongs to the input method while a candidate is being composed.
+          if (e.key !== "Escape" || !value || e.isComposing || e.keyCode === 229) return;
+          e.preventDefault(); e.stopPropagation(); onInput("");
+        }} />
       {count && <span class="lff-count" aria-live="polite">{count}</span>}
       {!value && <span class="lff-key" aria-hidden="true">/</span>}
     </div>
