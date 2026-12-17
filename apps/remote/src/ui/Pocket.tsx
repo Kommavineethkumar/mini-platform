@@ -56,16 +56,19 @@ export function useBackCloses(open: boolean, onBack: () => void) {
 }
 
 type Layer = null | "fan" | "sheet";
+const commandIdentity = (c: PocketCommand) => JSON.stringify([c.key, c.actionId, c.preset]);
+const stopIdentity = (stop: PocketStop) => stop.kind === "command" ? commandIdentity(stop.command) : stop.kind === "run" ? runStopKey(stop) : "search";
 
 export interface PocketProps { ctl: RemoteCtl; prefs: PocketPrefs; setPrefs: (p: Partial<PocketPrefs>) => void }
 
 export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
   const app = ctl.target.app;
   const [layer, setLayer] = useState<Layer>(null);
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState<{ index: number; id: string } | null>(null);
   const [said, setSaid] = useState("");
   const kk = useRef<HTMLButtonElement>(null);
   const arc = useRef<HTMLFieldSetElement>(null);
+  const fanWasOpen = useRef(false);
   const sheet = useRef<HTMLDivElement>(null);
   // What this person pressed, on this device. Read again each time the fan or the sheet opens, so presses on the bar count.
   const [use, setUse] = useState<PocketUse>(readPocketUse);
@@ -81,8 +84,14 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
   const points = useMemo(() => arcPoints(stops.length, prefs.hand, radius), [stops.length, prefs.hand, radius]);
   const opts = optionsPoint(prefs.hand, radius);
   const name = app?.name ?? "this app";
-  // A stop that went (the run ended) leaves the keyboard on the last one rather than on nothing.
-  const cur = Math.min(active, Math.max(0, stops.length - 1));
+  const stopIds = stops.map(stopIdentity);
+  // Keep the same command if its position changes. If it went away, use its old position, clamped to the last stop.
+  const kept = active ? stopIds.indexOf(active.id) : -1;
+  const cur = kept >= 0 ? kept : Math.min(active?.index ?? 0, Math.max(0, stops.length - 1));
+  const pickStop = (index: number) => {
+    const id = stopIds[index];
+    if (id) setActive((previous) => previous?.index === index && previous.id === id ? previous : { index, id });
+  };
 
   const close = (why?: string) => { setLayer(null); if (why) setSaid(why); };
   useBackCloses(layer !== null, () => { setLayer(null); setSaid(layer === "sheet" ? "Back closed the search." : "Back closed the fan."); kk.current?.focus(); });
@@ -106,18 +115,26 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
     close(app ? `Now on ${app.name}. The fan closed; open it again for ${app.name}'s commands.` : "The fan closed.");
   }, [appId]);
 
-  // Opening puts the keyboard on the first stop, but a closing fan must not take focus into the new app's stops.
+  // Opening puts the keyboard on the first stop. A refresh only moves focus that was already on a stop.
+  const priorStop = arc.current?.ownerDocument.activeElement;
+  const ownedStopFocus = !!priorStop?.hasAttribute("data-stop") && !!arc.current?.contains(priorStop);
   useLayoutEffect(() => {
-    if (layer !== "fan" || appChanged) return;
-    arc.current?.querySelector<HTMLButtonElement>(`[data-stop="${cur}"]`)?.focus();
-  }, [layer, cur]);
+    const opening = !fanWasOpen.current && layer === "fan";
+    fanWasOpen.current = layer === "fan";
+    if (layer !== "fan" || appChanged || (!opening && !ownedStopFocus)) return;
+    const nextStop = arc.current?.querySelector<HTMLButtonElement>(`[data-stop="${cur}"]`);
+    const owner = nextStop?.ownerDocument;
+    const now = owner?.activeElement;
+    if (!opening && now && now !== owner?.body && now !== priorStop) return;
+    if (now !== nextStop) nextStop?.focus();
+  });
 
   if (!app) return null;
 
   const openFan = () => {
     ctl.haptic();
     setUse(readPocketUse());
-    setActive(0);
+    setActive(null);
     setLayer("fan");
     setSaid(`Commands for ${name}: ${stops.length} stops. Arrow keys move round the arc; Escape closes.`);
   };
@@ -156,7 +173,7 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
     const next = arcStep(e.key, Number(idx), stops.length, prefs.hand);
     if (next === null) return;
     e.preventDefault();
-    setActive(next);
+    pickStop(next);
   };
   const hand = prefs.hand === "left" ? "left" : "right";
   const arcId = "pocket-arc";
@@ -180,9 +197,9 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
             const hint = stopHint(s, name);
             const cls = s.kind === "search" ? " search" : s.kind === "run" ? ` run${s.op === "stop" ? " danger" : ""}` : "";
             return (
-              <button type="button" class={`pocket-stop${cls}`} data-stop={i} tabIndex={i === cur ? 0 : -1}
+              <button key={stopIds[i]} type="button" class={`pocket-stop${cls}`} data-stop={i} tabIndex={i === cur ? 0 : -1}
                 style={{ "--dx": `${p.dx}px`, "--dy": `${p.dy}px` } as never} title={hint} aria-describedby={`pocket-d-${i}`}
-                onFocus={() => setActive(i)} onClick={() => press(s)}>
+                onFocus={() => pickStop(i)} onClick={() => press(s)}>
                 {s.kind === "search" ? <Icon name="search" size={14} />
                   : s.kind === "run" ? <FeedbackIcon state={ctl.feedback[runStopKey(s)]} icon={s.op} size={14} />
                   : <FeedbackIcon state={ctl.feedback[s.command.key]} icon={s.command.icon} size={14} />}
@@ -254,7 +271,7 @@ export function PocketSheet({ dialogRef, appName, commands, feedback, onRun, onC
         </div>
         <div ref={list} class="pocket-list">
           {found.map((c) => (
-            <button key={JSON.stringify([c.key, c.actionId, c.preset])} type="button" class="pocket-row" title={c.description ?? c.title} onClick={() => onRun(c)}>
+            <button key={commandIdentity(c)} type="button" class="pocket-row" title={c.description ?? c.title} onClick={() => onRun(c)}>
               <FeedbackIcon state={feedback[c.key]} icon={c.icon} size={14} />
               <span class="pocket-row-t">{c.title}{c.needsInput && <><span class="pocket-more" aria-hidden="true">…</span><span class="sr-only">, needs details</span></>}</span>
               {c.description && <span class="muted pocket-row-d">{c.description}</span>}

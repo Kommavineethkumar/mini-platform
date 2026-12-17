@@ -64,6 +64,9 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
   }, []);
   const live = on && !!project && !!host;
   const source = useMemo(() => (live ? host?.source() ?? null : null), [live, host]);
+  const visit = useMemo(() => ({ source, project, host }), [source, project, host]);
+  const [drawnVisit, setDrawnVisit] = useState<typeof visit | null>(null);
+  const showing = live && drawnVisit === visit;
   const marks = useRef(new Map<string, Promise<boolean>>());
 
   useEffect(() => {
@@ -79,28 +82,36 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
     setLater(new Set());
     setUndone(new Set());
     setAfter(null);
+    // The new app must not show the old app's feedback/Undo while this reset is waiting to run.
+    setDrawnVisit(visit);
+    const { source, project, host } = visit;
     if (!source || !project) return;
-    let alive = true, active = true, asking = false;
+    let alive = true, active = true;
+    let asking: symbol | null = null;
     const ask = () => {
       if (!alive || !active || asking) return;
-      asking = true;
-      source.ask(project).then((b) => { if (alive) setBack(b); }, () => {}).finally(() => { asking = false; });
+      const read = Symbol();
+      asking = read;
+      source.ask(project).then((b) => { if (asking === read) setBack(b); }, () => {})
+        .finally(() => { if (asking === read) asking = null; });
     };
     ask();
     const timer = setInterval(() => { if (focused()) ask(); }, WORK_FEEDBACK_POLL_MS);
     const onFocus = () => ask();
     window.addEventListener("focus", onFocus);
     const rest = () => {
+      // The next visible visit reads afresh; a reply on a closed link cannot replace it.
+      asking = null;
       // A queued mark must not reopen links after leaving this app, hiding Builder or switching Trail off.
       marks.current = new Map();
       source.rest();
     };
     const offActive = host?.onActive?.((a) => { active = a; if (a) ask(); else rest(); });
     return () => { alive = false; clearInterval(timer); window.removeEventListener("focus", onFocus); offActive?.(); rest(); };
-  }, [source, project, host]);
+  }, [visit]);
 
   const hidden = useMemo(() => new Set([...doneFor(book, project), ...later]), [book, project, later]);
-  const notes = useMemo(() => (live ? homeNotes(back, hidden, undone) : []), [live, back, hidden, undone]);
+  const notes = useMemo(() => (showing ? homeNotes(back, hidden, undone) : []), [showing, back, hidden, undone]);
   const keep = (change: (prev: DoneBook) => DoneBook) => {
     setBook(change);
     const storage = host?.done;
@@ -133,7 +144,7 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
   }, [after?.key, after?.marked, held]);
   return {
     notes,
-    after: live ? after : null,
+    after: showing ? after : null,
     done: (key: string) => {
       const n = noteOf(key);
       if (!project || !n) return;

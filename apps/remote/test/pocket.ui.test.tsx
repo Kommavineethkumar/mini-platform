@@ -520,6 +520,46 @@ describe("Pocket Mini on the phone remote", () => {
     expect(localStorage.getItem(POCKET_USE_KEY)).toBeNull();
   });
 
+  it.each([false, true])("keeps Fan focus on the chosen command or option when a live run ends (option: %s)", async (option) => {
+    const mockHistory = stubSearchHistory();
+    try {
+      const first = agentRun("running");
+      await mountWith(first);
+      await click(kk());
+      const wanted = must(stops().find((button) => button.querySelector(".pocket-label")?.textContent === "Search Agent"), "Search stop");
+      wanted.focus();
+      const leftHand = must($<HTMLButtonElement>(".pocket-opt"), "Left hand option");
+      if (option) leftHand.focus();
+
+      const done = agentRun("done");
+      await push({ ...done, at: first.at + 1 });
+      expect(labels()).toEqual(["New chat", "Ask the Agent", "Pause a run", "Search Agent"]);
+      const search = must(stops().at(-1), "Search stop after the run");
+      expect(document.activeElement).toBe(option ? leftHand : search);
+      expect(stops().filter((button) => button.tabIndex === 0)).toEqual([search]);
+      expect(invokes()).toEqual([]);
+    } finally { mockHistory.restore(); }
+  });
+
+  it("keeps keyboard focus on New chat while earlier run stops disappear", async () => {
+    const mockHistory = stubSearchHistory();
+    try {
+      const first = agentRun("running");
+      await mountWith(first);
+      await click(kk());
+      const wanted = must(stops().find((button) => button.querySelector(".pocket-label")?.textContent === "New chat"), "New chat stop");
+      wanted.focus();
+
+      await push({ ...agentRun("done"), at: first.at + 1 });
+      expect(stop(0).querySelector(".pocket-label")?.textContent).toBe("New chat");
+      expect(document.activeElement).toBe(stop(0));
+      expect(stops().filter((button) => button.tabIndex === 0)).toEqual([stop(0)]);
+      expect(invokes()).toEqual([]);
+      await click(stop(0));
+      expect(invokes()).toEqual([expect.objectContaining({ action: "agent.chat.new.v1" })]);
+    } finally { mockHistory.restore(); }
+  });
+
   it("offers no Resume on the fan once the run is paused, and drops the run stops when it ends", async () => {
     await mountWith(agentRun("paused", { paused: true }));
     await click(kk());

@@ -139,6 +139,31 @@ it("jumps to a row in a section that loads late, whichever of the eighteen secti
   } finally { vi.useRealTimers(); }
 });
 
+it.each(["wait", "move"] as const)("keeps a delayed Lab search pick predictable when the person chooses to %s", async (choice) => {
+  let ready: (s: Record<string, unknown>) => void = () => {};
+  const held = new Promise<Record<string, unknown>>((resolve) => { ready = resolve; });
+  const settings = vi.spyOn(api, "coreSettings").mockReturnValue(held);
+  const appSettings = vi.spyOn(api, "settings").mockResolvedValue({});
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    field().focus();
+    await type("passing paper");
+    key("Enter");
+    expect(navigate).toHaveBeenCalledWith("settings", { section: "labs", row: "lab-paper" });
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    const row = must(root.querySelector<HTMLElement>('[data-setting="lab-paper"]'));
+    const control = must(row.querySelector<HTMLButtonElement>('[role="switch"]'));
+    expect(control.disabled).toBe(true);
+    expect(row.classList.contains("set-flash")).toBe(true);
+    if (choice === "move") field().focus();
+    await act(async () => { ready({}); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(control.disabled).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(document.activeElement).toBe(choice === "move" ? field() : control);
+  } finally { vi.useRealTimers(); settings.mockRestore(); appSettings.mockRestore(); }
+});
+
 const tabs = () => [...root.querySelectorAll<HTMLButtonElement>('.set-head [role="tab"]')];
 const open = (section: string) => act(() => render(h(SettingsPage, { params: { section }, navigate, toast: vi.fn() } as never), root));
 

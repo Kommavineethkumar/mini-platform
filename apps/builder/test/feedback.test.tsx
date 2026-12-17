@@ -3,7 +3,7 @@
 // to its working screen. The notes merge and stay ticked off (core/feedback.ts); the line opens a list where "Change this" fills
 // the chat box and never runs the model, Done is kept per app, Not now sets a note aside; new notes step in unless motion is
 // reduced. Off, nothing is asked.
-import { h, render } from "preact";
+import { h, options, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkFeedbackBack } from "@mini/sdk";
@@ -360,6 +360,32 @@ describe("Feedback comes home on the working screen (Labs, Trail)", () => {
     expect(f.asked).toHaveLength(3);
   });
 
+  it("refreshes after Builder is shown again without waiting for its old feedback read", async () => {
+    const f = fakeHost();
+    const source = f.source();
+    f.source.mockReturnValue(source);
+    await mount(f);
+    let release!: (result: WorkFeedbackBack) => void;
+    const oldRead = new Promise<WorkFeedbackBack>((resolve) => { release = resolve; });
+    const current: WorkFeedbackBack = {
+      canvas: { notes: [{ id: "now", text: "New feedback while away", at: 40 }], place: BOARD },
+      creative: null,
+    };
+    const ask = vi.spyOn(source, "ask").mockReturnValueOnce(oldRead).mockResolvedValueOnce(current);
+
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(ask).toHaveBeenCalledOnce();
+    await act(async () => { f.setActive(false); });
+    expect(f.rest).toHaveBeenCalled();
+    await act(async () => { f.setActive(true); });
+    expect(ask).toHaveBeenCalledTimes(2);
+
+    await openList();
+    expect(root.querySelector(".bd-feedback-text")?.textContent).toBe("New feedback while away");
+    await act(async () => { release({ canvas: null, creative: null }); await oldRead; });
+    expect(root.querySelector(".bd-feedback-text")?.textContent).toBe("New feedback while away");
+  });
+
   it("nothing came back, or no provider: nothing is shown", async () => {
     const f = fakeHost(undefined, { canvas: null, creative: null });
     await mount(f);
@@ -421,6 +447,81 @@ describe("Closing the loop on the working screen (Labs, Trail)", () => {
     expect(applied).toEqual([true, false]);
     expect(answered.mock.calls).toEqual([true, false].map((done) => [PROJECT, ...key.split(":"), done]));
     expect(leftLine()?.textContent).toBe("");
+  });
+
+  it("keeps a delayed Done receipt from changing the next app's notice, even for the same note key", async () => {
+    let releaseA!: (ok: boolean) => void;
+    let releaseB!: (ok: boolean) => void;
+    const fromA = new Promise<boolean>((resolve) => { releaseA = resolve; });
+    const fromB = new Promise<boolean>((resolve) => { releaseB = resolve; });
+    const answered = vi.fn<Answer>((project) => project === PROJECT ? fromA : fromB);
+    const f = fakeHost(undefined, BACK, undefined, answered);
+    let open!: (params: unknown) => void | Promise<void>;
+    f.host.onViewParams = (cb) => { open = cb; return () => {}; };
+    const other = { ...await appDraft(), projectId: "second", name: "Counter" };
+    await f.host.store.save(other);
+    await mount(f);
+    await openList();
+    const done = async () => {
+      const row = root.querySelector('[data-note="canvas:n1"]');
+      const control = row && button("Done", row);
+      if (!control) throw new Error("Missing Done");
+      await act(async () => { control.click(); });
+    };
+    await done();
+    expect(leftLine()?.textContent).toBe("Marked done.Undo");
+
+    await act(async () => { await open({ project: other.projectId }); });
+    await settle();
+    expect(f.asked.at(-1)).toBe(other.projectId);
+    expect(leftLine()?.textContent).toBe("");
+    if (line()?.getAttribute("aria-expanded") === "false") await openList();
+    await done();
+    expect(answered.mock.calls).toEqual([[PROJECT, "canvas", "n1", true], [other.projectId, "canvas", "n1", true]]);
+    await act(async () => { releaseA(true); await fromA; });
+    await settle();
+    expect(leftLine()?.textContent).toBe("Marked done.Undo");
+    await act(async () => { releaseB(true); await fromB; });
+    await settle();
+    expect(leftLine()?.textContent).toContain("Canvas will show it was changed.");
+  });
+
+  it("never draws the previous app's feedback or Undo under the next app's name", async () => {
+    const f = fakeHost();
+    let open!: (params: unknown) => void | Promise<void>;
+    f.host.onViewParams = (cb) => { open = cb; return () => {}; };
+    const other = { ...await appDraft(), projectId: "second", name: "Counter" };
+    await f.host.store.save(other);
+    let showNew!: (v: WorkFeedbackBack) => void;
+    const incoming = new Promise<WorkFeedbackBack>((resolve) => { showNew = resolve; });
+    const source = f.source();
+    const read = source.ask;
+    source.ask = (p) => p === other.projectId ? incoming : read(p);
+    f.source.mockReturnValue(source);
+    await mount(f);
+    await openList();
+    await act(async () => { button("Done")?.click(); });
+    expect(leftLine()?.textContent).toBe("Marked done.Undo");
+
+    const seen: string[] = [];
+    const diffed = options.diffed;
+    options.diffed = (vnode) => {
+      diffed?.(vnode);
+      if (vnode.type === App && root.querySelector(".bd-work-name")?.textContent === other.name) {
+        seen.push(root.querySelector(".bd-feedback")?.textContent ?? "");
+      }
+    };
+    try {
+      await act(async () => { await open({ project: other.projectId }); });
+    } finally {
+      options.diffed = diffed;
+    }
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen).toEqual(seen.map(() => ""));
+    await act(async () => { showNew({ canvas: { notes: [{ id: "fresh", text: "Feedback on Counter", at: 22 }], place: BOARD }, creative: null }); await incoming; });
+    await settle();
+    if (line()?.getAttribute("aria-expanded") === "false") await openList();
+    expect(root.querySelector(".bd-feedback-text")?.textContent).toBe("Feedback on Counter");
   });
 
   it("lets another note through and never reopens a closed feedback link for a queued Undo", async () => {

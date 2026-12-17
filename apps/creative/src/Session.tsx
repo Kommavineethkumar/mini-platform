@@ -2380,12 +2380,30 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // The undo notice yields to an error. A card draft to review stays below it: the draft can wait for as long as the
   // person likes, and must not quietly take Undo away from every card deleted meanwhile.
   const undoShown = !!undoOffer && !rs.readOnly && notice?.tone !== "error";
+  const undoFocus = useRef<{ from: Element | null; fallback?: HTMLElement } | null>(null);
   const undoRemoval = () => {
     const back = undoOffer?.items[0]?.id;
+    const attempt = back ? { from: document.activeElement } : null;
+    undoFocus.current = attempt;
     void track(undo()).then((ok) => {
-      // The card comes back where it was, and the keyboard goes with it.
-      if (ok && back) setTimeout(() => lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(back)}"]`)?.focus(), 0);
-    }, failed("The card could not be put back"));
+      if (!ok || !back || !attempt) {
+        if (undoFocus.current === attempt) undoFocus.current = null;
+        return;
+      }
+      setTimeout(() => {
+        // Take the keyboard with the restored card only if it has not moved to something else while Undo was pending.
+        const own = undoFocus.current;
+        if (own !== attempt) return;
+        undoFocus.current = null;
+        const at = document.activeElement;
+        if (ctxRef.current.room !== room || (!focusLost() && at !== own.from && at !== own.fallback)) return;
+        const restored = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(back)}"]`);
+        if (!restored?.closest("[hidden]")) restored?.focus();
+      }, 0);
+    }, (error) => {
+      if (undoFocus.current === attempt) undoFocus.current = null;
+      failed("The card could not be put back")(error);
+    });
   };
 
   // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
@@ -2715,6 +2733,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       ?? (was ? open(lanes?.querySelector<HTMLElement>(`[data-card="${CSS.escape(was)}"]`)) : null)
       ?? open(lanes?.querySelector<HTMLElement>('section.lane:not([hidden]) .card[tabindex="0"]'))
       ?? open(lanes?.querySelector<HTMLElement>("section.lane:not([hidden]) .lane-add textarea"));
+    // The normal safety net may move the keyboard from the disappearing Undo notice while its write is in flight.
+    if (to && undoFocus.current?.from === lost) undoFocus.current.fallback = to;
     to?.focus();
   });
   const focusLabel = useCallback((id: string): string | null => {

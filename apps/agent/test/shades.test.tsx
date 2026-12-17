@@ -279,6 +279,38 @@ describe("Shades in the composer", () => {
     expect(saves).toHaveBeenCalledWith("a", "訂正");
   });
 
+  it("does not restore text taken back through a cable during dictation", async () => {
+    (window as unknown as Record<string, unknown>).webkitSpeechRecognition = FakeRecognition;
+    const { c: controller, state } = setup({ labsShades: true });
+    const c = { ...controller, tookBack: vi.fn() };
+    const saves = vi.spyOn(c, "saveDraft");
+    await show(c, state());
+    const input = root.querySelector("textarea");
+    const button = root.querySelector<HTMLButtonElement>('[aria-label="Dictate"]');
+    if (!input || !button) throw new Error("no dictation controls");
+    await act(() => {
+      input.value = "Check this\n\nPasted excerpt";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => { button.click(); });
+    const rec = FakeRecognition.last;
+    if (!rec) throw new Error("dictation did not start");
+    const abort = vi.spyOn(rec, "abort").mockImplementation(() => {});
+    await show(c, state({ takeBack: { text: "Not in the draft", n: 1 } }));
+    expect(c.tookBack).toHaveBeenLastCalledWith(1, false);
+    expect(abort).not.toHaveBeenCalled();
+    expect(root.querySelector('[aria-label="Stop dictation"]')).not.toBeNull();
+
+    await show(c, state({ takeBack: { text: "Pasted excerpt", n: 2 } }));
+    expect(c.tookBack).toHaveBeenLastCalledWith(2, true);
+    expect(input.value).toBe("Check this");
+    saves.mockClear();
+    await act(() => { rec.say("today", true); });
+    expect(input.value).toBe("Check this");
+    expect(saves).not.toHaveBeenCalled();
+    expect(abort).toHaveBeenCalledTimes(1);
+  });
+
   it("stops when Shades hides the microphone, ignoring late words and an old end after a restart", async () => {
     (window as unknown as Record<string, unknown>).webkitSpeechRecognition = FakeRecognition;
     const { c, state, listeners } = setup({ labsShades: true });
