@@ -61,7 +61,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
   useEffect(() => { store.host.actions().then((a) => { setActions(a); const want = edit?.custom.source.action ?? seedAction; if (want) { const f = a.find((x) => x.id === want); if (f) pick(f, edit?.custom.source.input); } }).catch((e) => setLoadErr(asDashError(e).message)); }, []);
 
   const readable = useMemo(() => (actions ?? []).filter((a) => a.sideEffect === "none" && a.appId !== "dev.mini.dashboard"), [actions]);
-  const shown = readable.filter((a) => !q.trim() || `${a.title} ${a.id} ${a.description ?? ""} ${a.appId}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const shown = readable.filter((a) => !q.trim() || `${a.title} ${a.id} ${a.description ?? ""} ${a.appId} ${appNameOf(a.appId)}`.toLowerCase().includes(q.trim().toLowerCase()));
   const fields = useMemo(() => fieldsOf(sel?.input), [sel?.id]);
   const built = useMemo(() => buildInput(fields, raw), [fields, raw]);
 
