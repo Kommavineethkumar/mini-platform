@@ -10720,6 +10720,13 @@
           "title": "Labs: Card reactions",
           "description": "Each card can take a quick reaction, apart from the votes: the same five marks as a live session's reactions (Agree, Applause, Love, Laugh, Not sure), counted on small pills under the card that say who reacted. Press a pill to add yours or take it back. While the votes are hidden, you see only your own reactions until they are shown. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsStacks",
+          "type": "boolean",
+          "title": "Labs: Card stacks",
+          "description": "Similar cards can sit in a pile under one card, so a crowded lane reads as a few themes. Drag a card onto the middle of another, or use the card's menu › Stack onto. The top card says how many more are under it and their votes together; press that to look through the pile. Take a card back out, or spread the whole stack, from the menu. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
