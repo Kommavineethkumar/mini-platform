@@ -24,7 +24,7 @@ export const MEASURE_SIDES: readonly MeasureSide[] = ["left", "right", "top", "b
  */
 export interface MeasureSpan { side: MeasureSide; from: number; to: number; at: number; size: number; even?: boolean }
 
-/** Two sides that differ by less than this read as the same, so rounding never hides a centred box. */
+/** Opposite sides with the same displayed size still need to be within this subpixel tolerance. */
 export const EVEN_SLOP = 0.5;
 /** A sibling further than this many shapes from the selection is not looked at: a busy frame stays quick. */
 export const MEASURE_MAX = 400;
@@ -39,12 +39,14 @@ const right = (r: Rect) => r.x + r.w;
 const bottom = (r: Rect) => r.y + r.h;
 const holds = (outer: Rect, inner: Rect) => outer.x <= inner.x && outer.y <= inner.y && right(outer) >= right(inner) && bottom(outer) >= bottom(inner);
 
-/** Marks the opposite sides that came to the same size. */
+const shownSize = (size: number) => Math.round(size);
+
+/** Marks only opposite sides that can honestly share the centred cue in both the guide and narration. */
 function evenUp(spans: MeasureSpan[]): MeasureSpan[] {
   const by = new Map(spans.map((s) => [s.side, s]));
   for (const [a, b] of [["left", "right"], ["top", "bottom"]] as const) {
     const x = by.get(a), y = by.get(b);
-    if (x && y && Math.abs(x.size - y.size) < EVEN_SLOP) { x.even = true; y.even = true; }
+    if (x && y && Math.abs(x.size - y.size) < EVEN_SLOP && shownSize(x.size) === shownSize(y.size)) { x.even = true; y.even = true; }
   }
   return spans;
 }
@@ -161,7 +163,7 @@ export function measureGuides(space: Mat, spans: readonly MeasureSpan[]): Guide[
     const along = sp.side === "left" || sp.side === "right";
     const a = apply(space, along ? { x: sp.from, y: sp.at } : { x: sp.at, y: sp.from });
     const b = apply(space, along ? { x: sp.to, y: sp.at } : { x: sp.at, y: sp.to });
-    return { x1: a.x, y1: a.y, x2: b.x, y2: b.y, gap: Math.round(sp.size), ...(sp.even ? { even: true } : {}) };
+    return { x1: a.x, y1: a.y, x2: b.x, y2: b.y, gap: shownSize(sp.size), ...(sp.even ? { even: true } : {}) };
   });
 }
 
@@ -170,7 +172,7 @@ export function measureWords(spans: readonly MeasureSpan[]): string {
   if (!spans.length) return "Nothing to measure from here.";
   const n = (s: MeasureSide) => spans.find((x) => x.side === s);
   const part = (a: MeasureSide, b: MeasureSide, centred: string): string | null => {
-    const x = n(a), y = n(b), bits = [x && `${a} ${Math.round(x.size)}`, y && `${b} ${Math.round(y.size)}`].filter(Boolean) as string[];
+    const x = n(a), y = n(b), bits = [x && `${a} ${shownSize(x.size)}`, y && `${b} ${shownSize(y.size)}`].filter(Boolean) as string[];
     if (!bits.length) return null;
     const s = bits.join(", ");
     return (s.charAt(0).toUpperCase() + s.slice(1)) + (x?.even && y?.even ? `, ${centred}` : "");

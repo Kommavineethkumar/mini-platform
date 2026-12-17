@@ -38,6 +38,26 @@ describe("measure spacing", () => {
     expect(even.every((s) => s.even)).toBe(true);
   });
 
+  it.each([
+    [74.4, 101, [74, 75], false],
+    [74.5, 101, [75, 75], true],
+    [74.6, 100.7, [75, 75], true],
+    [74.51, 100, [75, 75], false],
+  ] as const)("keeps rounded labels and the centred cue consistent for a box at %s of width %s", (x, w, labels, even) => {
+    const box = { x, y: 64, w, h: 74 };
+    const frame = { x: 0, y: 0, w: 250, h: 200 };
+    for (const spans of [measureAround(box, [], frame), measureTo(box, frame)]) {
+      const horizontal = spans.filter(s => s.side === "left" || s.side === "right");
+      expect(horizontal).toHaveLength(2);
+      expect(horizontal[0]?.size).toBeCloseTo(x);
+      expect(horizontal[1]?.size).toBeCloseTo(250 - x - w);
+      const guides = measureGuides([1, 0, 0, 1, 0, 0], horizontal);
+      expect(guides.map(g => g.gap)).toEqual(labels);
+      expect(guides.map(g => g.even === true)).toEqual([even, even]);
+      expect(measureWords(horizontal)).toBe(`Left ${labels[0]}, right ${labels[1]}${even ? ", centred across" : ""}.`);
+    }
+  });
+
   it("falls back to the frame's inside edge on a side with nothing beside it", () => {
     const spans = measureAround({ x: 50, y: 30, w: 100, h: 40 }, [{ x: 0, y: 30, w: 20, h: 20 }], { x: 0, y: 0, w: 250, h: 100 });
     expect(sizes(spans)).toEqual({ left: 30, right: 100, top: 30, bottom: 30 });
