@@ -34,6 +34,8 @@ export function App() {
   const [allNotes, setAllNotes] = useState(false);
   const startedAt = useRef<number>();
   const [copied, setCopied] = useState<"yes" | "no">();
+  // A start check that passed says so for a few seconds; otherwise nothing on screen would change.
+  const [checked, setChecked] = useState(false);
   // Offline, a download can only fail: the button waits and says why.
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   useEffect(() => {
@@ -117,6 +119,7 @@ export function App() {
     } else {
       setConfirmRemove(false);
       if (action === "cancel") setEngine((e) => e ? { ...e, download: null } : e);
+      if (action === "check") { setChecked(true); setTimeout(() => { if (alive.current) setChecked(false); }, 4000); }
     }
     await refresh();
   };
@@ -210,6 +213,7 @@ export function App() {
         <div class="runtime-actions"><Button kind="danger" disabled={disabled} onClick={() => void run("remove")}>Remove</Button><Button disabled={disabled} onClick={() => setConfirmRemove(false)}>Keep</Button></div>
       </div> : actions.length > 0 && <div class="runtime-actions">{actions}</div>}
       {!online && !downloaded && available && !active && <p class="runtime-note">You're offline. The download can start once you're connected.</p>}
+      {checked && healthy && !active && <p class="runtime-note" role="status">Chromium started fine.</p>}
       {showNote && <p class="runtime-note">Tabs already open keep their current engine.</p>}
       <Disclosure class="runtime-details" title="Details" sub={tabs > 0 ? tabsOpen(tabs) : undefined}>
         {(engine.version || engine.channel || (engine.diskBytes ?? 0) > 0) && <dl class="runtime-facts">
