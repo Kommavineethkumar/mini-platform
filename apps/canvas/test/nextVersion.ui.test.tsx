@@ -25,7 +25,7 @@ afterEach(unmount);
 function mount(o: Partial<NextVersionProps> = {}) {
   const props: NextVersionProps = {
     frame: F, label: "Sign up", open: 2, chain: [{ id: F, label: "Sign up", exists: true }], draft: null, busyElsewhere: false,
-    blocked: null, compare: null, answers: [], placing: false, onDraft: vi.fn(), onPlace: vi.fn(), onDiscard: vi.fn(), onShow: vi.fn(), ...o,
+    blocked: null, compare: null, answers: [], placing: false, onDraft: vi.fn(() => true), onPlace: vi.fn(), onDiscard: vi.fn(), onShow: vi.fn(), ...o,
   };
   const el = document.createElement("div");
   host = el;
@@ -110,6 +110,89 @@ describe("NextVersion", () => {
     expect(must(button(el, "Draft next version")).disabled).toBe(true);
     expect(el.textContent).toContain("already drafting");
   });
+});
+
+it("keeps the keyboard at the safe heading on both Draft and Retry, and never moves it on the reply", async () => {
+  let complete: (answer: unknown) => void = () => {};
+  const call = vi.fn((_action: string, _input: unknown) => new Promise<unknown>(resolve => { complete = resolve; }));
+  const place = vi.fn();
+  const brief: Brief = { frame: F, prompt: "Synthetic design review", shapes: new Map(), comments: new Map() };
+  const doc: Doc = new Map([[F, { kind: "frame", parent: { id: "root", pos: "a0" }, x: 0, y: 0, w: 200, h: 100, rot: 0, fill: "neutral", stroke: "none" }]]);
+  function Harness() {
+    const next = useNextVersion(call);
+    return <NextVersion frame={F} label="Sign up" open={2} chain={[]} draft={next.draft} busyElsewhere={false}
+      blocked={null} compare={null} answers={[]} placing={false} onDraft={() => next.start(brief, () => doc)}
+      onPlace={place} onDiscard={next.discard} onShow={() => {}} />;
+  }
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  await act(async () => { render(<Harness />, el); });
+  const heading = must(el.querySelector<HTMLHeadingElement>("h3.review-title"));
+  const draft = must(button(el, "Draft next version"));
+  draft.focus();
+  expect(document.activeElement).toBe(draft);
+  await act(async () => { draft.click(); });
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(el.querySelector('[role="status"]')?.textContent).toContain("drawing the next version");
+  expect(draft.isConnected).toBe(false);
+  expect(document.activeElement).toBe(heading);
+  expect(heading.tabIndex).toBe(-1);
+
+  await act(async () => { complete({ status: "refused" }); });
+  await vi.waitFor(() => expect(button(el, "Try again")).toBeTruthy());
+  const retry = must(button(el, "Try again"));
+  expect(document.activeElement).toBe(heading);
+  retry.focus();
+  await act(async () => { retry.click(); });
+  expect(call).toHaveBeenCalledTimes(2);
+  expect(call).toHaveBeenLastCalledWith("agent.ask.v1", { prompt: brief.prompt, mode: "read", interactionMode: "plan", maxSteps: 1 });
+  expect(document.activeElement).toBe(heading);
+  const outside = document.createElement("button");
+  document.body.append(outside);
+  try {
+    outside.focus();
+    await act(async () => { complete({ text: '{"summary":"Ready","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+    await vi.waitFor(() => expect(el.textContent).toContain("Only you can see this draft"));
+    expect(document.activeElement).toBe(outside);
+    expect(must(button(el, "Place beside Sign up")).disabled).toBe(false);
+    expect(place).not.toHaveBeenCalled();
+  } finally { outside.remove(); }
+});
+
+it("leaves newer or outside focus alone even if the draft callback accepts", () => {
+  const other = document.createElement("button");
+  document.body.append(other);
+  let accepted = false;
+  const onDraft = vi.fn(() => accepted);
+  const { el, props } = mount({ onDraft });
+  try {
+    const draft = must(button(el, "Draft next version"));
+    draft.focus();
+    act(() => draft.click());
+    expect(document.activeElement).toBe(draft);
+    accepted = true;
+    other.focus();
+    act(() => draft.click());
+    expect(document.activeElement).toBe(other);
+    draft.focus();
+    onDraft.mockImplementationOnce(() => { other.focus(); return true; });
+    act(() => draft.click());
+    expect(document.activeElement).toBe(other);
+
+    draft.focus();
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      act(() => draft.click());
+      expect(document.activeElement).toBe(draft);
+    } finally { focus.mockRestore(); }
+    document.documentElement.setAttribute("data-frame-hidden", "");
+    try {
+      act(() => draft.click());
+      expect(document.activeElement).toBe(draft);
+    } finally { document.documentElement.removeAttribute("data-frame-hidden"); }
+    expect(props.onDraft).toHaveBeenCalledTimes(5);
+  } finally { other.remove(); }
 });
 
 it("asks the agent once on a rapid double-click and allows a deliberate retry after refusal", async () => {

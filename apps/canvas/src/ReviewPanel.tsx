@@ -1,10 +1,10 @@
 // Review round's Inspect panel (Labs, off by default): edit the selected shape right on the canvas, and read or add the
 // comments pinned to it. Every edit is an ordinary canvas change (undoable, live for everyone on the board); a comment
 // is an ordinary thread in the board's comments room, pinned to the shape and shown on its frame for everyone else.
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError } from "@mini/sdk";
-import { Button, ErrorNote, IconButton, Pill, Segmented, Spinner } from "@mini/kit";
+import { Button, ErrorNote, frameHidden, IconButton, Pill, Segmented, Spinner } from "@mini/kit";
 import { clipChoice, clipOps } from "./clip";
 import type { EditConfirmation } from "./edits";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type Note, type Thread, type ThreadId, type ThreadView } from "./feedback";
@@ -218,10 +218,10 @@ export function ReviewPanel(p: ReviewPanelProps) {
   );
 }
 
-function Section(p: { title: string; children: ComponentChildren }) {
+function Section(p: { title: string; titleRef?: RefObject<HTMLHeadingElement>; children: ComponentChildren }) {
   return (
     <section class="review-section" aria-label={p.title}>
-      <h3 class="review-title">{p.title}</h3>
+      <h3 class="review-title" ref={p.titleRef} tabIndex={p.titleRef ? -1 : undefined}>{p.title}</h3>
       {p.children}
     </section>
   );
@@ -625,19 +625,30 @@ export interface NextVersionProps {
   /** The ready draft's answers, with the comment each one answers. */
   answers: readonly RoundAnswer[];
   placing: boolean;
-  onDraft(): void;
+  onDraft(): boolean;
   onPlace(): void;
   onDiscard(): void;
   onShow(id: ShapeId): void;
 }
 
 export function NextVersion(p: NextVersionProps) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const draftFrom = (event: MouseEvent) => {
+    const button = event.currentTarget;
+    const title = heading.current;
+    const doc = title?.ownerDocument;
+    const owns = () => button instanceof HTMLButtonElement && !!doc && doc.hasFocus() && !frameHidden(doc) && doc.activeElement === button;
+    const focused = owns();
+    const started = p.onDraft();
+    // The draft action is about to leave. Never move focus on an Agent reply or to a placement control.
+    if (started && focused && title?.isConnected && title === heading.current && owns()) title.focus({ preventScroll: true });
+  };
   const ready = p.draft?.status === "ready" ? p.draft : null;
   const idx = p.chain.findIndex((c) => c.id === p.frame);
   const before = idx > 0 ? p.chain[idx - 1] : undefined;
   return (
     <>
-      <Section title="Next version">
+      <Section title="Next version" titleRef={heading}>
         {p.historyError && <ErrorNote error={p.historyError} />}
         {p.onRetryHistory && <Button size="sm" kind="ghost" onClick={p.onRetryHistory}>Retry opening version history</Button>}
         {p.draft?.status === "drafting" && (
@@ -673,7 +684,7 @@ export function NextVersion(p: NextVersionProps) {
               <Button size="sm" kind="ghost" onClick={p.onDiscardRemovedDraft}>Discard local draft for removed frame</Button>
             </> : p.busyElsewhere && <p class="review-hint" role="note">Mini is already drafting another frame's next version.</p>}
             <div class="review-actions">
-              <Button size="sm" icon="agent" disabled={!p.open || !!p.blocked || p.busyElsewhere} onClick={p.onDraft}>
+              <Button size="sm" icon="agent" disabled={!p.open || !!p.blocked || p.busyElsewhere} onClick={draftFrom}>
                 {p.draft?.status === "problem" ? "Try again" : "Draft next version"}
               </Button>
             </div>

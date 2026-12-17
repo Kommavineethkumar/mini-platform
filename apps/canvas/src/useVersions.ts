@@ -90,8 +90,8 @@ export function useNextVersion(call: (action: string, input: unknown) => Promise
   const paint = () => redraw(n => n + 1);
   const reviewedGeneration = session.generation;
   const current = () => active.current === session && session.generation === reviewedGeneration;
-  const start = (brief: Brief, read: () => Doc) => {
-    if (!current() || session.ask || session.placing) return;
+  const start = (brief: Brief, read: () => Doc): boolean => {
+    if (!current() || session.ask || session.placing) return false;
     const request = {};
     session.ask = request;
     session.draft = { frame: brief.frame, status: "drafting" };
@@ -102,6 +102,7 @@ export function useNextVersion(call: (action: string, input: unknown) => Promise
       session.draft = d;
       paint();
     });
+    return true;
   };
   const clear = () => {
     session.ask = null;

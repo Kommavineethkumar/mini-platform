@@ -1634,11 +1634,14 @@ export function App() {
     return !!history && !history.readOnly && (history.status === "live" || history.status === "offline") &&
       (vs.status === "live" || vs.status === "offline");
   };
-  const draftNextVersion = (frame: ShapeId) => {
-    if (!room || roomRef.current !== room || room.status === "closed" || !versionHistoryWritable()) return;
+  const draftNextVersion = (frame: ShapeId): boolean => {
+    if (!room || roomRef.current !== room || room.status === "closed" || !versionHistoryWritable()) return false;
     const brief = versionBrief(store.current.doc, store.current.tree, frame, views);
-    if (!brief) { setToast("This frame has no open comments for Mini to answer."); return; }
-    nextVersion.start(brief, () => store.current.doc);
+    if (!brief) { setToast("This frame has no open comments for Mini to answer."); return false; }
+    const epoch = boardEpoch.current;
+    const started = nextVersion.start(brief, () => store.current.doc);
+    // The return value only controls focus for the still-owning board and actor, not the request.
+    return started && roomRef.current === room && boardEpoch.current === epoch && (room.scope.self?.id ?? "me") === me.id;
   };
   const placeNextVersion = async () => {
     const d = nextVersion.draft;
