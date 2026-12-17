@@ -117,6 +117,124 @@ export function openTabsFrom(raw: unknown): OpenTab[] {
   return found.sort((a, b) => b.last - a.last).slice(0, MAX_OPEN_TABS).map(({ id, title, host, active, group, profile }) => ({ id, title, host, ...(active ? { active } : {}), ...(group ? { group } : {}), ...(profile ? { profile } : {}) }));
 }
 
+/** A page the person visited or bookmarked, as the "@" list offers it. The address stays here; a row shows its site only. */
+export interface PagePick {
+  /** The same page however it was reached (`pageKey`); also the chip's `link:` id. */
+  key: string;
+  url: string;
+  title: string;
+  host: string;
+  from: "history" | "bookmark";
+  /** When it was visited or bookmarked, in epoch milliseconds. */
+  at: number;
+}
+
+/** Longest address a page pick may carry; a longer one is dropped rather than cut, because a cut address is another page. */
+const MAX_PAGE_URL = 500;
+
+/** The page an address points at, for telling one page from another: site without `www.`, path without a trailing slash, query kept; fragment and login dropped. */
+export function pageKey(url: unknown): string | undefined {
+  try {
+    const u = new URL(String(url));
+    if (u.protocol !== "http:" && u.protocol !== "https:") return undefined;
+    const path = u.pathname.replace(/\/+$/, "");
+    return `${u.hostname.replace(/^www\./, "")}${u.port ? `:${u.port}` : ""}${path}${u.search}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One stored page as a pick, or nothing for a row that is not a web page or whose address is too long to carry whole. */
+function pagePick(url: unknown, title: unknown, at: unknown, from: PagePick["from"]): PagePick | undefined {
+  const key = pageKey(url);
+  if (!key || typeof url !== "string") return undefined;
+  const u = new URL(url);
+  u.hash = "";
+  u.username = "";
+  u.password = "";
+  const clean = u.href;
+  if (clean.length > MAX_PAGE_URL) return undefined;
+  const host = u.hostname.replace(/^www\./, "");
+  return { key, url: clean, title: tabText(title, 60) || host, host, from, at: typeof at === "number" && Number.isFinite(at) ? at : 0 };
+}
+
+/** Keeps the newest pick of each page. */
+function newestPerPage(picks: PagePick[]): PagePick[] {
+  const best = new Map<string, PagePick>();
+  for (const p of picks) {
+    const held = best.get(p.key);
+    if (!held || p.at > held.at) best.set(p.key, p);
+  }
+  return [...best.values()];
+}
+
+/**
+ * The pages the person visited, from what `browser.history.search.v1` answered. Visits an agent made and entries of a project
+ * profile are never offered: they are not the person's own browsing, or not this chat's to see.
+ */
+export function historyPicksFrom(raw: unknown): PagePick[] {
+  const rows = typeof raw === "object" && raw ? (raw as { entries?: unknown }).entries : undefined;
+  if (!Array.isArray(rows)) return [];
+  const out: PagePick[] = [];
+  for (const r of rows) {
+    if (typeof r !== "object" || !r) continue;
+    const e = r as Record<string, unknown>;
+    if (e.by !== "you" || e.profile) continue;
+    const p = pagePick(e.url, e.title, e.visitedAt, "history");
+    if (p) out.push(p);
+  }
+  return newestPerPage(out);
+}
+
+/** The person's bookmarks, from what `browser.bookmarks.list.v1` answered. Browser already withholds a private bookmark; one that arrives marked private is dropped again. */
+export function bookmarkPicksFrom(raw: unknown): PagePick[] {
+  const rows = typeof raw === "object" && raw ? (raw as { bookmarks?: unknown }).bookmarks : undefined;
+  if (!Array.isArray(rows)) return [];
+  const out: PagePick[] = [];
+  for (const r of rows) {
+    if (typeof r !== "object" || !r) continue;
+    const b = r as Record<string, unknown>;
+    if (b.private === true) continue;
+    const p = pagePick(b.url, b.title, b.addedAt, "bookmark");
+    if (p) out.push(p);
+  }
+  return newestPerPage(out);
+}
+
+/** Whether every word of `q` is in the page's title or address. An empty query matches every page. */
+export function pageMatches(p: PagePick, q: string): boolean {
+  const hay = `${p.title} ${p.key}`.toLowerCase();
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
+
+/**
+ * The pages worth offering for what was typed. Every word must be in the title or the address. A page is listed once (the
+ * bookmark wins over a visit); a page that is already a chip, or already open in a tab (same site and title: an open tab
+ * carries no address), is left out. From three typed letters a page whose title or site starts with the words comes first;
+ * then the newest, then by title. The caller caps the list. `picks` is not changed.
+ */
+export function suggestPages(picks: readonly PagePick[], q: string, o: { open: readonly OpenTab[]; attached: ReadonlySet<string | undefined>; now?: number }): PagePick[] {
+  const query = q.trim().toLowerCase();
+  const isOpen = (p: PagePick) => o.open.some((t) => t.host === p.host && t.title.toLowerCase() === p.title.toLowerCase());
+  const once = new Map<string, PagePick>();
+  for (const p of picks) {
+    const held = once.get(p.key);
+    if (!held || (p.from === "bookmark" && held.from !== "bookmark") || (p.from === held.from && p.at > held.at)) once.set(p.key, p);
+  }
+  const starts = (p: PagePick) => query.length >= 3 && (p.title.toLowerCase().startsWith(query) || p.host.startsWith(query) || p.title.toLowerCase().split(/\s+/).some((w) => w.startsWith(query)) ? 1 : 0);
+  return [...once.values()]
+    .filter((p) => pageMatches(p, query) && !o.attached.has(`link:${p.key}`) && !isOpen(p))
+    .sort((a, b) => Number(starts(b)) - Number(starts(a)) || b.at - a.at || a.title.localeCompare(b.title));
+}
+
+/**
+ * What a page chip holds when the page was picked from history or bookmarks: its title and address, and a line saying the page
+ * itself was not opened or read, so the model never mistakes it for the page's words.
+ */
+export function linkChipText(p: Pick<PagePick, "title" | "url">): string {
+  return `${p.title}\n${p.url}\nThe page was not opened or read: this is only its title and address. The person can open it in Browser for the model to read.`;
+}
+
 /** A quiet suggestion for the empty chat. The prompt is fixed words: a page title or group name is shown at most, never sent. */
 export interface PageStarter {
   slug: string; label: string; prompt: string;

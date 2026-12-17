@@ -1,0 +1,114 @@
+// @vitest-environment happy-dom
+// "@history": the composer asks for visited and bookmarked pages after two letters and a short pause, and a pick adds a link chip.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PagePick } from "../src/ui/composerAdd";
+import { Composer } from "../src/ui/parts";
+
+const root = document.createElement("div");
+document.body.append(root);
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { render(null, root); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+const NOW = Date.now();
+const pick = (o: Partial<PagePick> = {}): PagePick => ({ key: "recipes.example/soup", url: "https://recipes.example/soup", title: "Tomato soup", host: "recipes.example", from: "bookmark", at: NOW, ...o });
+const base = (o: Record<string, unknown> = {}) => ({ conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", runs: {}, ...o });
+
+function stub(o: { pages?: (q: string) => Promise<PagePick[]>; plain?: boolean } = {}) {
+  const c: Record<string, unknown> = {
+    followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+    loadSkills: async () => {}, draftOf: async () => "", saveDraft: vi.fn(), consumePrefill: () => {}, attachChat: vi.fn(async () => {}),
+    attachLink: vi.fn(), attach: vi.fn(async () => {}), send: vi.fn(async () => {}), set: vi.fn(), mini: { ui: { toast: () => {} } },
+    openTabs: vi.fn(async () => []),
+  };
+  if (!o.plain) c.recentPages = vi.fn(o.pages ?? (async () => [pick()]));
+  return c as Record<string, ReturnType<typeof vi.fn>>;
+}
+async function show(c: unknown, s: unknown) { await act(async () => { render(<Composer c={c as never} s={s as never} />, root); }); }
+async function type(v: string) {
+  const ta = root.querySelector<HTMLTextAreaElement>("textarea")!;
+  await act(async () => { ta.value = v; ta.setSelectionRange(v.length, v.length); ta.dispatchEvent(new Event("input", { bubbles: true })); });
+  return ta;
+}
+const pause = async (ms = 250) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+const rows = () => [...root.querySelectorAll(".ag-mention-menu [role=option]")].map((r) => r.textContent ?? "");
+
+describe("@history: the composer", () => {
+  it("asks for nothing on a bare @ or one letter", async () => {
+    const c = stub();
+    await show(c, base());
+    await type("@");
+    await pause();
+    await type("@s");
+    await pause();
+    expect(c.recentPages).not.toHaveBeenCalled();
+  });
+
+  it("asks once, after two letters and a pause, and shows the page with its site", async () => {
+    const c = stub();
+    await show(c, base());
+    await type("@so");
+    expect(c.recentPages).not.toHaveBeenCalled();
+    await pause();
+    expect(c.recentPages).toHaveBeenCalledTimes(1);
+    expect(c.recentPages).toHaveBeenCalledWith("so");
+    expect(rows()).toEqual(["@Tomato soupBookmark · recipes.example"]);
+  });
+
+  it("asks only for the last words when typing fast", async () => {
+    const c = stub();
+    await show(c, base());
+    await type("@so");
+    await pause(100);
+    await type("@sou");
+    await pause();
+    expect(c.recentPages).toHaveBeenCalledTimes(1);
+    expect(c.recentPages).toHaveBeenCalledWith("sou");
+  });
+
+  it("drops an answer to words that were since changed", async () => {
+    let first!: (p: PagePick[]) => void;
+    const c = stub({ pages: (q) => (q === "so" ? new Promise<PagePick[]>((r) => { first = r; }) : Promise.resolve([pick({ key: "b.example/", url: "https://b.example/", title: "Bread", host: "b.example" })])) });
+    await show(c, base());
+    await type("@so");
+    await pause();
+    await type("@br");
+    await pause();
+    await act(async () => { first([pick()]); });
+    expect(rows()).toEqual(["@BreadBookmark · b.example"]);
+  });
+
+  it("asks from an empty @history: and clears the pages when the list closes", async () => {
+    const c = stub();
+    await show(c, base());
+    await type("@history:");
+    await pause();
+    expect(c.recentPages).toHaveBeenCalledWith("");
+    expect(rows()).toHaveLength(1);
+    await type("");
+    expect(rows()).toEqual([]);
+    await type("@history:");
+    expect(rows()).toEqual([]);
+  });
+
+  it("shows no pages, and asks for none, in a controller that cannot list them", async () => {
+    const c = stub({ plain: true });
+    await show(c, base());
+    await type("@history:");
+    await pause();
+    expect(rows()).toEqual([]);
+  });
+
+  it("adds a link chip on a pick, takes the @ text out and reads nothing", async () => {
+    const c = stub();
+    await show(c, base());
+    await type("see @so");
+    await pause();
+    const row = root.querySelector(".ag-mention-menu [role=option]")!;
+    await act(async () => { row.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); });
+    expect(c.attachLink).toHaveBeenCalledWith(pick());
+    expect(c.attach).not.toHaveBeenCalled();
+    expect(root.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe("see ");
+  });
+});
