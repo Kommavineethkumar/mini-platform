@@ -1371,13 +1371,31 @@ function FocusView({ view, card, pending, readonly, onVote, onClose, veiled = fa
   if (last.current.view.id !== view.id) from.current = motionLevel() === "full" ? { id: view.id, ...last.current } : null;
   useLayoutEffect(() => { last.current = { view, pending }; });
   const swapping = from.current?.id === view.id ? from.current : null;
+  // A different card has a different vote control. If the old one had the keyboard right
+  // before removal, keep it in this dialog without arming the replacement vote.
+  const voteButton = useRef<HTMLButtonElement | null>(null);
+  const votePanel = useRef<HTMLElement | null>(null);
+  const bindVote = useCallback((button: HTMLButtonElement | null) => {
+    const previous = voteButton.current;
+    if (!button && previous && previous.ownerDocument.hasFocus() && previous.ownerDocument.activeElement === previous) {
+      votePanel.current = previous.closest<HTMLElement>('[role="dialog"]');
+    }
+    voteButton.current = button;
+  }, []);
+  useLayoutEffect(() => {
+    const panel = votePanel.current;
+    votePanel.current = null;
+    if (panel?.isConnected && panel.ownerDocument.hasFocus() && panel.ownerDocument.activeElement === panel.ownerDocument.body) {
+      panel.focus({ preventScroll: true });
+    }
+  });
   return (
     <Dialog
       label="Full view of the card on screen" class="creative-focus" onClose={onClose}
       footer={<>
         {card && (
           <button
-            type="button" class={`vote focus-vote${held ? " spent" : ""}`} aria-pressed={card.mine} disabled={readonly} aria-disabled={held ? "true" : undefined}
+            key={view.id} ref={bindVote} type="button" class={`vote focus-vote${held ? " spent" : ""}`} aria-pressed={card.mine} disabled={readonly} aria-disabled={held ? "true" : undefined}
             aria-label={`${card.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
             title={held ? spent : veiled ? (card.mine ? "You voted for this card. Votes are hidden until they are shown." : "Votes are hidden until they are shown") : card.voters.length ? `Voted by ${card.voters.join(", ")}` : readonly ? "No votes yet" : "Vote for this card"}
             aria-description={held ? spent : votedBy(card.voters) || undefined}
