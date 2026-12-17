@@ -36,6 +36,23 @@ export const HYPER_NOTES: Record<Os, string[]> = {
   ],
 };
 
+/** True when a key press lands in something that takes text, so "/" types there instead of jumping to Find. */
+export function isTyping(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  if (t.isContentEditable || t.closest("[contenteditable=''], [contenteditable='true']")) return true;
+  const tag = t.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag !== "INPUT") return t.getAttribute("role") === "textbox";
+  const type = (t as HTMLInputElement).type;
+  return !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"].includes(type);
+}
+
+/** The line under Find: how many actions there are, or how many match. */
+export function countText(shown: number, total: number, q: string): string {
+  if (!q.trim()) return `${total} ${total === 1 ? "action" : "actions"}`;
+  return shown ? `${shown} of ${total} ${total === 1 ? "action" : "actions"} match` : "";
+}
+
 function Keys({ chord, os }: { chord: string | null; os: Os }) {
   if (!chord) return <span class="muted sc-none">No key</span>;
   return <span class="sc-keys" aria-label={spokenChord(chord, os)}>{chordKeys(chord, os).map((k, i) => <Kbd key={i}>{k}</Kbd>)}</span>;
@@ -55,6 +72,7 @@ export function Shortcuts(props: PageProps) {
   const [status, setStatus] = useState("");
   const box = useRef<HTMLSpanElement>(null);
   const moveBtn = useRef<HTMLButtonElement>(null);
+  const findBox = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -66,6 +84,19 @@ export function Shortcuts(props: PageProps) {
   // No key runs anything while a chord is being recorded; leaving the page ends recording and the lit map.
   useEffect(() => { recordingChord.value = !!rec; }, [rec]);
   useEffect(() => () => { recordingChord.value = false; mapKeepLit.value = false; mapButtonHeld.value = false; }, []);
+  // "/" anywhere on the page jumps to Find an action, as on most sites with one search box. Typing in a field keeps its "/".
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || recordingChord.peek()) return;
+      if (isTyping(e.target)) return;
+      const input = findBox.current?.querySelector("input");
+      if (!input) return;
+      e.preventDefault();
+      input.focus(); input.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => { if (rec && !rec.taken) box.current?.focus(); else if (rec?.taken) moveBtn.current?.focus(); }, [rec?.cmd, rec?.slot, !!rec?.taken]);
 
   const opts = { os, hyper };
@@ -213,8 +244,11 @@ export function Shortcuts(props: PageProps) {
       </SettingGroup>
 
       <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Apps add their own actions here as they bring them.">
-        <div class="sc-find" data-setting="find-action">
-          <Field ariaLabel="Find an action" placeholder="Find an action" icon="search" value={q} onInput={setQ} />
+        <div class="sc-find" data-setting="find-action" ref={findBox}
+          onKeyDown={(e) => { if (e.key === "Escape" && q && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setQ(""); say("Find cleared."); } }}>
+          <Field ariaLabel="Find an action" placeholder="Find an action" icon="search" value={q} onInput={setQ}
+            trailing={q ? undefined : <span class="sc-slash" title="Press / to find an action" aria-hidden="true"><Kbd>/</Kbd></span>} />
+          {catalog && <div class="sc-count muted" aria-live="polite">{countText(shown.length, catalog.length, q)}</div>}
         </div>
         {!catalog && <div class="muted sc-pad" role="status">Loading the actions…</div>}
         {catalog && !shown.length && <div class="muted sc-pad" role="status">No action matches “{q.trim()}”. Try “pane”, “agent” or “room”.</div>}
