@@ -6,8 +6,8 @@ export interface SiteCount { host: string; count: number }
 
 /**
  * The top `max` sites by highlight count (ties: the site marked most recently first, as `pages` comes newest first), and
- * `keep` too when it is among them further down, so a chosen site keeps its chip. Empty when fewer than two sites are found:
- * one chip would narrow nothing.
+ * `keep` too when it is further down or has no matches, so a chosen site keeps its clear control. Without a chosen site,
+ * fewer than two matching sites need no chips.
  */
 export function topSites(pages: readonly { url: string; items: readonly unknown[] }[], max = 4, keep?: string): SiteCount[] {
   const counts = new Map<string, number>();
@@ -15,11 +15,10 @@ export function topSites(pages: readonly { url: string; items: readonly unknown[
     const host = hostOf(p.url);
     if (host) counts.set(host, (counts.get(host) ?? 0) + p.items.length);
   }
-  if (counts.size < 2) return [];
+  if (!keep && counts.size < 2) return [];
   const all = [...counts].map(([host, count]) => ({ host, count })).sort((a, b) => b.count - a.count);
   const top = all.slice(0, max);
-  const kept = keep ? all.find((s) => s.host === keep) : undefined;
-  return kept && !top.includes(kept) ? [...top, kept] : top;
+  return keep && !top.some(s => s.host === keep) ? [...top, { host: keep, count: counts.get(keep) ?? 0 }] : top;
 }
 
 export const countWords = (n: number) => `${n} highlight${n === 1 ? "" : "s"}`;

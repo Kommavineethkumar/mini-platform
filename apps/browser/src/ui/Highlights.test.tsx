@@ -675,6 +675,61 @@ describe("gathered across your reading", () => {
     expect(root.querySelectorAll(".hl-page-title")).toHaveLength(2);
   });
 
+
+  it.each([
+    ["Time", true], ["no matching phrase", true], ["no matching phrase", false],
+  ] as const)("keeps the selected site through a search for %s until All sites is chosen (focused document: %s)", async (search, focused) => {
+    await show({ url: article.url, title: article.title });
+    select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
+    const store = structuredClone(kv.m.get(KV.highlights));
+    await act(async () => { must(tab("All reading"), "All reading tab").click(); }); await settle();
+    const chip = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find(b => b.textContent?.startsWith(label));
+    await act(async () => { must(chip("example.org"), "example.org chip").click(); }); await settle();
+    expect(chip("example.org")?.getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector(".hl-head")?.textContent).toContain("Highlights · 2");
+    const box = must(root.querySelector<HTMLInputElement>('input[aria-label="Search highlights"]'), "search field");
+    await typeInto(box, "writer");
+    expect([...root.querySelectorAll(".hl-page-title")].map(t => t.textContent)).toEqual(["Durable queues"]);
+    await press("Send these highlights to Notes");
+    expect(sheets()).toHaveLength(1);
+    expect(sheet().capture?.title).toBe("Highlights from example.org: writer");
+    expect(sheet().capture?.selection).toContain("https://example.org");
+    expect(sheet().capture?.selection).not.toContain("Where I Lived");
+    opened.length = 0;
+
+    await typeInto(box, search);
+    expect(chip("example.org")?.getAttribute("aria-pressed")).toBe("true");
+    expect(chip("example.org")?.querySelector(".mini-chip-n")?.textContent).toBe("0");
+    expect(root.querySelector(".hl-head")?.textContent).toContain("Highlights · 0");
+    expect(root.querySelector(".hl-empty")?.textContent).toContain("Choose All sites");
+    expect(root.querySelector(".hl-page-title")).toBeNull();
+    expect(byLabel("Send these highlights to Notes")).toBeNull();
+    expect(byLabel("Ask the agent about these highlights")).toBeNull();
+    expect(sheets()).toHaveLength(0);
+
+    const all = must(chip("All sites"), "All sites while filtering");
+    all.focus();
+    const docFocus = focused ? null : vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      await act(() => { all.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); }); await settle();
+    } finally { docFocus?.mockRestore(); }
+    expect(box.value).toBe(search);
+    expect(document.activeElement).toBe(focused ? box : document.body);
+    if (search === "Time") {
+      expect([...root.querySelectorAll(".hl-page-title")].map(t => t.textContent)).toEqual(["Where I Lived"]);
+      await press("Send these highlights to Notes");
+      expect(sheets()).toHaveLength(1);
+      expect(sheet().capture?.title).toBe("Highlights: Time");
+      expect(sheet().capture?.selection).toContain("Where I Lived");
+      expect(sheet().capture?.selection).not.toContain("Durable queues");
+    } else {
+      expect(root.querySelector(".hl-page-title")).toBeNull();
+      expect(byLabel("Send these highlights to Notes")).toBeNull();
+    }
+    expect(kv.m.get(KV.highlights)).toEqual(store);
+    expect(sent).toEqual([]);
+  });
+
   it("a passage on the page you are reading glows in place instead", async () => {
     await show({ url: article.url, title: article.title });
     select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
@@ -1139,6 +1194,7 @@ describe("topSites", () => {
     expect(topSites([p("https://a.example/1", 1), p("https://b.example/", 3), p("https://a.example/2", 1)])).toEqual([{ host: "b.example", count: 3 }, { host: "a.example", count: 2 }]);
     expect(topSites([p("https://a.example/1", 1), p("https://b.example/", 3), p("https://c.example/", 1)], 1, "c.example").map((x) => x.host)).toEqual(["b.example", "c.example"]);
     expect(topSites([p("https://a.example/1", 1), p("https://a.example/2", 4)])).toEqual([]);
+    expect(topSites([], 4, "a.example")).toEqual([{ host: "a.example", count: 0 }]);
     expect(countWords(1)).toBe("1 highlight");
   });
 });

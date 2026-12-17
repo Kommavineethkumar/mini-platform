@@ -370,11 +370,18 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
       if (!removed) quietToast("Highlights changed. Review them again before removing all.");
     }, fail);
   };
-  const [site, setSite] = useState<string>();
+  const [onSite, setSite] = useState<string>();
   const found = useMemo(() => (view === "all" ? gatheredPages(store, q) : []), [view, store, q]);
-  const onSite = site && found.some((p) => hostOf(p.url) === site) ? site : undefined;
   const sites = useMemo(() => topSites(found, 4, onSite), [found, onSite]);
   const pages = useMemo(() => (onSite ? found.filter((p) => hostOf(p.url) === onSite) : found), [found, onSite]);
+  const clearSite = (e: MouseEvent) => {
+    const chip = e.currentTarget;
+    // When clearing removes the whole control group, keep the query and return keyboard focus to it.
+    if (e.detail === 0 && chip instanceof HTMLButtonElement && chip.ownerDocument.hasFocus() && chip.ownerDocument.activeElement === chip && topSites(found).length === 0) {
+      chip.closest(".hl-rail")?.querySelector<HTMLInputElement>(".lff-input")?.focus({ preventScroll: true });
+    }
+    setSite(undefined);
+  };
   const foundCount = found.reduce((n, p) => n + p.items.length, 0);
   const total = useMemo(() => Object.values(store).reduce((n, p) => n + p.items.length, 0), [store]);
   const elsewhere = Object.keys(store).some((k) => k !== here);
@@ -479,7 +486,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   return (
     <aside class="hl-rail" aria-label={view === "page" ? "Highlights on this page" : "Highlights from your reading"}>
       <div class="hl-head">
-        <span class="cap">Highlights{view === "page" ? (items.length ? ` · ${items.length}` : "") : ` · ${q.trim() ? shownCount : total}`}</span>
+        <span class="cap">Highlights{view === "page" ? (items.length ? ` · ${items.length}` : "") : ` · ${onSite || q.trim() ? shownCount : total}`}</span>
         {view === "page" && items.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about your highlights" onClick={askPage} />
           <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copy(gatheredMarkdown(items), "Highlights")} />
@@ -573,10 +580,10 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         <ListFilterField value={q} onInput={setQ} label="Search highlights" placeholder="Search passages, thoughts, sites, #tags"
           count={found.length ? countWords(onSite ? pages.reduce((n, p) => n + p.items.length, 0) : foundCount) : undefined} />
         {sites.length > 0 && <div class="lff-chips"><ChipGroup label="Sites">
-          <Chip size="sm" pressed={!onSite} count={foundCount} onClick={() => setSite(undefined)}>All sites</Chip>
-          {sites.map((x) => <Chip key={x.host} size="sm" pressed={onSite === x.host} count={x.count} onClick={() => setSite(onSite === x.host ? undefined : x.host)}>{x.host}</Chip>)}
+          <Chip size="sm" pressed={!onSite} count={foundCount} onClick={clearSite}>All sites</Chip>
+          {sites.map((x) => <Chip key={x.host} size="sm" pressed={onSite === x.host} count={x.count} onClick={e => { if (onSite === x.host) clearSite(e); else setSite(x.host); }}>{x.host}</Chip>)}
         </ChipGroup></div>}
-        {!pages.length && <p class="hl-empty">{q.trim() ? "No highlights match. Try fewer words." : "No highlights yet. Select text in an article and pick a colour."}</p>}
+        {!pages.length && <p class="hl-empty">{onSite ? "No highlights match on this site. Choose All sites to look elsewhere." : q.trim() ? "No highlights match. Try fewer words." : "No highlights yet. Select text in an article and pick a colour."}</p>}
         {shown.map((p) => (
           <section key={p.key} class="hl-page" aria-label={p.title || hostOf(p.url)}>
             <div class="hl-page-head">
