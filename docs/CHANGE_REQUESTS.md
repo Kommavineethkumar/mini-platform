@@ -491,7 +491,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** shell (first-week steps, `ui/shell/src/state/firstWeek.ts`).
 - **Why:** In a person's first seven days the empty command bar suggests one step (move in bookmarks, connect a model). The existing Show tips switch turns it off, so no new setting was added. The switch's line, "The first time you use the sidebar, a split or search, a one-line tip shows its key, once on this device.", does not say so.
 - **Needs:** Shell pages (`ui/shell/src/pages/settings/General.tsx`, the `tips` setting): reword the line to something like "Tips show a key the first time you use the sidebar, a split or search, and the command bar suggests a step or two in your first week." Cosmetic; not blocking.
-- **Status:** open
+- **Status:** done (close-out, commit b37b40480): the "Show tips" line in `General.tsx` now names the first-week steps.
 
 ## mcp-presets-DOCS — § 3.10 says what "Start from" offers, and which Vault references work
 
@@ -567,7 +567,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** shell-frame (branch `shell/tidy-offer`).
 - **Why:** The sidebar now shows one quiet line, "12 tabs untouched for 3 days" with "Tidy" and "Not now", above the loose tabs when ten or more loose Browser tabs have sat unused for three days (`ui/shell/src/state/tidyOffer.ts`, `ui/shell/src/frame/sidebar/TidyOffer.tsx`). It works and stays calm without a setting: both buttons keep it away for seven days, on this device. A person who never wants it has no way to turn it off for good, and a person with a very crowded sidebar cannot raise the number.
 - **Needs:** shell-pages: in `ui/shell/src/pages/settings/Appearance.tsx`, under the existing "Advanced" options for the sidebar (`MoreOptions`), one `select` row titled "Offer to tidy untouched tabs" with the choices Off, 10 tabs, 20 tabs and 30 tabs (default 10 tabs), a hint "A quiet line above your loose tabs. It only offers; nothing moves until you press Group all.", and a matching entry in `pages/settings/search.ts` (words "tidy", "untouched", "tabs", "offer"). shell-frame then adds the pref the row writes (`sidebar.tidyOfferMin` through `saveCoreSettings`, read back in `hydrateSidebarPrefs`) and passes it as the `min` argument `tidyOfferFor` already takes. Until the row exists no pref is shipped, so there is no unused setting code in the shell.
-- **Status:** open
+- **Status:** done (close-out, commits 50ae1760d and 7e680a8ab): the choice (Off, 10, 20 or 30 tabs) sits in Settings › Tabs › More options (`Tabs.tsx`, not Appearance), is the core setting `sidebar.tidyOfferMin` (`state/tidyOffer.ts`), is found by Settings search, and follows a change made in another window.
 
 ## pinned-tile-accent (branch `browser/pinned-tile-accent`)
 
