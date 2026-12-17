@@ -47,6 +47,11 @@ pub struct Closing {
     pub other_pops: usize,
 }
 
+/// On macOS the menu is also available while Mini is open. It never grants background execution.
+pub fn wants_icon(prefs: &Prefs) -> bool {
+    cfg!(target_os = "macos") || (prefs.keep_running && prefs.allowed)
+}
+
 /// Is background Mini usable: the person turned it on, the organization allows it, and the icon is up?
 pub fn background_usable(prefs: &Prefs, icon_shown: bool) -> bool {
     prefs.keep_running && prefs.allowed && icon_shown
@@ -246,6 +251,15 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn foreground_menu_does_not_enable_background_execution() {
+        for p in [prefs(false, true), prefs(true, false)] {
+            assert_eq!(wants_icon(&p), cfg!(target_os = "macos"));
+            assert!(!background_usable(&p, true));
+        }
+        assert!(wants_icon(&prefs(true, true)));
     }
 
     #[test]

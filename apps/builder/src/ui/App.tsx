@@ -269,6 +269,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     void host.actionsPromise.then((list) => { if (live) setLoadedActions(list); }, () => {});
     return () => { live = false; };
   }, [host.actions, host.actionsPromise]);
+  const [noCode, setNoCode] = useState(() => { try { return host.settings?.()?.labsNoCode === true; } catch { return false; } });
   const [firstLook, setFirstLook] = useState(() => { try { return host.settings?.()?.labsFirstLook === true; } catch { return false; } });
   const [storage, setStorage] = useState(() => ({
     durable: host.store.durable,
@@ -368,6 +369,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // One listener for Builder's Labs switches (Set up by talking, First look, From sentence to app, Rapid): a host may keep only the last one it was given.
   useEffect(() => { host.onSettings?.((s) => {
     const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true);
+    setNoCode(s?.labsNoCode === true);
     setPourOn(pourLab(s));
     const said = sentenceAppOn(s); setSentenceLab(said); if (!said) { setSentencing(false); setPublished(""); }
     const rapid = rapidOn(s); setRapidLab(rapid); if (!rapid) { setRapiding(false); setPicked(""); }
@@ -1338,12 +1340,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             <h2 class="bd-title">{PANE_LABEL[pane]}</h2>
           </div>
           <div class="bd-act">
-            {draft.app && <Button onClick={() => setWorking(true)}>Back to chat</Button>}
+            {draft.app && !(showCompose && noCode && host.model) && <Button onClick={() => setWorking(true)}>Back to chat</Button>}
             {pane === "code" && lens === "build" && (
               <>
                 {saved === draft && <span role="status"><Chip tone="ok" size="sm">Saved{saveReload?.saves === saves ? ` · Reloaded in ${saveReload.ms} ms` : ""} <Kbd>⌘S</Kbd></Chip></span>}
                 <Button onClick={save}>Save</Button>
               </>
+            )}
+            {showCompose && noCode && host.model && (
+              <Button kind="primary" title="Open chat and live preview" onClick={() => setWorking(true)}>No-code</Button>
             )}
             <Button disabled={!history.current.canUndo} onClick={() => step("undo")}>Undo</Button>
             <Button disabled={!history.current.canRedo} onClick={() => step("redo")}>Redo</Button>

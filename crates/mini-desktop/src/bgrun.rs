@@ -250,7 +250,7 @@ impl BgRuntime {
     /// A new snapshot from the host: draw or remove the icon, redraw its menu.
     pub fn apply(&mut self, snap: Snapshot) {
         self.snap = snap;
-        let want = self.snap.prefs.keep_running && self.snap.prefs.allowed;
+        let want = background::wants_icon(&self.snap.prefs);
         if want && self.tray.is_none() {
             // The icon is made only where something will draw it; a host that vanished leaves "keep running" stored but unusable.
             let host = tray::host_available();

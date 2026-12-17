@@ -110,6 +110,13 @@
       "default": false
     },
     {
+      "key": "labsNoCode",
+      "type": "boolean",
+      "title": "Labs: No-code view",
+      "description": "Show a button in Compose to open chat and live preview.",
+      "default": false
+    },
+    {
       "key": "labsFirstLook",
       "type": "boolean",
       "title": "Labs: First look",

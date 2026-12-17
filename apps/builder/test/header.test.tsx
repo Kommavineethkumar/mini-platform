@@ -68,6 +68,18 @@ async function mount(over: Partial<Host> = {}, draft?: Draft) {
 }
 
 describe("Working screen header", () => {
+  it("offers No-code before Undo only with the lab on, keeping the open app", async () => {
+    let settings!: (s: Record<string, unknown>) => void;
+    const initial = await appDraft();
+    await act(async () => { render(h(App, { initial, host: host({ onSettings: (f) => { settings = f; } }), forceOpen: "compose" }), root); });
+    const buttons = () => [...root.querySelectorAll<HTMLButtonElement>(".bd-act button")];
+    expect(buttons().some((b) => b.textContent === "No-code")).toBe(false);
+    await act(async () => { settings({ labsNoCode: true }); });
+    expect(buttons().slice(0, 3).map((b) => b.textContent)).toEqual(["No-code", "Undo", "Redo"]);
+    await act(async () => { buttons()[0]!.click(); });
+    expect(control("App name")?.textContent?.trim()).toBe("Tally");
+  });
+
   it("has exactly five controls: the app name, Undo, Redo, More and Publish", async () => {
     await mount();
     const controls = [...(head()?.querySelectorAll("button, input") ?? [])];
