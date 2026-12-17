@@ -315,14 +315,18 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
         ) : page === undefined ? (
           !pageReadFailed && <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><Spinner size={11} />Loading…</div>
         ) : currentFound ? (
-          <div ref={body} class="out-matches" role="list" aria-label={`Lines matching ${currentFound.query}`}>
+          <div ref={body} class="out-matches">
             {currentFound.total > currentFound.matches.length && currentFound.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-05) 0 var(--sp-15)" }}>Showing the first {currentFound.matches.length} of {num(currentFound.total)} matching lines.</div>}
-            {currentFound.matches.map((m, i) => (
-              <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={(e) => void jump(m.line, currentFound.query, e.currentTarget)}>
-                <span class="muted num n">{m.line}</span>
-                <span class="t">{highlight(matchShown(m, i, currentFound.matches), currentFound.query)}</span>
-              </button>
-            ))}
+            <div role="list" aria-label={`Lines matching ${currentFound.query}`}>
+              {currentFound.matches.map((m, i) => (
+                <div role="listitem" key={`${m.line}:${i}`}>
+                  <button type="button" class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={(e) => void jump(m.line, currentFound.query, e.currentTarget)}>
+                    <span class="muted num n">{m.line}</span>
+                    <span class="t">{highlight(matchShown(m, i, currentFound.matches), currentFound.query)}</span>
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         ) : (
           <div ref={body} class="out-body">

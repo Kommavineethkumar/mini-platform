@@ -1132,6 +1132,43 @@ it("keeps the latest match selected when an older jump finishes late", async () 
   } finally { release(output); }
 });
 
+it("exposes each saved-output search result as a button inside the named list", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "unrelated\nready at the first stop\nspacer\nready at the second stop\n";
+  const ref = "out:fixture:search-result-roles";
+  const read = vi.fn(async (_key: string) => output);
+  const store = { get: <T,>(key: string) => read(key) as Promise<T>, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef={ref} title="Search result controls" onClose={() => {}} />, root));
+  const sheet = () => must(byLabel("Full output of Search result controls"), "the full output sheet");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output));
+  const search = must(byLabel<HTMLInputElement>("Search the full output", sheet()), "the output search field");
+  await type(search, "ready");
+  await vi.waitFor(() => expect(sheet().querySelectorAll(".out-match")).toHaveLength(2));
+  const list = must(sheet().querySelector('[role="list"][aria-label="Lines matching ready"]'), "the named list of lines");
+  const buttons = [...list.children].map(item => {
+    expect(item.getAttribute("role")).toBe("listitem");
+    const button = must(item.querySelector<HTMLButtonElement>("button.out-match"), "the result button");
+    expect(button.hasAttribute("role")).toBe(false);
+    return button;
+  });
+  expect(buttons.map(b => [b.title, b.querySelector(".t")?.textContent])).toEqual([
+    ["Show line 2 in the output", "ready at the first stop"],
+    ["Show line 4 in the output", "ready at the second stop"],
+  ]);
+  expect(buttons[0]?.getAttribute("aria-current")).toBe("true");
+  await act(() => { search.focus(); search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  const next = must(buttons[1], "the second result");
+  expect(next.getAttribute("aria-current")).toBe("true");
+  next.focus();
+  await click(next);
+  const visibleLine = must(sheet().querySelector(".out-focus"), "the selected saved line");
+  expect(visibleLine.textContent).toBe("ready at the second stop");
+  expect(document.activeElement).toBe(visibleLine);
+  expect(read.mock.calls).toEqual([[ref], [ref]]);
+  expect(store.set).not.toHaveBeenCalled();
+});
+
+
 it.each(["keep", "move"] as const)("keeps the intended DOM focus after an Agent output jump (%s)", async (focus) => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const line = "Reviewed line: the sample passed.";
