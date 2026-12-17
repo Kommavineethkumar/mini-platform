@@ -98,7 +98,7 @@ function RequestRow({ r, busy, failed, run }: { r: GlanceRequest; busy: boolean;
   const armed = useGrantGuard(requestKey(r));
   const label = requestLabel(r);
   return (
-    <div class="mb-req" data-risk={r.risk} data-line={r.line ? "" : undefined}>
+    <div class="mb-req" data-risk={r.risk} data-line={r.line ? "" : undefined} data-busy={busy ? "" : undefined}>
       <div class="mb-req-text">
         {!r.hidden && <span class="app">{r.appName}</span>}
         {r.line && !r.hidden ? <LineText line={r.line} cls="mb-req" /> : <span class="sum">{r.summary}</span>}
@@ -125,7 +125,7 @@ export function NeedsYou({ model }: { model: GlanceModel }) {
   if (!total) return null;
   return (
     <section class="mb-sec" aria-label="Needs you">
-      <h2 class="mb-h">Needs you</h2>
+      <h2 class="mb-h">Needs you <span class="mb-count num" key={total} aria-hidden="true">{total}</span></h2>
       {model.requests.length === 0 && <div class="mb-note">{plural(total, "request")} waiting. Open Mini to review.</div>}
       {model.requests.map((r) => <RequestRow key={r.id} r={r} busy={busy.has(r.id)} failed={failed[r.id]} run={(k, a) => { void run(k, a); }} />)}
       {model.requestsMore > 0 && model.requests.length > 0 && (
@@ -144,7 +144,7 @@ export function NowList({ model }: { model: GlanceModel }) {
       {model.activities.map((a) => (
         <div class={`mb-act${a.ended ? " ended" : ""}`} key={a.key}>
           <button type="button" class="mb-act-main" aria-label={`${a.appName}: ${a.title}`} onClick={() => open({ appId: a.appId })}>
-            <Icon name={a.icon ?? "zap"} size={15} color={a.tint ? `var(--${a.tint})` : "var(--muted)"} />
+            <span class="mb-act-ico" style={a.tint ? { color: `var(--${a.tint})` } : undefined}><Icon name={a.icon ?? "zap"} size={15} /></span>
             <span class="mb-act-text">
               <span class="ttl">{a.title}</span>
               <span class="sub">{a.subtitle ?? a.appName}</span>
