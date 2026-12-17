@@ -268,7 +268,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
             Restore this moment
           </Button>
         )}
-        <IconButton icon="x" label="Close history" onClick={exit} />
+        <IconButton icon="x" label="Close history" shortcut="Esc" onClick={exit} />
       </div>
       {copyStatus && <p class="canvas-history-note" role="status">{copyStatus === "pending" ? "Waiting for the board to confirm the copy…"
         : "Mini could not confirm the copy. Changes may still sync. Close history and check the board before trying again."}</p>}
@@ -291,9 +291,9 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
       </div>
       {moment && (
         <div class="canvas-history-bar">
-          <IconButton icon="left" label="Earlier moment" disabled={index <= 0} onClick={() => { setPlaying(false); step(-1); }} />
-          <IconButton icon={playing ? "pause" : "play"} label={playing ? "Pause" : "Play"} disabled={moments.length < 2} onClick={toggle} />
-          <IconButton icon="right" label="Later moment" disabled={index >= moments.length - 1} onClick={() => { setPlaying(false); step(1); }} />
+          <IconButton icon="left" label="Earlier moment" shortcut="Left" disabled={index <= 0} onClick={() => { setPlaying(false); step(-1); }} />
+          <IconButton icon={playing ? "pause" : "play"} label={playing ? "Pause" : "Play"} shortcut="Space" disabled={moments.length < 2} onClick={toggle} />
+          <IconButton icon="right" label="Later moment" shortcut="Right" disabled={index >= moments.length - 1} onClick={() => { setPlaying(false); step(1); }} />
           <input ref={scrubber} class="canvas-history-scrub" type="range" min={0} max={Math.max(0, moments.length - 1)} step={1} value={index} disabled={moments.length < 2}
             aria-label="Moment" aria-valuetext={`${position}, ${label}`}
             onInput={(e) => { setPlaying(false); go(Number((e.target as HTMLInputElement).value)); }} />

@@ -26,7 +26,7 @@ export function PageList({ pages, selectedId, query, onQuery, onSelect, onNew }:
           </div>
         ))}
       </div>
-      {q.trim() && hits.length === 0 && <p class="sf-muted" role="status">No matches.</p>}
+      {q.trim() && <p class="sf-muted" role="status">{hits.length === 0 ? "No matches." : hits.length === 1 ? "1 match" : `${hits.length} matches`}</p>}
       {more(rows.length)}
     </nav>
   );

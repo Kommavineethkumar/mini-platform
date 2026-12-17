@@ -2,7 +2,7 @@ import "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type EngineActionRequest } from "@mini/sdk";
 import { Button, Disclosure, ErrorNote, IconButton, MenuItem, MenuSep, Popover, Spinner, inShell } from "@mini/kit";
-import { formatBytes, problemOf, statusLine, statusTone, phaseLabel, downloadActive, timeLeft, type Status } from "./status";
+import { formatBytes, problemOf, statusLine, statusTone, phaseLabel, downloadActive, rate, timeLeft, type Status } from "./status";
 import "./runtime.css";
 
 interface Running { store: string; pid: number | null; pages: number; product: string; stats?: { processes: number; memoryBytes: number } | null }
@@ -33,6 +33,7 @@ export function App() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [allNotes, setAllNotes] = useState(false);
   const startedAt = useRef<number>();
+  const [copied, setCopied] = useState<"yes" | "no">();
   // What the last render showed: the More menu closes once it has no rows (a download started from Settings, the remove
   // confirm opened), and the banner list folds again once fewer than two remain. Read after every render, below.
   const shown = useRef({ rows: 0, notes: 0 });
@@ -83,6 +84,13 @@ export function App() {
   const titleString = engine ? `${statusLine(engine)}${defaultSuffix}`.slice(0, 200) : null;
   useEffect(() => { if (titleString !== null) mini.ui.setTitle("Chromium", titleString); }, [titleString]);
   useEffect(() => { if (!shown.current.rows) setMenu(null); if (shown.current.notes < 2) setAllNotes(false); });
+  // Escape answers the remove question with Keep, as a dialog would.
+  useEffect(() => {
+    if (!confirmRemove) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) { e.preventDefault(); setConfirmRemove(false); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmRemove, busy]);
 
   const run = async (action: EngineActionRequest["action"]) => {
     const version = ++actionRevision.current;
@@ -113,7 +121,8 @@ export function App() {
   // When this download started, to guess the time left from its rate so far.
   if (!active) startedAt.current = undefined;
   else if (startedAt.current === undefined) startedAt.current = Date.now();
-  const left = active && d?.phase === "downloading" && startedAt.current !== undefined ? timeLeft(d.received, d.total, Date.now() - startedAt.current) : undefined;
+  const elapsed = active && d?.phase === "downloading" && startedAt.current !== undefined ? Date.now() - startedAt.current : undefined;
+  const left = elapsed !== undefined && d ? [rate(d.received, elapsed), timeLeft(d.received, d.total, elapsed)].filter(Boolean).join(" · ") : undefined;
   const problem = problemOf(engine) ?? (d?.phase === "error" ? d.error || "The download did not finish." : failure);
   const running = engine.running ?? [];
   const tone = statusTone(engine);
@@ -201,6 +210,13 @@ export function App() {
           <strong>{label}</strong> · {tabsOpen(rows.reduce((n, r) => n + r.pages, 0))}
           {rows.every((r) => r.stats) && <span class="runtime-profile-meta"> · {rows.reduce((n, r) => n + (r.stats?.processes ?? 0), 0)} processes · {formatBytes(rows.reduce((n, r) => n + (r.stats?.memoryBytes ?? 0), 0))} memory</span>}
         </div>) : <p>No Chromium tabs are open.</p>}
+        <div class="runtime-actions"><Button kind="ghost" size="sm" onClick={() => {
+          // What a bug report needs, as plain lines: the engine, its state and how much is running.
+          const lines = [`Chromium ${engine.version ?? ""}`.trim(), engine.channel && `Channel: ${engine.channel}`, `Status: ${statusLine(engine)}`,
+            (engine.diskBytes ?? 0) > 0 && `Space used: ${formatBytes(engine.diskBytes)}`, tabsOpen(tabs)].filter(Boolean).join("\n");
+          navigator.clipboard.writeText(lines).then(() => setCopied("yes"), () => setCopied("no"));
+          setTimeout(() => { if (alive.current) setCopied(undefined); }, 2000);
+        }}>{copied === "yes" ? "Copied" : copied === "no" ? "Could not copy" : "Copy details"}</Button></div>
       </Disclosure>
     </section>
   </main>;
