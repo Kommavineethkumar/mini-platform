@@ -1,0 +1,61 @@
+// The menu on a tab-group header: right-click, the Menu key or Shift+F10 on the header (the Browser layout's folder row, a stack's
+// pile row, a thread card). What it offers and which tab each row goes through is state/groupMenu.ts; this file only opens it
+// and sends the press. Piles are picked, not folded, so only the folder row passes `fold`.
+import { useState } from "preact/hooks";
+import { Fragment, type ComponentChildren } from "preact";
+import { MenuItem, MenuSep, Popover } from "@mini/kit";
+import type { SbEntry } from "../../state/sidebarModel";
+import { askToRenameGroup } from "../../state/renameTab";
+import { toggleFold } from "../../state/sidebar";
+import { groupMenuOf, type GroupMenuItem } from "../../state/groupMenu";
+import { runRowAction } from "./placeUndo";
+
+export interface GroupMenuHandlers {
+  onContextMenu: (ev: MouseEvent) => void;
+  onKeyDown: (ev: KeyboardEvent) => void;
+}
+
+/** Send one row of the menu: the dialog, the shell's own fold, or the Browser's action through the member tab it was taken from. */
+function perform(item: GroupMenuItem, fold: { key: string } | undefined) {
+  if (item.kind === "rename") askToRenameGroup(item.entry);
+  else if (item.kind === "fold") { if (fold) toggleFold(fold.key); }
+  else if (item.action) void runRowAction(item.entry, item.action);
+}
+
+/**
+ * Wraps a group header: `children` receives the two handlers to put on the header element, and the menu opens beside it. A header the
+ * Browser offers nothing for keeps the browser's own behaviour (no menu, nothing prevented).
+ */
+export function GroupMenuHost({ rows, fold, children }: {
+  rows: readonly SbEntry[];
+  fold?: { key: string; open: boolean };
+  children: (h: GroupMenuHandlers) => ComponentChildren;
+}) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const menu = groupMenuOf(rows, { fold });
+  const open = (ev: Event, x: number, y: number) => { if (!menu) return; ev.preventDefault(); setAt({ x, y }); };
+  const handlers: GroupMenuHandlers = {
+    onContextMenu: (ev) => open(ev, ev.clientX, ev.clientY),
+    onKeyDown: (ev) => {
+      if (ev.key !== "ContextMenu" && !(ev.key === "F10" && ev.shiftKey)) return;
+      const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+      open(ev, r.left + 16, r.bottom);
+    },
+  };
+  const close = () => setAt(null);
+  return (
+    <>
+      {children(handlers)}
+      {at && menu && (
+        <Popover x={at.x} y={at.y} width={200} onClose={close} label={`${menu.title || "Group"}, group`}>
+          {menu.items.map((item) => (
+            <Fragment key={item.kind}>
+              {item.sep && <MenuSep />}
+              <MenuItem danger={item.danger} onClick={() => { close(); perform(item, fold); }}>{item.label}</MenuItem>
+            </Fragment>
+          ))}
+        </Popover>
+      )}
+    </>
+  );
+}

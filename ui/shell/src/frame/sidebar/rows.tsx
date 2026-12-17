@@ -21,6 +21,7 @@ import { AGENT_APP, BROWSER_APP, labKin } from "../../state/labs";
 import { askingOf } from "../../state/askPulse";
 import { liveLineOf, liveRunOf } from "../../state/agentRow";
 import { askFor, canStack, clearPicked, dropPicksOutside, makeStackAsk, pickedRows, stackMenuLabel, togglePicked } from "../../state/makeStack";
+import { GROUP_MENU_HEADER_ONLY } from "../../state/groupMenu";
 import { copyLinksLabel, copyPickedLinks } from "./copyRowLinks";
 import { GROUP_RENAME_ACTION, TAB_RENAME_ACTION, TAB_RENAME_RESET_ACTION, askToRename, askToRenameGroup, canRenameGroup, canRenameTab, wantsRenameGesture } from "../../state/renameTab";
 import { checkFoundFiles, foundFileGone, foundFileMenu, KIN_OPEN_FILE } from "./kinFoundFile";
@@ -386,7 +387,7 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
     : null;
   const dialogOnly = (id: string) => browserTab && (id === TAB_RENAME_ACTION || id === TAB_RENAME_RESET_ACTION || id === GROUP_RENAME_ACTION);
   const shownActs = acts.filter((a) => !(offered && a.id === KIN_OPEN_FILE) && !(madeNote && a.id === KIN_OPEN_NOTE)
-    && !(dialogOnly(a.id) && !renameAsk(a.id))
+    && !(dialogOnly(a.id) && !renameAsk(a.id)) && !GROUP_MENU_HEADER_ONLY.includes(a.id)
     && !repeatsShellRow(a, canSnooze, canClose));
   const appActs = shownActs.filter((a) => !a.destructive);
   const runAppActs = run ? runActs.filter((a) => !a.destructive) : [];

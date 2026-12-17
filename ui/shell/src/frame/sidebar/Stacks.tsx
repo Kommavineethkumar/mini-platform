@@ -3,6 +3,7 @@
 import { Icon } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { buildStacks, keyOf, pileSubtitle, type Pile } from "../../state/sidebarModel";
+import { GroupMenuHost } from "./GroupMenu";
 import { appName, choosePile, chosenPile, now } from "../../state/sidebar";
 import { liftGroups, liftRows } from "../../state/attention";
 import { attendedEntries, attentionLookup } from "../../state/attentionStore";
@@ -75,11 +76,13 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <>
           <div class="sb-secrow"><div class="sb-sechead static"><span class="grow">Stacks</span><span class="sb-meta num">{piles.length}</span></div></div>
           {piles.map((p) => (
-            <button type="button" key={p.id} class="sb-pilerow" onClick={() => swapIn(p)} aria-label={`${p.title}, ${pileSubtitle(p)}. Show stack`}
-              {...pileDrop(p)}>
-              <PileThumbs p={p} />
-              <span class="tx"><span class="nm" data-cut-tip="">{p.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(p)}</span></span>
-            </button>
+            <GroupMenuHost key={p.id} rows={p.entries}>{(menu) => (
+              <button type="button" class="sb-pilerow" onClick={() => swapIn(p)} aria-label={`${p.title}, ${pileSubtitle(p)}. Show stack`}
+                {...menu} {...pileDrop(p)}>
+                <PileThumbs p={p} />
+                <span class="tx"><span class="nm" data-cut-tip="">{p.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(p)}</span></span>
+              </button>
+            )}</GroupMenuHost>
           ))}
         </>
       )}
