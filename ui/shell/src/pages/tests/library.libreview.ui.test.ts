@@ -10,7 +10,7 @@ import { closeAllPopups } from "@mini/kit";
 import { api } from "../../api/client";
 import { LibraryMenu, LIBRARY_MENU } from "../library/LibraryMenu";
 import { UpdateButton } from "../../frame/UpdateButton";
-import { CatalogSourcesDialog } from "../library/CatalogSources";
+import { CatalogSources, CatalogSourcesDialog } from "../library/CatalogSources";
 import { UpdateStatus } from "../library/UpdateStatus";
 import { LibraryPage } from "../library";
 import type { SourceRow } from "../library/savedCatalog";
@@ -89,8 +89,22 @@ describe("Catalogue sources (LIB-05)", () => {
     expect(li.map((l) => l.getAttribute("data-state"))).toEqual(["builtin", "online", "none"]);
     expect(li[1]?.textContent).toContain("Online");
     expect(must(li[0]).querySelector("button")).toBeNull();
-    press("Try Lab again");
+    press("Try again");
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["dialog", "inline"] as const)("keeps the visible retry label in each source's accessible name (%s)", (surface) => {
+    const retry = vi.fn();
+    const offline = rows.map((row) => row.source === "portal:acme" ? { ...row, state: "none" as const, line: "Offline." } : row);
+    act(() => {
+      render(surface === "dialog"
+        ? h(CatalogSourcesDialog, { rows: offline, onRetry: retry, onClose: vi.fn(), goAccounts: vi.fn() })
+        : h(CatalogSources, { rows: offline, onRetry: retry }), root);
+    });
+    const controls = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Catalogue sources"] li button')];
+    expect(controls.map((control) => control.textContent?.trim())).toEqual(["Try again", "Try again"]);
+    expect(controls.map((control) => control.getAttribute("aria-label"))).toEqual(["Try again: Acme", "Try again: Lab"]);
+    expect(retry).not.toHaveBeenCalled();
   });
 
   it.each(["recovered", "offline", "moved"] as const)("keeps the exact catalogue-source retry inside its dialog (%s)", async outcome => {
@@ -103,7 +117,7 @@ describe("Catalogue sources (LIB-05)", () => {
     await flush();
     const section = must(document.querySelector('[data-testid="catalog-sources-dialog"]'));
     const lab = must(section.querySelector<HTMLElement>('li[data-source="portal:lab"]'));
-    const trigger = must(button("Try Lab again"));
+    const trigger = must(lab.querySelector("button"));
     trigger.focus();
     expect(document.activeElement).toBe(trigger);
     await act(() => trigger.click());
@@ -117,7 +131,7 @@ describe("Catalogue sources (LIB-05)", () => {
     await act(() => draw(outcome === "offline" ? rows : rows.map((r) =>
       r.source === "portal:lab" ? { ...r, state: "online", count: 1, line: "Up to date." } : r)));
     expect(section.querySelector('[role="status"]')).toBeNull();
-    expect(Boolean(button("Try Lab again"))).toBe(outcome === "offline");
+    expect(Boolean(lab.querySelector("button"))).toBe(outcome === "offline");
     expect(document.activeElement).toBe(outcome === "moved" ? done : lab);
     expect(retry).toHaveBeenCalledTimes(1);
     expect(leave).not.toHaveBeenCalled();

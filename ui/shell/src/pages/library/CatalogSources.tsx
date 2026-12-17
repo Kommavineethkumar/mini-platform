@@ -15,7 +15,7 @@ function SourceList({ rows, busy, onRetry, keepRetryFocus }: { rows: readonly So
           <span class="muted">{r.line}</span>
           <span style={{ flex: 1 }} />
           {offline(r)
-            ? <Button size="sm" kind="ghost" disabled={busy} label={`Try ${r.label} again`} onClick={event => {
+            ? <Button size="sm" kind="ghost" disabled={busy} label={`Try again: ${r.label}`} onClick={event => {
               const from = event.currentTarget;
               if (keepRetryFocus && event.detail === 0 && from instanceof HTMLButtonElement
                 && from.ownerDocument.hasFocus() && from.ownerDocument.activeElement === from) from.closest("li")?.focus({ preventScroll: true });
