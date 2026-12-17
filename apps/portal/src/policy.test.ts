@@ -19,6 +19,15 @@ describe("policy form <-> json", () => {
     expect(formToJson("devices", f.values, f.extra)).toMatchObject({ minVersion: "1.4.0", legacyFlag: { a: 1 } });
   });
 
+  it("a_portal_form_save_keeps_the_key", () => {
+    // `models.allowedClaudeAccounts` is enforced by the host and has no form row yet, so saving the form must not drop it.
+    const json = { allowedProviders: ["local"], allowedClaudeAccounts: ["acme.com", "ana@acme.com"] };
+    const f = jsonToForm("models", json);
+    expect(f.extra).toEqual({ allowedClaudeAccounts: ["acme.com", "ana@acme.com"] });
+    expect(formToJson("models", f.values, f.extra)).toMatchObject({ allowedClaudeAccounts: ["acme.com", "ana@acme.com"] });
+    expect(ENFORCEMENT).not.toHaveProperty("models.allowedClaudeAccounts");
+  });
+
   it("falls back to defaults and warns on wrong types", () => {
     const f = jsonToForm("data", { auditRetentionDays: "lots", allowExport: "yes" });
     expect(f.values.auditRetentionDays).toBe(365);

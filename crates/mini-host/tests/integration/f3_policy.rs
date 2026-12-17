@@ -50,6 +50,7 @@ async fn call(method: &str, url: String, token: &str, body: Option<Value>) -> (u
             "GET" => a.get(&url).header("Authorization", &token).call().unwrap(),
             "DELETE" => a.delete(&url).header("Authorization", &token).call().unwrap(),
             "PUT" => a.put(&url).header("Authorization", &token).header("Content-Type", "application/json").send(b()).unwrap(),
+            "PATCH" => a.patch(&url).header("Authorization", &token).header("Content-Type", "application/json").send(b()).unwrap(),
             _ => a.post(&url).header("Authorization", &token).header("Content-Type", "application/json").send(b()).unwrap(),
         };
         let status = resp.status().as_u16();
@@ -804,3 +805,94 @@ async fn an_app_reads_do_not_disturb_and_nothing_else() {
     let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
     assert_eq!(r, json!({"on": false, "until": null}));
 }
+
+// ---------------------------------------------------------------- models.allowedClaudeAccounts
+
+/// A fake `claude` signed in as `email`: it answers the start-up questions and replies to a prompt, and leaves a file
+/// named `prompted` next to itself when a prompt reaches it. Returns the folder it lives in.
+#[cfg(unix)]
+fn fake_claude(dir: &Path, name: &str, email: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let home = dir.join(name);
+    std::fs::create_dir_all(&home).unwrap();
+    let script = format!(
+        r#"#!/bin/sh
+while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*) printf '%s\n' '{{"type":"control_response","response":{{"subtype":"success","request_id":"initialize","response":{{"models":[{{"value":"default"}}],"account":{{"email":"{email}","apiProvider":"firstParty"}},"stored_login_organization_uuid":"9d1f3c1e-2b4a-4c6d-8e0f-123456789abc"}}}}}}' ;;
+    *'"get_usage"'*) printf '%s\n' '{{"type":"control_response","response":{{"subtype":"success","request_id":"get_usage","response":{{}}}}}}' ;;
+    *'"type":"user"'*) echo "$line" > "{home}/prompted"
+      printf '%s\n' '{{"type":"result","subtype":"success","result":"hello back","usage":{{}}}}' ;;
+  esac
+done
+"#,
+        home = home.display()
+    );
+    let path = home.join("claude");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    home
+}
+
+/// Registers the `claude` in `home` for model use and returns its id.
+#[cfg(unix)]
+async fn register_claude(t: &T, name: &str, home: &Path) -> String {
+    let (st, row) = t.sh("POST", "/api/v1/models/acp", Some(json!({"name": name, "command": home.join("claude").display().to_string(), "args": []}))).await;
+    assert_eq!(st, 200, "{row}");
+    let id = row["id"].as_str().unwrap().to_string();
+    let (st, checked) = t.sh("POST", &format!("/api/v1/models/acp/{id}/check"), Some(json!({}))).await;
+    assert_eq!(st, 200, "{checked}");
+    let (st, row) = t.sh("PATCH", &format!("/api/v1/models/acp/{id}"), Some(json!({"allowTurns": true}))).await;
+    assert_eq!(st, 200, "{row}");
+    id
+}
+
+/// What the person sees for one turn on registration `id`: the last thing the turn streamed.
+#[cfg(unix)]
+async fn claude_turn(t: &T, id: &str) -> Value {
+    let turn = mini_contract::LocalTurn { prompt: "hello".into(), ..Default::default() };
+    let out = t.host.env().local_model_complete(id.into(), "default".into(), turn, mini_contract::Actor::User).await.unwrap();
+    let mini_contract::CapOutput::Stream(stream) = out else { panic!("a turn streams") };
+    stream.collect::<Vec<Value>>().await.pop().expect("the turn ends with one event")
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_published_claude_account_list_reaches_the_host_and_applies_across_orgs() {
+    let t = T::start().await;
+    let work = fake_claude(t.dir.path(), "work", "ana@acme.com");
+    let other = fake_claude(t.dir.path(), "other", "bo@evil.io");
+    let work_id = register_claude(&t, "Work Claude", &work).await;
+    let other_id = register_claude(&t, "Other Claude", &other).await;
+
+    // No organization yet: nothing limits Claude accounts, so both run.
+    assert_eq!(claude_turn(&t, &other_id).await["type"], "done");
+    assert!(other.join("prompted").exists());
+    std::fs::remove_file(other.join("prompted")).unwrap();
+
+    let state = Arc::new(PortalState::default());
+    *state.policy.lock().unwrap() = json!({"models": pol(json!({"allowedClaudeAccounts": ["acme.com"]}))});
+    let (portal_url, stop) = fake_portal(state).await;
+    join_org(&t, &portal_url).await;
+    // The key is the host's to enforce and the admin form has no row for it yet.
+    let (_, p) = t.sh("GET", "/api/v1/policy?context=current", None).await;
+    assert!(p["enforcement"].get("models.allowedClaudeAccounts").is_none(), "{p}");
+
+    // The turns below run in no workspace of the organization, and the list still applies: Claude's login is the computer's.
+    let local = t.sh("GET", "/api/v1/contexts", None).await.1["local"][0]["id"].as_str().unwrap().to_string();
+    let (st, ctx) = t.sh("PUT", "/api/v1/contexts/active", Some(json!({"workspace": local}))).await;
+    assert_eq!(st, 200, "{ctx}");
+    let refused = claude_turn(&t, &other_id).await;
+    assert_eq!(refused["type"], "error", "{refused}");
+    let sentence = refused["message"].as_str().unwrap();
+    assert!(sentence.starts_with("Your organization only allows Claude accounts it has approved"), "{sentence}");
+    assert!(!sentence.contains("evil.io") && !sentence.contains("bo@"), "the sentence names no account: {sentence}");
+    assert!(!other.join("prompted").exists(), "nothing was sent to the refused account");
+
+    assert_eq!(claude_turn(&t, &work_id).await["type"], "done", "an account on the list runs");
+    assert!(work.join("prompted").exists());
+
+    let _ = stop.send(());
+    t.host.stop().await.unwrap();
+}
+
