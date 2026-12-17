@@ -14,17 +14,22 @@ export function Screenshots({ shots }: { shots: Screenshot[] }) {
     if (open && openIndex < 0) setOpen(null);
   }, [open, openIndex]);
   if (!shots.length) return null;
+  const occurrences = new Map<string, number>();
   return (
     <div class="shots" data-testid="screenshots">
       {/* biome-ignore lint/a11y/noRedundantRoles: Safari and VoiceOver drop list semantics from a list with list-style none; the role keeps it a list. */}
       <ul class="shots-strip" role="list" aria-label="App screenshots">
-        {shots.map((s) => (
-          <li class="shot-item">
+        {shots.map((s) => {
+          // Keep the lightbox's original thumbnail focus target through a catalogue reorder.
+          const identity = JSON.stringify([s.url, s.alt]);
+          const occurrence = occurrences.get(identity) ?? 0;
+          occurrences.set(identity, occurrence + 1);
+          return <li class="shot-item" key={`${identity}:${occurrence}`}>
             <button type="button" class="shot" aria-label={`Enlarge: ${s.alt}`} onClick={() => setOpen(s)}>
               <img src={src(s)} alt={s.alt} loading="lazy" draggable={false} />
             </button>
-          </li>
-        ))}
+          </li>;
+        })}
       </ul>
       {openIndex >= 0 && <Lightbox shots={shots} index={openIndex} onIndex={i => setOpen(shots[i] ?? null)} onClose={() => setOpen(null)} />}
     </div>

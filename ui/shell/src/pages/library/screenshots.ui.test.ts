@@ -75,6 +75,33 @@ it("keeps Library thumbnails as named buttons inside the screenshot list", async
   }
 });
 
+it.each([false, true])("returns lightbox keyboard focus to the exact reordered thumbnail (repeated captions: %s)", async repeated => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const first = { file: "front.png", url: "https://fixture.invalid/front.png", alt: "Front desk" };
+  const selected = { file: "review.png", url: "https://fixture.invalid/review.png", alt: "Review board" };
+  const firstGroup = repeated ? [first, { ...first, file: "second-front.png" }] : [first];
+  const show = (shots: typeof first[]) => act(() => render(h(Screenshots, { shots }), root));
+  const thumbnail = () => root.querySelector<HTMLButtonElement>('[aria-label="Enlarge: Review board"]');
+  try {
+    await show([...firstGroup, selected]);
+    const opener = must(thumbnail());
+    opener.focus();
+    await act(() => opener.click());
+    const close = must(root.querySelector<HTMLButtonElement>('.lightbox [aria-label="Close"]'));
+    expect(document.activeElement).toBe(close);
+    await show([selected, ...firstGroup]);
+    expect(root.querySelector('.lightbox img')?.getAttribute("alt")).toBe(selected.alt);
+    await act(() => { close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(root.querySelector(".lightbox")).toBeNull();
+    expect(document.activeElement).toBe(thumbnail());
+    expect(document.activeElement).toBe(opener);
+    expect(root.querySelectorAll(".shot")).toHaveLength(firstGroup.length + 1);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it.each([false, true])("explains that the current screenshot could not load without closing its lightbox (more images: %s)", async more => {
   const root = document.body.appendChild(document.createElement("div"));
   const first = { file: "first.png", url: "https://fixture.invalid/first.png", alt: "List view" };
