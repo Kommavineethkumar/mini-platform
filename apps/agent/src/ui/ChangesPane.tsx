@@ -467,19 +467,25 @@ function WorktreeSetup({ c, convId, setup }: {
   const stopInFlight = useRef(false);
   const [stopFailed, setStopFailed] = useState(false);
   const active = useRef(true);
-  const poll = useRef<() => Promise<void>>(async () => {});
+  const poll = useRef<(fresh?: boolean) => Promise<void>>(async () => {});
   useEffect(() => {
     active.current = true;
     let here = true;
-    let checking = false;
+    let checking: Promise<SetupStatus> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const check = async () => {
-      if (!here || checking || !setup.taskId) return;
-      checking = true;
+    const check = async (fresh = false) => {
+      if (!here || !setup.taskId) return;
+      if (checking) {
+        if (!fresh) return;
+        // A poll started before Stop returned can still report the old state.
+        try { await checking; } catch { /* The original read handles its own error. */ }
+        if (!here) return;
+      }
       clearTimeout(timer);
       setCheckingStatus(true);
       try {
-        const next = await c.worktreeSetupStatus(convId);
+        checking = c.worktreeSetupStatus(convId);
+        const next = await checking;
         if (!here) return;
         setStatus(next);
         setStatusFailed(false);
@@ -487,7 +493,7 @@ function WorktreeSetup({ c, convId, setup }: {
       } catch {
         if (here) setStatusFailed(true);
       } finally {
-        checking = false;
+        checking = undefined;
         if (here) setCheckingStatus(false);
       }
     };
@@ -534,7 +540,7 @@ function WorktreeSetup({ c, convId, setup }: {
           setStopFailed(false);
           void c.stopWorktreeSetup(convId).catch(() => {
             if (current()) setStopFailed(true);
-          }).then(check).finally(() => {
+          }).then(() => check(true)).finally(() => {
             if (!current()) return;
             stopInFlight.current = false;
             setStopping(false);

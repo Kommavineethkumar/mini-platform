@@ -47,6 +47,17 @@ function errorMessage(error: unknown): string {
   return "storage rejected the write";
 }
 
+/** Allocate a draft's ids without writing an empty project first. */
+export function newProjectDraft(name: string, bp = DEFAULT_BLUEPRINT): Draft & { projectId: string; id: string } {
+  const projectId = uniqueId();
+  return {
+    ...draftOf(bp),
+    projectId,
+    id: `com.acme.project${projectId.replace(/[^a-z0-9]/gi, "").toLowerCase()}`,
+    name,
+  };
+}
+
 export class Store {
   private saves: Promise<void> = Promise.resolve();
   private memory = new Map<string, unknown>();
@@ -172,7 +183,11 @@ export class Store {
     return raw ? revive(raw, bp) : draftOf(bp);
   }
   save(d: Draft): Promise<void> {
-    return this.enqueue(() => this.saveDraft(d));
+    return this.enqueue(() => this.saveDraft(d, true));
+  }
+  /** Keep a project in Your apps without changing which app opens next time. */
+  keep(d: Draft): Promise<void> {
+    return this.enqueue(() => this.saveDraft(d, false));
   }
   private rememberProject(entry: ProjectInfo): void {
     this.pendingProjects.delete(entry.id);
@@ -199,7 +214,7 @@ export class Store {
     }
   }
 
-  private async saveDraft(d: Draft): Promise<void> {
+  private async saveDraft(d: Draft, select: boolean): Promise<void> {
     const id = d.projectId ?? `legacy:${d.blueprint}`;
     const projectKey = `project:${id}`;
     const legacyKey = d.projectId ? null : draftKey(d.blueprint);
@@ -216,7 +231,7 @@ export class Store {
     payloadOk = (await this.writeKey(projectKey, d)) && payloadOk;
 
     if (!payloadOk) {
-      this.stageDirty(CURRENT, projectKey);
+      if (select) this.stageDirty(CURRENT, projectKey);
       this.notify();
       return;
     }
@@ -224,7 +239,7 @@ export class Store {
     await this.flushDirtyPayloads();
     await this.commitProjects();
     // CURRENT is in memory only once this Store wrote it; not dirty means the write landed.
-    if (this.memory.get(CURRENT) !== projectKey || this.dirty.has(CURRENT)) await this.writeKey(CURRENT, projectKey);
+    if (select && (this.memory.get(CURRENT) !== projectKey || this.dirty.has(CURRENT))) await this.writeKey(CURRENT, projectKey);
     this.notify();
   }
 
@@ -237,13 +252,7 @@ export class Store {
     return this.readProjects();
   }
   async create(name: string, bp = DEFAULT_BLUEPRINT): Promise<Draft> {
-    const projectId = uniqueId();
-    const draft = {
-      ...draftOf(bp),
-      projectId,
-      id: `com.acme.project${projectId.replace(/[^a-z0-9]/gi, "").toLowerCase()}`,
-      name,
-    };
+    const draft = newProjectDraft(name, bp);
     await this.save(draft);
     return draft;
   }

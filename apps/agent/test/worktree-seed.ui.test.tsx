@@ -339,6 +339,54 @@ describe("Changes pane: worktree setup", () => {
     expect(worktreeSetupStatus).toHaveBeenCalledTimes(asked);
   });
 
+  it("checks again when Stop completes during an earlier polling request", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { worktreeSetupStatus, stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), [{ state: "running" }]);
+    let finishStop = () => {};
+    let finishPoll: (status: Status) => void = () => {};
+    stopWorktreeSetup.mockReturnValueOnce(new Promise<void>(resolve => { finishStop = resolve; }));
+    worktreeSetupStatus.mockReturnValueOnce(new Promise<Status>(resolve => { finishPoll = resolve; }))
+      .mockResolvedValueOnce({ state: "killed" });
+
+    await act(async () => { button("Stop").click(); await vi.advanceTimersByTimeAsync(2_000); });
+    expect(worktreeSetupStatus).toHaveBeenCalledTimes(2);
+    expect(button("Stop").disabled).toBe(true);
+    await act(async () => { finishStop(); await vi.advanceTimersByTimeAsync(0); });
+    expect(button("Stop").disabled).toBe(true);
+    await act(async () => { finishPoll({ state: "running" }); await vi.advanceTimersByTimeAsync(0); });
+
+    expect(statuses()).toContain("Setup was stopped.");
+    expect(() => button("Stop")).toThrow();
+    expect(stopWorktreeSetup.mock.calls).toEqual([["chat"]]);
+    expect(worktreeSetupStatus.mock.calls).toEqual([["chat"], ["chat"], ["chat"]]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+    expect(worktreeSetupStatus).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps a reopened setup on its own terminal status when an abandoned poll completes", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { c, s, worktreeSetupStatus, stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), [{ state: "running" }]);
+    let finishStop = () => {};
+    let finishPoll: (status: Status) => void = () => {};
+    stopWorktreeSetup.mockReturnValueOnce(new Promise<void>(resolve => { finishStop = resolve; }));
+    worktreeSetupStatus.mockReturnValueOnce(new Promise<Status>(resolve => { finishPoll = resolve; }))
+      .mockResolvedValueOnce({ state: "killed" });
+
+    await act(async () => { button("Stop").click(); await vi.advanceTimersByTimeAsync(2_000); });
+    await act(async () => { finishStop(); await vi.advanceTimersByTimeAsync(0); });
+    await act(() => render(null, root));
+    await act(async () => {
+      render(<ChangesPane c={c} s={s} />, root);
+      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+    });
+    await vi.waitFor(() => expect(statuses()).toContain("Setup was stopped."));
+
+    await act(async () => { finishPoll({ state: "running" }); await vi.advanceTimersByTimeAsync(4_000); });
+    expect(statuses()).toContain("Setup was stopped.");
+    expect(stopWorktreeSetup.mock.calls).toEqual([["chat"]]);
+    expect(worktreeSetupStatus.mock.calls).toEqual([["chat"], ["chat"], ["chat"]]);
+  });
+
   it("says when stopping a running setup failed, and lets the person try again", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { worktreeSetupStatus, stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), [{ state: "running" }]);

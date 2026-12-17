@@ -6,7 +6,7 @@ import { toggleSurface } from "../core/edit";
 import { previewTabs } from "../core/preview";
 import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft } from "../core/types";
-import { History, type ProjectInfo, type Store } from "../core/persist";
+import { History, newProjectDraft, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
@@ -827,14 +827,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     try {
       cancelPendingSave();
       await host.store.save(from);
-      // Creating the project also persists it. An intervening Undo or project switch must not leave a blank copy.
       if (switchSeq.current !== seq) return;
-      const fresh = await host.store.create("", from.blueprint);
-      const copy = anotherDraft(from, fresh, at, direction);
-      if (!copy || switchSeq.current !== seq) return;
-      await host.store.save(copy);
+      const copy = anotherDraft(from, newProjectDraft("", from.blueprint), at, direction);
+      if (!copy) return;
+      // Keep only the full copy, without selecting it while the write is pending.
+      // If the person chose a different app in the meantime, respect that choice on reopen too.
+      await host.store.keep(copy);
       if (switchSeq.current !== seq) return;
       update(copy);
+      void host.store.save(copy);
       setProblem(undefined);
       setUnsent(null);
       setPins([]);

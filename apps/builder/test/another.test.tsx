@@ -158,6 +158,7 @@ describe("Try another way in the chat", () => {
     expect(list.map((p) => p.name).sort()).toEqual(["Tally", "Tally (another way)"]);
     const copy = list.find((p) => p.name === "Tally (another way)");
     expect((await store.project(copy?.id ?? "")).app?.turns).toHaveLength(2);
+    expect((await store.open()).projectId).toBe(copy?.id);
     const original = list.find((p) => p.name === "Tally");
     expect((await store.project(original?.id ?? "")).app?.turns).toHaveLength(2);
   });
@@ -181,6 +182,47 @@ describe("Try another way in the chat", () => {
     await settle();
     expect(complete).not.toHaveBeenCalled();
     expect((await store.projects()).map(p => p.name)).toEqual(["Tally"]);
+  });
+
+  it("does not make a superseded copy the app Builder resumes", async () => {
+    const { host, store, kv, complete } = setup(true);
+    const kept = await store.create("Tally");
+    const initial = { ...await appDraft(), projectId: kept.projectId, id: kept.id };
+    await store.save(initial);
+    const listener: { receive?: (params: unknown) => void } = {};
+    host.onViewParams = (receive) => { listener.receive = receive; return () => {}; };
+    await act(async () => { render(h(App, { initial, host }), root); });
+    await settle();
+    await press("Try another way", root);
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    await press("Calmer", dialog);
+
+    const set = kv.set.bind(kv);
+    let atCopy = false;
+    let release: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(kv, "set").mockImplementation(async (key, value) => {
+      if (!atCopy && key.startsWith("project:") && (value as Draft).name === "Tally (calmer)") {
+        atCopy = true;
+        await pending;
+      }
+      await set(key, value);
+    });
+    await press("Make the copy and ask", dialog);
+    try {
+      await until(() => atCopy, "the completed copy to reach storage");
+      const receive = listener.receive;
+      if (!receive) throw new Error("No project receiver");
+      await act(async () => { receive({ project: initial.projectId }); });
+    } finally {
+      release();
+    }
+    const copy = (await store.projects()).find((p) => p.name === "Tally (calmer)");
+    await settle();
+    expect(root.textContent).not.toContain("Tally (calmer)");
+    expect(complete).not.toHaveBeenCalled();
+    expect((await new Store(kv).open()).projectId).toBe(initial.projectId);
+    expect((await store.project(copy?.id ?? "")).app?.turns).toHaveLength(2);
   });
 
   it("starts from an earlier version from What changed, and sends the direction there", async () => {
