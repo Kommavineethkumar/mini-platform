@@ -80,6 +80,26 @@ export interface OpenTab {
   group?: string;
   /** The project the tab belongs to, cleaned; left out for a personal tab. Only shown after the site, never sent or searched. */
   profile?: string;
+  /** Set when the page is a video the Browser can read captions of (see `videoPageOf`); left out otherwise. The address is not kept. */
+  video?: true;
+}
+
+/**
+ * Whether an address is a video page whose captions the Browser's `browser.page.transcript.v1` can read: a YouTube watch, shorts,
+ * live or embed address, or a youtu.be link. The same rule the Browser app applies (its `videoIdOf`); an app cannot import another's
+ * code, so the rule is written out here and each side has its own test.
+ */
+export function videoPageOf(url: string): boolean {
+  let u: URL;
+  try { u = new URL(url); } catch { return false; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+  const host = u.hostname.toLowerCase().replace(/\.$/, "");
+  let id: string | null | undefined;
+  if (host === "youtu.be") id = u.pathname.split("/")[1];
+  else if (host === "youtube.com" || host === "www.youtube.com" || host === "m.youtube.com") {
+    id = u.pathname === "/watch" ? u.searchParams.get("v") : /^\/(?:shorts|live|embed)\/([^/]+)/.exec(u.pathname)?.[1];
+  }
+  return !!id && /^[A-Za-z0-9_-]{11}$/.test(id);
 }
 
 /** One line of plain text: control, direction and zero-width characters dropped, spaces folded, cut to `max` with an ellipsis. */
@@ -112,9 +132,9 @@ export function openTabsFrom(raw: unknown): OpenTab[] {
     } catch { continue; }
     const group = tabText(t.group, 40);
     const profile = tabText(t.profile, 40);
-    found.push({ id: t.id, title: tabText(t.title, 60) || host, host, ...(t.active === true ? { active: true as const } : {}), ...(group ? { group } : {}), ...(profile ? { profile } : {}), last: typeof t.lastActive === "number" ? t.lastActive : -Infinity });
+    found.push({ id: t.id, title: tabText(t.title, 60) || host, host, ...(videoPageOf(String(t.url)) ? { video: true as const } : {}), ...(t.active === true ? { active: true as const } : {}), ...(group ? { group } : {}), ...(profile ? { profile } : {}), last: typeof t.lastActive === "number" ? t.lastActive : -Infinity });
   }
-  return found.sort((a, b) => b.last - a.last).slice(0, MAX_OPEN_TABS).map(({ id, title, host, active, group, profile }) => ({ id, title, host, ...(active ? { active } : {}), ...(group ? { group } : {}), ...(profile ? { profile } : {}) }));
+  return found.sort((a, b) => b.last - a.last).slice(0, MAX_OPEN_TABS).map(({ id, title, host, active, group, profile, video }) => ({ id, title, host, ...(active ? { active } : {}), ...(group ? { group } : {}), ...(profile ? { profile } : {}), ...(video ? { video } : {}) }));
 }
 
 /** A page the person visited or bookmarked, as the "@" list offers it. The address stays here; a row shows its site only. */
@@ -240,10 +260,14 @@ export interface PageStarter {
   slug: string; label: string; prompt: string;
   /** The tab a starter reads and sends by itself; the prompt is what is sent when there is no way to read it. */
   tab?: { id: string; title: string };
+  /** What the starter reads from that tab: its captions, not its page. Left out to read the page. */
+  read?: "captions";
 }
 
 /** What a page starter sends along with the page it read. */
 export const PAGE_SUMMARY_PROMPT = "Summarize this page";
+/** What the starter for a video sends along with the captions it read. */
+export const VIDEO_SUMMARY_PROMPT = "Summarize this video from its captions";
 
 /** Most tabs in a group that still read as "these tabs" to compare. */
 const COMPARE_MIN = 2;
@@ -269,7 +293,10 @@ export function pageStarters(tabs: readonly OpenTab[]): PageStarter[] {
   if (!here) return [];
   const title = tabText(here.title, 40);
   const name = !title || ADDRESS_LIKE.test(title) ? here.host : title;
-  const out: PageStarter[] = [{ slug: "sum-up-page", label: `Sum up “${name}”`, prompt: "Summarize the page I'm viewing in Browser", tab: { id: here.id, title: here.title } }];
+  // A video's label never carries its title: a title is a stranger's text, and "this video" says all the chip needs to.
+  const out: PageStarter[] = [here.video
+    ? { slug: "sum-up-video", label: "Sum up this video", prompt: "Summarize this video from its captions", tab: { id: here.id, title: here.title }, read: "captions" }
+    : { slug: "sum-up-page", label: `Sum up “${name}”`, prompt: "Summarize the page I'm viewing in Browser", tab: { id: here.id, title: here.title } }];
   const n = here.group ? tabs.filter((t) => t.group === here.group).length : 0;
   if (n >= COMPARE_MIN && n <= COMPARE_MAX) {
     // No count in the label: sleeping tabs are left out of `tabs`, so the number could differ from the group's real size.
@@ -288,6 +315,32 @@ const tabReadWhy = (status: string, code?: string): TabReadWhy =>
 
 /** Trying again can help for every reason except a tab that is gone. */
 export const tabReadRetryable = (f: Pick<TabFailure, "status" | "code">): boolean => tabReadWhy(f.status, f.code) !== "closed";
+
+/** Why a video's captions could not be read, as `browser.page.transcript.v1` answered. */
+export type VideoReadReason = "no_captions" | "unavailable" | "loading";
+
+/** What a video tab that gave no captions says, naming it the way `tabReadError` does. Only fixed words and the cleaned title. */
+export function videoReadError(reason: VideoReadReason | string | undefined, title?: string): string {
+  const name = tabText(title, 40);
+  const why = reason === "no_captions" ? "it has no captions." : reason === "loading" ? "the page is still loading." : "its captions could not be read right now.";
+  return name ? `Could not read “${name}”: ${why}` : `Could not read that tab: ${why}`;
+}
+
+/**
+ * The words that go with a video's captions in the chip: that they are captions, and when they are less than a person might
+ * think (written by a machine, or cut short and how far they reach). Built from the Browser's flags only; nothing from the page.
+ */
+export function videoChipText(out: { text?: unknown; auto?: unknown; truncated?: unknown; coveredSeconds?: unknown }): string {
+  const text = typeof out.text === "string" ? out.text : "";
+  const lead = ["Captions of this video."];
+  if (out.auto === true) lead.push("A machine wrote them from the sound, so names and terms may be wrong.");
+  if (out.truncated === true) {
+    const covered = typeof out.coveredSeconds === "number" && Number.isFinite(out.coveredSeconds) ? out.coveredSeconds : 0;
+    const minutes = Math.max(1, Math.floor(covered / 60));
+    lead.push(`The video is longer: only the first ${minutes} ${minutes === 1 ? "minute" : "minutes"} are here.`);
+  }
+  return `${lead.join(" ")}\n\n${text}`;
+}
 
 /**
  * What a tab that could not be read says. With the tab's `title` the line names it ("Could not read “Morning news”: it was

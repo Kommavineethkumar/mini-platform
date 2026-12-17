@@ -83,6 +83,20 @@ describe("starters for the page being viewed", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("offers 'Sum up this video' for a video tab, and presses it as a read of the captions", async () => {
+    const { c, send } = await start(async () => [{ ...page, video: true }]);
+    expect(chips()[0]?.dataset.slug).toBe("sum-up-video");
+    expect(chip("sum-up-video")?.textContent).toBe("Sum up this video");
+    expect(chip("sum-up-page")).toBeNull();
+    expect(chip("summarize-page")).toBeNull();
+    const sendPage = vi.spyOn(c, "sendPage").mockResolvedValue(true);
+    await act(async () => { chip("sum-up-video")?.click(); });
+    expect(sendPage).toHaveBeenCalledTimes(1);
+    expect(sendPage.mock.calls[0]?.[0]).toEqual({ id: "t1", title: "How rate limits work" });
+    expect(sendPage.mock.calls[0]?.[1]).toMatchObject({ read: "captions", text: "Summarize this video from its captions" });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("keeps the fixed starters when the tab list fails", async () => {
     await start(async () => { throw new Error("no browser"); });
     expect(chip("sum-up-page")).toBeNull();
