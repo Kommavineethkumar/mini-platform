@@ -11,6 +11,29 @@ import "./ImportPreview.css";
 
 const n = (k: number, w: string) => `${k.toLocaleString()} ${w}${k === 1 ? "" : "s"}`;
 
+const UNFILED = "Not in a folder";
+
+/** Indentation shows parents visually. State the same context in the checkbox name only where folder names collide. */
+function folderNameContext(rows: readonly ImportFolderNode[], hasLoose: boolean): ReadonlyMap<string, string> {
+  const counts = new Map<string, number>();
+  if (hasLoose) counts.set(UNFILED.toLocaleLowerCase(), 1);
+  for (const { name } of rows) {
+    const normalized = name.toLocaleLowerCase();
+    counts.set(normalized, (counts.get(normalized) ?? 0) + 1);
+  }
+  // Use the flattened display order and the displayed names, not path keys from the import.
+  const parents: string[] = [];
+  const context = new Map<string, string>();
+  for (const row of rows) {
+    parents.length = row.depth;
+    if ((counts.get(row.name.toLocaleLowerCase()) ?? 0) > 1) {
+      context.set(row.key, parents.length ? `, in ${parents.slice().reverse().join(" in ")}` : ", top-level folder");
+    }
+    parents.push(row.name);
+  }
+  return context;
+}
+
 /** The line over the tree: how many new bookmarks, and what the file holds that will not come in whatever is ticked. */
 export function importPreviewLine(imp: BookmarkImport): string {
   const parts = [`${n(imp.items.length, "new bookmark")}`];
@@ -41,9 +64,10 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
   useEffect(() => occlude("bookmark-import"), []);
   const tree = useMemo(() => importFolderTree(props.imp), [props.imp]);
   const rows = useMemo(() => flattenImportTree(tree.folders), [tree]);
+  const nameContext = useMemo(() => folderNameContext(rows, tree.loose > 0), [rows, tree.loose]);
   const [query, setQuery] = useState("");
   const shown = useMemo(() => matchFolderRows(rows, query), [rows, query]);
-  const looseShown = !query.trim() || "not in a folder".includes(query.trim().toLocaleLowerCase());
+  const looseShown = !query.trim() || UNFILED.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
   const folderTotal = rows.length + (tree.loose > 0 ? 1 : 0);
   const shownTotal = rows.filter((r) => shown.has(r.key)).length + (tree.loose > 0 && looseShown ? 1 : 0);
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
@@ -125,14 +149,14 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
                 // A retained child control must respect its parent's latest choice before paint.
                 if (!parentOff(r, currentUnticked.current)) toggle(r.key, on);
               }}
-                label={<>{r.name} <span class="muted imp-count">{count}</span></>} />
+                label={<>{r.name} <span class="muted imp-count">{count}</span>{nameContext.has(r.key) && <span class="sr-only">{nameContext.get(r.key)}</span>}</>} />
             </li>
           );
         })}
         {tree.loose > 0 && looseShown && (
           <li key="loose">
             <Checkbox checked={!unticked.has(LOOSE_KEY)} disabled={working} onChange={(on) => toggle(LOOSE_KEY, on)}
-              label={<>Not in a folder <span class="muted imp-count">{tree.loose.toLocaleString()}</span></>} />
+              label={<>{UNFILED} <span class="muted imp-count">{tree.loose.toLocaleString()}</span></>} />
           </li>
         )}
       </ul>

@@ -188,6 +188,54 @@ describe("ImportPreviewDialog", () => {
     expect(onImport.mock.calls[0]?.[0].items.map((x: { title: string }) => x.title)).toEqual(["GitHub", "Bread", "Loose"]);
   });
 
+  it("names same-titled folders by their displayed ancestry and keeps that name when filtering", async () => {
+    const imp = parseBookmarkHtml(`<DL><p>
+      <DT><H3>Research</H3><DL><p><DT><H3>Review</H3><DL><p>
+        <DT><H3>Reports</H3><DL><p><DT><A HREF="https://fixture.invalid/research">Research report</A></DL><p>
+      </DL><p></DL><p>
+      <DT><H3>Operations</H3><DL><p><DT><H3>Review</H3><DL><p>
+        <DT><H3>Reports</H3><DL><p><DT><A HREF="https://fixture.invalid/ops">Operations report</A></DL><p>
+      </DL><p></DL><p>
+      <DT><H3>Recipes</H3><DL><p><DT><A HREF="https://fixture.invalid/recipes">Recipe</A></DL><p>
+    </DL><p>`);
+    await act(async () => { render(h(ImportPreviewDialog, { file: "fixture.html", imp, onImport, onClose }), root); });
+    const labels = () => [...root.querySelectorAll<HTMLLabelElement>(".imp-tree label")];
+    const input = (label: string) => must(labels().find((l) => l.textContent === label)?.querySelector("input"), label);
+    const research = "Reports 1, in Review in Research";
+    const operations = "Reports 1, in Review in Operations";
+    expect(input(research).checked).toBe(true);
+    expect(input(operations).checked).toBe(true);
+    expect(input("Recipes 1").checked).toBe(true);
+    expect(labels().find((l) => l.textContent === "Recipes 1")?.querySelector(".sr-only")).toBeNull();
+
+    const search = must(root.querySelector<HTMLInputElement>('input[role="searchbox"]'));
+    await act(() => { search.value = "Operations"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(input(operations).checked).toBe(true);
+    expect(labels().some((l) => l.textContent === research)).toBe(false);
+    await act(() => { input(operations).click(); });
+    await act(() => { search.value = ""; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(input(operations).checked).toBe(false);
+    expect(input(research).checked).toBe(true);
+    expect(onImport).not.toHaveBeenCalled();
+    await act(async () => { button("Import").click(); });
+    expect(onImport).toHaveBeenCalledTimes(1);
+    expect(onImport.mock.calls[0]?.[0].items.map((x: { title: string }) => x.title)).toEqual(["Research report", "Recipe"]);
+  });
+
+  it("distinguishes a named folder from unfiled bookmarks and still combines same-name siblings", async () => {
+    const imp = parseBookmarkHtml(`<DL><p>
+      <DT><H3>Not in a folder</H3><DL><p><DT><A HREF="https://fixture.invalid/named">Named</A></DL><p>
+      <DT><A HREF="https://fixture.invalid/loose">Loose</A>
+      <DT><H3>Reports</H3><DL><p><DT><A HREF="https://fixture.invalid/first">First</A></DL><p>
+      <DT><H3>Reports</H3><DL><p><DT><A HREF="https://fixture.invalid/second">Second</A></DL><p>
+    </DL><p>`);
+    await act(async () => { render(h(ImportPreviewDialog, { file: "fixture.html", imp, onImport, onClose }), root); });
+    expect([...root.querySelectorAll(".imp-tree label")].map((l) => l.textContent)).toEqual([
+      "Not in a folder 1, top-level folder", "Reports 2", "Not in a folder 1",
+    ]);
+    expect(onImport).not.toHaveBeenCalled();
+  });
+
   it("Cancel retires the old Import action before repaint", async () => {
     await act(() => { button("Cancel").click(); button("Import").click(); });
     expect(onClose).toHaveBeenCalledTimes(1);
