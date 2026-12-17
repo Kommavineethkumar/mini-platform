@@ -458,3 +458,6 @@ textarea { resize: vertical; min-height: 64px; }
   .act-row .star:not(.on), .view-row .tb-btn { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
   .act-row:is(:hover, :focus-within) .star, .view-row:is(:hover, :focus-within) .tb-btn { opacity: 1; }
 }
+
+/* Needs you: All / Approvals / Questions chips, shown only when both kinds wait. */
+.req-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
