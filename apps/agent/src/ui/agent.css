@@ -2039,3 +2039,7 @@ button.todo-strip:hover { background: var(--hover); }
 .msg-fold-btn { border: 0; padding: 0; background: none; color: var(--agent-ink); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .msg-fold-btn:hover { text-decoration: underline; }
 .msg-fold-btn:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; border-radius: var(--r-sm); }
+
+/* When you sent it: a quiet relative time under your message on hover, the exact time in its tooltip. */
+.msg-sent-at { position: absolute; top: calc(100% + 2px); inset-inline-end: var(--sp-2); font-size: var(--fs-micro); color: var(--muted); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.msg-user-row:hover .msg-sent-at, .msg-user-row:focus-within .msg-sent-at { opacity: 1; pointer-events: auto; }

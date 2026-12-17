@@ -29,6 +29,7 @@ import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { JumpToLatest } from "./JumpToLatest";
 import { LongText } from "./LongText";
+import { SentAt } from "./SentAt";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
 import { CheckpointPicker } from "./Checkpoints";
@@ -151,6 +152,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
         )}
         <LongText text={it.text} />
       </div>
+      <SentAt at={it.at} />
     </div>
   );
 }, (prev, next) =>
