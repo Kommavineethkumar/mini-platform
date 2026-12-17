@@ -73,6 +73,15 @@ it("leaves a background tab's close as it was: no early change of the tab in fro
   expect(tabs.peek().tabs.map((t) => t.id)).toEqual(["b"]);
 });
 
+it("records the mini:tab-close measure when the next tab is published, not when storage answers", async () => {
+  await open("a", 1000); await open("b", 2000);
+  const closing = closeTab("b");
+  expect(tabs.peek().activeId).toBe("a");
+  expect(performance.getEntriesByName(CLOSE_MEASURE).length).toBe(1);
+  gate.release?.();
+  await closing;
+});
+
 it("records a mini:tab-close measure saying whether a next tab was shown", async () => {
   await open("a", 1000); await open("b", 2000);
   const closing = closeTab("b");
