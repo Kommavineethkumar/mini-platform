@@ -309,12 +309,12 @@ export function pageStarters(tabs: readonly OpenTab[]): PageStarter[] {
 export interface TabFailure { id: string; title: string; status: string; code?: string }
 
 /** Why a tab could not be read, in words that never claim who decided (a Stop also reads as a denial). */
-type TabReadWhy = "pending" | "closed" | "expired" | "not-shared" | "other";
+type TabReadWhy = "pending" | "closed" | "expired" | "not-shared" | "desktop-only" | "other";
 const tabReadWhy = (status: string, code?: string): TabReadWhy =>
-  status === "pending" ? "pending" : code === "not_found" ? "closed" : code === "request_expired" ? "expired" : code === "request_denied" || code === "forbidden" ? "not-shared" : "other";
+  status === "pending" ? "pending" : code === "not_found" ? "closed" : code === "request_expired" ? "expired" : code === "request_denied" || code === "forbidden" ? "not-shared" : code === "unsupported_role" ? "desktop-only" : "other";
 
 /** Trying again can help for every reason except a tab that is gone. */
-export const tabReadRetryable = (f: Pick<TabFailure, "status" | "code">): boolean => tabReadWhy(f.status, f.code) !== "closed";
+export const tabReadRetryable = (f: Pick<TabFailure, "status" | "code">): boolean => { const why = tabReadWhy(f.status, f.code); return why !== "closed" && why !== "desktop-only"; }
 
 /** Why a video's captions could not be read, as `browser.page.transcript.v1` answered. */
 export type VideoReadReason = "no_captions" | "unavailable" | "loading";
@@ -365,10 +365,11 @@ export function tabReadError(status: string, code?: string, title?: string): str
     if (why === "closed") return "That tab was closed.";
     if (why === "expired") return "There was no answer in time. Try again.";
     if (why === "not-shared") return "That tab was not shared.";
+    if (why === "desktop-only") return "This page can only be read in the Mini desktop app.";
     return "Could not read that tab.";
   }
   if (why === "pending") return `Waiting for an answer in the Browser to read “${name}”.`;
-  const reason = why === "closed" ? "it was closed" : why === "expired" ? "there was no answer in time" : why === "not-shared" ? "it was not shared" : "it could not be read";
+  const reason = why === "closed" ? "it was closed" : why === "expired" ? "there was no answer in time" : why === "not-shared" ? "it was not shared" : why === "desktop-only" ? "this page did not load here. The Mini desktop app can read it" : "it could not be read";
   return `Could not read “${name}”: ${reason}.`;
 }
 
@@ -390,7 +391,7 @@ export function tabReadErrors(failed: readonly TabFailure[]): string {
   const whys = new Set(failed.map((f) => tabReadWhy(f.status, f.code)));
   const why = whys.size === 1 ? [...whys][0] : undefined;
   if (why === "pending") return `Waiting for an answer in the Browser to read ${names}.`;
-  const reason = why === "closed" ? "they were closed" : why === "expired" ? "there was no answer in time" : why === "not-shared" ? "they were not shared" : why === "other" ? "they could not be read" : undefined;
+  const reason = why === "closed" ? "they were closed" : why === "expired" ? "there was no answer in time" : why === "not-shared" ? "they were not shared" : why === "desktop-only" ? "they did not load here. The Mini desktop app can read them" : why === "other" ? "they could not be read" : undefined;
   return reason ? `Could not read ${names}: ${reason}.` : `Could not read ${names}.`;
 }
 
