@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, ChipGroup, Dialog, IconButton, MenuItem, Popover, Skeleton, TextArea, ago } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Skeleton, TextArea, ago } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
 import { STARTERS } from "../core/examples";
@@ -45,6 +45,14 @@ export interface StartScreenProps {
   onTemplate?: () => void;
   /** A problem with the list (opening, renaming or deleting an app), in plain words. */
   notice?: string;
+  /**
+   * Where the words in the box came from, when another app sent them (Make an app from this in Canvas or Creative): a small
+   * note by the box, with the way back to that app when there is one, that the person can dismiss.
+   */
+  origin?: { text: string; icon: string; back?: string; onBack?: () => void; onDismiss: () => void };
+  /** Why a send from another app was not filled in, in plain words. */
+  problem?: string;
+  onDismissProblem?: () => void;
 }
 
 /** The first screen (build plan §2 Start): one question, one box, a few starters, and the apps the person already made. */
@@ -70,6 +78,10 @@ export function StartScreen(p: StartScreenProps) {
           <h1 id="bd-start-h" class="bd-start-h">What do you want to make?</h1>
           <p class="bd-start-sub muted">Describe it in a sentence. Builder makes a first version you can try, then you change it by chatting.</p>
         </div>
+        {p.problem && (
+          <Banner tone="warn" role="status" title={p.problem}
+            action={p.onDismissProblem && <Button size="sm" onClick={p.onDismissProblem}>Dismiss</Button>} />
+        )}
         {model?.access === "none" && (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."
             action={onChooseModel && <Button size="sm" onClick={onChooseModel}>Choose a model</Button>}>
@@ -81,6 +93,14 @@ export function StartScreen(p: StartScreenProps) {
             action={onOpenPermissions && <Button size="sm" onClick={onOpenPermissions}>Open permissions</Button>}>
             {model.message}
           </Banner>
+        )}
+        {p.origin && (
+          <div class="bd-start-origin" role="note">
+            <Icon name={p.origin.icon} size={14} />
+            <span class="bd-start-origin-text ell">{p.origin.text}</span>
+            {p.origin.back && p.origin.onBack && <Button kind="ghost" size="sm" onClick={p.origin.onBack}>{p.origin.back}</Button>}
+            <IconButton icon="x" size={14} label="Dismiss where this came from" onClick={p.origin.onDismiss} />
+          </div>
         )}
         <div class="bd-start-box" ref={boxRef}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, a habit tracker with streaks and a weekly view" rows={3}

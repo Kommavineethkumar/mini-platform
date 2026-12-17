@@ -751,6 +751,22 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (prefers-reduced-motion: reduce) { .creative-app .session-time[data-tone="low"] .session-time-clock { animation: none; } }
 :root[data-motion="reduced"] .creative-app .session-time[data-tone="low"] .session-time-clock { animation: none; }
 
+/* Start a session about this (handoff.ts, StartOffer.tsx): a sheet that says where it came from in words and with the source
+   app's icon, then the title, the kind and the starting cards, each ticked so the person can leave any out. */
+.creative-offer .offer { display: flex; flex-direction: column; gap: var(--sp-3); }
+.creative-offer .offer-from { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
+.creative-offer .offer-from-text { flex: 1; min-width: 0; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-offer .offer-kind { display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-offer .offer-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.creative-offer .offer-cards { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-offer .offer-cards legend { padding: 0; }
+.creative-offer .offer-count { margin: 0; font-size: var(--fs-sm); }
+.creative-offer .offer-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); max-height: 40vh; overflow: auto; }
+.creative-offer .offer-why { margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); }
+/* Where a session started from another app came from, beside its kind; the way back is a quiet button. */
+.creative-app .heading .origin { color: var(--muted); }
+.creative-app .heading .origin-back { margin-left: var(--sp-1); }
+
 /* Light up (Labs, lightUp.ts). Cards glow with their votes in the session's own kind colour, so the light follows the
    theme; four steps against the board's most-voted card, which is always fully lit. The count stays in words beside
    it, so colour is never the only sign. Kept at the card's own weight (:where), so the card on screen, a landing and
@@ -790,3 +806,60 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .vote-sticker { border: 1px solid CanvasText; }
   .creative-app .card-flick { display: none; }
 }
+
+/* ---------------------------------------------------------------- catch up (Labs, catchUp.ts) */
+/* One quiet line over the board: the faces of who added things, what came in since you were here, and the walk. */
+.creative-app .catch-up { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-15) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-sm); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .catch-text { flex: 1 1 16em; min-width: 0; }
+.creative-app .catch-actions { display: inline-flex; align-items: center; gap: var(--sp-1); margin-inline-start: auto; }
+.creative-app .catch-faces { display: inline-flex; flex: none; }
+.creative-app .catch-face { box-sizing: border-box; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding-inline: var(--sp-05); border: 1.5px solid var(--raised); border-radius: var(--r-round); background: var(--peer); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat); }
+.creative-app .catch-face + .catch-face { margin-inline-start: calc(-1 * var(--sp-1)); }
+/* A marked card: "New" or "2 new votes" in words on the session's own wash, so colour is never the only sign. */
+.creative-app .catch-mark { align-self: flex-start; flex: none; display: inline-flex; align-items: center; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh); }
+/* The walk has reached a card: a ring in the session's colour swells out from its edge once and fades. */
+.creative-app .card:where(:has(> .catch-pulse)) { position: relative; }
+.creative-app .catch-pulse { position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; outline: 2px solid var(--k); outline-offset: 0; opacity: 0; }
+.creative-app .catch-pulse:not([data-in]) { animation: creative-reach calc(var(--dur-slow) * 4) var(--ease, ease-out) both; }
+@keyframes creative-reach { 0% { opacity: 0; outline-offset: 0; } 20% { opacity: 1; outline-offset: 2px; } 100% { opacity: 0; outline-offset: 10px; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .catch-up { animation: none; } .creative-app .catch-pulse:not([data-in]) { animation: creative-reach-still calc(var(--dur-slow) * 4) linear both; } }
+:root[data-motion="reduced"] .creative-app .catch-up { animation: none; }
+:root[data-motion="reduced"] .creative-app .catch-pulse:not([data-in]) { animation: creative-reach-still calc(var(--dur-slow) * 4) linear both; }
+@keyframes creative-reach-still { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@media (forced-colors: active) {
+  .creative-app .catch-mark, .creative-app .catch-up { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .creative-app .catch-face { border: 1px solid CanvasText; }
+  .creative-app .catch-pulse { outline-color: Highlight; }
+}
+@media (pointer: coarse) { .creative-app .catch-actions .btn { min-height: 44px; } }
+
+/* ---------------------------------------------------------------- card reactions (Labs, reactions.ts) */
+/* A row of small pills under the card's text: the mark and how many. Yours is on the session's own wash and pressed,
+   so it is said in words to a screen reader and not by colour alone. A new pill pops in once. */
+.creative-app .card-reacts { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
+.creative-app .react-pill { display: inline-flex; align-items: center; gap: var(--sp-05); min-height: 24px; padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; line-height: var(--lh-flat); cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.creative-app .react-pill:not([data-in]) { animation: creative-pop var(--dur-enter) var(--ease-pop, var(--ease)); }
+.creative-app .react-pill:hover:not(:disabled) { border-color: var(--muted); color: var(--ink); }
+.creative-app .react-pill[aria-pressed="true"] { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
+.creative-app .react-pill:disabled { cursor: default; }
+.creative-app .react-pill:focus-visible, .creative-app .react-choice:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.creative-app .react-glyph { font-size: var(--fs-body); }
+.creative-app .react-n { display: inline-block; }
+.creative-app .react-n { animation: creative-tick-up var(--dur-enter) var(--ease, ease-out); }
+/* The React button shows with the card's menu: under the pointer, with the keyboard in the card, and always on touch. */
+.creative-app .card-react { display: inline-flex; opacity: 0; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
+.creative-app .card:hover .card-react, .creative-app .card:focus-within .card-react, .creative-app .card:has(.react-pick) .card-react { opacity: 1; }
+@media (hover: none) { .creative-app .card-react { opacity: 1; } }
+/* The reactions to pick from, in one row. */
+.creative-app .react-pick { display: flex; justify-content: space-between; gap: var(--sp-05); padding: var(--sp-05); }
+.creative-app .react-choice { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 1px solid transparent; border-radius: var(--r-md); background: none; font: inherit; font-size: var(--fs-lg); line-height: var(--lh-flat); cursor: pointer; transition: transform var(--dur-fast) var(--ease-pop, var(--ease)), background-color var(--dur-fast) var(--ease); }
+.creative-app .react-choice:hover { background: var(--k-wash); transform: translateY(-2px) scale(1.12); }
+.creative-app .react-choice[aria-checked="true"] { border-color: var(--k); background: var(--k-wash); }
+@media (prefers-reduced-motion: reduce) { .creative-app .react-pill, .creative-app .react-n { animation: none; } .creative-app .react-choice, .creative-app .card-react { transition: none; } .creative-app .react-choice:hover { transform: none; } }
+:root[data-motion="reduced"] :is(.creative-app .react-pill, .creative-app .react-n) { animation: none; }
+:root[data-motion="reduced"] :is(.creative-app .react-choice, .creative-app .card-react) { transition: none; }
+:root[data-motion="reduced"] .creative-app .react-choice:hover { transform: none; }
+@media (forced-colors: active) {
+  .creative-app .react-pill[aria-pressed="true"], .creative-app .react-choice[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+@media (pointer: coarse) { .creative-app .react-pill { min-height: 44px; min-width: 44px; justify-content: center; } .creative-app .react-choice { width: 44px; height: 44px; } }

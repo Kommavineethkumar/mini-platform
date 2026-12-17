@@ -102,6 +102,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .toast-wrap.with-paste-status { width: max-content; pointer-events: none; }
 .canvas-app .mind-paste-status button, .canvas-app .mind-paste-status + .mini-toast { pointer-events: auto; }
 .canvas-app .mind-paste-status + .mini-toast { margin-top: var(--sp-1); }
+/* The notice after a hand-off landed (handoff.ts): two buttons, so it may be a little wider than the kit's toast. */
+.canvas-app .handoff-notice { min-width: 300px; max-width: 560px; }
+.canvas-app .handoff-notice .ta { display: inline-flex; gap: var(--sp-1); }
 
 .canvas-app .chat { flex: none; display: flex; flex-direction: column; width: 300px; max-width: 50%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
 .canvas-app .chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); }

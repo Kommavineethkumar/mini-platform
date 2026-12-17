@@ -10,15 +10,16 @@ import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, Spinner,
+  AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, Spinner,
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
   boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, RULES_ID, rulesOf,
   spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, voteId, votesLeft, votesLeftText, votesUsed,
-  cardCount, voteCount, votedBy, type Board, type Card, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
+  cardCount, voteCount, votedBy, reactId, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
 import { KEYS, SESSION_SHORTCUTS } from "./shortcuts";
+import { reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL } from "./reactions";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
@@ -31,13 +32,19 @@ import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneS
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
+import { cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type SendHost } from "./handoff";
+
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
+import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
+import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
+import { SessionPour, usePourSwitch } from "./SessionPour";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
 export const START_FAILED = "Could not start the session. Try again.";
 const VOTE_FAILED = "Your vote was not counted";
 const UNVOTE_FAILED = "Your vote could not be taken back";
+const REACT_FAILED = "Your reaction did not go through";
 const DELETE_FAILED = "The card was not deleted";
 const LABEL_FAILED = "The label was not changed";
 const RULES_FAILED = "The voting rules were not changed";
@@ -59,6 +66,24 @@ type MenuAt = { x: number; y: number };
 const menuAt = (e: MouseEvent): MenuAt => {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
   return { x: r.right - MENU_WIDTH, y: r.bottom + 4 };
+};
+
+/** Card reactions: the row of reactions opens under the React button, its right edge lined up. */
+const reactMenuAt = (e: MouseEvent): MenuAt => {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  return { x: r.right - REACT_WIDTH, y: r.bottom + 4 };
+};
+/** The reactions sit in one row, so Left and Right move along it too (the menu itself answers Up, Down, Home and End). */
+const rowKeys = (e: KeyboardEvent) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const here = e.currentTarget as HTMLElement;
+  const row = [...(here.parentElement?.querySelectorAll<HTMLElement>("button") ?? [])];
+  const i = row.indexOf(here);
+  if (i < 0) return;
+  e.preventDefault();
+  const rtl = getComputedStyle(here).direction === "rtl";
+  const step = (e.key === "ArrowRight") !== rtl ? 1 : -1;
+  row[(i + step + row.length) % row.length]?.focus();
 };
 
 /** For a failed change to a card, the change (`what`) and the card (`of`): doing it again to that card puts the line away. */
@@ -86,10 +111,14 @@ interface CardActions {
   vote(c: CardView, said?: boolean): void;
   /** Gives the card one label, or takes it off (null). */
   label(c: CardView, label: Label | null): void;
+  /** Card reactions (Labs): adds this person's reaction of that kind, or takes it back when it is already theirs. */
+  react(c: CardView, kind: ReactionKind): void;
   move(c: CardView, lane: string): void;
   /** Settles true once the new text is stored, false when it was not (the board says why). */
   rewrite(c: CardView, text: string): Promise<boolean>;
   remove(c: CardView): void;
+  /** Make an app from this card: its words go to Builder's prompt box (handoff.ts). */
+  app(c: CardView): void;
   show(id: string | null): void;
   look(id: string): void;
   /** A card's open edit, kept by the session so it outlives the card's place on screen: a card moved to another lane
@@ -237,13 +266,22 @@ interface CardProps {
   most?: number;
   /** Light up: each person here by name, to draw a voter's face in the colour they have in the header. */
   hues?: ReadonlyMap<string, number>;
+  /** Catch up (Labs): what came in on this card since this person was last here ("New", "2 new votes"). */
+  mark?: string;
+  /** Catch up: the walk has just reached this card (a new number each time, so the card glows again). */
+  pulse?: number;
+  /** Card reactions (Labs): the card's reactions; left out while the lab is off, so no React button shows. */
+  reactions?: readonly ReactionView[];
+  /** Card reactions: this person, to say "you" in a reaction's names. */
+  meId?: string;
 }
 const NO_HUES: ReadonlyMap<string, number> = new Map();
+const NO_REACTS: readonly ReactionView[] = [];
 /** Light up: a flick or a sticker that has played is marked, so a move in the page (votes reordering the lane) does not
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "" }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -342,6 +380,9 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const label = isLabel(card.label) ? card.label : null;
   // Each row closes the menu first, then acts.
   const pick = (run: () => void) => () => { setMenu(null); run(); };
+  // Card reactions (Labs): the row of reactions to pick from, under the card's React button.
+  const [reactAt, setReactAt] = useState<MenuAt | null>(null);
+  const reactPick = (k: ReactionKind) => () => { setReactAt(null); act.react(view, k); };
   // The menu's label choices open in place of its rows ("Label"), and "Back" returns; the keyboard goes to the first row.
   const [menuView, setMenuView] = useState<"main" | "label">("main");
   const openMenu = (at: MenuAt | null) => { setMenuView("main"); setMenu(at); };
@@ -415,6 +456,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
     >
       {label && <span class="label-chip" data-label={label}><Icon name={LABEL_ICON[label]} size={12} />{LABEL_TEXT[label]}</span>}
+      {mark && <span class="catch-mark">{mark}</span>}
+      {pulse !== undefined && <span key={pulse} class="catch-pulse" aria-hidden="true" onAnimationEnd={settled} />}
       {lit && flick.current > 0 && heat > 0 && <span key={flick.current} class="card-flick" aria-hidden="true" onAnimationEnd={settled} />}
       {stickers && (
         // The names are already said by the vote button and the card's menu; these are only pictures of them.
@@ -443,6 +486,22 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           <Button size="sm" onClick={stopEdit}>Cancel</Button>
         </form>
       )}
+      {reactions && reactions.length > 0 && (
+        <ul class="card-reacts" aria-label={`Reactions to ${short}`}>
+          {reactions.map((r) => (
+            <li key={r.kind}>
+              <button
+                type="button" class="react-pill" aria-pressed={r.mine} disabled={readonly}
+                aria-label={reactionLabel(r, meId, veiled)} title={reactWho(r, meId, veiled)}
+                onClick={() => act.react(view, r.kind)} onAnimationEnd={settled}
+              >
+                <span class="react-glyph" aria-hidden="true">{LIVE_REACTION_MARKS[r.kind].glyph}</span>
+                {!veiled && <span key={r.count} class="react-n">{r.count}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div class="card-foot">
         <span class="by">{card.by.name}</span>
         {onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
@@ -455,6 +514,11 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         <span class="grow" />
         {/* The vote and the menu stay together: in a narrow lane on touch they move to their own line as one. */}
         <span class="card-acts">
+          {reactions && !readonly && draft === null && (
+            <span class="card-react">
+              <IconButton icon="plus" label={`${REACT_LABEL} ${short}`} haspopup="menu" expanded={reactAt !== null} onClick={(e) => setReactAt(reactAt ? null : reactMenuAt(e))} />
+            </span>
+          )}
           <button
             type="button" class={`vote${held ? " spent" : ""}${veiled ? " veiled" : ""}`} aria-pressed={view.mine} disabled={readonly} aria-disabled={held ? "true" : undefined}
             aria-label={`${view.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
@@ -473,6 +537,20 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           )}
         </span>
       </div>
+      {reactAt && reactions && (
+        <Popover x={reactAt.x} y={reactAt.y} width={REACT_WIDTH} label={`${REACT_LABEL} ${short}`} onClose={() => setReactAt(null)}>
+          <div class="react-pick">
+            {REACTIONS.map((k) => (
+              <button
+                key={k} type="button" role="menuitemcheckbox" class="react-choice" aria-checked={reactions.some((r) => r.kind === k && r.mine)}
+                aria-label={REACTION_NAME[k]} title={REACTION_NAME[k]} onClick={reactPick(k)} onKeyDown={rowKeys}
+              >
+                <span aria-hidden="true">{LIVE_REACTION_MARKS[k].glyph}</span>
+              </button>
+            ))}
+          </div>
+        </Popover>
+      )}
       {menu && menuView === "label" && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
           <MenuItem icon="left" onClick={showMenu("main")}>Back</MenuItem>
@@ -499,6 +577,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
             <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
           ))}
+          <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
         </Popover>
@@ -542,6 +621,12 @@ interface LaneProps {
   /** Light up (Labs): the most votes any card on the board has, and the colour of each person here by name. */
   most?: number;
   hues?: ReadonlyMap<string, number>;
+  /** Catch up (Labs): each marked card's words, and the card the walk has just reached. */
+  marks?: ReadonlyMap<string, string>;
+  /** Card reactions (Labs): each card's reactions, by card id; left out while the lab is off. */
+  reacts?: ReadonlyMap<string, readonly ReactionView[]>;
+  meId?: string;
+  pulse?: { id: string; n: number } | null;
 }
 const NO_AWAY: ReadonlyMap<string, string> = new Map();
 
@@ -554,7 +639,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
@@ -744,6 +829,8 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
               top={top === c.id} landed={landed.has(c.id) && !away.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)} current={current === c.id}
               onDrag={readonly ? undefined : onDrag} dragged={drag?.id === c.id} away={away.get(c.id)}
               veiled={veiled} spent={spent} reveal={revealing ? i : undefined} most={most} hues={hues}
+              mark={marks?.get(c.id)} pulse={pulse?.id === c.id ? pulse.n : undefined}
+              reactions={reacts ? reacts.get(c.id) ?? NO_REACTS : undefined} meId={meId}
             />
           ))}
           {lineY !== null && <li class="drop-line" aria-hidden="true" style={{ transform: `translateY(${lineY}px)` }} />}
@@ -1263,8 +1350,10 @@ function RecapLine({ c, lane = false, veiled = false }: { c: RecapCard; lane?: b
 export const SAVED_FILE = "Sent to your downloads";
 export const SAVE_FAILED = "Could not save a file here. Copy the summary instead.";
 
-const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, ended = false, session, arrive = false, veiled = false }: {
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, veiled = false }: {
   recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; veiled?: boolean;
+  /** Put on a board (Canvas) and Make an app from this (Builder): the session's cards to another app (handoff.ts). */
+  onBoard?: () => void; onApp?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [arriving, setArriving] = useState(() => arrive && motionLevel() === "full");
@@ -1362,6 +1451,8 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, en
               <span class={`recap-said${said && !said.ok ? " bad" : ""}${copied ? " sr-only" : ""}`} role="status">
                 {said ? said.text : ""}
               </span>
+              {canCopy && onBoard && <Button size="sm" icon="lay1" onClick={onBoard}>Put on a board</Button>}
+              {canCopy && onApp && <Button size="sm" icon="puzzle" onClick={onApp}>Make an app from this</Button>}
               {canCopy && onSave && <Button size="sm" icon="download" onClick={save}>Save as file</Button>}
               {canCopy && (
                 <span class="recap-copy" ref={copyRef}>
@@ -1391,6 +1482,29 @@ const PeopleList = memo(LivePeople);
 export function rulesSummary(rules: VoteRules): string | undefined {
   const parts = [rules.votes > 0 ? budgetText(rules.votes) : "", rules.hidden ? "hidden" : ""].filter(Boolean);
   return parts.length ? parts.join(", ") : undefined;
+}
+
+/**
+ * Catch up (Labs): one quiet line over the board with the faces of who added things, what came in since this person
+ * was last here, and a button that walks through those cards one at a time ("Show me", "Next (2 of 3)", "Done").
+ */
+function CatchUpLine({ caught, steps, walked, hues, onStep, onClose }: { caught: CatchUp; steps: number; walked: number; hues: ReadonlyMap<string, number>; onStep: () => void; onClose: () => void }) {
+  const faces = facesOf(caught.people, hues);
+  return (
+    <section class="catch-up" aria-label={CATCH_UP_LABEL}>
+      {faces.length > 0 && (
+        // The names are in the sentence beside them; these are only pictures of them.
+        <span class="catch-faces" aria-hidden="true">
+          {faces.map((f) => <span key={f.name} class="catch-face" data-peer-hue={f.hue}>{f.initials}</span>)}
+        </span>
+      )}
+      <span class="catch-text">{catchUpText(caught)}</span>
+      <span class="catch-actions">
+        <Button size="sm" icon={walked >= steps ? "check" : "right"} onClick={onStep}>{stepLabel(walked, steps)}</Button>
+        <IconButton icon="x" label="Dismiss" size={14} onClick={onClose} />
+      </span>
+    </section>
+  );
 }
 
 /**
@@ -1425,9 +1539,16 @@ interface SessionProps {
   rename?: (title: string, base: string) => Promise<unknown>;
   /** Opened from the list: the screen slides in from the side. */
   enter?: boolean;
+  /**
+   * Started from another app (Start a session about this, Get feedback in a session; handoff.ts): where it came from, said
+   * beside the kind with the way back when there is one, and the starting cards the person kept, added once when the board
+   * can take them (then `onSeeded`).
+   */
+  origin?: { from: string; text: string; cards: readonly string[]; back?: string; onBack?: () => Promise<{ ok: true } | { ok: false; message: string }> };
+  onSeeded?: () => void;
 }
 
-export function Session({ opening, onBack, rename, enter = false }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded }: SessionProps) {
   const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
   const rs = useCollabRoom<Item, unknown>(room);
   // The word beside the title follows this person's writes, and the room's own status while offline.
@@ -1462,12 +1583,17 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const [notice, setNotice] = useState<Notice | null>(null);
   // Doorway (Labs): Creative's own `labsDoorway` setting, followed live; off, people come and go as before.
   const [doorway, setDoorway] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  // Pour (Labs): Creative's own `labsPour` setting; on, the hovering Add menu sits at the top of the board (SessionPour.tsx).
+  const pourOn = usePourSwitch();
   useEffect(() => { try { return mini.on("settings", (s) => setDoorway(doorwayLab(s))); } catch { return undefined; } }, []);
   // Light up (Labs): Creative's own `labsLightUp` setting, followed live. Dimming the cards without votes is this
   // screen's view only; nobody else's board changes.
   const [lightUp, setLightUp] = useState(() => { try { return lightUpLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setLightUp(lightUpLab(s))); } catch { return undefined; } }, []);
   const [dim, setDim] = useState(false);
+  // Fan out from Creative (Labs): Creative's own `labsFanOut` setting, followed live.
+  const [fanOut, setFanOut] = useState(() => { try { return fanOutLab(mini.settings); } catch { return false; } });
+  useEffect(() => { try { return mini.on("settings", (s) => setFanOut(fanOutLab(s))); } catch { return undefined; } }, []);
 
   useEffect(() => {
     if (!room) { setLive(null); return; }
@@ -1530,6 +1656,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const hues = useMemo(() => huesByName(peers), [peers]);
   const dimmable = most !== undefined && board.votes > 0;
   const dimmed = dimmable && dim;
+  // Fan out (Labs): a build session's To build cards, sent to Builder to be made one app each.
+  const toBuild = useMemo(() => (fanOut ? toBuildOf(board, kind) : []), [fanOut, board, kind]);
   // A board with nothing on it yet, once the room has loaded: it offers a few first cards.
   const fresh = board.cards === 0 && rs.status !== "loading" && rs.room === room;
   // The board has been empty on this screen: its first card brings the recap row in (RecapPanel `arrive`).
@@ -1564,6 +1692,17 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   // A card someone else adds while the person is here is marked "New" for a few seconds. What the room held when it
   // loaded is not new, and neither is a card this person wrote.
   const ready = rs.status !== "loading" && rs.room === room && room !== null;
+  // The starting cards a new session from another app came with go into the first lane, once, as the person's own cards.
+  const seeded = useRef(false);
+  useEffect(() => {
+    const cards = origin?.cards ?? [];
+    if (seeded.current || !cards.length || !ready || !room || rs.readOnly || (rs.status !== "live" && rs.status !== "offline")) return;
+    seeded.current = true;
+    const [first] = LANES[opening.kind];
+    if (first) for (const text of cards) add(first.id, text);
+    onSeeded?.();
+    setNotice({ tone: "ok", text: `${cards.length === 1 ? "1 card" : `${cards.length} cards`} from ${origin?.from ?? "another app"} added to ${first.title}.` });
+  });
   const seenCards = useRef<Set<string> | null>(null);
   const [arrived, setArrived] = useState<ReadonlySet<string>>(NONE);
   const arrivedTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -1680,6 +1819,24 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     setSaid(`${c.mine ? "Voted for" : "Took back your vote for"} ${oneLine(c.card.text, 40)}, ${votes}`);
   }, [cards, veiled]);
 
+  // Fan out (Labs): Builder gets the To build cards as lines; once it has them, they move to Building (when this person can
+  // change the board). Builder not installed, or the person cancelling the chooser, leaves the board as it was and says why.
+  const fanOutToBuilder = async () => {
+    const sending = toBuild;
+    if (sending.length === 0) return;
+    setSaid("");
+    let r: { ok: boolean; status?: string } | null = null;
+    try { r = await mini.intents.send({ intent: FAN_OUT_INTENT, data: handOffOf(sending, opening.title) }); } catch { r = null; }
+    if (!r?.ok) {
+      if (r?.status !== "cancelled") setNotice({ text: r?.status === "none" ? "Builder isn't installed, so the cards stayed in To build." : "Builder didn't take the cards, so they stayed in To build.", tone: "error" });
+      return;
+    }
+    const writable = ctxRef.current.room !== null && !ctxRef.current.room.readOnly;
+    const moving = writable ? sending.map((l) => cards.get(l.id)).filter((c): c is CardView => c !== undefined && c.card.lane !== BUILDING) : [];
+    const moved = moving.length > 0 && (await Promise.all(moving.map((c) => patchCard(c, { lane: BUILDING }, "The card was not moved")))).every(Boolean);
+    setSaid(sentText(sending.length, moved));
+  };
+
   const laneTitles = useRef(laneOptions);
   laneTitles.current = laneOptions;
   // A vote pressed with none left says why near the cards, and once to a screen reader; the line goes quiet again.
@@ -1716,6 +1873,21 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
         if (ok) setSaid(label ? `Labelled ${short} as ${LABEL_TEXT[label]}` : `Took the label off ${short}`);
       });
     },
+    react(c, kind) {
+      const { room: r, entries, me: self } = ctxRef.current;
+      if (!r || r.readOnly) return;
+      const short = oneLine(c.card.text, 40);
+      // Every one of mine of this kind on the card, in case another client stored one under a different id.
+      const mine = entries.filter((e) => e.value.t === "react" && e.value.card === c.id && e.value.kind === kind && e.value.by.id === self.id);
+      setSaid("");
+      if (mine.length === 0) {
+        track(r.update(reactId(c.id, self.id, kind), { t: "react", card: c.id, kind, by: self, at: Date.now() }))
+          .then(() => { retried(c.id, REACT_FAILED); setSaid(`Reacted ${REACTION_NAME[kind]} to ${short}`); }, failed(REACT_FAILED, c.id));
+        return;
+      }
+      track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id }))))
+        .then(() => { retried(c.id, REACT_FAILED); setSaid(`Took back your ${REACTION_NAME[kind]} on ${short}`); }, failed(REACT_FAILED, c.id));
+    },
     move(c, lane) {
       if (lane === c.card.lane) return;
       movedByMe.current = c.id;
@@ -1731,6 +1903,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
         return ok;
       });
     },
+    app(c) { void handoffNow.current.makeApp(c); },
     remove(c) {
       const { room: r, entries, spot: sp, canShow: cs, live: lv } = ctxRef.current;
       if (!r) return;
@@ -1860,6 +2033,28 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     dropUndo();
     setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard. Open Recap below and select the text instead.", tone: "error" });
   };
+  // Put on a board, Make an app from this (handoff.ts): the session's cards, or one card, open in Canvas or in Builder's prompt
+  // box, which adds or makes nothing until the person says so there. The board as shown here is what goes: while the votes are
+  // hidden it is the veiled one, so no count and no order made from votes leaves. Who voted is never sent.
+  const handoffHost: SendHost = { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) };
+  const sessionBack = () => ({ session: opening.session, title: opening.title, kind });
+  const handedOff = (sent: { ok: true } | { ok: false; message: string }) => { if (!sent.ok) { setNotice({ tone: "error", text: sent.message }); } };
+  const putOnBoard = async () => {
+    if (!canCopy()) return;
+    const read = boardOf(rs.entries, kind, me.id);
+    handedOff(await sendTo("canvas", toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now()), handoffHost));
+  };
+  const makeApp = async (card: CardView | null) => {
+    if (!canCopy()) return;
+    const read = boardOf(rs.entries, kind, me.id);
+    const shown = veiled ? veil(read) : read;
+    const prefill = card ? cardPrefill(sessionBack(), card) : sessionPrefill(sessionBack(), shown, veiled);
+    handedOff(await sendTo("builder", toBuilder(sessionBack(), prefill, handoffId(), Date.now()), handoffHost));
+  };
+  const handoffNow = useRef({ putOnBoard, makeApp });
+  handoffNow.current = { putOnBoard, makeApp };
+  const onRecapBoard = useCallback(() => { void handoffNow.current.putOnBoard(); }, []);
+  const onRecapApp = useCallback(() => { void handoffNow.current.makeApp(null); }, []);
   const recap = useMemo(() => recapOf(board), [board]);
   const copyRecapNow = useRef(copyRecap);
   copyRecapNow.current = copyRecap;
@@ -1954,6 +2149,86 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     setLaneAt(to);
   }, [at, laneCount]);
   useSwipe(lanesRef, narrow && room !== null, (step) => showLane(laneStep(at, laneCount, step)));
+
+  // Card reactions (Labs): each card's reactions, kept card by card so a reaction re-renders only its own card. While
+  // the votes are hidden, each person sees only their own reactions: other people's would give a favourite away.
+  const [reactOn, setReactOn] = useState(() => { try { return reactionsLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setReactOn(reactionsLab(s))); } catch { return undefined; } }, []);
+  const lastReacts = useRef<ReadonlyMap<string, readonly ReactionView[]> | undefined>(undefined);
+  const reacts = useMemo(() => {
+    if (!reactOn) { lastReacts.current = undefined; return undefined; }
+    const from = veiled ? rs.entries.filter((e) => e.value.t !== "react" || e.value.by.id === me.id) : rs.entries;
+    const out = reactionsOf(from, me.id, lastReacts.current);
+    lastReacts.current = out;
+    return out;
+  }, [reactOn, rs.entries, me.id, veiled]);
+
+  // Catch up (Labs): the first time the board has loaded on this visit, what came in from other people since this
+  // person was last here (on this device) is read once and kept for the visit; things that come in while the session
+  // is open are seen as they land. When they were last here is kept on this device only, and moved on as they leave.
+  const [catchUpOn, setCatchUpOn] = useState(() => { try { return catchUpLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setCatchUpOn(catchUpLab(s))); } catch { return undefined; } }, []);
+  const seenRead = useRef(false);
+  const [catchUp, setCatchUp] = useState<{ initial: CatchUp; cardsOnly: CatchUp | null } | null>(null);
+  const caught = catchUp && (veiled ? catchUp.cardsOnly : catchUp.initial);
+  const [visited, setVisited] = useState(NONE);
+  const [pulse, setPulse] = useState<{ id: string; n: number } | null>(null);
+  useEffect(() => {
+    if (!catchUpOn || !ready || !room || seenRead.current) return;
+    seenRead.current = true;
+    const since = lastSeen(room.scope.key, opening.session);
+    if (since !== null) {
+      const initial = catchUpOf(rs.entries, board, me.id, since, veiled);
+      // Hiding votes mid-visit also removes voter names and faces. Use the same visit snapshot, not later arrivals.
+      if (initial) {
+        const cardsOnly = initial.voteCount ? catchUpOf(rs.entries, board, me.id, since, true) : initial;
+        setCatchUp({ initial, cardsOnly });
+      }
+    }
+    markSeen(room.scope.key, opening.session);
+  }, [catchUpOn, ready, room]);
+  useEffect(() => {
+    if (!catchUpOn || !room) return;
+    const scope = room.scope.key;
+    const save = () => markSeen(scope, opening.session);
+    const hidden = () => { if (document.visibilityState === "hidden") save(); };
+    addEventListener("pagehide", save);
+    document.addEventListener("visibilitychange", hidden);
+    return () => { removeEventListener("pagehide", save); document.removeEventListener("visibilitychange", hidden); save(); };
+  }, [catchUpOn, room, opening.session]);
+  // Cards that left the board since are skipped; the votes, once hidden, are no longer marked.
+  const steps = useMemo(() => {
+    if (!caught) return [];
+    const here = new Set<string>();
+    for (const l of board.lanes) for (const c of l.cards) here.add(c.id);
+    return caught.steps.filter((id) => here.has(id));
+  }, [caught, board]);
+  const marks = useMemo(() => {
+    if (!caught || !catchUpOn) return undefined;
+    const out = new Map<string, string>();
+    for (const id of steps) if (!visited.has(id)) out.set(id, markText(caught.cards.has(id), caught.votes.get(id) ?? 0));
+    return out;
+  }, [caught, catchUpOn, steps, visited]);
+  // Remaining marks are in board order. A hidden or removed stop must not consume the next card.
+  const walked = steps.length - (marks?.size ?? 0);
+  const closeCatchUp = useCallback(() => { setCatchUp(null); setVisited(NONE); setPulse(null); }, []);
+  // Each press brings the next card into sight (its lane first, on a narrow window), lights it for a moment and says
+  // it in the status line; the keyboard stays on the button, so the next press is one key away.
+  const stepCatchUp = () => {
+    const id = marks?.keys().next().value;
+    if (id === undefined) { closeCatchUp(); setSaid(""); return; }
+    const lane = board.lanes.findIndex((l) => l.cards.some((c) => c.id === id));
+    if (narrow && lane >= 0) showLane(lane);
+    setVisited(new Set(visited).add(id));
+    setPulse((p) => ({ id, n: (p?.n ?? 0) + 1 }));
+    const text = cards.get(id)?.card.text;
+    setSaid(`${walked + 1} of ${steps.length}: ${text ? oneLine(text, 60) : ""}`.trim());
+    setTimeout(() => {
+      const el = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
+      el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+    }, 0);
+  };
+  const catchUpShown = catchUpOn && caught !== null && steps.length > 0;
   // A card this person moves to another lane is followed there, so it does not vanish from sight.
   useEffect(() => {
     if (!narrow || !landed.follow) return;
@@ -2133,7 +2408,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         <div class="heading">
           <SessionTitleM title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
-          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}</p>
+          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && <span class="origin"> · {origin.text}</span>}{origin?.back && origin.onBack && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void origin.onBack?.().then((r) => { if (!r.ok) setNotice({ tone: "error", text: r.message }); }); }}>{origin.back}</Button>}</p>
         </div>
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}
@@ -2156,7 +2431,10 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
           {/* The actions people reach for most come first, then the order of the cards as one checked pair. A row
               that does not apply here is left out, not greyed. */}
           {copyable && <MenuItem icon="copy" onClick={() => { setMenu(null); void copy(); }}>Copy summary</MenuItem>}
+          {copyable && <MenuItem icon="lay1" onClick={() => { setMenu(null); void putOnBoard(); }}>Put on a board</MenuItem>}
+          {copyable && <MenuItem icon="puzzle" onClick={() => { setMenu(null); void makeApp(null); }}>Make an app from this</MenuItem>}
           {canRun && veiled && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
+          {toBuild.length > 0 && <MenuItem icon="wand" onClick={() => { setMenu(null); void fanOutToBuilder(); }}>{fanOutLabel(toBuild.length)}</MenuItem>}
           {live && (
             <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>
           )}
@@ -2224,9 +2502,16 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />
       )}
+      {room && !loading && catchUpShown && caught && (
+        <CatchUpLine caught={caught} steps={steps.length} walked={walked} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
+      )}
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
           {room && <ReconnectingM reconnecting={reconnecting} />}
+          {pourOn && room && !loading && !rs.readOnly && (
+            <SessionPour lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
+              dragged={() => { const d = draggingRef.current; return d ? cards.get(d.id) ?? null : null; }} />
+          )}
           {narrow && !loading && (
             <LaneSwitch
               lanes={board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title, count: l.cards.length, panel: `${laneUid}-${l.lane.id}` }))}
@@ -2243,6 +2528,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={hues}
+                marks={marks} pulse={catchUpShown && pulse && steps.includes(pulse.id) ? pulse : null} reacts={reacts} meId={me.id}
                 veiled={veiled} spent={spent} revealing={revealing}
               />
             ))}
@@ -2257,7 +2543,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} ended={ended} session={opening.session} arrive={wasEmpty.current} veiled={veiled} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} veiled={veiled} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>

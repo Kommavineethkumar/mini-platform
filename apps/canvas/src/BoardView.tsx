@@ -17,7 +17,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, DoorCursor, DoorwayStack, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -82,6 +82,8 @@ type BoardRoomState = ReturnType<typeof useCollabRoom<Shape, Coords, CanvasRoom>
 
 export interface BoardViewProps {
   incomplete: import("./edits").IncompleteEdit | null;
+  /** Pour (Labs): the hovering Add menu, drawn over the stage; null while its switch is off. */
+  pour?: import("preact").ComponentChild;
   setIncomplete(value: null): void;
   annotPinsRef: RefObject<HTMLDivElement>;
   annotateKey: string | undefined;
@@ -190,6 +192,13 @@ export interface BoardViewProps {
   deleted?: string | null;
   undoDelete?: () => void;
   dismissDeleted?: () => void;
+  /** The notice after a hand-off landed (Put on a board, handoff.ts): where it came from, and the way back when there is one. */
+  landed?: { text: string; sub: string; icon: string; back?: string } | null;
+  undoLanded?: () => void;
+  dismissLanded?: () => void;
+  openLandedBack?: () => void;
+  /** Make an app from this (Builder), Start a session about this (Creative): the selection's words to another app. */
+  sendSelection?: (to: "builder" | "creative") => void;
   setToast: Dispatch<StateUpdater<string | null>>;
   setTool: (t: Tool) => void;
   setWorkshopOpen: (on: boolean) => void;
@@ -263,7 +272,7 @@ export function editorStyle(kind: string, text: string, box: Rect, h: number, vp
 }
 
 export function BoardView(p: BoardViewProps): JSX.Element {
-  const { incomplete, setIncomplete, textConflicts } = p;
+  const { incomplete, setIncomplete, textConflicts, pour } = p;
   const {
     annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
@@ -490,6 +499,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         </div>}
         {toast && <Toast icon="warn" text={toast} onDismiss={() => setToast(null)} />}
       </> }
+    : p.landed ? { key: "landed", cls: "toast-wrap", node: <ArrivalNotice {...p.landed} onUndo={p.undoLanded} onBack={p.openLandedBack} onDismiss={p.dismissLanded} /> }
     : p.deleted ? { key: "deleted", cls: "toast-wrap", node: <Toast icon="trash" text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /> }
       : exported ? { key: "exported", cls: "toast-wrap export-notice", node: <Toast icon="check" text={exported.text} onDismiss={dismissExported} /> }
         : null;
@@ -553,6 +563,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
 
   // The More menu: what a person reaches for now and then, each row only when it applies. The rest waits behind "More…".
   const moreDaily: MoreRow[] = [];
+  // With a selection, its words can go to another app (handoff.ts); the rows show only then, first, as they are about it.
+  if (selection.length > 0 && !nav.presenting && p.sendSelection) {
+    const send = p.sendSelection;
+    moreDaily.push({ label: "Make an app from this", icon: "puzzle", run: () => send("builder") });
+    moreDaily.push({ label: "Start a session about this", icon: "users", run: () => send("creative") });
+  }
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "play", run: nav.startPresent });
   if (!readOnly) moreDaily.push({ label: "Start from a layout…", icon: "grid", run: () => p.setLayoutPicker(true) });
   if (!readOnly) moreDaily.push({ label: "New mind map", icon: "plus", run: mind.start });
@@ -688,6 +704,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             onPointerDown={(e) => { setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
             onPointerUp={(e) => { onPointerUp(e); pressEnd(); }} onPointerCancel={(e) => { onPointerCancel(e); pressEnd(); }} onLostPointerCapture={(e) => { onPointerCancel(e); pressEnd(); }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
+          {!unavailable && pour}
           {unavailable ? <p class="hint" role="status">This board is no longer available.</p> : <>
           {doorwayOn ? door.items.map((it) => {
             const p = it.peer, cx = p.cursor?.x, cy = p.cursor?.y;
@@ -835,6 +852,24 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {diagram.overlay}
       {p.layoutPicker && !readOnly && <StarterDialog onPick={p.startLayout} onClose={() => p.setLayoutPicker(false)} />}
       {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, readOnly, comment: canAnnotate })} onClose={keysHelp.close} />}
+    </div>
+  );
+}
+
+/**
+ * The notice after a hand-off landed: what came and from where, Undo, and the way back to the app it came from when the sender
+ * said how. Drawn as the kit's toast is, with a second button.
+ */
+function ArrivalNotice({ text, sub, icon, back, onUndo, onBack, onDismiss }: { text: string; sub: string; icon: string; back?: string; onUndo?: () => void; onBack?: () => void; onDismiss?: () => void }) {
+  return (
+    <div role="status" class="mini-toast handoff-notice">
+      <span class="ti"><Icon name={icon} size={15} /></span>
+      <span class="tt">{text}<span class="ts">{sub}</span></span>
+      <span class="ta">
+        <Button size="sm" onClick={onUndo}>Undo</Button>
+        {back && onBack && <Button size="sm" kind="ghost" onClick={onBack}>{back}</Button>}
+      </span>
+      {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}
     </div>
   );
 }

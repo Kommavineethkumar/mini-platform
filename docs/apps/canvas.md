@@ -298,6 +298,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Select all` (`Mod+A`) | The board has shapes. |
 | `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Retro`, `Add layout: Flow`, `Add layout: User journey` | You can edit the board. |
 | `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
+| `Make an app from this`, `Start a session about this` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
 | `Open Layers`, `Open Comments`, `Open Inspect`, `Open Workshop`, `Open Chat` | The panel exists for this board and is not already open. `Inspect`, `Workshop` and `Chat` are offered only where those features are on. |
 | `Present frames as slides` | The board has at least one top-level frame. |
 | `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
@@ -320,6 +321,29 @@ When you run a command the menu closes first and then the command runs. If the c
 ### Searching
 
 Type to narrow the list. A command matches when the letters you typed appear in its name in that order, not necessarily next to each other: `zfit` finds `Zoom to fit`. Case, accents and spaces in what you typed are ignored. Matches rank higher when the letters run together, when they start a word, and when they start the name. A command also matches on a few hidden alternative words (for example `share` and `url` find the link commands, `slideshow` finds `Present frames as slides`, `remove` finds `Delete selection`), but a match on the name ranks above a match on an alternative word. Among equally good matches a recently used command goes first, then the order of the list. When nothing matches, the menu says `No command matches "<what you typed>". Try another word.`
+
+## Hand-offs to Builder and Creative, and from them
+
+The Canvas hands a selection to Builder or Creative with one press, and takes what Creative or Builder puts on a board, with the
+same words and icons those apps use ([cross-app flow](../design/cross-app-flow.md#canvas-creative-and-builder)).
+
+- `Make an app from this` and `Start a session about this` are the first rows of `More` while something is selected (and in the
+  command menu then). They send a name and the words of the selected shapes, and of what the selected frames hold, in reading
+  order, top to bottom then left to right, with a link back to the selection. The name is the frame's name when one frame is
+  selected, else the first selected text shape when it comes first (as the title of a board put down from another app does),
+  else "Ideas from the board". A `From Creative · <day>` or `From Builder · <day>` line is left out. Builder opens
+  with them in its prompt box and Creative offers a new Brainstorm with them as starting cards; neither makes anything until the
+  person presses the button there. A selection with no words says `Select a frame or shapes with words on them, then try
+  again.`; an app that is not installed or is turned off is said in words.
+- `Put on a board` in Creative (a session's lanes and cards) or Builder (an app's name, first ask, headings, buttons and fields)
+  opens the Canvas and puts it on the open board as one step of Undo: a title, a line `From Creative · 16 December 2026`, a line
+  saying what it is, and a frame per lane or group side by side with a sticky note per item inside (two columns past six). It
+  goes to the right of everything on the board, never on top of it (centred in the view on an empty board), is selected, and
+  the view eases to fit it. A notice says `From Creative: <title>` and `2 frames and 9 sticky notes are on the board.` with
+  `Undo`, `Open in Creative` (the session it came from) and Dismiss; the next change to the board takes it away.
+- A view-only board, a board showing its history, a presentation or a board without room says so in words and adds nothing.
+  What another app sent more than 10 minutes ago, or cannot be read, is said and not added. The same send is put down once on
+  this device, so a reload that brings the view back does not add it again.
 
 ## Presenting frames as slides
 
@@ -835,6 +859,33 @@ Other messages:
 - If the reply was valid only on the second request, the preview ends with `Read on the second try.`
 
 Nothing is written to the board in any of these cases.
+
+## Follow the flow
+
+Follow the flow is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Follow the flow`; the Canvas also lists it under its own settings as `Labs: Follow the flow`.
+
+When it is on, select a shape that has arrows. For about four seconds, small dots travel down every line that leads away from it, and they keep going until they reach the last shape the arrows lead to. Each shape on the way gets a small round number showing how many steps away it is; nearer shapes light up first. Lines that lead into the selection show quieter dots moving towards it. The Canvas also says, for screen readers, where the shape leads, for example `Leads to 3 shapes in 3 steps; 1 line comes in.`
+
+While the dots run, everything off the path steps back to a fainter shade, so the path reads first; the shapes that feed in stay at full strength. The board comes back to full strength by the time the dots rest.
+
+- An arrowhead sets the direction. A line with no arrowheads, or with one at each end, counts both ways.
+- Loops stop at the first visit, so a shape keeps the smallest number of steps.
+- It follows 12 steps and 200 shapes at most, and it rests while you drag or draw.
+- With reduced motion, the dots stand still, half way along each line, every number shows at once and nothing fades.
+- It changes nothing on the board and nothing is saved; printing and exports do not show it.
+
+## Lit grid
+
+Lit grid is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Lit grid`; the Canvas also lists it under its own settings as `Labs: Lit grid`.
+
+When it is on, the board's dots brighten and grow a little around your mouse or pen, in the theme's accent colour. The light follows with a short lag and dims about a second and a half after you stop moving. While you drag a shape it reaches further, so you see the dots the shape can settle on. The finer in-between dots wake under it too, even when the board is zoomed out to its wider grid.
+
+Each collaborator gets a quieter light in their own colour: around their pointer while it is on the board, otherwise around what they have selected. On a wide board this shows where everyone is busy without looking for their cursors.
+
+- It lights only the grid, so it shows on empty board and never over a shape.
+- It is never printed or exported, and it goes with the grid when you zoom far out.
+- A finger has no pointer to follow, so on a touch screen only collaborators' lights show.
+- With reduced motion the light jumps to the pointer instead of following, and comes and goes at once.
 
 ## Keyboard
 

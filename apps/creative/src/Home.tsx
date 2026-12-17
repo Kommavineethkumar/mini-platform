@@ -160,13 +160,16 @@ export interface HomeProps {
   onOpen: (o: Opening, via?: "form") => void;
   /** Another app sent the person to a session whose link Creative does not understand. */
   refused?: boolean;
+  /** A hand-off from another app that could not be used (handoff.ts), in plain words. */
+  problem?: string;
+  onDismissProblem?: () => void;
   /** The session the person has just come back from: its row is brought into view. */
   back?: string;
   /** The session was started from the form, so coming back gives the keyboard to the title rather than its row. */
   backTo?: "title";
 }
 
-export function Home({ room, state: rs, error, now, onOpen, refused, back, backTo }: HomeProps) {
+export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo }: HomeProps) {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
@@ -404,6 +407,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
       {error ? <ErrorNote error={error} />
         : notice ? <Banner class="creative-notice" tone="danger" role="alert" onDismiss={() => setNotice(null)}>{notice}</Banner>
         : undoOffer && !rs.readOnly ? <UndoNotice text={undoOffer.text} onUndo={undoForget} onDismiss={dropUndo} hold={holdUndo} />
+        : problem ? <Banner class="creative-notice" tone="danger" role="alert" onDismiss={onDismissProblem}>{problem}</Banner>
         : refused ? <Banner class="creative-notice" tone="danger" role="alert">The session you were sent to could not be opened: its link is not one Creative understands. Ask for a new link.</Banner>
         : null}
 

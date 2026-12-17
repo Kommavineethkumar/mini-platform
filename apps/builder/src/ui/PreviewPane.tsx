@@ -3,6 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton, ListRow, Segmented, Tabs } from "@mini/kit";
 import { readPointed, type Pointed } from "../core/point";
 import { beforeLabel, clampSplit, splitKey, type Before } from "../core/compare";
+import { readRetext, type Retext } from "../core/words";
+import type { Look } from "../core/look";
+import { LOOK_WIDTH, LookPanel } from "./LookPanel";
 import { draftToManifest, skillName } from "../core/generate";
 import { buildAppDoc, previewSandbox, previewTabs, type PreviewTab } from "../core/preview";
 import type { Draft } from "../core/types";
@@ -109,6 +112,25 @@ export interface AppStageProps {
    * when there is none yet (the button then says so instead of comparing).
    */
   compare?: { before: Before | null };
+  /** Change the words (Labs `labsWords`). Absent: no Edit text button and no editor in the frame. */
+  words?: StageWords;
+  /** Quick style (Labs `labsLook`). Absent: no Style button and nothing in the frame to show a style with. */
+  look?: StageLook;
+}
+
+/** What the stage needs for Quick style: where a kept look goes, and whether a change is running. */
+export interface StageLook {
+  onKeep: (look: Look) => void;
+  busy?: boolean;
+}
+
+/** What the stage needs for typing over the app's words: whether it is on, and where a change goes. */
+export interface StageWords {
+  on: boolean;
+  onToggle: (on: boolean) => void;
+  onRetext: (r: Retext) => void;
+  /** A change is running: the button waits, so two changes never race. */
+  busy?: boolean;
 }
 
 /** What the stage needs for pointing: whether Point is on, the pins, and what to glow once the new version shows. */
@@ -126,21 +148,35 @@ export interface StagePoint {
  * with a label of its width, and Reload. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare }: AppStageProps) {
+export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look }: AppStageProps) {
   const [comparing, setComparing] = useState(false);
+  const [styling, setStyling] = useState<{ x: number; y: number } | null>(null);
   const before = compare?.before ?? null;
   const canCompare = before !== null;
   const showCompare = comparing && canCompare;
   // Losing the lab or undoing to the first version ends the session. Restoring it must not refocus the slider.
   useEffect(() => { if (!canCompare) setComparing(false); }, [canCompare]);
+  const editing = words?.on === true;
   const toggleCompare = () => {
     if (!showCompare && point?.on) point.onToggle(false);
+    if (!showCompare && editing) words?.onToggle(false);
     setComparing(!showCompare);
   };
   const pointRef = useRef(point);
   pointRef.current = point;
-  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point ? {
+  const wordsRef = useRef(words);
+  wordsRef.current = words;
+  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look ? {
+    point: Boolean(point),
+    words: Boolean(words),
+    look: Boolean(look),
     onEvent: (e) => {
+      if (e.type === "words-off") { wordsRef.current?.onToggle(false); return; }
+      if (e.type === "retext") {
+        const got = readRetext(e);
+        if (got) wordsRef.current?.onRetext(got);
+        return;
+      }
       const now = pointRef.current;
       if (!now) return;
       if (e.type === "point-off") { now.onToggle(false); return; }
@@ -153,11 +189,12 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   const pathKey = paths.join("\n");
   // The frame forgets everything on a reload, so the pointer's state is sent again on every load as well as on every change.
   const sync = () => {
+    if (words) p.command("words", { on: editing });
     if (!point) return;
     p.command("point", { on });
     p.command("pins", { paths });
   };
-  useEffect(sync, [on, pathKey, p.command]);
+  useEffect(sync, [on, editing, pathKey, p.command]);
   const glowed = useRef(point?.glow?.key ?? 0);
   const loaded = () => {
     p.loaded();
@@ -169,10 +206,10 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
     }
   };
   return (
-    <section class="bd-stage" aria-label="Your app" data-pointing={on ? "true" : undefined}>
+    <section class="bd-stage" aria-label="Your app" data-pointing={on ? "true" : undefined} data-editing={editing ? "true" : undefined}>
       <div class="bd-stage-bar">
         {point && (
-          <Button size="sm" kind={on ? "primary" : undefined} icon="cursor" pressed={on} onClick={() => { if (!on) setComparing(false); point.onToggle(!on); }}
+          <Button size="sm" kind={on ? "primary" : undefined} icon="cursor" pressed={on} onClick={() => { if (!on) { setComparing(false); words?.onToggle(false); } point.onToggle(!on); }}
             title={on ? "Stop pointing (Esc)" : "Point at a part of your app to change it. Shift adds another."}>
             Point
           </Button>
@@ -184,6 +221,25 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
             Compare
           </Button>
         )}
+        {words && (
+          <Button size="sm" kind={editing ? "primary" : undefined} icon="edit" pressed={editing} disabled={words.busy && !editing}
+            onClick={() => { if (!editing) { setComparing(false); point?.onToggle(false); } words.onToggle(!editing); }}
+            title={words.busy && !editing ? "Wait for the change that is running." : editing ? "Stop editing text (Esc)" : "Click any text in your app and type over it. Enter keeps it."}>
+            Edit text
+          </Button>
+        )}
+        {look && draft.app && (
+          <Button size="sm" icon="sliders" haspopup="dialog" expanded={Boolean(styling)} disabled={look.busy && !styling}
+            onClick={(e) => {
+              if (styling) { setStyling(null); return; }
+              setComparing(false); point?.onToggle(false); words?.onToggle(false);
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              setStyling({ x: Math.max(8, Math.min(r.left, window.innerWidth - LOOK_WIDTH - 8)), y: r.bottom + 4 });
+            }}
+            title={look.busy && !styling ? "Wait for the change that is running." : "Try another accent colour and typeface on your app."}>
+            Style
+          </Button>
+        )}
         <Segmented label="Data" value={data} onChange={onData}
           items={[{ value: "empty", label: "Empty" }, { value: "sample", label: "With sample data" }]} />
         <span class="grow" />
@@ -192,6 +248,11 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
           items={[{ value: "phone", label: "Phone" }, { value: "tablet", label: "Tablet" }, { value: "wide", label: "Wide" }]} />
         <IconButton icon="refresh" label="Reload the app" onClick={p.reload} />
       </div>
+      {styling && look && draft.app && (
+        <LookPanel html={draft.app.html} x={styling.x} y={styling.y}
+          show={(vars, font) => p.command("look", { vars, ...(font ? { font } : {}) })}
+          onKeep={look.onKeep} onClose={() => setStyling(null)} />
+      )}
       {busy}
       <div class={`bd-stage-view${width === "wide" ? "" : ` ${width}`}`}>
         {/* Opaque origin, scripts and the app's dialogs only: the app cannot reach Builder or the real Mini. */}

@@ -35,6 +35,7 @@ import { Layout } from "./spatial";
 import { useBoardRoom } from "./useBoardRoom";
 import { useDrawLoop } from "./useDrawLoop";
 import { BoardView } from "./BoardView";
+import { useBoardPour } from "./BoardPour";
 import { boardEdits } from "./edits";
 import { usePins } from "./usePins";
 import { TEXT_SIZE } from "./textLayout";
@@ -50,6 +51,8 @@ import { useBoardKeys, useSnapKeys, useTidyKeys } from "./keymap";
 import type { TidyAction } from "./Tidy";
 import { annotateLab, queueKey, target } from "./annotate";
 import { dropletLab } from "./SelectionDroplet";
+import { flowLab } from "./flow";
+import { lanternLab } from "./lantern";
 import { sentKey } from "./agentReplies";
 import { boardPicture } from "./boardPicture";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
@@ -64,6 +67,12 @@ import { encodeLink, linkOfParams, placeOf } from "./links";
 import { useNavigation } from "./navigation";
 import { useBoardHistory } from "./useBoardHistory";
 import { DELETE_NOTICE_MS, deletedText } from "./deleteNotice";
+import {
+  APP_NAME, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalCount, arrivalOps, arrivalRefusal, arrivalSize, handoffId, readBoardArrival, readSeen,
+  selectionOutline, sendTo, sourceLine, toBuilder, toCreative, type AppKey, type Back, type CanvasBack,
+} from "./handoff";
+import { boundsOfAll } from "./fit";
+import { linkParams } from "./links";
 
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -142,6 +151,10 @@ export function App() {
   // The notice after a delete that offers Undo. It goes as soon as any other step lands in the undo history.
   const [deleted, setDeleted] = useState<{ n: number; at: number } | null>(null);
   const deleteLanding = useRef(false);
+  // The notice after a hand-off landed on the board (Put on a board, handoff.ts): where it came from, Undo, and the way back.
+  // Like the delete notice, it goes as soon as any other step lands in the undo history.
+  const [landed, setLanded] = useState<{ text: string; sub: string; from: AppKey; back?: Back; at: number } | null>(null);
+  const arriveLanding = useRef(false);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
   const [chatOpen, setChatOpenState] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
@@ -202,7 +215,12 @@ export function App() {
     surfaceShow.current(args);
     void seamActs.current(args);
     linkOpen.current(args);
+    void arrivalActs.current(args);
   }), []);
+  /** Hand-offs (handoff.ts): put what another app sent on the board (set each render below, once the board helpers exist). */
+  const arrivalActs = useRef<(params: unknown) => Promise<void>>(async () => {});
+  // A hand-off the Canvas was opened with is in its first view params.
+  useEffect(() => { try { void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
   const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Describe a diagram (Labs): the Canvas's own `labsDiagram` setting, off by default, heard on the same listener.
@@ -211,6 +229,10 @@ export function App() {
   // their pointers fly out of their chips and glide between updates; off, the stack and pointers are as before.
   const [doorwayOn, setDoorwayOn] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => mini.on("settings", (s) => setDoorwayOn(doorwayLab(s))), []);
+  // Follow the flow (Labs): the Canvas's own `labsFlow` setting, followed live. On, the selection shows where it leads:
+  // dots travel down its arrows and each shape it reaches wears a step number; off, the board is drawn as before.
+  const flowRef = useRef((() => { try { return flowLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
+  const lanternRef = useRef((() => { try { return lanternLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
   const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -345,7 +367,10 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
+    flowRef, sayFlow: (text) => say(text), lanternRef,
   });
+  useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
 
   const setSelection = (ids: ShapeId[]) => {
     selRef.current = ids;
@@ -363,6 +388,7 @@ export function App() {
     setIncomplete(null);
     setHistoryLen({ undo: 0, redo: 0 });
     setDeleted(null); deleteLanding.current = false;
+    setLanded(null); arriveLanding.current = false;
     if (!room) return;
     edits.current = boardEdits(room, {
       doc: () => store.current.doc, roomFor,
@@ -370,8 +396,9 @@ export function App() {
       changed: (undo, redo) => {
         setHistoryLen({ undo, redo });
         if (deleteLanding.current) deleteLanding.current = false; else setDeleted(null);
+        if (arriveLanding.current) arriveLanding.current = false; else setLanded(null);
       },
-      failed: e => { deleteLanding.current = false; setDeleted(null); if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
+      failed: e => { deleteLanding.current = false; setDeleted(null); arriveLanding.current = false; setLanded(null); if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
       incomplete: setIncomplete,
       replaced() {
         boardEpoch.current++;
@@ -606,6 +633,11 @@ export function App() {
   const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, mindKey: mind.key });
   acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
+  // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
+  const pour = useBoardPour({
+    readOnly, peers: team ? rs.peers : [], stageRef, vpRef, store, selRef, mode, cancelDrag: () => dispatch({ type: "cancel" }),
+    create, commit: (ops) => commit(ops), fits, nextId, setSelection,
+  });
 
   useEffect(() => {
     if (!room) return;
@@ -675,6 +707,12 @@ export function App() {
     const t = setTimeout(() => setDeleted(null), DELETE_NOTICE_MS);
     return () => clearTimeout(t);
   }, [deleted]);
+  // The notice after a hand-off stays a little longer than the delete notice: it has two things to offer.
+  useEffect(() => {
+    if (!landed) return;
+    const t = setTimeout(() => setLanded(null), 2 * DELETE_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [landed]);
 
   useEffect(() => {
     if (!toast) return;
@@ -883,6 +921,93 @@ export function App() {
     return { ok: true };
   };
 
+  // ------------------------------------------------------------------ hand-offs (handoff.ts)
+  // Put on a board: Creative (a session's cards) or Builder (an app's outline) opens the Canvas with `{ handoff }`. Only that
+  // press sends it. It lands as one step of the board's Undo, to the right of everything already there, selected and in view,
+  // with a notice that says where it came from, offers Undo and, where the sender said how, the way back. A hand-off is put on
+  // a board once: its id is kept on this device, so a reload that brings the same view params back changes nothing.
+  const arrivalsHere = useRef(new Set<string>());
+  arrivalActs.current = async (params: unknown) => {
+    const read = readBoardArrival(params, Date.now());
+    if (!read) return;
+    if (!read.ok) { setToast(read.reason); return; }
+    const h = read.value;
+    if (arrivalsHere.current.has(h.id)) return;
+    arrivalsHere.current.add(h.id);
+    const k = kvApi();
+    let seen: string[] = [];
+    try { seen = readSeen(await k?.get(HANDOFF_SEEN_KEY)); } catch { /* not kept: this pane's own memory still holds it */ }
+    if (seen.includes(h.id)) return;
+    await boardReady();
+    // The board's helpers belong to the render of the room that is open now: wait until that render has them (its edits are
+    // set up a moment after the room opens), and let that render's own helpers do the rest.
+    for (let i = 0; i < 40 && !arrivalReady.current(); i++) await new Promise((ok) => setTimeout(ok, 50));
+    arrivalPut.current(h, seen, k);
+  };
+  const arrivalReady = useRef<() => boolean>(() => false);
+  arrivalReady.current = () => room !== null && room === roomRef.current && edits.current !== null;
+  const arrivalPut = useRef<(h: BoardArrival, seen: string[], k: Kv | undefined) => void>(() => {});
+  arrivalPut.current = (h, seen, k) => {
+    const r = roomRef.current && roomRef.current.status !== "loading" && roomRef.current.status !== "closed" ? roomRef.current : null;
+    const no = arrivalRefusal({
+      status: r ? r.status : "none", readOnly: !r || r.readOnly, past: past.isOpen(), presenting: nav.presenting,
+      fits: capacity(store.current.doc.size + arrivalSize(h) - 1).state !== "full",
+    }, h.from);
+    if (no || !r) { setToast(no ?? "The board is not open."); return; }
+    if (mode.current.kind === "editingText" && editing) finishText(editing, draft);
+    if (mode.current.kind !== "idle") { setToast(`Finish what you are doing on the board, then try again from ${APP_NAME[h.from]}.`); return; }
+    const layout = store.current, { doc, tree } = layout;
+    const beside = boundsOfAll(layout, (tree.children.get("root") ?? []).filter((id) => layout.bounds(id)));
+    const placed = arrivalOps(h, { doc, tree, beside, anchor: viewMiddle(), nextId, source: sourceLine(h.from, Date.now()) });
+    if (!commit(placed.ops)) { setToast(`The board did not take what ${APP_NAME[h.from]} sent.`); return; }
+    // The commit's own change keeps the notice; the next change (an edit, the board's Undo) takes it away.
+    arriveLanding.current = true;
+    void k?.set(HANDOFF_SEEN_KEY, addSeen(seen, h.id)).catch(() => { /* this pane still remembers it */ });
+    for (const t of placed.top) arrive(t);
+    setTool("select");
+    setSelection(placed.top);
+    const s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
+    if (w && hh) easeTo(fitViewport(placed.bounds, { width: w, height: hh, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+    const text = `From ${APP_NAME[h.from]}: ${h.title}`;
+    const sub = `${arrivalCount(placed.frames, placed.notes)} are on the board.`;
+    setDeleted(null);
+    setLanded({ text, sub, from: h.from, ...(h.back ? { back: h.back } : {}), at: Date.now() });
+    say(`${text}. ${sub}`);
+  };
+  const undoArrival = () => { setLanded(null); travel("undo"); };
+  /** Open the app a hand-off came from, where it came from (only the view params the sender gave for that). */
+  const openBack = async (back: Back) => {
+    const sent = await sendTo(back.app, back.params, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
+    if (!sent.ok) setToast(sent.message);
+  };
+  // Make an app from this, Start a session about this: the words of the selected frame or shapes, in reading order, go to
+  // Builder's prompt box or to a new session in Creative, for the person to read there and start. The way back is a link to
+  // the selection. Nothing is made or added until they press the button in the other app.
+  const sendSelection = async (to: "builder" | "creative") => {
+    const sel = selRef.current;
+    if (!sel.length) return;
+    const layout = store.current;
+    const outline = selectionOutline({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id) }, sel, frameName);
+    if (!outline) { setToast("Select a frame or shapes with words on them, then try again."); return; }
+    const [one] = sel;
+    const onlyFrame = sel.length === 1 && one !== undefined && layout.doc.get(one)?.kind === "frame";
+    const link = linkParams(onlyFrame && one !== undefined ? [one] : sel, copyBoard);
+    const back: CanvasBack | null = link?.go ? { go: link.go, ...(link.board ? { board: link.board } : {}) } : null;
+    const params = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back) : toCreative(outline, handoffId(), Date.now(), back);
+    const sent = await sendTo(to, params, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
+    if (!sent.ok) setToast(sent.message);
+  };
+  const sendRef = useRef(sendSelection);
+  sendRef.current = sendSelection;
+  useEffect(() => {
+    const can = (ctx: CommandContext) => !ctx.presenting && ctx.selection.length > 0;
+    const undo = [
+      commands.register({ id: "handoff.builder", label: "Make an app from this", keywords: ["builder", "app", "build", "make"], enabled: can, run: () => void sendRef.current("builder") }),
+      commands.register({ id: "handoff.creative", label: "Start a session about this", keywords: ["creative", "session", "brainstorm", "vote", "workshop"], enabled: can, run: () => void sendRef.current("creative") }),
+    ];
+    return () => { for (const u of undo) u(); };
+  }, []);
+
   // The words of a shape on both sides of a seam (seamWords.ts, labs). A paste or drop the field of the shape being edited
   // takes gets a landing token, and a copy or drag of one selection out of it (not a cut) a source token; both are followed
   // through every change to that shape's words this pane sees. Only the tokens reach the shell. Undo and Take the change
@@ -1090,8 +1215,11 @@ export function App() {
     setSelection(!additive ? [id] : selected.includes(id) ? selected.filter(shape => shape !== id) : [...selected, id]);
   };
   return (
-    <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer}
+    <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
+      landed={landed && { text: landed.text, sub: landed.sub, icon: landed.from === "creative" ? "users" : "puzzle", back: landed.back ? `Open in ${APP_NAME[landed.back.app]}` : undefined }}
+      undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { const b = landed?.back; if (b) void openBack(b); }}
+      sendSelection={(to) => void sendSelection(to)}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, firstSticky, startLayout, layoutPicker, setLayoutPicker, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,

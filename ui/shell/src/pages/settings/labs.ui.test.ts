@@ -165,6 +165,27 @@ describe("Settings › Labs", () => {
     expect(api.saveCoreSettings).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["labsPour", ["pour", CANVAS_APP], ["pourcreative", CREATIVE_APP], ["pourbuilder", BUILDER_APP]],
+    ["labsFanOut", ["fanoutcreative", CREATIVE_APP], ["fanout", BUILDER_APP]],
+  ] as const)("keeps the shared %s key independent for each app", async (key, chosen, ...others) => {
+    const [id, owner] = chosen;
+    apps.value = [app(BUILDER_APP), app(CANVAS_APP), app(CREATIVE_APP)];
+    perApp = { [BUILDER_APP]: {}, [CANVAS_APP]: {}, [CREATIVE_APP]: {} };
+    await mount();
+    await press(id);
+    act(() => render(null, root));
+    await mount();
+    expect(toggle(id).getAttribute("aria-checked")).toBe("true");
+    for (const [other, appId] of others) {
+      expect(toggle(other).disabled).toBe(false);
+      expect(toggle(other).getAttribute("aria-checked")).toBe("false");
+      expect(perApp[appId]).toEqual({});
+    }
+    expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith(owner, { [key]: true });
+    expect(api.saveCoreSettings).not.toHaveBeenCalled();
+  });
+
   it("lets a default-on lab be turned off and remembers it", async () => {
     await mount();
     expect(toggle("kin").getAttribute("aria-checked")).toBe("true");

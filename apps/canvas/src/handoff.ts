@@ -1,0 +1,366 @@
+// Hand-offs between Canvas, Creative and Builder (docs/design/cross-app-flow.md, "Canvas, Creative and Builder"). One
+// press in one app opens another with small, validated view params under one key, `handoff`. Canvas receives "Put on a
+// board" (from Creative's session or Builder's app) and sends "Make an app from this" (to Builder) and "Start a session
+// about this" (to Creative) for a frame or a selection. Nothing here touches the host: App.tsx reads the board, commits the
+// ops and opens the view. Everything that arrives is untrusted text from another app: only the fields named below are read,
+// each is cut to a length, and anything malformed refuses the whole hand-off with a plain sentence.
+import { between } from "./fractional";
+import { DEFAULT_FILL } from "./kinds";
+import { edgePos, isBox, type BoxShape, type Doc, type DocOp, type ParentId, type Rect, type ShapeId, type Tree } from "./model";
+import { quoteStickyHeight } from "./seams";
+import { TEXT_SIZE } from "./textLayout";
+
+export const HANDOFF_KEY = "handoff";
+export const HANDOFF_V = 1;
+/** A hand-off older than this is not applied: view params can come back with a restored layout long after the press. */
+export const HANDOFF_MAX_AGE_MS = 10 * 60_000;
+/** Where this device keeps the ids of the hand-offs already put on a board, so a reload never puts them on twice. */
+export const HANDOFF_SEEN_KEY = "mini.canvas.handoffs.v1";
+export const HANDOFF_SEEN_MAX = 20;
+
+export const APP_ID = { canvas: "dev.mini.canvas", creative: "dev.mini.creative", builder: "dev.mini.builder" } as const;
+export type AppKey = keyof typeof APP_ID;
+export const APP_NAME: Record<AppKey, string> = { canvas: "Canvas", creative: "Creative", builder: "Builder" };
+
+/** The limits of what Canvas takes from a "Put on a board". */
+export const BOARD_LIMITS = { title: 120, about: 600, groups: 8, groupTitle: 80, items: 40, item: 600, total: 150 } as const;
+/** The limits of what Canvas sends. Builder's prompt box and Creative's cards take no more than this. */
+export const SEND_LIMITS = { title: 120, prefill: 2000, lines: 40, line: 300, cards: 30, card: 500 } as const;
+
+const ID = /^[a-z0-9]{8,40}$/;
+const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+/** One line of words: control characters and runs of space become one space, trimmed. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+const line = (s: string): string => s.replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ").trim();
+/** Words that may keep their line breaks: control characters but the newline dropped, at most one blank line in a row. */
+const lines = (s: string): string =>
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+  s.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f\u2028\u2029]/g, " ").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+
+/** A new hand-off id: random, letters and digits only. */
+export function handoffId(random: () => number = Math.random): string {
+  let out = "";
+  for (let i = 0; i < 16; i++) out += Math.floor(random() * 36).toString(36);
+  return out;
+}
+
+// ------------------------------------------------------------------ the way back
+
+/** View params that open the source again, as each app takes them; anything else is left out. */
+export type Back =
+  | { app: "creative"; params: { session: string; title: string; kind: string } }
+  | { app: "builder"; params: { project: string } };
+
+const SESSION = /^[a-z0-9][a-z0-9._-]{0,60}$/;
+const KINDS = ["meeting", "brainstorm", "build", "review"];
+const PROJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+
+function readBack(from: AppKey, v: unknown): Back | undefined {
+  const b = rec(v);
+  if (!b) return undefined;
+  if (from === "creative" && typeof b.session === "string" && SESSION.test(b.session) && typeof b.title === "string" && typeof b.kind === "string" && KINDS.includes(b.kind)) {
+    return { app: "creative", params: { session: b.session, title: cut(line(b.title), BOARD_LIMITS.title) || "Session", kind: b.kind } };
+  }
+  if (from === "builder" && typeof b.project === "string" && PROJECT.test(b.project)) return { app: "builder", params: { project: b.project } };
+  return undefined;
+}
+
+// ------------------------------------------------------------------ Put on a board (arriving)
+
+export interface BoardArrival {
+  id: string;
+  from: AppKey;
+  title: string;
+  about?: string;
+  groups: { title: string; items: string[] }[];
+  back?: Back;
+}
+
+export type Read<T> = { ok: true; value: T } | { ok: false; reason: string } | null;
+
+/**
+ * What a "Put on a board" asks for, read from view params: null when they carry no hand-off (anything else is left to the
+ * rest of Canvas), a refusal in words when one is there but cannot be used, else the board to put down.
+ */
+export function readBoardArrival(params: unknown, now: number): Read<BoardArrival> {
+  const p = rec(params);
+  if (!p || !(HANDOFF_KEY in p)) return null;
+  const h = rec(p[HANDOFF_KEY]);
+  const from = h && (h.from === "creative" || h.from === "builder") ? h.from : null;
+  const refuse = (why: string): Read<BoardArrival> => ({ ok: false, reason: `${why} Try again from ${from ? APP_NAME[from] : "the other app"}.` });
+  if (!h || !from || h.v !== HANDOFF_V || typeof h.id !== "string" || !ID.test(h.id) || !Array.isArray(h.groups)) return refuse("Canvas could not read what was sent.");
+  if (typeof h.at !== "number" || !Number.isFinite(h.at) || Math.abs(now - h.at) > HANDOFF_MAX_AGE_MS) return refuse("That was sent a while ago, so Canvas left the board as it is.");
+  const title = typeof h.title === "string" ? cut(line(h.title), BOARD_LIMITS.title) : "";
+  if (!title) return refuse("Canvas could not read what was sent.");
+  if (h.groups.length === 0 || h.groups.length > BOARD_LIMITS.groups) return refuse(`Canvas takes 1 to ${BOARD_LIMITS.groups} groups at a time.`);
+  const groups: BoardArrival["groups"] = [];
+  let total = 0;
+  for (const raw of h.groups) {
+    const g = rec(raw);
+    if (!g || typeof g.title !== "string" || !Array.isArray(g.items) || g.items.length > BOARD_LIMITS.items || !g.items.every((i) => typeof i === "string")) return refuse("Canvas could not read what was sent.");
+    const items = (g.items as string[]).map((i) => cut(lines(i), BOARD_LIMITS.item)).filter((i) => i !== "");
+    total += items.length;
+    groups.push({ title: cut(line(g.title), BOARD_LIMITS.groupTitle) || "Group", items });
+  }
+  if (total > BOARD_LIMITS.total) return refuse(`Canvas takes at most ${BOARD_LIMITS.total} notes at a time.`);
+  const about = typeof h.about === "string" ? cut(lines(h.about), BOARD_LIMITS.about) : "";
+  const back = readBack(from, h.back);
+  return { ok: true, value: { id: h.id, from, title, groups, ...(about ? { about } : {}), ...(back ? { back } : {}) } };
+}
+
+/** The ids of hand-offs already put on a board, as stored: well-formed ids only, the newest last, at most HANDOFF_SEEN_MAX. */
+export function readSeen(stored: unknown): string[] {
+  return Array.isArray(stored) ? stored.filter((s): s is string => typeof s === "string" && ID.test(s)).slice(-HANDOFF_SEEN_MAX) : [];
+}
+export const addSeen = (seen: readonly string[], id: string): string[] => [...seen.filter((s) => s !== id), id].slice(-HANDOFF_SEEN_MAX);
+
+export interface ArrivalTarget {
+  doc: Doc;
+  tree: Tree;
+  /** Everything already on the board, as one box (null for an empty board). The new shapes go to its right. */
+  beside: Rect | null;
+  /** Where the middle of an arrival on an empty board goes: the middle of the view. */
+  anchor: { x: number; y: number };
+  nextId: () => ShapeId;
+  /** The words under the title: where it came from and the day. */
+  source: string;
+}
+
+export interface ArrivalResult {
+  ops: DocOp[];
+  /** The top-level shapes it adds, to select. */
+  top: ShapeId[];
+  bounds: Rect;
+  frames: number;
+  notes: number;
+}
+
+const NOTE_W = 200;
+const NOTE_MIN = 120;
+const GAP = 24;
+const FRAME_GAP = 40;
+/** How far to the right of what is on the board the arrival starts. */
+export const ARRIVAL_SPACE = 160;
+
+/** How many shapes an arrival adds, for the board's limit. */
+export function arrivalSize(h: BoardArrival): number {
+  return 1 + 1 + (h.about ? 1 : 0) + h.groups.length + h.groups.reduce((n, g) => n + g.items.length, 0);
+}
+
+/**
+ * The create ops that put an arrival on the board: the title, a line saying where it came from (and what it is, when the
+ * sender said), then one frame per group side by side, named for the group, with a sticky note for each item inside it
+ * (two columns past six). It goes to the right of everything on the board, top-aligned with it, so it never covers a shape;
+ * on an empty board it is centred on `anchor`. One list of ops, so it is one step of the board's Undo.
+ */
+export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
+  type Part = { kind: "text" | "frame" | "sticky"; x: number; y: number; w: number; h: number; text: string; in?: number };
+  const parts: Part[] = [];
+  const titleH = 48, srcH = 28;
+  parts.push({ kind: "text", x: 0, y: 0, w: 0, h: titleH, text: h.title });
+  parts.push({ kind: "text", x: 0, y: titleH, w: 0, h: srcH, text: t.source });
+  let y = titleH + srcH + 8;
+  if (h.about) {
+    const ah = Math.max(32, quoteStickyHeight(h.about, 480, 32, TEXT_SIZE));
+    parts.push({ kind: "text", x: 0, y, w: 480, h: ah, text: h.about });
+    y += ah + 8;
+  }
+  y += 16;
+  let x = 0, notes = 0, tallest = 0;
+  for (const g of h.groups) {
+    const cols = g.items.length > 6 ? 2 : 1;
+    const heights = g.items.map((i) => quoteStickyHeight(i, NOTE_W, NOTE_MIN, TEXT_SIZE));
+    const rows: number[] = [];
+    heights.forEach((hh, i) => { const r = Math.floor(i / cols); rows[r] = Math.max(rows[r] ?? 0, hh); });
+    const fw = cols * NOTE_W + (cols + 1) * GAP;
+    const fh = Math.max(NOTE_MIN + 2 * GAP, rows.reduce((n, r) => n + r + GAP, GAP) + GAP);
+    const frame = parts.length;
+    parts.push({ kind: "frame", x, y, w: fw, h: fh, text: g.title });
+    let ry = GAP + 8;
+    rows.forEach((rh, r) => {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c, text = g.items[i];
+        if (text === undefined) continue;
+        parts.push({ kind: "sticky", x: GAP + c * (NOTE_W + GAP), y: ry, w: NOTE_W, h: heights[i] ?? NOTE_MIN, text, in: frame });
+        notes++;
+      }
+      ry += rh + GAP;
+    });
+    x += fw + FRAME_GAP;
+    tallest = Math.max(tallest, fh);
+  }
+  const width = Math.max(480, x - FRAME_GAP);
+  for (const p of parts.slice(0, 2)) p.w = width;
+  const height = y + tallest;
+  const origin = t.beside
+    ? { x: Math.round(t.beside.x + t.beside.w + ARRIVAL_SPACE), y: Math.round(t.beside.y) }
+    : { x: Math.round(t.anchor.x - width / 2), y: Math.round(t.anchor.y - height / 2) };
+
+  const ids = parts.map(() => t.nextId());
+  const last = new Map<ParentId, string>();
+  const pos = (parent: ParentId): string => {
+    const prev = last.get(parent);
+    const next = prev ? between(prev, null) : parent === "root" ? edgePos(t.doc, t.tree, "root", "front") : between(null, null);
+    last.set(parent, next);
+    return next;
+  };
+  const ops: DocOp[] = [];
+  const top: ShapeId[] = [];
+  // Frames first at the top level, so what they hold exists after them and they sit behind the title.
+  const order = parts.map((p, i) => ({ p, i })).sort((a, b) => Number(b.p.kind === "frame") - Number(a.p.kind === "frame"));
+  for (const { p, i } of order) {
+    const inside = p.in === undefined ? undefined : ids[p.in];
+    const parent: ParentId = inside ?? "root";
+    const fills = DEFAULT_FILL[p.kind];
+    const shape: BoxShape = {
+      kind: p.kind, parent: { id: parent, pos: pos(parent) },
+      x: inside ? p.x : origin.x + p.x, y: inside ? p.y : origin.y + p.y, w: Math.round(p.w), h: Math.round(p.h), rot: 0,
+      fill: fills.fill, stroke: fills.stroke, text: p.text,
+    };
+    const id = ids[i];
+    if (id === undefined) continue;
+    ops.push({ op: "create", id, shape });
+    if (!inside) top.push(id);
+  }
+  return { ops, top, bounds: { x: origin.x, y: origin.y, w: width, h: height }, frames: h.groups.length, notes };
+}
+
+/** Why a board cannot take an arrival now, in words, or null when it can. */
+export interface ArrivalBoardState { status: string; readOnly: boolean; past: boolean; presenting: boolean; fits: boolean }
+export function arrivalRefusal(s: ArrivalBoardState, from: AppKey): string | null {
+  const what = `What ${APP_NAME[from]} sent`;
+  if (s.status === "loading" || s.status === "closed" || s.status === "none") return `${what} could not go on the board: the board is not open. Open Canvas, then try again.`;
+  if (s.readOnly) return `This board is view only, so ${what.charAt(0).toLowerCase()}${what.slice(1)} was not added. Ask for edit access, or put it on a board of your own.`;
+  if (s.past) return `Canvas is showing an earlier version of this board. Close Board history, then try again from ${APP_NAME[from]}.`;
+  if (s.presenting) return `Canvas is presenting this board. Stop presenting, then try again from ${APP_NAME[from]}.`;
+  if (!s.fits) return `This board does not have room for ${what.charAt(0).toLowerCase()}${what.slice(1)}. Delete some shapes, or start another board.`;
+  return null;
+}
+
+/** "3 frames and 12 sticky notes", in plain words. */
+export function arrivalCount(frames: number, notes: number): string {
+  const f = frames === 1 ? "1 frame" : `${frames} frames`;
+  const n = notes === 0 ? "" : notes === 1 ? " and 1 sticky note" : ` and ${notes} sticky notes`;
+  return `${f}${n}`;
+}
+
+/** The line under the title on the board: "From Creative · 16 December 2026". */
+/** Matches the line `sourceLine` writes, whatever the date's language. */
+const SOURCE_LINE = /^From (Creative|Builder) · /;
+
+export function sourceLine(from: AppKey, at: number, locale?: string): string {
+  let day: string;
+  try { day = new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" }); } catch { day = new Date(at).toDateString(); }
+  return `From ${APP_NAME[from]} · ${day}`;
+}
+
+// ------------------------------------------------------------------ Make an app / Start a session (leaving)
+
+export interface Outline {
+  /** The frame's name, or a plain name for a selection. */
+  title: string;
+  /** The words on the selected shapes (and what the frames hold), in reading order, one line each. */
+  items: string[];
+}
+
+export interface OutlineSource {
+  doc: Doc;
+  tree: Tree;
+  bounds(id: ShapeId): Rect | undefined;
+}
+
+/**
+ * The words of a selection, in the order a person reads them (top to bottom, then left to right): a frame gives everything it
+ * holds; any other shape its own words. Frames' own labels are not items. Empty words are left out. The name: one frame
+ * selected (alone) is named for its label, or `frameName` ("Frame 2") without one; otherwise a text shape that comes first is
+ * the heading (and not an item), else "Ideas from the board".
+ */
+export function selectionOutline(src: OutlineSource, selection: readonly ShapeId[], frameName: (id: ShapeId) => string): Outline | null {
+  const frames: ShapeId[] = [];
+  const picked = new Set<ShapeId>();
+  const walk = (id: ShapeId) => {
+    const s = src.doc.get(id);
+    if (!isBox(s)) return;
+    if (s.kind === "frame") {
+      if (!frames.includes(id)) frames.push(id);
+      for (const c of src.tree.children.get(id) ?? []) walk(c);
+      return;
+    }
+    picked.add(id);
+  };
+  for (const id of selection) walk(id);
+  const placed = [...picked].flatMap((id) => {
+    const s = src.doc.get(id), b = src.bounds(id);
+    const text = isBox(s) && typeof s.text === "string" ? line(s.text) : "";
+    return text && b && isBox(s) ? [{ text, x: b.x, y: b.y, kind: s.kind }] : [];
+  });
+  // Rows within half a sticky of each other read as one row.
+  placed.sort((a, b) => (Math.abs(a.y - b.y) < 40 ? a.x - b.x : a.y - b.y));
+  if (!placed.length && !frames.length) return null;
+  const only = selection.length === 1 && frames.length >= 1 ? frames[0] : undefined;
+  const head = placed[0];
+  let title = "Ideas from the board";
+  if (only) title = line((src.doc.get(only) as BoxShape | undefined)?.text ?? "") || frameName(only);
+  else if (head?.kind === "text") { placed.shift(); title = head.text; }
+  // A board that arrived from another app carries a "From Creative · <day>" line; it says where the shapes came from, not what to make.
+  const items = placed.filter((p) => !(p.kind === "text" && SOURCE_LINE.test(p.text)));
+  return { title: cut(title, SEND_LIMITS.title), items: items.map((p) => cut(p.text, SEND_LIMITS.line)) };
+}
+
+/** The sentence and outline Builder's prompt box is filled with. It says what to make; the person reads it and presses Make it. */
+export function builderPrefill(o: Outline): string {
+  const head = `Make an app for "${o.title}".`;
+  const shown = o.items.slice(0, SEND_LIMITS.lines);
+  let text = shown.length ? `${head} It should cover:\n${shown.map((i) => `- ${i}`).join("\n")}` : head;
+  if (text.length > SEND_LIMITS.prefill) text = `${text.slice(0, SEND_LIMITS.prefill - 1).trimEnd()}…`;
+  return text;
+}
+
+/** The view params that open the selection again: a Canvas link to these shapes (links.ts takes `go`). */
+export type CanvasBack = { go: string; board?: string };
+
+export interface SentToBuilder { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; prefill: string; back?: CanvasBack } }
+export interface SentToCreative { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; kind: "brainstorm"; cards: string[]; back?: CanvasBack } }
+
+export function toBuilder(o: Outline, id: string, at: number, back: CanvasBack | null): SentToBuilder {
+  return { handoff: { v: 1, id, at, from: "canvas", title: o.title, prefill: builderPrefill(o), ...(back ? { back } : {}) } };
+}
+
+export function toCreative(o: Outline, id: string, at: number, back: CanvasBack | null): SentToCreative {
+  const cards = o.items.slice(0, SEND_LIMITS.cards).map((i) => cut(i, SEND_LIMITS.card));
+  return { handoff: { v: 1, id, at, from: "canvas", title: o.title, kind: "brainstorm", cards, ...(back ? { back } : {}) } };
+}
+
+// ------------------------------------------------------------------ opening the other app
+
+/** The little `send` needs of `mini`, so a test can stand in for the shell. */
+export interface SendHost {
+  request(method: string, path: string): Promise<unknown>;
+  openView(o: { app: string; view: string; params: unknown }): void;
+}
+export type Sent = { ok: true } | { ok: false; message: string };
+export const APPS_PATH = "/api/v1/apps?context=current";
+
+export const notInstalled = (to: AppKey) => `${APP_NAME[to]} is not installed here. Install it from the Library, then try again.`;
+export const turnedOff = (to: AppKey) => `${APP_NAME[to]} is turned off. Turn it on in the Library, then try again.`;
+
+/**
+ * Open `to` with these params. The shell does not say whether an open worked (a refused one shows the shell's own notice), so
+ * the installed apps are asked first and a missing or switched-off app is said in plain words. When the list cannot be read
+ * the view is opened anyway.
+ */
+export async function sendTo(to: AppKey, params: unknown, host: SendHost): Promise<Sent> {
+  try {
+    const apps = await host.request("GET", APPS_PATH).catch(() => null);
+    if (Array.isArray(apps)) {
+      const app = apps.find((a) => rec(a)?.id === APP_ID[to]) as { enabled?: unknown } | undefined;
+      if (!app) return { ok: false, message: notInstalled(to) };
+      if (app.enabled === false) return { ok: false, message: turnedOff(to) };
+    }
+    host.openView({ app: APP_ID[to], view: "main", params });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: `${APP_NAME[to]} could not be opened: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
