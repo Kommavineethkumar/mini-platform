@@ -194,6 +194,15 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   overflow: hidden;
 }
+.key-hint {
+  margin: var(--sp-2) 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  color: var(--faint);
+  font-size: var(--fs-sm);
+}
 .item-row + .item-row { border-top: 1px solid var(--hair); }
 .item-row.selected { background: var(--c-row-sel-c, var(--sel)); }
 .item {

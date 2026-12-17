@@ -612,6 +612,7 @@ export function App() {
             </div>
           </section>}
         </div>
+        {hasItems && items.length > 0 && <p class="key-hint"><Kbd>/</Kbd> to search <span aria-hidden="true">·</span> <Kbd>Esc</Kbd> to clear it</p>}
       </section>
 
       <Disclosure id="vault-gen" title="Password generator" sub="Strong passwords and passphrases" open={genOpen} onToggle={setGenOpenAndStore}>
