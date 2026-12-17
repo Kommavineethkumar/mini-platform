@@ -5,7 +5,7 @@
 // never an app's own (the Terminal's and Capital's Alt+digit). The real shell bridge; only the command runner is mocked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RUN_KEYS, type RunKey } from "@mini/types/shellKeys";
-import { launcherOpen } from "../state/launcher";
+import { launcher } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { recordingChord, shortcutOs, shortcutPrefs } from "../state/shortcuts";
 import { EMPTY_PREFS, WORKSPACE_JUMPS, assign, workspaceGoCommand } from "../state/shortcutsModel";
@@ -41,14 +41,14 @@ function recorder(appId: string, itemId = `${appId}-1`) {
 
 beforeEach(() => {
   (window as Desktop).__MINI__ = undefined;
-  paletteOpen.value = false; launcherOpen.value = false; recordingChord.value = false; shortcutPrefs.value = EMPTY_PREFS;
+  paletteOpen.value = false; launcher.hide(); recordingChord.value = false; shortcutPrefs.value = EMPTY_PREFS;
   run.mockClear();
   wireRunKeys();
 });
 afterEach(() => {
   regs.splice(0).forEach((r) => { r.unregister(); });
   (window as Desktop).__MINI__ = undefined;
-  paletteOpen.value = false; launcherOpen.value = false; recordingChord.value = false; shortcutPrefs.value = EMPTY_PREFS;
+  paletteOpen.value = false; launcher.hide(); recordingChord.value = false; shortcutPrefs.value = EMPTY_PREFS;
 });
 
 describe("which run keys a frame forwards", () => {
@@ -125,7 +125,7 @@ describe("a forwarded run key", () => {
     const f = recorder(NOTES);
     recordingChord.value = true; f.press(jump(1)); recordingChord.value = false;
     paletteOpen.value = true; f.press(jump(1)); paletteOpen.value = false;
-    launcherOpen.value = true; f.press(jump(1)); launcherOpen.value = false;
+    launcher.show(); f.press(jump(1)); launcher.hide();
     layoutEditPhase.value = "editing" as never; f.press(jump(1)); layoutEditPhase.value = "off";
     expect(run).not.toHaveBeenCalled();
     f.press(jump(1));

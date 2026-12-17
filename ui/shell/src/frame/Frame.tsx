@@ -15,6 +15,7 @@ import { isCommonsKey } from "./commonsCommands";
 import { CUE_GO } from "./cueSheetCommands";
 import { runLabKey, wireLabKeys } from "./labKeys";
 import { wireRunKeys } from "./runKeys";
+import { recentsBlur, recentsKeyDown, recentsKeyUp, recentsOpen } from "./recentTabsKeys";
 import { wireFrameSwipes } from "./frameSwipes";
 import { wireLayoutRecall } from "../state/layoutRecallStore";
 import { wireCairn } from "../state/cairnStore";
@@ -249,6 +250,7 @@ function arrangeKey(e: KeyboardEvent): boolean {
 }
 
 
+const recentsBlurNow = (): void => { recentsBlur(); };
 function useGlobalKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -312,6 +314,8 @@ function useGlobalKeys() {
       if (e.code === "KeyG" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && labCueSheet.peek() && !paletteOpen.value && !launcherOpen.value && layoutEditPhase.peek() === "off") { stop(); runCommandSoon(CUE_GO); return; }
       const focusedItem = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
       if (focusedItem?.appId === "dev.mini.browser" && !paletteOpen.value && !launcherOpen.value && !e.defaultPrevented) {
+        // Ctrl+Tab: the Browser's recent-tabs list, driven from here while the keyboard is not in the Browser's own window.
+        if (recentsKeyDown(e)) { stop(); return; }
         const cmd = browserShortcutCommand(e, mod);
         if (cmd) {
           stop();
@@ -332,13 +336,17 @@ function useGlobalKeys() {
       else if (k === "w" || k === "W") { stop(); runCommandSoon("closeView"); }
     };
     window.addEventListener("keydown", onKey);
+    // The recent-tabs list lands when Control comes up and closes when the window loses the keyboard.
+    const onKeyUp = (e: KeyboardEvent) => { if (recentsOpen()) recentsKeyUp(e); };
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", recentsBlurNow);
     // Clicking into an app iframe moves focus there: the window blurs and the iframe becomes the active element.
     const onBlur = () => setTimeout(() => {
       const a = document.activeElement;
       if (a instanceof HTMLIFrameElement && a.dataset.item) focusView(a.dataset.item);
     }, 0);
     window.addEventListener("blur", onBlur);
-    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("blur", onBlur); };
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onKeyUp); window.removeEventListener("blur", recentsBlurNow); window.removeEventListener("blur", onBlur); };
   }, []);
 }
 

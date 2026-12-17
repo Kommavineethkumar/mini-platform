@@ -44,11 +44,11 @@ describe("browserShortcutCommand", () => {
     }
     expect(browserShortcutCommand(ctrl("j"), false)).toBeNull();
   });
-  it("cycles tabs from the sidebar with Control even on Mac, leaving focus traversal alone", () => {
+  it("leaves Control+Tab to the recent-tabs list (frame/recentTabsKeys.ts), not a step in strip order, and focus traversal alone", () => {
     const tab = { ...key("Tab", "Tab"), ctrlKey: true, metaKey: false };
     for (const mod of [true, false]) {
-      expect(browserShortcutCommand(tab, mod)).toBe("browser.nextTab");
-      expect(browserShortcutCommand({ ...tab, shiftKey: true }, mod)).toBe("browser.prevTab");
+      expect(browserShortcutCommand(tab, mod)).toBeNull();
+      expect(browserShortcutCommand({ ...tab, shiftKey: true }, mod)).toBeNull();
     }
     for (const extra of [{ altKey: true }, { metaKey: true }, { ctrlKey: false }, { isComposing: true }]) {
       expect(browserShortcutCommand({ ...tab, ...extra }, false)).toBeNull();
