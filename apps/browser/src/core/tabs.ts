@@ -207,6 +207,22 @@ export function findTabIndex(tabs: readonly Tab[], id: string | null | undefined
   return -1;
 }
 
+/**
+ * A Start page nothing has happened to: no name, not pinned, grouped, private, agent, Peek, snoozed, and not opened from a link,
+ * a Kin row or a copy. Naming a Start tab makes it a deliberate destination, so it is no longer untouched.
+ */
+export function isUntouchedBlank(t: Tab): boolean {
+  return t.url === "mini://newtab" && !t.name && !t.private && !t.agent && !t.peek && !t.pinned &&
+    !t.group && !t.parentId && !t.openedBy && !t.forkedFrom && !t.snoozedUntil;
+}
+
+/** The blank page the person just left, when it may be closed: still there, untouched, not in front, not held by `keep`. */
+export function blankToClear(s: TabsState, left: string | null, keep: ReadonlySet<string> = new Set()): string | null {
+  if (!left || left === s.activeId || keep.has(left)) return null;
+  const t = findTab(s.tabs, left);
+  return t && isUntouchedBlank(t) ? left : null;
+}
+
 /** O(1) tab lookup by id. */
 export function findTab(tabs: readonly Tab[], id: string | null | undefined): Tab | undefined {
   const idx = findTabIndex(tabs, id);

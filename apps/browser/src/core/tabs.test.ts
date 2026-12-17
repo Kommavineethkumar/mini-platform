@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { emptyTabs, sections, splitPrivate, tabsReducer as r, tabsToSleep } from "./tabs";
+import { blankToClear, emptyTabs, isUntouchedBlank, sections, splitPrivate, tabsReducer as r, tabsToSleep } from "./tabs";
 import type { TabAction } from "./tabs";
-import type { TabsState } from "./types";
+import type { Tab, TabsState } from "./types";
 
 const open = (s: TabsState, id: string, url = `https://${id}.example/`, extra: Partial<Extract<TabAction, { type: "open" }>> = {}, now = 1000) =>
   r(s, { type: "open", id, url, now, ...extra });
@@ -251,4 +251,40 @@ describe("setGroupColor", () => {
     expect(r(s, { type: "setGroupColor", id: "nope", color: "#c2477d" })).toBe(s);
     expect(r(s, { type: "setGroupColor", id: "g1", color: "#2f6fe4" })).toBe(s);
   });
+});
+
+describe("isUntouchedBlank", () => {
+  const blank: Tab = { id: "b", url: "mini://newtab", title: "New Tab", pinned: false, private: false, agent: false, lastActive: 0 };
+  it("is true for a plain Start page", () => { expect(isUntouchedBlank(blank)).toBe(true); });
+  it("is false for a page with an address", () => { expect(isUntouchedBlank({ ...blank, url: "https://a.example/" })).toBe(false); });
+  it.each<[string, Partial<Tab>]>([
+    ["named", { name: "Reading" }],
+    ["pinned", { pinned: true }],
+    ["grouped", { group: "g1" }],
+    ["private", { private: true }],
+    ["agent", { agent: true }],
+    ["peek", { peek: true }],
+    ["snoozed", { snoozedUntil: 5 }],
+    ["opened from a link", { parentId: "x" }],
+    ["opened from another app", { openedBy: { appId: "dev.mini.notes", id: "n1" } }],
+    ["a copy", { forkedFrom: "x" }],
+  ])("is false for a %s Start page", (_name, extra) => { expect(isUntouchedBlank({ ...blank, ...extra })).toBe(false); });
+});
+
+describe("blankToClear", () => {
+  const mk = (extra: Partial<Tab> = {}): Tab => ({ id: "b", url: "mini://newtab", title: "New Tab", pinned: false, private: false, agent: false, lastActive: 0, ...extra });
+  const state = (tabs: Tab[], activeId: string): TabsState => ({ tabs, groups: [], activeId, rev: 0 });
+  const a: Tab = { id: "a", url: "https://a.example/", title: "a", pinned: false, private: false, agent: false, lastActive: 0 };
+  it("returns the blank page that was left", () => { expect(blankToClear(state([a, mk()], "a"), "b")).toBe("b"); });
+  it("returns null when the page is in front", () => { expect(blankToClear(state([a, mk()], "b"), "b")).toBeNull(); });
+  it("returns null for a missing id, no id, or a page with an address", () => {
+    expect(blankToClear(state([a, mk()], "a"), "gone")).toBeNull();
+    expect(blankToClear(state([a, mk()], "a"), null)).toBeNull();
+    expect(blankToClear(state([a, mk()], "b"), "a")).toBeNull();
+  });
+  it("returns null when it is pinned or named", () => {
+    expect(blankToClear(state([a, mk({ pinned: true })], "a"), "b")).toBeNull();
+    expect(blankToClear(state([a, mk({ name: "x" })], "a"), "b")).toBeNull();
+  });
+  it("returns null for an id in keep", () => { expect(blankToClear(state([a, mk()], "a"), "b", new Set(["b"]))).toBeNull(); });
 });

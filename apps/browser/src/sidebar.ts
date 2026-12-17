@@ -34,6 +34,7 @@ import { noteAtPlace, returnToPlace } from "./lookAgainPlace";
 import { askingLines } from "./askPulse";
 import { prompts } from "./live";
 import { startAutoTidy } from "./autoTidy";
+import { startBlankClear } from "./blankClear";
 import { setSiteMute, siteMutedFor, siteMutes, startSiteMute, tabTakesSiteMute } from "./siteMute";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
@@ -241,7 +242,9 @@ export function startSidebarPublisher(): () => void {
   const stopSiteMute = startSiteMute();
   // The daily automatic tidy starts here for the same reason: it runs wherever the sidebar is published, and stops with it.
   const stopAutoTidy = startAutoTidy({ runTidy });
-  return () => { stop(); offCtx(); stopSiteMute(); stopAutoTidy(); if (timer) { clearTimeout(timer); timer = null; } };
+  // So does clearing the blank New Tab page you just left.
+  const stopBlankClear = startBlankClear();
+  return () => { stop(); offCtx(); stopSiteMute(); stopAutoTidy(); stopBlankClear(); if (timer) { clearTimeout(timer); timer = null; } };
 }
 
 /** Standalone previews with a dev host (`?host=&token=`) can publish; a bare localStorage preview cannot. */

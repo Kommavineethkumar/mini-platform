@@ -10,7 +10,7 @@ import { gravityOn } from "../gravity";
 import { pagePlace } from "../pagePlaceRun";
 
 import { snoozeLabel } from "../core/snooze";
-import { findTab, sameSnooze, tabSummary } from "../core/tabs";
+import { findTab, isUntouchedBlank, sameSnooze, tabSummary } from "../core/tabs";
 import { liveTabs } from "../liveTabs";
 import { KV, type Bookmark, type Tab } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
@@ -671,8 +671,7 @@ export function Main() {
   }
   function reusableBlank(t: Tab) {
     // Naming a Start tab makes it a deliberate destination, not an untouched blank.
-    return t.url === "mini://newtab" && !t.name && !t.private && !t.agent && !t.peek && !t.pinned &&
-      !t.group && !t.parentId && !t.openedBy && !t.forkedFrom && sameIdentity(identityOf(t), newTabIdentity.peek());
+    return isUntouchedBlank(t) && sameIdentity(identityOf(t), newTabIdentity.peek());
   }
   function changePageZoom(step: "in" | "out" | "reset") {
     const current = activeTab.peek();
