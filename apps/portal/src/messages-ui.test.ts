@@ -1659,3 +1659,33 @@ it.each(["keyboard", "pointer", "unfocused", "background", "wide", "deep link"] 
     }
   },
 );
+
+it("traverses only the visible conversation rows by arrow without opening or changing their read state", async () => {
+  world.convs.push({ ...must(world.convs[2]), id: "second-mail", lastAt: 500 });
+  world.messages["second-mail"] = [stored("second-mail", 3, { body: "Only the second conversation has this reply" })];
+  await mount();
+  const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'));
+  search.focus();
+  await type(search, "Launch notes");
+  const [first, second] = rows();
+  if (!first || !second) throw new Error("missing both filtered mail conversations");
+  expect(rows().map(row => row.dataset.conversation)).toEqual(["c3", "second-mail"]);
+  await key(first, "ArrowDown");
+  expect(document.activeElement).toBe(search);
+  first.focus();
+  await key(first, "ArrowDown");
+  expect(document.activeElement).toBe(second);
+  await key(second, "ArrowUp", { shiftKey: true });
+  expect(document.activeElement).toBe(second);
+  await key(second, "ArrowDown");
+  expect(document.activeElement).toBe(second);
+  await key(second, "ArrowUp");
+  expect(document.activeElement).toBe(first);
+  expect(search.value).toBe("Launch notes");
+  expect(rows().some(row => row.hasAttribute("aria-current"))).toBe(false);
+  expect(world.calls.some(([k]) => k === "markRead" || k === "send" || k === "mail.send" || k === "create")).toBe(false);
+  await act(() => second.click());
+  await settle();
+  expect(items()).toContain("Only the second conversation has this reply");
+  expect(rows().filter(row => row.getAttribute("aria-current") === "true")).toEqual([second]);
+});

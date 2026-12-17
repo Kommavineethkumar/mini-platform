@@ -368,6 +368,20 @@ export function Messages() {
     try { opened(await msgs.create({ kind: "dm", members: [a] })); } catch (e) { toast(explain(e), "error"); }
   };
 
+  const focusAdjacentConversation = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey ||
+        event.metaKey || event.shiftKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+    const source = event.target;
+    if (!(source instanceof HTMLButtonElement) || !source.matches(".msg-row[data-conversation]") ||
+        source.ownerDocument.activeElement !== source || !source.ownerDocument.hasFocus()) return;
+    const row = source.parentElement;
+    if (!row || row.parentElement !== event.currentTarget) return;
+    const neighbor = event.key === "ArrowDown" ? row.nextElementSibling : row.previousElementSibling;
+    const next = neighbor?.querySelector<HTMLButtonElement>("button.msg-row[data-conversation]:not(:disabled)");
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  };
   const list = (
     <section ref={listRef} class="msg-list" aria-label="Conversations">
       <div class="msg-list-head">
@@ -398,7 +412,7 @@ export function Messages() {
           : <Empty icon="mail" title="No conversations yet" sub="Message someone in your organisation, start a channel or send mail." action={<Button kind="primary" onClick={() => setCreating("dm")}>Start a conversation</Button>} />
       )}
       {state === "ready" && shown.length > 0 && (
-        <ul class="msg-rows">
+        <ul class="msg-rows" onKeyDown={focusAdjacentConversation}>
           {shown.map((c) => {
             const unread = unreadOf(c, me);
             const title = conversationTitle(c, names, me);
