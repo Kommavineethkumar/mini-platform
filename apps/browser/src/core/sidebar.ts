@@ -176,6 +176,8 @@ export const RENAME_RESET_ACTION = "renameReset";
 export const TIDY_ACTION = "tidyInactive";
 /** The tab-menu row that closes every tab of the tab's group in one step (tabActions.ts `closableGroups`, `groupToClose`). */
 export const CLOSE_GROUP_ACTION = "closeGroup";
+/** "Ungroup" in a group's header menu: the group goes and its tabs stay open and loose (`sidebar.action {id, action: "ungroup"}` on one of its tabs). */
+export const UNGROUP_ACTION = "ungroup";
 /** The tab-menu rows that save the tab's group, or every tab, into a new bookmarks folder (apps/browser/src/sidebar.ts `bookmarkOpenTabs`). */
 export const BOOKMARK_TABS_GROUP = "bookmarkTabs:group";
 export const BOOKMARK_TABS_WINDOW = "bookmarkTabs:window";
@@ -198,7 +200,10 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   if (withRename && !t.private && !t.agent) {
     out.push({ id: RENAME_ACTION, label: "Rename tab…" });
     if (t.name) out.push({ id: RENAME_RESET_ACTION, label: "Reset name" });
-    if (t.group && s.groups.some((g) => g.id === t.group)) out.push({ id: RENAME_GROUP_ACTION, label: "Rename group…" });
+    if (t.group && s.groups.some((g) => g.id === t.group)) {
+      out.push({ id: RENAME_GROUP_ACTION, label: "Rename group…" });
+      out.push({ id: UNGROUP_ACTION, label: "Ungroup" });
+    }
   }
   if (away) out.push({ id: "rehome", label: "Pin this page instead" });
   if (atPlace(t)) out.push({ id: "spot", label: "Remember this spot" });
@@ -1014,6 +1019,8 @@ export type Effect =
   /** Close every tab of a group in one step (`closeGroupTabs`); the view works out which when it performs, so a stale menu can't close the wrong ones. */
   | { kind: "bookmarkTabs"; id: string; groupId?: string }
   | { kind: "closeGroup"; id: string; groupId: string }
+  /** A group was taken apart (`ungroup`): its tabs stay open. Only the words for the toast. */
+  | { kind: "ungrouped"; id: string; name: string; count: number }
   /** Bring back the tabs of one closed group (`reopenSessionGroup`); the view reads the ring when it performs. */
   | { kind: "reopenGroup"; id: string; groupId: string }
   | { kind: "sleep"; id: string }
@@ -1170,6 +1177,15 @@ function makeStackPlan(s: TabsState, t: Tab, withIds: unknown, name: unknown, en
   return groupPlan(s, t, withIds ?? [], cut(n, MAX_STACK_NAME), 1, env);
 }
 
+/** Take the tab's group apart: the group goes by id, its tabs stay open and loose. Refused while an agent controls one of them. */
+function ungroupPlan(s: TabsState, t: Tab): Plan {
+  const g = t.group ? s.groups.find((x) => x.id === t.group) : undefined;
+  if (!g) throw new CommandError("conflict", "That group is gone.");
+  const members = s.tabs.filter((x) => x.group === g.id);
+  if (members.some((x) => x.agent)) throw new CommandError("conflict", "An agent is working in this group. Ungroup it when it is done.");
+  return { actions: [{ type: "removeGroup", id: g.id }], effects: [{ kind: "ungrouped", id: t.id, name: g.name.trim(), count: members.length }] };
+}
+
 /** Undo a stack from kin: the group goes and its tabs are loose again, only while it holds exactly the tabs it was made with. */
 function kinUnstackPlan(s: TabsState, groupId: string, expect: unknown): Plan {
   const want = new Set(idList(expect, "expect"));
@@ -1250,6 +1266,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   if (action === RENAME_ACTION) return renamePlan(t, args.name);
   if (action === RENAME_RESET_ACTION) return renamePlan(t, "");
   if (action === RENAME_GROUP_ACTION) return renameGroupPlan(s, t, args.name);
+  if (action === UNGROUP_ACTION) return ungroupPlan(s, t);
   if (action === KIN_STACK_ACTION) return kinStackPlan(s, t, args.with, env);
   if (action === MAKE_STACK_ACTION) return makeStackPlan(s, t, args.with, args.name, env);
   if (action.startsWith(KIN_UNSTACK_ACTION)) return kinUnstackPlan(s, action.slice(KIN_UNSTACK_ACTION.length), args.expect);

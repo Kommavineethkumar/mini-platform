@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkEntryKin } from "@mini/types";
-import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, CLOSE_GROUP_ACTION, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION } from "./sidebar";
+import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, CLOSE_GROUP_ACTION, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION, UNGROUP_ACTION } from "./sidebar";
 import { MAX_GROUP_NAME } from "./groupName";
 import { markdownLink } from "./tabsMarkdown";
 import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW } from "./tabLinks";
@@ -894,5 +894,41 @@ describe("Bookmark this group and Bookmark all tabs (tab menu)", () => {
     const fit = fitActions([...filler, { id: BOOKMARK_TABS_WINDOW, label: "Bookmark all tabs" }, { id: "close", label: "Close tab" }]);
     expect(fit.map((a) => a.id)).not.toContain(BOOKMARK_TABS_WINDOW);
     expect(fit).toHaveLength(MAX_ACTIONS);
+  });
+});
+
+describe("Ungroup (tab menu action, used by the group header menu)", () => {
+  const trip = () => {
+    const s = open(open(open(emptyTabs(), "a"), "b"), "c");
+    return r(r(s, { type: "createGroup", id: "g1", name: "Trip", tabId: "b" }), { type: "setGroup", id: "c", group: "g1" });
+  };
+  const plan = (s: TabsState, id: string) => planCommand(s, "sidebar.action", { id, action: UNGROUP_ACTION }, env);
+  const ids = (s: TabsState, id: string) => (buildEntries(s, { now: 5000 }).find((e) => e.id === id)?.actions ?? []).map((a) => a.id);
+
+  it("is offered beside Rename group… on a grouped tab, and not on a loose one", () => {
+    const s = trip();
+    expect(ids(s, "b")).toContain(UNGROUP_ACTION);
+    expect(ids(s, "b").indexOf(UNGROUP_ACTION)).toBe(ids(s, "b").indexOf("renameGroup") + 1);
+    expect(ids(s, "a")).not.toContain(UNGROUP_ACTION);
+  });
+
+  it("removes the group by id and says how many tabs were let go, without touching the tabs", () => {
+    expect(plan(trip(), "b")).toEqual({
+      actions: [{ type: "removeGroup", id: "g1" }],
+      effects: [{ kind: "ungrouped", id: "b", name: "Trip", count: 2 }],
+    });
+    const after = r(trip(), { type: "removeGroup", id: "g1" });
+    expect(after.tabs.map((t) => t.id)).toEqual(["a", "b", "c"]);
+    expect(after.tabs.every((t) => !t.group)).toBe(true);
+  });
+
+  it("refuses while an agent controls a member of the group", () => {
+    const s = trip();
+    const busy = { ...s, tabs: s.tabs.map((t) => (t.id === "c" ? { ...t, agent: true } : t)) } as TabsState;
+    expect(() => plan(busy, "b")).toThrowError(expect.objectContaining({ code: "conflict" }));
+  });
+
+  it("refuses for a tab that is not in a group", () => {
+    expect(() => plan(trip(), "a")).toThrowError(expect.objectContaining({ code: "conflict" }));
   });
 });
