@@ -68,6 +68,33 @@ describe("searching and filtering downloads", () => {
     expect(names()).toHaveLength(4);
   });
 
+  it("can return to all matching files without clearing the search", async () => {
+    live.downloads.value = [row("trip.pdf", 1), row("trip.eml", 2), row("photo.png", 3), row("bundle.zip", 4)];
+    await mount();
+    await act(() => chip("Documents")?.click());
+    const search = document.body.querySelector<HTMLInputElement>(".dl-search");
+    if (!search) throw new Error("missing search");
+    await act(() => { search.value = "trip"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(names()).toEqual(["trip.pdf"]);
+    expect(chip("Documents")?.getAttribute("aria-pressed")).toBe("true");
+    expect(chip("All")?.textContent).toBe("All2");
+    await act(() => chip("All")?.click());
+    expect(search.value).toBe("trip");
+    expect(names()).toEqual(["trip.pdf", "trip.eml"]);
+    expect(chip("All")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("hides redundant kind chips but offers a kind if it excludes an unclassified file", async () => {
+    const documents = ["a.pdf", "b.pdf", "c.pdf", "d.pdf"].map(row);
+    live.downloads.value = documents;
+    await mount();
+    expect(chip("All")).toBeUndefined();
+    await act(() => { live.downloads.value = [...documents, row("mail.eml", 10)]; });
+    expect(chip("Documents")?.textContent).toBe("Documents4");
+    await act(() => chip("Documents")?.click());
+    expect(names()).toEqual(documents.map(d => d.name));
+  });
+
   it.each([2, 4])("keeps / in foreground Downloads over a page filter with %s rows", async (n) => {
     live.downloads.value = Array.from({ length: n }, (_, i) => row(`fixture-${i}.pdf`, i));
     const close = vi.fn();

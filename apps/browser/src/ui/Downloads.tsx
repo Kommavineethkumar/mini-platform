@@ -27,6 +27,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const counts = downloadFilterCounts(list, filtering ? query : "");
   const shown = filtering ? filterDownloads(list, kind, query) : list;
   const chips = DOWNLOAD_FILTERS.filter(f => f.id === "all" || f.id === kind || counts[f.id] > 0);
+  // Even a single named kind can narrow All when some matching files have no kind chip.
+  const showKinds = kind !== "all" || chips.some(f => f.id !== "all" && counts[f.id] < counts.all);
   const chunk = useAutoChunk(shown.length, { initial: 40, step: 40 });
   const visible = chunk.shown < shown.length ? shown.slice(0, chunk.shown) : shown;
   useEffect(() => {
@@ -222,7 +224,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         <input ref={searchBox} type="search" class="dl-search" placeholder="Search downloads  /" aria-label="Search downloads by file name or site"
           value={query} onInput={(e) => setQuery(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
-        {chips.length > 2 && <fieldset class="dl-chips" aria-label="Show downloads of one kind">
+        {showKinds && <fieldset class="dl-chips" aria-label="Show downloads of one kind">
           {chips.map(f => <button type="button" key={f.id} class="dl-chip" aria-pressed={kind === f.id} onClick={() => setKind(f.id)}>
             {f.label}<span class="dl-chip-n">{counts[f.id]}</span>
           </button>)}
