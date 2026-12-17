@@ -20,6 +20,7 @@ import { ResearchReport } from "./ResearchReport";
 import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentRejection } from "../core/resilience";
+import { SourceIcon } from "./AnswerLink";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, failReason, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
@@ -1025,7 +1026,7 @@ export function Sources({ sources }: { sources: Source[] }) {
         }
         return (
           <a class="chip" href={s.url} target="_blank" rel="noopener noreferrer" title={s.title ?? s.url}>
-            <Icon name="globe" size={12} />{s.title ? (s.title.length > 28 ? s.title.slice(0, 27) + "…" : s.title) : host}
+            <SourceIcon url={s.url} />{s.title ? (s.title.length > 28 ? s.title.slice(0, 27) + "…" : s.title) : host}
           </a>
         );
       })}

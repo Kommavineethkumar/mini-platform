@@ -43,6 +43,16 @@ describe("what a click does", () => {
     click(link().querySelector("b") as Element);
     expect(sent).toHaveLength(1);
   });
+  it("a click that lands on the site icon inside a link counts, and so does Shift", () => {
+    mount('<div class="md"><a class="answer-link" href="https://example.com/a" target="_blank" rel="noopener noreferrer"><img class="answer-link-icon" alt="" src="data:image/png;base64,AAAA">text</a></div>');
+    const img = document.querySelector("img") as Element;
+    let found: ReturnType<typeof linkClickOf> | undefined;
+    img.addEventListener("click", (e) => { found = linkClickOf(e as MouseEvent); });
+    click(img, { shiftKey: true });
+    expect(found).toEqual({ url: "https://example.com/a", peek: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.data).toMatchObject({ url: "https://example.com/a", peek: true });
+  });
   it("Shift-click asks for a preview", () => {
     click(link(), { shiftKey: true });
     expect(sent[0]?.data).toEqual({ url: "https://example.com/a", kinFrom: "chat-1", peek: true });
