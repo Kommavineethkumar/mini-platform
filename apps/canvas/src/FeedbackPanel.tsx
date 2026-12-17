@@ -56,7 +56,8 @@ export interface FeedbackProps {
   me: Author;
   /** Bumped by "Comment on frame": the composer takes the focus. */
   composeRequest: number;
-  focusFromInspect?(heading: HTMLHeadingElement): boolean;
+  readRequest?: number;
+  focusFromRead?(heading: HTMLHeadingElement): boolean;
   focusFromComment?(field: HTMLTextAreaElement): void;
   onShow(frame: ShapeId | null): void;
   onClose(): void;
@@ -273,7 +274,7 @@ export function FeedbackPanel(p: FeedbackProps) {
     p.onShow(frame);
   };
   useEffect(() => {
-    if (heading.current && p.focusFromInspect?.(heading.current)) return;
+    if (heading.current && p.focusFromRead?.(heading.current)) return;
     const moved = navigation.current;
     navigation.current = undefined;
     if (moved?.frame === focus && moved.room === liveRoom.current && moved.composeRequest === p.composeRequest) {
@@ -282,7 +283,7 @@ export function FeedbackPanel(p: FeedbackProps) {
       return;
     }
     if (p.composeRequest && composer.current) p.focusFromComment?.(composer.current);
-  }, [p.composeRequest, focus, room, roomVisible, readOnly, roomFull]);
+  }, [p.composeRequest, p.readRequest, focus, room, roomVisible, readOnly, roomFull]);
   useEffect(() => { setReplying(null); setProblem(null); }, [focus, room]);
 
   const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());

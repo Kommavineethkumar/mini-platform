@@ -429,18 +429,24 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     const { activeElement, body } = field.ownerDocument;
     if (!activeElement || activeElement === body || activeElement === move.source) field.focus({ preventScroll: true });
   };
-  const inspectReply = useRef<{ room: CanvasRoom; frame: ShapeId | null; source: EventTarget | null; composeRequest: number }>();
+  const [readRequest, setReadRequest] = useState(0);
+  const inspectReply = useRef<{ room: CanvasRoom; frame: ShapeId | null; source: EventTarget | null; composeRequest: number; marker?: true }>();
   const isInspectReply = (move: NonNullable<typeof inspectReply.current>) =>
     feedbackOpen && move.room === room && move.frame === focus && move.composeRequest === composeRequest;
   useLayoutEffect(() => {
     if (inspectReply.current && !isInspectReply(inspectReply.current)) inspectReply.current = undefined;
     if (commentFocus.current && !currentComment(commentFocus.current)) commentFocus.current = undefined;
   });
-  const focusFromInspect = (heading: HTMLHeadingElement) => {
+  const focusFromRead = (heading: HTMLHeadingElement) => {
     const move = inspectReply.current;
     if (!move || !isInspectReply(move)) return false;
     inspectReply.current = undefined;
     const doc = heading.ownerDocument;
+    // Unlike Inspect, a marker stays mounted. Only follow its focus if the marker still owns it.
+    if (move.marker) {
+      if (doc.hasFocus() && doc.activeElement === move.source) heading.focus({ preventScroll: true });
+      return true;
+    }
     // Inspect has unmounted. Keep any newer focus while Comments was loading.
     if (move.source && (doc.activeElement === move.source || doc.activeElement === doc.body || !doc.activeElement)) {
       heading.focus({ preventScroll: true });
@@ -764,7 +770,16 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               <div key={id} class="pin-at" data-frame={id}>
               <button type="button" class="fb-pin" data-frame={id} data-resolved={t.open ? undefined : ""} data-arrive={seenPins.current.arrived.has(id) ? "" : undefined} aria-pressed={feedbackOpen && focus === id}
                 aria-label={`${pinName(id)}: ${t.open ? `${t.open} open ${t.open === 1 ? "thread" : "threads"}` : `${t.total} resolved ${t.total === 1 ? "thread" : "threads"}`}`}
-                onClick={() => { setSelection([id]); if (reviewOn && !frameNo.has(id)) setReviewOpen(true); else setFeedbackOpen(true); }}>
+                onClick={e => {
+                  setSelection([id]);
+                  if (reviewOn && !frameNo.has(id)) { setReviewOpen(true); return; }
+                  const source = e.currentTarget, doc = source.ownerDocument;
+                  if (e.detail === 0 && room && doc.hasFocus() && doc.activeElement === source) {
+                    inspectReply.current = { room, frame: id, source, composeRequest, marker: true };
+                    setReadRequest(n => n + 1);
+                  }
+                  setFeedbackOpen(true);
+                }}>
                 {t.open || t.total}
               </button>
               </div>
@@ -850,7 +865,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
             {...(team && rs.status === "live" ? { reviewQueue: { board: room, current: reviewQueueCurrent,
               frameName: (id: ShapeId) => frameNo.has(id) ? commentFrameName(id) : undefined } } : {})}
-            composeRequest={composeRequest} focusFromInspect={focusFromInspect} focusFromComment={focusFromComment} onShow={(id) => { if (id) showComment(id); else setSelection([]); }} onClose={closeFeedback} closeRequest={feedbackCloseRequest}
+            composeRequest={composeRequest} readRequest={readRequest} focusFromRead={focusFromRead} focusFromComment={focusFromComment} onShow={(id) => { if (id) showComment(id); else setSelection([]); }} onClose={closeFeedback} closeRequest={feedbackCloseRequest}
             {...(tagBots.on ? { tagBots } : {})}
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}

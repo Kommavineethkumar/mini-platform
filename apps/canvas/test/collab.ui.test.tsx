@@ -5340,6 +5340,36 @@ describe("Comments on frames", () => {
     expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
   });
 
+
+  it.each(["opening", "same frame", "newer focus", "pointer activation"] as const)("focuses the exact Canvas comments from its marker: %s", async action => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Review the marker's frame", 1), { ifSeq: 0 });
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Review a different frame", 2), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    const marker = () => pins().find(node => node.dataset.frame === "asha1:1");
+    await waitFor(() => expect(marker()).toBeTruthy());
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    const title = () => host.querySelector<HTMLElement>(".feedback .chat-title");
+    if (action === "same frame") {
+      await click(must(marker()));
+      await waitFor(() => expect(title()?.textContent).toBe("Comments on Frame 1"));
+    }
+    const source = must(marker());
+    source.focus();
+    await act(() => {
+      if (action === "pointer activation") source.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      else source.click();
+      if (action === "newer focus") canvas().focus();
+    });
+    await waitFor(() => expect(title()?.textContent).toBe("Comments on Frame 1"));
+    await waitFor(() => expect(document.activeElement).toBe(action === "newer focus" ? canvas() : action === "pointer activation" ? source : title()));
+    expect(host.querySelector(".feedback")?.textContent).toContain("Review the marker's frame");
+    expect(host.querySelector(".feedback")?.textContent).not.toContain("Review a different frame");
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
+  });
+
   it.each(["Escape", "Close reply", "newer outside focus"])("returns keyboard focus only when a Canvas reply closes by %s", async action => {
     const asha = await teammate();
     await twoFrames(asha);
