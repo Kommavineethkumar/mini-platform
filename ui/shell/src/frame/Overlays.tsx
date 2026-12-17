@@ -37,7 +37,7 @@ import { glanceAudience } from "../state/glanceSafeStore";
 import { glanceNotice, glanceRequest } from "../state/glanceSafe";
 import { stainLabOn } from "../state/stainLab";
 import { StainHint } from "../pages/common/StainHint";
-import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
+import { CLICK_GUARD_MS, kindTitleFor, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, shortcutOs } from "../state/shortcuts";
@@ -619,7 +619,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const raw = r.detail && (typeof r.detail === "string" ? linesMasked(r.detail) : JSON.stringify(detailMasked(redactSecrets(r.detail)), null, 2));
   const hasPage = getPages().some((p) => p.id === "requests");
   return (
-    <Dialog title={card.title} sub={`${KIND_TITLE[card.kind]} · asked by ${actorName(r.actor)}`} label={`Review: ${card.title}`} width={600} onClose={close} class={phone ? "ac-phone-sheet" : undefined}
+    <Dialog title={card.title} sub={`${kindTitleFor(card.kind, r.action)} · asked by ${actorName(r.actor)}`} label={`Review: ${card.title}`} width={600} onClose={close} class={phone ? "ac-phone-sheet" : undefined}
       footer={<>
         {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate("requests"); }}>All requests</Button>}
         <span style={{ flex: 1 }} />
@@ -631,7 +631,6 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
         {org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}
         <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>.</span>
-        {r.action && <span class="mono">{r.action}</span>}
       </div>
       {raw && <details class="ac-raw"><summary>Request details</summary><div class="mono-box" role="region" tabIndex={0} aria-label="Request details">{raw}</div></details>}
       {org && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Your organisation's rules send this to its admins. You can still answer for your own device if your role allows it.</div>}
