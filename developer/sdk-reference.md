@@ -511,7 +511,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `spark?` | `{ values: number[]; max?: number; tint?: "accent" \| "ok" \| "warn" \| "danger"; label?: string; }` | A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). |
 | `order?` | `number` | Publish a stable order on tab rows to keep them in app order as focus moves. When the automatic Thread lens selects Tabs, Mini gives the focused app a compact sidebar with a Workspace toggle. An explicit lens choice takes precedence. |
 | `private?` | `boolean` | `true`: this row holds private data and is shown as a neutral placeholder while Mini is locked or Presenting. `false`: it may show. Absent: follows the app's `shell.sidebar` `privacy` declaration (`private` or nothing = public). |
-| `actions?` | `{ id: string; label: string; destructive?: boolean; }[]` | Context menu items; picking one sends `sidebar.action {id, action}`. |
+| `actions?` | `{ id: string; label: string; destructive?: boolean; hint?: string; }[]` | Context menu items; picking one sends `sidebar.action {id, action}`. `hint` is the key you already bind to the row, as text (up to 24 characters, for example "⌘D"); the menu draws it beside the label and never acts on it. |
 <!-- sdk:end -->
 
 ## mini.island
