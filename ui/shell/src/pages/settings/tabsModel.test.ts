@@ -22,6 +22,13 @@ describe("tabValues", () => {
 });
 
 describe("checkWhole", () => {
+  it("takes digits only, not exponent, hex or separator spellings", () => {
+    for (const bad of ["1e2", "0x10", "1_0", "+5", "5.0", "1,5", "Infinity"]) {
+      expect(checkWhole(bad, 365), bad).toMatchObject({ ok: false });
+    }
+    expect(checkWhole(" 042 ", 365)).toEqual({ ok: true, value: 42 });
+  });
+
   it("accepts whole numbers from 0 up to the cap", () => {
     expect(checkWhole("7", 365)).toEqual({ ok: true, value: 7 });
     expect(checkWhole(0, 365)).toEqual({ ok: true, value: 0 });

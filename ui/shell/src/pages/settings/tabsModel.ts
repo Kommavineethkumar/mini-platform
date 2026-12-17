@@ -63,7 +63,8 @@ export function checkWhole(raw: string | number | null | undefined, max: number)
   if (raw === null || raw === undefined) return undefined;
   const text = typeof raw === "string" ? raw.trim() : String(raw);
   if (text === "") return undefined;
-  const n = Number(text);
+  // Digits only: Number() would also take "1e2", "0x10" and "1_0" for whole numbers.
+  const n = /^\d+$/.test(text) ? Number(text) : Number.NaN;
   if (!Number.isInteger(n) || n < 0 || n > max) return { ok: false, message: `Enter a whole number from 0 to ${max}.` };
   return { ok: true, value: n };
 }
