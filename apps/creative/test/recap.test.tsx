@@ -221,3 +221,62 @@ describe("the recap under the board", () => {
     expect(room.update).not.toHaveBeenCalled();
   });
 });
+
+it.each(["a card draft", "selected board text", "a parked frame", "a reopened recap"] as const)("does not select recap text over %s after a delayed copy refusal", async target => {
+  let refuse!: (e: Error) => void;
+  const held = new Promise<void>((_, reject) => { refuse = reject; });
+  const writeText = vi.fn(() => held);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const exec = Object.getOwnPropertyDescriptor(document, "execCommand");
+  const fallback = vi.fn(() => false);
+  Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+  try {
+    const room = await open(sample());
+    await click(toggle());
+    const copy = button("Copy summary");
+    if (!copy) throw new Error("Missing recap copy control");
+    await act(() => { copy.focus(); });
+    await click(copy);
+    expect(writeText).toHaveBeenCalledOnce();
+    const field = root.querySelector<HTMLTextAreaElement>('section.lane[aria-label="Ideas"] .lane-add textarea');
+    if (!field) throw new Error("Missing card draft field");
+    let selected = "";
+    if (target === "a card draft") {
+      await act(() => {
+        field.focus();
+        field.value = "Choose dates before Friday";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        field.setSelectionRange(7, 12);
+      });
+      expect(document.activeElement).toBe(field);
+    } else if (target === "selected board text") {
+      const cardText = root.querySelector('[data-card="d"] .card-text');
+      if (!cardText) throw new Error("Missing existing board card");
+      window.getSelection()?.selectAllChildren(cardText);
+      selected = "Quiet Fridays";
+    } else if (target === "a parked frame") {
+      document.documentElement.setAttribute("data-frame-hidden", "");
+    } else {
+      await click(toggle());
+      await click(toggle());
+      expect(button("Copy summary")).not.toBe(copy);
+    }
+    expect(window.getSelection()?.toString()).toBe(selected);
+    await act(async () => { refuse(new Error("fixture clipboard refused")); await Promise.resolve(); await Promise.resolve(); });
+    expect(recap()?.querySelector('[role="status"]')?.textContent).toBe(target === "a reopened recap" ? "" : "Could not copy. Select the text instead.");
+    if (target === "a card draft") {
+      expect(document.activeElement).toBe(field);
+      expect(field.value).toBe("Choose dates before Friday");
+      expect([field.selectionStart, field.selectionEnd]).toEqual([7, 12]);
+    }
+    expect(window.getSelection()?.toString()).toBe(selected);
+    expect(fallback).toHaveBeenCalledOnce();
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.patch).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+  } finally {
+    if (exec) Object.defineProperty(document, "execCommand", exec); else Reflect.deleteProperty(document, "execCommand");
+    document.documentElement.removeAttribute("data-frame-hidden");
+    window.getSelection()?.removeAllRanges();
+  }
+});

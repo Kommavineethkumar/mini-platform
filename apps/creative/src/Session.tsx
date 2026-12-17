@@ -1564,13 +1564,19 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
   const copy = async () => {
     setSaid(null);
     setCopiedWidth(null);
+    const cols = colsRef.current;
+    if (!cols) return;
+    const doc = cols.ownerDocument;
+    const focus = doc.activeElement;
+    const selectHere = focus === doc.body || copyRef.current?.contains(focus);
     const width = copyRef.current?.querySelector("button")?.offsetWidth ?? 0;
     const ok = await onCopy();
-    if (ok === null) return;
+    if (ok === null || colsRef.current !== cols) return;
     if (ok) setCopiedWidth(width > 0 ? width : null);
-    else if (colsRef.current) {
-      // Hand the person the recap itself, ready to copy with their own keys.
-      try { window.getSelection()?.selectAllChildren(colsRef.current); } catch { /* no selection here */ }
+    else if (selectHere && doc.hasFocus() && !frameHidden(doc) && doc.activeElement === focus) {
+      // Help the person copy the recap, without replacing a newer selection or editor's keyboard.
+      const selection = doc.getSelection();
+      try { if (selection?.isCollapsed) selection.selectAllChildren(cols); } catch { /* no selection here */ }
     }
     setSaid({ ok, text: ok ? "Copied" : "Could not copy. Select the text instead.", copy: true });
   };
