@@ -18,6 +18,7 @@ import { portMarks, type PortMark } from "./ports";
 import { talliesOf, tallyPulse, type ShownTally, type Tally } from "./tallies";
 import { sproutFor, sproutGhost } from "./sprout";
 import { cornerPoint, turnLabel, wrap, type Corner } from "./turn";
+import { borrowPreview, lookOf } from "./borrow";
 import type { Dir } from "./connectorOps";
 import { LANTERN_CARRY, LANTERN_FADE_MS, LANTERN_IDLE_MS, LANTERN_MAX, LANTERN_PEER_MARGIN, LANTERN_PEER_MAX, LANTERN_PEER_STRENGTH, LANTERN_REACH, chase, fadeToward, type Lantern } from "./lantern";
 import { readPalette } from "./palette";
@@ -81,6 +82,9 @@ export interface DrawLoopHost {
   /** Turn (Labs, `labsTurn`): the corner of the selected shape whose turning zone the pointer is in (turn.ts). */
   turnRef?: { current: boolean };
   turnHot?: { current: { id: ShapeId; corner: Corner } | null };
+  /** Borrow a look (Labs): the shape lending its look while Alt is held over it; the selection is drawn wearing it. */
+  borrowRef?: { current: boolean };
+  borrowHot?: { current: ShapeId | null };
   /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
   sayFlow?: (text: string) => void;
 }
@@ -147,6 +151,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, resized ?? m.rect) }); }
     // Turning by a corner (Turn, Labs): the shape at the angle in hand, which is on the canvas; its own is under its frame's.
     if (m.kind === "turning") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, rot: wrap(m.rot - turnOf(layout.space(s.parent.id))) }); }
+    // Borrow a look (Labs): the selection wearing the look of the shape under the pointer, before the click keeps it.
+    const lends = m.kind === "idle" && host.borrowRef?.current ? host.borrowHot?.current : null, look = lends ? lookOf(doc.get(lends)) : null;
+    if (look) for (const [id, s] of borrowPreview(doc, selRef.current, look)) if (!changes.has(id)) changes.set(id, s);
     // A connector's end being dragged somewhere else: the line as it would be if dropped here.
     if (m.kind === "connecting" && m.id) {
       const s = doc.get(m.id), [op] = reattachOps(layout, m.id, m.end, m.tip);
@@ -655,6 +662,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       const c = { x: (mid.x + far.x) / 2, y: (mid.y + far.y) / 2 }, d = Math.hypot(at.x - c.x, at.y - c.y) || 1;
       return { at, out: { x: (at.x - c.x) / d, y: (at.y - c.y) / d } };
     })();
+    // Borrow a look (Labs): a dashed ring round the shape lending its look.
+    const lender = !flat && host.borrowRef?.current && m.kind === "idle" ? host.borrowHot?.current ?? null : null;
+    const lendBox = lender && layout.doc.has(lender) ? layout.bounds(lender) : undefined;
     const sprouting = flat || !host.sproutRef?.current || m.kind !== "idle" || roomRef.current?.readOnly ? null : sproutFor(layout, selRef.current, shown().zoom);
     const sproutHot = sprouting && host.sproutHot?.current && sprouting.buttons.some((b) => b.dir === host.sproutHot?.current) ? host.sproutHot.current : null;
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
@@ -681,6 +691,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(looping?.size ? { loops: looping } : {}),
       ...(counting.list?.size ? { tallies: counting.list } : {}),
       ...(turnHint ? { turnHint } : {}),
+      ...(lendBox ? { lender: lendBox } : {}),
       ...(sprouting ? { sprout: { buttons: sprouting.buttons, hot: sproutHot, ghost: sproutHot ? sproutGhost(layout, sprouting.from, sproutHot) : null } } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),

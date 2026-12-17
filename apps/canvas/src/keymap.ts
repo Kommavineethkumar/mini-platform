@@ -25,6 +25,8 @@ export interface KeyActs {
   setComposeFor(id: ShapeId | null): void;
   quickAdd(dir: Dir): void;
   duplicateSelection(): void;
+  /** Borrow a look (Labs): copy the selection's look or paste the copied one; false when the switch is off. */
+  borrowKey?(what: "copy" | "paste"): boolean;
   /** The mind map's own keys: true when it took this one. */
   mindKey(e: KeyboardEvent): boolean;
 }
@@ -71,6 +73,8 @@ export function useBoardKeys(host: KeyHost): void {
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(drawnOrder(store.current.doc, store.current.tree)); return; }
       const writes = !roomRef.current?.readOnly;
+      // Mod+Alt+C and Mod+Alt+V: by the key's place, since Option on a Mac types another letter.
+      if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && a.borrowKey?.(e.code === "KeyC" ? "copy" : "paste")) { e.preventDefault(); return; }
       if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }

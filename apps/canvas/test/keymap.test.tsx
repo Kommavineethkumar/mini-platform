@@ -49,7 +49,7 @@ const did = (): string[] => called().filter((c) => !c.startsWith("mindKey("));
 beforeEach(() => {
   acts = {
     dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), mindKey: vi.fn(() => false),
+    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), mindKey: vi.fn(() => false),
   };
   const store = new Layout();
   store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
@@ -137,6 +137,18 @@ describe("the board's keys", () => {
     expect(did()).toEqual([`setSelection(${JSON.stringify([A, B])})`]);
   });
 
+  it("Mod+Alt+C and Mod+Alt+V copy and paste a look by the key's place, and only stop the key when Borrow a look takes it", () => {
+    // Option on a Mac types another letter: the key's place is what counts.
+    expect(press({ key: "ç", code: "KeyC", mod: true, alt: true })).toBe(false);
+    expect(did()).toEqual(['borrowKey("copy")']);
+    acts.borrowKey.mockReturnValue(true);
+    expect(press({ key: "√", code: "KeyV", mod: true, alt: true })).toBe(true);
+    expect(did()).toEqual(['borrowKey("copy")', 'borrowKey("paste")']);
+    // Without Alt, or without Mod, these are other keys.
+    press({ key: "c", code: "KeyC", alt: true });
+    press({ key: "v", code: "KeyV", mod: true });
+    expect(did().filter((c) => c.startsWith("borrowKey("))).toHaveLength(2);
+  });
   it("Mod+d duplicates the selection, when there is one and the board can be written", () => {
     expect(press({ key: "d", mod: true })).toBe(true);
     expect(did()).toEqual([]);
