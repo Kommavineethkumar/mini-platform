@@ -461,7 +461,20 @@ export function LibraryPage(props: PageProps) {
         </div>
         {/* The chips count the whole catalog, so on Updates ("26 apps" over "Everything is up to date") they only mislead; they stay while a kind is picked, to undo it. */}
         {tab !== "installed" && (tab !== "updates" || kind !== "all") && (kindChips.length > 2 || kind !== "all") && (
-          <div class="kind-chips" role="group" aria-label="Kind">
+          // Left and Right (Home, End) move between the chips, so a keyboard person need not Tab through each one.
+          // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys between the chip buttons inside the group
+          <div class="kind-chips" role="group" aria-label="Kind" onKeyDown={(ev) => {
+            const chips = [...(ev.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>(".kind-chip")];
+            const at = chips.indexOf(ev.target as HTMLButtonElement);
+            if (at < 0) return;
+            const rtl = getComputedStyle(ev.currentTarget as HTMLElement).direction === "rtl";
+            const next = ev.key === "Home" ? 0 : ev.key === "End" ? chips.length - 1
+              : ev.key === (rtl ? "ArrowLeft" : "ArrowRight") ? Math.min(chips.length - 1, at + 1)
+              : ev.key === (rtl ? "ArrowRight" : "ArrowLeft") ? Math.max(0, at - 1) : -1;
+            if (next < 0) return;
+            ev.preventDefault();
+            chips[next]?.focus();
+          }}>
             {kindChips.map((c) => <button type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => setKind(c.value)}>{c.label}<span class="num"> {counts[c.value]}</span></button>)}
           </div>
         )}

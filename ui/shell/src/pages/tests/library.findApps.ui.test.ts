@@ -138,3 +138,22 @@ describe("search hits", () => {
     expect(root.querySelector("mark.lib-hit")).toBeNull();
   });
 });
+
+describe("kind chips", () => {
+  it("move with the arrow keys, Home and End", async () => {
+    vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [...ENTRIES, entry("Dusk", { kind: "plugin" } as never), entry("Clock", { kind: "service" } as never)], uncheckedUpdates: [] } as never);
+    await act(async () => render(h(LibraryPage, { params: { tab: "apps" }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const chips = [...root.querySelectorAll<HTMLButtonElement>(".kind-chip")];
+    expect(chips.length).toBeGreaterThanOrEqual(3);
+    chips[0].focus();
+    key(chips[0], "ArrowRight");
+    expect(document.activeElement).toBe(chips[1]);
+    key(chips[1], "End");
+    expect(document.activeElement).toBe(chips[chips.length - 1]);
+    key(chips[chips.length - 1], "Home");
+    expect(document.activeElement).toBe(chips[0]);
+    key(chips[0], "ArrowLeft");
+    expect(document.activeElement).toBe(chips[0]);
+  });
+});
