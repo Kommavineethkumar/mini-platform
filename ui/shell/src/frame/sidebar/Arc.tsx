@@ -13,6 +13,7 @@ import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
 import { askingOf } from "../../state/askPulse";
+import { pinAccent } from "../../state/pinAccent";
 import { openPlace, PlacesSection } from "./Places";
 import { TilePage, tileSpotOf } from "./PinSpot";
 import "./places.css";
@@ -140,8 +141,11 @@ export function PinButton({ e, tab }: { e: ReturnType<typeof usePins>[number]; t
   const name = tileLabel(e, { ...rowShow.value, badge: true, agent: true }, { asking: ask, meta: meta || undefined });
   const tip = away ? `${e.title}\nAway from ${away.place}` : e.title;
   const wrapped = !!(away || spot);
+  // The site's colour on the tile you are on: a soft tint and a thin ring, only while it is selected and only when the site has one.
+  const acc = e.selected && !e.private && !e.redacted ? pinAccent(e.accent) : null;
+  const ringColours = acc ? { "--pin-a-l": acc.light, "--pin-a-d": acc.dark } : undefined; // style-ok: two measured colours from state/pinAccent.ts, not literals
   const tile = (
-    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={name} title={spot ? `${tip}\n${spot.line}` : tip} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}
+    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} data-accent={acc ? "" : undefined} style={ringColours} aria-label={name} title={spot ? `${tip}\n${spot.line}` : tip} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}
       tabIndex={tab} data-grid-focus="" data-grid-cell={wrapped ? undefined : ""}>
       <EntryIcon e={e} size={22} />
       {badge !== undefined && badge !== 0 && badge !== "" && <span ref={mark} class="sb-badge num" aria-hidden="true">{badge}</span>}
