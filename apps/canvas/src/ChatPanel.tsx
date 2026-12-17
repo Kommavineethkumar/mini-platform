@@ -256,17 +256,20 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
     return () => document.removeEventListener("visibilitychange", markReadAtEnd);
   }, [chat.items, chat.status, readingVisible]);
   useLayoutEffect(() => { followingLatest.current = true; setNewBelow(false); }, [chat.identity, chat.status]);
-  const lastRow = useRef<{ view: string; key: string | undefined; peerSeq: number } | null>(null);
+  const lastRow = useRef<{ view: string; visible: boolean; key: string | undefined; peerSeq: number } | null>(null);
   useLayoutEffect(() => {
     const el = list.current, last = chat.items.at(-1);
-    const view = JSON.stringify([chat.identity, chat.status, readingVisible]);
+    const view = JSON.stringify([chat.identity, chat.status]);
     const before = lastRow.current?.view === view ? lastRow.current : null;
     // Pending sends stay at the end of the log. Only a new confirmed teammate sequence means new messages below.
     const peerSeq = chat.items.reduce((max, message) => !message.pending && !message.notice && message.from && message.from !== chat.me
       ? Math.max(max, message.seq) : max, 0);
-    lastRow.current = { view, key: last && rowKey(last), peerSeq: Math.max(before?.peerSeq ?? 0, peerSeq) };
+    // Keep the last presented peer sequence while this same chat is parked. Returning to another
+    // chat still starts quietly, and only a continuously visible log animates a changed tail.
+    lastRow.current = { view, visible: readingVisible, key: last && rowKey(last),
+      peerSeq: readingVisible ? Math.max(before?.peerSeq ?? 0, peerSeq) : before?.peerSeq ?? peerSeq };
     if (!el || !readingVisible) return;
-    const arrived = !!last && !!before && before.key !== lastRow.current.key;
+    const arrived = !!last && !!before?.visible && before.key !== lastRow.current.key;
     if (followingLatest.current) toLatest(el, arrived);
     else if (before && peerSeq > before.peerSeq) setNewBelow(true);
   }, [chat.identity, chat.status, chat.items, readingVisible]);

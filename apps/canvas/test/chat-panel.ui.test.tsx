@@ -140,6 +140,66 @@ it("does not mark Canvas chat read while the reading view is not shown, and mark
   expect(markRead.mock.calls, "shown again while following the latest message: read once").toEqual([[5], [6]]);
 });
 
+it.each(["same chat", "different chat", "old messages", "my own message"] as const)(
+  "keeps the earlier reader's exact new teammate cue after parking: %s", async (change) => {
+    const message = (seq: number, from: "user:usr_me" | "user:usr_reviewer" = "user:usr_reviewer"): ChatMessage => ({
+      id: `peer-${seq}`, seq, conversation: "fixture", from,
+      body: `Teammate message ${seq}`, mentions: [], hops: 0, at: seq,
+    });
+    const initial = [1, 2, 3, 4, 5].map(seq => message(seq));
+    const markRead = vi.fn<(seq: number) => void>();
+    const chat: CanvasChat = {
+      identity: "fixture", status: "ready", error: null, conversation: null, canWrite: false,
+      items: [], failed: {}, refusals: [], dismissRefusal: async () => false, names: {}, me: "user:usr_me",
+      unread: 0, send: vi.fn(async () => undefined), async readSendReceipt() { return undefined; }, markRead() {},
+    };
+    const paint = (items: ChatMessage[], shown: boolean, identity = chat.identity) => render(
+      <ChatPanel chat={{ ...chat, identity, items, markRead: () => markRead(items.length) }} peers={[]}
+        readingVisible={shown} onClose={() => {}} />,
+      root,
+    );
+    document.body.append(root);
+    await act(() => paint(initial, true));
+    const list = root.querySelector<HTMLOListElement>('[role="log"] ol');
+    if (!list) throw new Error("Missing rendered conversation");
+    let top = 110;
+    Object.defineProperties(list, {
+      clientHeight: { get: () => 200 },
+      scrollHeight: { get: () => list.children.length * 100 },
+      scrollTop: { get: () => top, set: value => { top = Math.min(list.scrollHeight - 200, Math.max(0, value)); } },
+      scrollTo: { value: (o: ScrollToOptions) => { if (o.top !== undefined) list.scrollTop = o.top; } },
+    });
+    list.dispatchEvent(new Event("scroll"));
+    await act(() => paint(initial, false));
+    const newest = (seq: number): ChatMessage => change === "my own message"
+      ? message(seq, "user:usr_me")
+      : message(seq);
+    const updated = change === "old messages" ? [...initial] : [...initial, newest(6), newest(7)];
+    const identity = change === "different chat" ? "other fixture" : chat.identity;
+    await act(() => paint(updated, false, identity));
+    const cue = () => root.querySelector<HTMLButtonElement>(".chat-new");
+    expect(cue()).toBeNull();
+    expect(markRead.mock.calls).toEqual([[5]]);
+    await act(() => paint(updated, true, identity));
+    if (change === "same chat") {
+      expect(cue()?.textContent?.trim()).toBe("New messages");
+      expect(list.scrollTop).toBe(110);
+      expect(markRead.mock.calls).toEqual([[5]]);
+      await act(() => cue()?.click());
+      expect(markRead.mock.calls).toEqual([[5], [7]]);
+      expect(list.scrollTop).toBe(list.scrollHeight - list.clientHeight);
+      expect(cue()).toBeNull();
+    } else {
+      expect(cue()).toBeNull();
+      if (change !== "different chat") {
+        expect(list.scrollTop).toBe(110);
+        expect(markRead.mock.calls).toEqual([[5]]);
+      }
+    }
+    expect(chat.send).not.toHaveBeenCalled();
+  },
+);
+
 it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas composer after %s before repaint", async (edit) => {
   const send = vi.fn(async () => undefined);
   const chat: CanvasChat = {
