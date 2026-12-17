@@ -1,5 +1,5 @@
 import type { ComponentChildren, ComponentType, RenderableProps } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import {
   CollabAvatarStack,
@@ -16,12 +16,12 @@ import { notificationWords, type ExternalReview, type OrgNotification } from "@m
 import { isAssignedPlanNotice, notifications, openAssignedPlanNotice, readNotification, refreshExternalReview, type AssignedPlanNotice } from "../portal";
 import { externalReviewWords } from "../externalReview";
 import { useLive, useSession, type Session } from "../session";
-import { bare } from "../util";
+import { bare, workspaceDisplayNames } from "../util";
 import { Async, toast, useResource, type Resource } from "../kitx";
 import { KIND_PILL, mentionToast, newMentions } from "../inboxFilter";
 import { NEEDS_LIMIT, NEED_FILTER_LABEL, applyNeedFilter, needCounts, needFilters, whatNeedsMe, type NeedFilter, type NeedItem } from "../whatNeedsMe";
 import { isoDay } from "../projects";
-import type { OrgTask } from "../types";
+import type { MeWorkspace, OrgTask } from "../types";
 import { openBoard } from "./Projects";
 import { BlockedEscalation, type DecisionSummary } from "./BlockedEscalation";
 import { ApprovalsRow, DueLine, NEEDS_TITLE, NeedsEmpty, TaskRow } from "./WhatNeedsMe";
@@ -52,7 +52,30 @@ function ScopedInbox({ s, org, layout: Layout }: InboxProps & { s: Session; org:
   return Layout ? <Layout inbox={rows} needs={needs} /> : needs();
 }
 
+/** Notification IDs are local to the current Portal; the current session tree may prefix its own IDs. */
+function oneDestination<T extends { id: string; name: string }>(rows: readonly T[], id: string | null, account: string): T | undefined {
+  if (typeof id !== "string" || !id.trim() || id.includes("/")) return undefined;
+  const found = rows.filter(row => row.id === id || row.id === `${account}/${id}`);
+  const row = found.length === 1 ? found[0] : undefined;
+  return row && typeof row.name === "string" && row.name.trim() ? row : undefined;
+}
+
+function mentionDestination(item: OrgNotification, account: string, workspaces: readonly MeWorkspace[], names: ReadonlyMap<string, string>): string | undefined {
+  if (item.kind !== "message") return undefined;
+  const workspace = oneDestination(workspaces, item.workspaceId, account);
+  if (!workspace) return undefined;
+  const alias = names.get(workspace.id);
+  if (!alias && workspaces.some(row => row !== workspace && row.name === workspace.name)) return undefined;
+  const workspaceName = alias ?? workspace.name;
+  if (item.projectId === null) return workspaceName;
+  const project = oneDestination(workspace.projects, item.projectId, account);
+  if (!project || workspace.projects.some(row => row !== project && row.name === project.name)) return undefined;
+  return `${workspaceName} › ${project.name}`;
+}
+
 function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Resource<OrgNotification[]>; extra?: NeedsExtra | undefined }) {
+  const destinationPrefix = useId();
+  const workspaceNames = useMemo(() => workspaceDisplayNames(s.org.workspaces), [s.org.workspaces]);
   const [readError, setReadError] = useState("");
   const [room, setRoom] = useState<CollabRoom<unknown, unknown> | null>(null);
   const state = useCollabRoom(room);
@@ -155,6 +178,8 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
   const noticeRow = (it: Extract<NeedItem, { type: "notice" }>) => {
     const item = it.notice;
     const words = notificationWords(item);
+    const destination = mentionDestination(item, s.account, s.org.workspaces, workspaceNames);
+    const destinationId = destination ? `${destinationPrefix}-${item.id}` : undefined;
     const opensTask = item.kind === "task_assigned" || item.kind === "task_work" || item.kind === "review_requested";
     const openLabel = item.kind === "message" ? "Open message" : opensTask ? "Open in Team Board" : "Open thread";
     return (
@@ -162,6 +187,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
         <Pill kind={KIND_PILL[it.kind].tone}>{KIND_PILL[it.kind].label}</Pill>
         <div class="pt-need-body">
           <b>{words.who}</b> {words.action} <b>{item.title}</b>
+          {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
           {(item.kind === "task" || item.kind === "message") && <p>{item.body}</p>}
           {it.due && <DueLine due={it.due} />}
           {item.externalReview && <ExternalReviewLine key={JSON.stringify([item.id, ...reviewIdentity(item.externalReview)])}
@@ -174,7 +200,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
           !item.readAt && <Button size="sm" disabled={reading.has(item.id)} onClick={() => {
             if (mark(item.id, "Could not mark this item as read. Try again.", it.also)) setReadError("");
           }}>Mark as read</Button>
-        ) : <Button size="sm" disabled={reading.has(item.id)} onClick={() => { openRow(item, it.also); }}>
+        ) : <Button size="sm" {...(destinationId ? { describedBy: destinationId } : {})} disabled={reading.has(item.id)} onClick={() => { openRow(item, it.also); }}>
           {openLabel}
         </Button>}
         {!item.readAt && <span role="img" aria-label="Unread" class="pt-need-dot">●</span>}

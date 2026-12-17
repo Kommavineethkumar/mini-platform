@@ -59,10 +59,10 @@ describe("inbox kinds", () => {
 let root: HTMLElement;
 const go = vi.fn();
 const flush = () => act(async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0)); });
-const mount = async () => {
+const mount = async (workspaces: Session["org"]["workspaces"] = []) => {
   await act(async () => {
     setAccount("alpha");
-    const organization = { id: "one", name: "one", role: "member", workspaces: [] };
+    const organization = { id: "one", name: "one", role: "member", workspaces };
     const noop = async () => {};
     const session: Session = {
       account: "alpha", org: organization, me: { user: { id: "dana", email: "d@example.test", name: "Dana" }, orgs: [organization] },
@@ -127,4 +127,89 @@ describe("the inbox", () => {
     act(() => open.click());
     expect(go).toHaveBeenCalledWith("messages", { conversation: "c1", message: "m-b" });
   });
+});
+
+it("shows which workspace has a mentioned project before choosing between identical channel titles", async () => {
+  world.request.mockResolvedValue({ notifications: [
+    mention("one", "#design", { body: "Could you review this?", readAt: 3, conversationId: "design-one", workspaceId: "w-one", projectId: "p-one" }),
+    mention("two", "#design", { body: "Could you review this?", readAt: 3, conversationId: "design-two", workspaceId: "w-two", projectId: "p-two" }),
+  ] });
+  await mount([
+    { id: "alpha/w-one", name: "Studio", role: "member", projects: [{ id: "alpha/p-one", name: "Roadmap", role: "member" }] },
+    { id: "alpha/w-two", name: "Field team", role: "member", projects: [{ id: "alpha/p-two", name: "Roadmap", role: "member" }] },
+  ]);
+  const rows = [...root.querySelectorAll(".pt-need")];
+  expect(rows).toHaveLength(2);
+  const action = (index: number) => {
+    const control = rows[index]?.querySelector("button");
+    if (!control) throw new Error("Mention row is missing its action");
+    return control;
+  };
+  expect(action(0).textContent).toBe("Open message");
+  expect(action(1).textContent).toBe("Open message");
+  await act(() => action(0).click());
+  await act(() => action(1).click());
+  expect(go.mock.calls).toEqual([
+    ["messages", { conversation: "design-one", message: "m-one" }],
+    ["messages", { conversation: "design-two", message: "m-two" }],
+  ]);
+  expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+  expect(rows[0]?.textContent).toContain("Studio › Roadmap");
+  expect(rows[1]?.textContent).toContain("Field team › Roadmap");
+  const description = (index: number) => document.getElementById(action(index).getAttribute("aria-describedby") ?? "")?.textContent;
+  expect(description(0)).toBe("Studio › Roadmap");
+  expect(description(1)).toBe("Field team › Roadmap");
+
+});
+
+it("uses only exact workspace and project labels from the current authorized tree", async () => {
+  world.request.mockResolvedValue({ notifications: [
+    mention("workspace", "#workspace", { workspaceId: "w-one", projectId: null }),
+    mention("another-project", "#moved", { workspaceId: "w-one", projectId: "p-two" }),
+    mention("unknown-workspace", "#unknown", { workspaceId: "w-other", projectId: "p-two" }),
+    mention("org", "#org", { workspaceId: null, projectId: null }),
+  ] });
+  await mount([
+    { id: "w-one", name: "Studio", role: "member", projects: [{ id: "p-one", name: "Roadmap", role: "member" }] },
+    { id: "alpha/w-two", name: "Field team", role: "member", projects: [{ id: "alpha/p-two", name: "Roadmap", role: "member" }] },
+  ]);
+  const rows = [...root.querySelectorAll(".pt-need")];
+  expect(rows).toHaveLength(4);
+  expect(rows[0]?.querySelector(".pt-need-due")?.textContent).toBe("Studio");
+  expect(rows[0]?.querySelector("button")?.getAttribute("aria-describedby")).toBe(rows[0]?.querySelector(".pt-need-due")?.id);
+  expect(rows.slice(1).every(row => !row.querySelector(".pt-need-due") && !row.querySelector("button")?.hasAttribute("aria-describedby"))).toBe(true);
+  expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+  expect(go).not.toHaveBeenCalled();
+});
+
+it("leaves ambiguous destination labels off existing message notices", async () => {
+  const project = { id: "p-one", name: "Roadmap", role: "member" };
+  world.request.mockResolvedValue({ notifications: [
+    mention("duplicate-id", "#work", { workspaceId: "w-one", projectId: null }),
+    mention("duplicate-name", "#plan", { workspaceId: "w-two", projectId: null }),
+    mention("duplicate-project", "#design", { workspaceId: "w-four", projectId: "p-one" }),
+  ] });
+  await mount([
+    { id: "w-one", name: "First", role: "member", projects: [] },
+    { id: "alpha/w-one", name: "Second", role: "member", projects: [] },
+    { id: "w-two", name: "Studio", role: "member", projects: [] },
+    { id: "w-three", name: "Studio", role: "member", projects: [] },
+    { id: "w-four", name: "Field team", role: "member", projects: [project, { ...project, id: "p-two" }] },
+  ]);
+  expect(root.querySelectorAll(".pt-need")).toHaveLength(3);
+  expect(root.querySelector(".pt-need .pt-need-due, .pt-need button[aria-describedby]")).toBeNull();
+  expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+});
+
+it("reuses complete distinct workspace short names in mention labels", async () => {
+  world.request.mockResolvedValue({ notifications: [
+    mention("first", "#design", { workspaceId: "w-first", projectId: null }),
+    mention("second", "#design", { workspaceId: "w-second", projectId: null }),
+  ] });
+  await mount([
+    { id: "w-first", name: "Studio", slug: "studio-west", role: "member", projects: [] },
+    { id: "w-second", name: "Studio", slug: "studio-east", role: "member", projects: [] },
+  ]);
+  expect([...root.querySelectorAll(".pt-need .pt-need-due")].map(row => row.textContent)).toEqual(["Studio (studio-west)", "Studio (studio-east)"]);
+  expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
 });
