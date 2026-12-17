@@ -2350,26 +2350,28 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const handoffHost: SendHost = { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) };
   const sessionBack = () => ({ session: opening.session, title: opening.title, kind });
   const handedOff = (sent: { ok: true } | { ok: false; message: string }) => { if (!sent.ok) { setNotice({ tone: "error", text: sent.message }); } };
-  const putOnBoard = async () => {
+  const sendFromSession = async (to: "canvas" | "builder", params: () => unknown) => {
     if (!room || !canCopy()) return;
     const epoch = addEpoch.current, scope = room.scope.key, session = opening.session, author = me.id;
     const current = () => addEpoch.current === epoch && ctxRef.current.room === room && ctxRef.current.session === session &&
       ctxRef.current.me.id === author && canCopy() && mini.collab.scope().key === scope;
-    const read = boardOf(rs.entries, kind, me.id);
-    const sent = await sendTo("canvas", withTrail(toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now()), trail), {
+    const sent = await sendTo(to, params(), {
       ...handoffHost,
       // The catalogue may finish after Creative has left this session. Ignore the abandoned open and its result.
       openView: options => { if (current()) handoffHost.openView(options); },
     });
     if (current()) handedOff(sent);
   };
-  const makeApp = async (card: CardView | null) => {
-    if (!canCopy()) return;
+  const putOnBoard = () => sendFromSession("canvas", () => {
+    const read = boardOf(rs.entries, kind, me.id);
+    return withTrail(toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now()), trail);
+  });
+  const makeApp = (card: CardView | null) => sendFromSession("builder", () => {
     const read = boardOf(rs.entries, kind, me.id);
     const shown = veiled ? veil(read) : read;
     const prefill = card ? cardPrefill(sessionBack(), card) : sessionPrefill(sessionBack(), shown, veiled);
-    handedOff(await sendTo("builder", withTrail(toBuilder(sessionBack(), prefill, handoffId(), Date.now()), trail), handoffHost));
-  };
+    return withTrail(toBuilder(sessionBack(), prefill, handoffId(), Date.now()), trail);
+  });
   const handoffNow = useRef({ putOnBoard, makeApp });
   handoffNow.current = { putOnBoard, makeApp };
   const onRecapBoard = useCallback(() => { void handoffNow.current.putOnBoard(); }, []);

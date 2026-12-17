@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fx = vi.hoisted(() => ({
-  rooms: new Map<string, unknown>(), openView: vi.fn(), apps: [] as unknown, kv: new Map<string, unknown>(),
+  rooms: new Map<string, unknown>(), openView: vi.fn(), request: vi.fn(), apps: [] as unknown, kv: new Map<string, unknown>(),
   params: null as null | ((p: unknown) => unknown),
 }));
 vi.mock("@mini/sdk", async (original) => ({
@@ -18,7 +18,7 @@ vi.mock("@mini/sdk", async (original) => ({
     onViewParams: (fn: (p: unknown) => unknown) => { fx.params = fn; return () => { fx.params = null; }; },
     activeInterval: () => () => {},
     settings: {}, on: () => () => {},
-    request: async () => { if (fx.apps instanceof Error) throw fx.apps; return fx.apps; },
+    request: async (method: string, path: string) => { fx.request(method, path); if (fx.apps instanceof Error) throw fx.apps; return fx.apps; },
     kv: { get: async (k: string) => fx.kv.get(k), set: async (k: string, v: unknown) => { fx.kv.set(k, v); } },
     ui: { setTitle: () => {}, openView: (o: unknown) => fx.openView(o) },
   },
@@ -58,7 +58,7 @@ const board = (hidden = false) => fakeRoom([
 let root: HTMLDivElement;
 beforeEach(() => {
   root = document.body.appendChild(document.createElement("div"));
-  fx.rooms.clear(); fx.openView.mockReset(); fx.kv.clear();
+  fx.rooms.clear(); fx.openView.mockReset(); fx.request.mockReset(); fx.kv.clear();
   fx.apps = [{ id: "dev.mini.canvas", enabled: true }, { id: "dev.mini.builder", enabled: true }];
 });
 afterEach(async () => {
@@ -294,3 +294,83 @@ it.each(["More", "Recap", "Closed and reopened"] as const)("retires a pending Ca
   expect(first.update).not.toHaveBeenCalled();
   expect(next.update).not.toHaveBeenCalled();
 });
+
+it.each(["Card", "Recap", "Closed and reopened", "Same visit"] as const)(
+  "keeps a pending Builder handoff owned by the Creative visit from %s",
+  async via => {
+    const name = "Planning";
+    const index = fakeRoom([
+      { id: "s-first", value: { title: name, kind: "brainstorm", by, at: 1 } },
+      { id: "s-next", value: { title: name, kind: "brainstorm", by, at: 2 } },
+    ]);
+    const first = fakeRoom([{ id: "c1", value: { t: "card", text: "First fixture card", lane: "ideas", by, at: 1 } }]);
+    const next = fakeRoom([{ id: "c2", value: { t: "card", text: "Next fixture card", lane: "ideas", by, at: 2 } }]);
+    fx.rooms.set("sessions", index);
+    fx.rooms.set("s.s-first", first);
+    fx.rooms.set("s.s-next", next);
+    await act(() => render(<App />, root));
+    const visit = async (session: string, word: string) => {
+      await act(async () => { await fx.params?.({ session, title: name, kind: "brainstorm" }); });
+      await vi.waitFor(() => expect(root.querySelector("main.session")?.textContent).toContain(word));
+    };
+    const offerCard = async (word: string) => {
+      const more = root.querySelector<HTMLButtonElement>(`button[aria-label="More for ${word}"]`);
+      if (!more) throw new Error("Missing card menu");
+      await act(() => more.click());
+      const action = item("Make an app from this");
+      if (!action) throw new Error("Missing Builder card handoff");
+      await act(() => action.click());
+    };
+    const offerRecap = async () => {
+      const toggle = root.querySelector<HTMLButtonElement>(".recap-toggle");
+      if (!toggle) throw new Error("Missing Recap");
+      await act(() => toggle.click());
+      const action = [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find(b => b.textContent?.trim() === "Make an app from this");
+      if (!action) throw new Error("Missing Builder Recap handoff");
+      await act(() => action.click());
+    };
+    await visit("s-first", "First fixture card");
+    const installed = fx.apps;
+    let release!: (apps: unknown) => void;
+    fx.apps = new Promise(resolve => { release = resolve; });
+    if (via === "Recap") await offerRecap();
+    else await offerCard("First fixture card");
+    expect(fx.request.mock.calls).toEqual([["GET", "/api/v1/apps?context=current"]]);
+    expect(fx.openView).not.toHaveBeenCalled();
+    if (via === "Closed and reopened") {
+      const back = root.querySelector<HTMLButtonElement>('button[aria-label="All sessions"]');
+      if (!back) throw new Error("Missing Creative session Back control");
+      await act(() => back.click());
+      expect(root.querySelector("main.session")).toBeNull();
+      await visit("s-first", "First fixture card");
+    } else if (via === "Same visit") {
+      await visit("s-first", "First fixture card");
+    } else await visit("s-next", "Next fixture card");
+    fx.apps = installed;
+    await act(() => release(installed));
+    await flush();
+    if (via === "Same visit") {
+      expect(fx.openView).toHaveBeenCalledOnce();
+      expect(sent()?.params.handoff).toMatchObject({
+        prefill: 'Make an app for this idea from the session "Planning":\nFirst fixture card',
+        back: { session: "s-first", title: name, kind: "brainstorm" },
+      });
+    } else {
+      expect(fx.openView).not.toHaveBeenCalled();
+      if (via === "Closed and reopened") await visit("s-next", "Next fixture card");
+      await offerCard("Next fixture card");
+      await vi.waitFor(() => expect(fx.openView).toHaveBeenCalledOnce());
+      expect(sent()?.app).toBe("dev.mini.builder");
+      expect(sent()?.params.handoff).toMatchObject({
+        prefill: 'Make an app for this idea from the session "Planning":\nNext fixture card',
+        back: { session: "s-next", title: name, kind: "brainstorm" },
+      });
+    }
+    const ledgers = via === "Same visit" ? 1 : 2;
+    expect(fx.request.mock.calls).toEqual(Array.from({ length: ledgers }, () => ["GET", "/api/v1/apps?context=current"]));
+    expect(index.update).not.toHaveBeenCalled();
+    expect(first.update).not.toHaveBeenCalled();
+    expect(next.update).not.toHaveBeenCalled();
+    expect(fx.kv.size).toBe(0);
+  },
+);
