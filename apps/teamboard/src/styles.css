@@ -20,7 +20,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-filters[hidden] { display: none; }
 .tb-team { display: flex; gap: var(--sp-25); align-items: center; flex-wrap: wrap; }
 .tb-notice-more { padding: 0 var(--sp-5) var(--sp-2); }
-.tb-empty { flex: 1; display: flex; align-items: center; justify-content: center; }
+.tb-empty { flex: 1; display: flex; align-items: center; justify-content: center; text-wrap: balance; }
 
 /* The open view (board, table or timeline), which fills the rest of the window as each view did on its own. Another view
    settles into place (useSettle). */
