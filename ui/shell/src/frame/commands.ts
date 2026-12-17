@@ -20,6 +20,7 @@ import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
 
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
 import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
+import { THEME_STRENGTH_COMMANDS, THEME_STRENGTH_PALETTE_COMMANDS } from "./themeStrengthCommands";
 import { WIPE_COMMANDS, WIPE_PALETTE_COMMANDS } from "./wipeCommands";
 import { switchTheme } from "../state/themeWipeShell";
 import { ZOOM_COMMANDS, ZOOM_PALETTE_COMMANDS } from "./zoomCommands";
@@ -276,6 +277,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...TAPE_COMMANDS,
   // Theme wipe: "Wipe to dark/light theme" (labs.wipe; frame/wipeCommands.ts).
   ...WIPE_COMMANDS,
+  // Theme strength: Low, Medium or High (frame/themeStrengthCommands.ts).
+  ...THEME_STRENGTH_COMMANDS,
   // Zoom out to the desk: every room at once (labs.zoomout; frame/zoomCommands.ts).
   ...ZOOM_COMMANDS,
   // Standing in the Commons: the panes around you, the one you face focused (labs.commons; frame/commonsCommands.ts).
@@ -368,6 +371,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...SLOW_MOMENT_PALETTE_COMMANDS,
   ...TAPE_PALETTE_COMMANDS,
   ...WIPE_PALETTE_COMMANDS,
+  ...THEME_STRENGTH_PALETTE_COMMANDS,
   ...ZOOM_PALETTE_COMMANDS,
   ...COMMONS_PALETTE_COMMANDS,
   ...CUESHEET_PALETTE_COMMANDS,

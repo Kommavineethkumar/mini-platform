@@ -41,7 +41,8 @@ import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type
 import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
-import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
+import { applyThemePack, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
+import { drawnPack } from "./packStrength";
 import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./agentPanel";
 import { narrowHides } from "./packLayout";
 import { startAppLookBridge } from "./appLooks";
@@ -2431,7 +2432,7 @@ effect(() => {
   broadcast({ type: "theme", theme: resolvedTheme.value, ...material });
 });
 // A theme pack (state/themePack.ts) recolours the shell's own tokens.
-effect(() => { if (!PREVIEW) applyThemePack(packById(themePackPref.value)); }); // a preview draws its own pack
+effect(() => { if (!PREVIEW) applyThemePack(drawnPack(themePackPref.value)); }); // a preview draws its own pack
 // The accent and Increase contrast reach app frames too (CONTRACT § 5 `accent`, `contrast`): each frame hears its app's
 // effective value (a per-app look, else the global choice) for the resolved theme, on every change, and right after `init` when
 // it is not the default. Only registered app frames get them; native pages (host.webview, any website) never do.
