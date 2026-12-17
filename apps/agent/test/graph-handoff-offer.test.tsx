@@ -139,6 +139,56 @@ it("refuses a moved project and never sends text from the original run", async (
   expect(JSON.stringify(body)).not.toMatch(/private/i);
 });
 
+it.each(["recipient", "empty", "moved"] as const)(
+  "keeps keyboard progress in the first teammate roster check (%s)", async outcome => {
+    const f = await fixture();
+    const request = need(f.request.getMockImplementation(), "original fixture request");
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    f.request.mockImplementation(async (...args) => {
+      if (args[2] === "/projects/project/members") {
+        await held;
+        if (outcome === "empty") return { members: [] };
+      }
+      return request(...args);
+    });
+    const outside = document.createElement("button");
+    document.body.append(panel, outside);
+    const saved = vi.fn();
+    const swap = vi.spyOn(f.kv, "compareExchange");
+    try {
+      await act(() => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={f.graph} onSaved={saved} />, panel));
+      const prepare = need([...panel.querySelectorAll("button")].find(b => b.textContent === "Prepare teammate offer"), "Prepare");
+      const section = need(panel.querySelector<HTMLElement>('section[aria-label="Teammate handoff offer"]'), "offer section");
+      prepare.focus();
+      expect(document.activeElement).toBe(prepare);
+      await act(() => { prepare.click(); prepare.click(); });
+      expect(section.querySelector('[role="status"]')?.textContent).toBe("Checking for project teammates…");
+      expect(document.activeElement).toBe(section);
+      expect(prepare.disabled).toBe(true);
+      expect(panel.querySelector("select")).toBeNull();
+      if (outcome === "moved") outside.focus();
+      await act(() => finish());
+      await vi.waitFor(() => {
+        if (outcome === "empty") expect(section.textContent).toContain("There is no other member or manager");
+        else expect(section.querySelector("select")?.textContent).toContain("Recipient");
+      });
+      expect(document.activeElement).toBe(outcome === "moved" ? outside : section);
+      expect(section.textContent).not.toContain("Checking for project teammates…");
+      expect(f.request.mock.calls).toEqual([
+        ["account", "GET", "/me"], ["account", "GET", "/projects/project/members"],
+      ]);
+      expect(swap).not.toHaveBeenCalled();
+      expect(saved).not.toHaveBeenCalled();
+    } finally {
+      finish();
+      await act(() => render(null, panel));
+      outside.remove();
+      panel.remove();
+    }
+  },
+);
+
 it.each([false, true])("shows a manually written preview and sends only after explicit review (lost local dispatch reply: %s)", async (loseDispatchReply) => {
   const f = await fixture();
   const view = (g: TaskGraph) => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={g} onSaved={view} />, panel);

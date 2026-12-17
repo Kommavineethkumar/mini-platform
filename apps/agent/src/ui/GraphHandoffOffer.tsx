@@ -60,6 +60,9 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
     visible.current = false;
     currentReview.current = undefined;
   }, []);
+  const section = useRef<HTMLElement>(null);
+  const [checkingRoster, setCheckingRoster] = useState<string>();
+  const rosterKey = JSON.stringify([scopeKey(scope), graph.id, graph.handoffDraft?.id]);
   const reviewIntro = useRef<HTMLParagraphElement>(null);
   const reviewControl = useRef<HTMLSpanElement>(null);
   const focusTransition = useRef<{ from: HTMLButtonElement; toReview: boolean }>();
@@ -103,16 +106,22 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
     }, ownsOffer);
   };
 
-  const checkMembers = () => {
-    if (composing.current) return;
+  const checkMembers = (event: MouseEvent) => {
+    if (composing.current || !visible.current || operation.current) return;
+    const from = event.currentTarget;
+    if (!members && event.detail === 0 && from instanceof HTMLButtonElement && from.ownerDocument.hasFocus()
+      && from.ownerDocument.activeElement === from) section.current?.focus({ preventScroll: true });
     void work(async () => {
+      setCheckingRoster(rosterKey);
       currentMembers.current = null;
       setReviewing();
-      const found = await handoffMembers(mini, scope);
-      if (!visible.current) return;
-      changeDraft({}, "");
-      currentMembers.current = found;
-      setMembers(found);
+      try {
+        const found = await handoffMembers(mini, scope);
+        if (!visible.current) return;
+        changeDraft({}, "");
+        currentMembers.current = found;
+        setMembers(found);
+      } finally { if (visible.current) setCheckingRoster(prev => prev === rosterKey ? undefined : prev); }
     });
   };
 
@@ -122,7 +131,7 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
   const ready = (candidate: Draft) => members === currentMembers.current && !!members?.some(m => m.userId === candidate.to) &&
     candidate.text.task.trim().length > 0 && candidate.text.task.trim().length <= 200 && !!candidate.text.question.trim();
   return (
-    <section aria-label="Teammate handoff offer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+    <section ref={section} tabIndex={-1} aria-label="Teammate handoff offer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       {offering?.state === "prepared" ? (
         <>
           <p role="status">This offer was prepared locally. It hasn’t been sent.</p>
@@ -149,7 +158,11 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
           )}
         </>
       ) : !members ? (
-        <Button size="sm" disabled={busy} onClick={checkMembers}>Prepare teammate offer</Button>
+        <>
+          {checkingRoster === rosterKey && scopeKey(activeHandoffScope(mini.context)) === scopeKey(scope)
+            && <p role="status">Checking for project teammates…</p>}
+          <Button key="prepare-roster" size="sm" disabled={busy} onClick={checkMembers}>Prepare teammate offer</Button>
+        </>
       ) : reviewing && member ? (
         <>
           <p ref={reviewIntro} tabIndex={-1}>Review for {member.name} ({member.email}). Nothing from the run is copied automatically.</p>
