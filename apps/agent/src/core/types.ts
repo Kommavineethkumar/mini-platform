@@ -144,6 +144,13 @@ export interface Step {
    * field, and when the host's answer did not name a decider: who settled it is then unknown.
    */
   resolvedBy?: RequestDecider;
+  /**
+   * When this step waited on a person's answer to its request: each wait's start and, once answered, end (`now()` in the
+   * loop). An open wait (no `to`) is still waiting, or was cut short by a stop. Read by "Where the time went" (Labs,
+   * ui/timeSplitModel.ts) to tell waiting for the person from the action's own time. Absent on steps that never waited and on
+   * steps recorded before this field.
+   */
+  waits?: { from: number; to?: number }[];
   error?: string;
   startedAt: number;
   endedAt?: number;

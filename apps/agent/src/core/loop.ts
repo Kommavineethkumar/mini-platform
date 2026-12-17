@@ -254,6 +254,8 @@ export class InitialAdmissionError extends Error {
 
 const RESEARCH_MIN_STEPS = 50;
 const MAX_WAIT_ROUNDS = 1000;
+/** At most this many waits are kept on one step (a request asked again and again stays bounded). */
+const MAX_STEP_WAITS = 8;
 const MAX_THINKING_CHARS = 20_000;
 const MAX_AUTO_COMPACTIONS = 3;
 const MAX_TODO_CALLS = 30;
@@ -3206,6 +3208,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         step.request = res.request;
         step.requestExpiresAt = res.expiresAt;
         run.status = "waiting";
+        // Where the time went (labs): a wait starts here, once; a long-poll round that times out keeps the same wait open.
+        if (!step.waits) step.waits = [];
+        const waits = step.waits;
+        if (!waits.length || waits[waits.length - 1]?.to !== undefined) { if (waits.length < MAX_STEP_WAITS) waits.push({ from: now() }); }
         await saveRun();
         island("needs", `Allow ${action.title || action.id}?`);
         await eventHook("Notification", { kind: "approval", action: action.id, request: res.request });
@@ -3216,6 +3222,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // a stop; what the stop then says depends on whether the host said it had not run it (`approval`).
         if (signal?.aborted && (w.status === "pending" || approval)) throw new StopError();
         if (w.status === "pending") continue; // long-poll timed out; keep waiting
+        const open = step.waits?.[step.waits.length - 1];
+        if (open && open.to === undefined) open.to = now();
         run.status = "running";
         step.status = "running";
         // Who settled it, as the host's request record names them; nothing when it does not say (an expiry has nobody).
