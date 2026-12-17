@@ -306,6 +306,9 @@ h1, h2, h3, p { margin: 0; }
   color: var(--ink2);
 }
 .masked-lock { color: var(--faint); display: inline-flex; }
+.fields dd.copyable { justify-content: space-between; }
+.fields dd .field-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
 .detail-close {
   position: absolute;
   right: var(--sp-2);

@@ -588,7 +588,9 @@ export function App() {
             </div>
             <dl class="fields">
               {detail.site && <div><dt>Site</dt><dd class="mono">{detail.site}</dd></div>}
-              {detail.username && <div><dt>Username</dt><dd class="mono">{detail.username}</dd></div>}
+              {detail.username && <div><dt>Username</dt><dd class="mono copyable"><span class="field-text">{detail.username}</span>
+                <IconSwapButton key={detail.id} icon="copy" activeIcon="check" size={13} label="Copy username" activeLabel="Username copied" kind="ghost" onClick={() => copyAndReport(detail.username ?? "")} />
+              </dd></div>}
               <div>
                 <dt>{detail.kind === "api_key" ? "Key" : detail.kind === "note" ? "Note" : "Password"}</dt>
                 <dd class="mono masked">

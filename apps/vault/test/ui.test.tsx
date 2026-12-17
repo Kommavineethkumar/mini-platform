@@ -495,3 +495,18 @@ it("shows on each filter chip how many items it holds for the current search", a
   await act(() => { search.value = "bank"; search.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(counts()).toMatchObject({ All: "2", Logins: "1", "API keys": "1", "2FA": "1" });
 });
+
+it("copies a login's username from its details", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  try {
+    mock.items = [{ id: "v1", name: "Work", kind: "login", site: "example.com", username: "ava@example.com", hasTotp: false }];
+    await act(async () => render(<App />, host)); await flush();
+    await act(async () => host.querySelector<HTMLButtonElement>(".item")!.click());
+    const copy = found("Copy username button", host.querySelector<HTMLButtonElement>('button[title="Copy username"]'));
+    await act(async () => { copy.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledWith("ava@example.com");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
