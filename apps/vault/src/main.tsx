@@ -465,6 +465,8 @@ export function App() {
     : waiting ? <Banner key="waiting" role="status">Waiting for your approval in Mini. Open Requests in Mini and choose Allow.</Banner> : null;
   const hasItems = vault.status === "unlocked" && vault.items.length > 0;
   const chips = visibleFilters(vault.items, filter);
+  // Each chip says how many items it would show for the words in the search, so a search shows where its matches are.
+  const chipCounts = useMemo(() => Object.fromEntries(chips.map(value => [value, filterItems(vault.items, query, value).length])) as Partial<Record<Filter, number>>, [vault.items, query, chips.join()]);
 
   return <main class={`shell${embedded ? " embedded" : ""}`}>
     {!embedded && <header class="top">
@@ -509,7 +511,7 @@ export function App() {
             {!query && <span class="search-key" title="Press / to search"><Kbd>/</Kbd></span>}
           </label>
           {chips.length > 1 && <ChipGroup label="Filter vault items">
-            {chips.map(value => <Chip key={value} pressed={filter === value} onClick={() => setFilter(value)}>{filterLabel[value]}</Chip>)}
+            {chips.map(value => <Chip key={value} pressed={filter === value} count={chipCounts[value]} onClick={() => setFilter(value)}>{filterLabel[value]}</Chip>)}
           </ChipGroup>}
         </div>}
 

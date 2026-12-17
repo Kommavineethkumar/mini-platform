@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Disclosure, ErrorNote, Field, IconButton, inShell, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Checkbox, Disclosure, Empty, ErrorNote, Field, Kbd, IconButton, inShell, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
 import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
 import { matches, streak, timeAgo } from "./recent";
@@ -49,6 +49,23 @@ export function App() {
     feedWrites.current++;
     setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
   };
+  const [search, setSearch] = useState("");
+  const searchBox = useRef<HTMLDivElement>(null);
+  // "/" jumps to the check-in search from anywhere that isn't already a text box.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const input = searchBox.current?.querySelector("input");
+      if (!input) return;
+      e.preventDefault();
+      input.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useLayoutEffect(() => { setSearch(""); }, [ctx]);
   const [feed, setFeed] = useState<Update[] | null>(null), [list, setList] = useState<Milestone[]>([]), [selected, setSelected] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]), [doneColumn, setDoneColumn] = useState("done"), [checklist, setChecklist] = useState<Signoff[]>([]);
   const [loadingSigns, setLoadingSigns] = useState(false);
@@ -553,7 +570,9 @@ export function App() {
       </div>}
       {feed?.length === 0 && !feedError && <p class="muted">No check-ins yet.</p>}
       {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
-      {feed?.map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}</div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time><p class="body">{u.body}</p></article>)}
+      {feed && feed.length > 3 && <div class="feed-search" ref={searchBox}><Field ariaLabel="Search check-ins" placeholder="Search check-ins" icon="search" value={search} onInput={setSearch} trailing={search ? <IconButton icon="x" label="Clear search" onClick={() => setSearch("")} /> : <Kbd>/</Kbd>} /></div>}
+      {feed && search.trim() && !feed.some(u => matches(u, search)) && <Empty icon="search" title="No check-ins match" sub={`Nothing mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
+      {feed?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}</div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time><p class="body">{u.body}</p></article>)}
     </section> : <section class="stack">
       {gatesReadError && <div class="actions">
         <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}${gatesReadError}`} />

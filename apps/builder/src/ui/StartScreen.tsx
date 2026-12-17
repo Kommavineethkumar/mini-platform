@@ -26,6 +26,12 @@ export function editedAgo(at: number, now = Date.now()): string {
   return `Edited ${/^[A-Z][a-z]+ \d/.test(when) ? when : when.charAt(0).toLowerCase() + when.slice(1)}`;
 }
 
+/** How long an app counts as new on Start: a day from when it was first kept. */
+export const NEW_FOR_MS = 24 * 60 * 60_000;
+/** Whether to mark an app "New" on Start: it was first kept within the last day. */
+export const isNewApp = (a: Pick<ProjectInfo, "createdAt">, now = Date.now()): boolean =>
+  typeof a.createdAt === "number" && now - a.createdAt >= 0 && now - a.createdAt < NEW_FOR_MS;
+
 export interface StartScreenProps {
   /** What is in the box when Start opens (a suggestion Builder was opened with). */
   initial?: string;
@@ -222,7 +228,10 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
         <button type="button" class="bd-app-open" onClick={() => onOpenApp?.(a.id)} {...(label ? { "aria-label": `Open ${appName(a)}` } : {})}>
           <span class="bd-app-mark" aria-hidden="true">{appName(a).charAt(0).toUpperCase()}</span>
           <span class="bd-app-text">
-            <span class="bd-app-name ell">{label ?? appName(a)}</span>
+            <span class="bd-app-title">
+              <span class="bd-app-name ell">{label ?? appName(a)}</span>
+              {isNewApp(a) && <span class="bd-app-new">New</span>}
+            </span>
             <span class="bd-app-when muted small">{editedAgo(a.updatedAt)}</span>
           </span>
         </button>

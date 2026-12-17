@@ -57,3 +57,27 @@ describe("Your apps order", () => {
     expect(localStorage.getItem("builder:apps-order")).toBe("name");
   });
 });
+
+describe("New apps", () => {
+  it("marks an app New for a day after it was first kept", async () => {
+    const { isNewApp, NEW_FOR_MS } = await import("../src/ui/StartScreen");
+    const now = 10 * NEW_FOR_MS;
+    expect(isNewApp({ createdAt: now - 1000 }, now)).toBe(true);
+    expect(isNewApp({ createdAt: now - NEW_FOR_MS }, now)).toBe(false);
+    expect(isNewApp({}, now)).toBe(false);
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: [{ ...app("n", "Fresh"), createdAt: Date.now() }, app("o", "Old")] }), root); });
+    expect([...root.querySelectorAll(".bd-app-new")].map((b) => b.closest(".bd-app")?.querySelector(".bd-app-name")?.textContent)).toEqual(["Fresh"]);
+  });
+
+  it("the store notes when a project was first kept, and keeps that time on later saves", async () => {
+    const { Store } = await import("../src/core/persist");
+    const mem = new Map<string, unknown>();
+    const kv = { get: async (k: string) => mem.get(k), set: async (k: string, v: unknown) => { mem.set(k, v); } };
+    const s = new Store(kv as never);
+    const d = await s.create("Tally");
+    const first = (await s.projects()).find((p) => p.id === d.projectId);
+    expect(typeof first?.createdAt).toBe("number");
+    await s.save({ ...d, name: "Tally 2" });
+    expect((await s.projects()).find((p) => p.id === d.projectId)?.createdAt).toBe(first?.createdAt);
+  });
+});

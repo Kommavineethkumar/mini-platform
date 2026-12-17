@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cmdPill, elapsed, took } from "../src/cmdStatus";
+import { cmdPill, elapsed, outputText, took } from "../src/cmdStatus";
 
 describe("command status pill", () => {
   it("shows a running clock", () => {
@@ -16,5 +16,12 @@ describe("command status pill", () => {
     expect(failed).toMatchObject({ text: "Failed · 1m 1s", kind: "danger" });
     expect(failed.tip).toContain("exit code 2");
     expect(cmdPill({ since: 0, took: 0, exit: null }, 0).kind).toBe("neutral");
+  });
+});
+
+describe("last command's output", () => {
+  it("keeps the lines, without trailing spaces or blank edges", () => {
+    expect(outputText(["", "a  ", "", "b", "   ", ""])).toBe("a\n\nb");
+    expect(outputText(["", " "])).toBe("");
   });
 });

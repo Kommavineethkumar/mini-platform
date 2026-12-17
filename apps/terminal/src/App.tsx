@@ -640,6 +640,15 @@ export function App() {
 
   // ---- find in output (xterm search addon, lazy-loaded on Cmd+F)
   const activeLive = () => (activeRef.current ? live.current.get(activeRef.current) : undefined);
+  /** Copy what the focused session's last finished command printed (between its OSC 133 C and D marks). */
+  const copyLastOutput = async () => {
+    const text = activeLive()?.lastOutput() ?? null;
+    if (text === null) { mini.ui.toast("The last command printed nothing that is still on screen"); return; }
+    const n = lineCount(text);
+    if (await copyToClipboard(text)) mini.ui.toast(`Copied ${n} ${n === 1 ? "line" : "lines"}`);
+    else mini.ui.toastError("Could not copy");
+    activeLive()?.focus();
+  };
   const runFind = (f: FindState, dir: 1 | -1 = 1, incremental = false) => {
     const s = activeLive();
     if (!s) return;
@@ -1543,6 +1552,7 @@ export function App() {
             <MenuItem icon="split" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
+            {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}
             <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
           </>}
           {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}

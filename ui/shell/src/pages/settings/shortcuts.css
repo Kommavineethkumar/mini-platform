@@ -20,3 +20,7 @@
 .sc-notes { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) 0; }
 .sc-notes p { margin: var(--sp-1) 0 0; }
 .sc-row[data-recording] { background: color-mix(in srgb, var(--sys-accent) 6%, transparent); }
+/* Find an action: a pill search like the rest of the web's, with a "/" key hint and a quiet count under it. */
+.sc-find .inp { border-radius: var(--r-round); }
+.sc-slash { display: inline-flex; padding-right: var(--sp-05); color: var(--faint); pointer-events: none; }
+.sc-count { padding: var(--sp-1) var(--sp-05) 0; font-size: var(--fs-micro); min-height: calc(var(--fs-micro) * 1.4); }

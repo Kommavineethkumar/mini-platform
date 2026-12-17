@@ -94,6 +94,8 @@
 .bd-app-mark { width: var(--sp-8); height: var(--sp-8); flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-in); background: var(--fill2); color: var(--ink); font-weight: var(--fw-semibold); }
 .bd-app-text { min-width: 0; display: flex; flex-direction: column; }
 .bd-app-name { font-weight: var(--fw-semibold); }
+.bd-app-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.bd-app-new { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.2; letter-spacing: 0.02em; }
 .bd-app-rename { flex: 1; min-width: 0; margin: var(--sp-1); }
 /* Thread (build plan §2): the chat beside the app. The log scrolls; the composer stays at the bottom. */
 .bd-thread { display: flex; flex-direction: column; min-height: 0; min-width: 0; }

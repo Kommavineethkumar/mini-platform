@@ -868,3 +868,9 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 /* Check a sent packet: the dialog's lines sit on one even rhythm instead of stacked paragraph margins. */
 .psc-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
 .psc-body > p { margin: 0; }
+/* Recently closed on the start page (StartClosed.tsx): a quiet row of chips, one press brings a page back. */
+.start-closed-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.start-closed-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.start-closed-chip { max-width: 100%; }
+.start-closed-chip .site-badge { width: var(--sp-4); height: var(--sp-4); background: transparent; }
+.start-closed-chip .site-badge img { width: var(--sp-35); height: var(--sp-35); }

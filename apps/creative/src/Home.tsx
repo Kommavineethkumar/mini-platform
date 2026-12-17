@@ -106,6 +106,13 @@ function whenText(row: Listed): string {
   return `${dateText(row.starts, SHORT)} – ${end}`;
 }
 
+/** A session counts as new on the list for this long after it was started. */
+export const FRESH_MS = 15 * 60_000;
+/** Whether a session was started recently enough to wear a "New" badge on the list. */
+export function isFresh(row: Pick<Listed, "at">, now: number): boolean {
+  return now >= row.at && now - row.at < FRESH_MS;
+}
+
 /** Brings a session's row into view when it is off screen: smoothly, or at once under reduced motion. */
 function revealRow(el: HTMLElement) {
   el.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
@@ -127,6 +134,8 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, gone, onOpen, onForg
       <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => onOpen(row)}>
         <span class="session-title">
           <span class="t">{row.title}</span>
+          {/* A session started in the last few minutes says so, so a newcomer to the list stands out. */}
+          {isFresh(row, now) && <span class="new-mark fresh-mark" title={`Started by ${row.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
           {/* Only a session on now asks to be joined: the one clear next step on the list. */}
           {on && <span class="join">Join</span>}
         </span>
