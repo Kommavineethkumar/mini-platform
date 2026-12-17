@@ -35,6 +35,9 @@ export interface HomeNote {
   place: { title: string; back?: Back };
   /** Ask the board and the session (core/ask.ts): the id of the question this note answers, as the board or the session gave it. */
   answers?: string;
+  /** A note Builder makes itself (core/arrivedSketch.ts): its one action's words in place of "Change this", and what it puts in the box. */
+  act?: string;
+  ask?: string;
 }
 
 const NOTE_KEY = /^(canvas|creative):[A-Za-z0-9._:-]{1,64}$/;
@@ -89,7 +92,8 @@ export function feedbackLine(list: readonly Pick<HomeNote, "from">[]): string {
  * The change request "Change this" puts in the chat box, plain enough for the person to read and edit before sending:
  * "On “Sign up”: make it say Join free" when the note is on a part, else where it came from.
  */
-export function changeRequest(n: Pick<HomeNote, "from" | "text" | "part">): string {
+export function changeRequest(n: Pick<HomeNote, "from" | "text" | "part" | "ask">): string {
+  if (n.ask) return n.ask;
   if (n.part) return `On “${n.part}”: ${n.text}`;
   return n.from === "canvas" ? `From the board: ${n.text}` : `From the review session: ${n.text}`;
 }

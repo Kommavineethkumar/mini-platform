@@ -13,8 +13,9 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { WORK_FEEDBACK_POLL_MS, type WorkAsked, type WorkBoardUpdate, type WorkFeedbackApp, type WorkFeedbackBack, type WorkOutline, type WorkScreenPart } from "@mini/sdk";
 import {
-  DONE_UNDO_MS, doneFor, homeNotes, markDone, noteOf, readDoneBook, storedDone, unmarkDone, type DoneBook, type FeedbackFrom,
+  DONE_UNDO_MS, doneFor, homeNotes, markDone, noteOf, readDoneBook, storedDone, unmarkDone, type DoneBook, type FeedbackFrom, type HomeNote,
 } from "../core/feedback";
+import { isSketchNoteId } from "../core/arrivedSketch";
 
 /** What Builder needs from Mini to ask: the link to Canvas and Creative, the frame's on-screen state, and its kv for Done. */
 export interface FeedbackHost {
@@ -37,7 +38,14 @@ export interface FeedbackHost {
   sessions?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
   /** Ask the session: the questions asked, per app, kept on this device. */
   asks?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
+  /** Make an app from a sketch (core/arrivedSketch.ts): the sketch each app was made from, kept on this device. */
+  sketches?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
 }
+
+const NONE: readonly HomeNote[] = [];
+/** The notes with Builder's own among them, newest first; one ticked off or set aside stays away. */
+const withOwn = (notes: HomeNote[], own: readonly HomeNote[], hidden: ReadonlySet<string>): HomeNote[] =>
+  own.length ? [...notes, ...own.filter((n) => !hidden.has(n.key) && !notes.some((x) => x.key === n.key))].sort((a, b) => b.at - a.at) : notes;
 
 /** The line Done leaves: which note, the app it came from, and whether that app said it marked it. */
 export interface DoneAfter { key: string; from: FeedbackFrom; marked: boolean }
@@ -48,7 +56,7 @@ const focused = () => { try { return typeof document === "undefined" || typeof d
  * The notes that came back for this app. Asks only while `project` is set and the lab is on, the frame is on screen: at once,
  * when the window gets focus, and every minute while it has it. No provider or an error is quietly nothing.
  */
-export function useFeedbackHome(project: string | null | undefined, on: boolean, host: FeedbackHost | undefined) {
+export function useFeedbackHome(project: string | null | undefined, on: boolean, host: FeedbackHost | undefined, own: readonly HomeNote[] = NONE) {
   const [back, setBack] = useState<WorkFeedbackBack>({ canvas: null, creative: null });
   const [book, setBook] = useState<DoneBook>([]);
   const [later, setLater] = useState<ReadonlySet<string>>(() => new Set());
@@ -90,12 +98,14 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
   }, [source, project, host]);
 
   const hidden = useMemo(() => new Set([...doneFor(book, project), ...later]), [book, project, later]);
-  const notes = useMemo(() => (live ? homeNotes(back, hidden, undone) : []), [live, back, hidden, undone]);
+  // Notes Builder makes itself (Make an app from a sketch, core/arrivedSketch.ts) stand among the others, hidden the same way.
+  const notes = useMemo(() => (live ? withOwn(homeNotes(back, hidden, undone), own, hidden) : []), [live, back, hidden, undone, own]);
   const keep = (next: DoneBook) => { setBook(next); void host?.done?.set(storedDone(next)).catch(() => {}); };
   // Tell the app the note came from. Its answer never shows an error: without it, Done here still holds.
   const tell = (key: string, done: boolean): Promise<boolean> => {
     const n = noteOf(key);
-    if (!project || !n || !source?.answer) return Promise.resolve(false);
+    // A note Builder made itself was written nowhere else, so there is nothing to tell.
+    if (!project || !n || !source?.answer || isSketchNoteId(n.id)) return Promise.resolve(false);
     return source.answer(project, n.from, n.id, done).then((ok) => ok === true, () => false);
   };
   // The line leaves on its own after a few seconds (counted again once nobody is on it); a newer Done or an Undo replaces it.

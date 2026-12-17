@@ -99,6 +99,8 @@ export interface StartScreenProps {
    * note by the box, with the way back to that app when there is one, that the person can dismiss.
    */
   origin?: { text: string; icon: string; back?: string; onBack?: () => void; onDismiss: () => void; trail?: ComponentChildren };
+  /** Make an app from a sketch (Trail, Labs; ui/ArrivedSketch.tsx): the screen drawn on the board, under the note. */
+  sketch?: ComponentChildren;
   /** Why a send from another app was not filled in, in plain words. */
   problem?: string;
   onDismissProblem?: () => void;
@@ -165,6 +167,7 @@ export function StartScreen(p: StartScreenProps) {
             <IconButton icon="x" size={14} label="Dismiss where this came from" onClick={p.origin.onDismiss} />
           </div>
         )}
+        {p.origin && p.sketch}
         <div class="bd-start-box" ref={boxRef}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, a habit tracker with streaks and a weekly view" rows={3}
             value={text} onInput={setText} />

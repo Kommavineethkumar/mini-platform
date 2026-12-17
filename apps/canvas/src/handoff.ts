@@ -33,12 +33,12 @@ const ID = /^[a-z0-9]{8,40}$/;
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 /** One line of words: control characters and runs of space become one space, trimmed. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-const line = (s: string): string => s.replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ").trim();
+export const line = (s: string): string => s.replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ").trim();
 /** Words that may keep their line breaks: control characters but the newline dropped, at most one blank line in a row. */
 const lines = (s: string): string =>
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
   s.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f\u2028\u2029]/g, " ").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
-const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+export const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
 /** A new hand-off id: random, letters and digits only. */
 export function handoffId(random: () => number = Math.random): string {
@@ -323,6 +323,10 @@ export interface Outline {
   items: string[];
 }
 
+/** Shapes whose tops are closer than this read as one row (half a sticky), left to right; else top to bottom. */
+export const ROW_TOLERANCE = 40;
+export const readingOrder = (a: { x: number; y: number }, b: { x: number; y: number }): number => (Math.abs(a.y - b.y) < ROW_TOLERANCE ? a.x - b.x : a.y - b.y);
+
 export interface OutlineSource {
   doc: Doc;
   tree: Tree;
@@ -360,7 +364,7 @@ export function selectionOutline(src: OutlineSource, selection: readonly ShapeId
   const origins = all.filter((p) => p.kind === "text" && SOURCE_LINE.test(p.text));
   const placed = all.filter((p) => p.kind !== "text" || !origins.some((o) => o === p || (p.x === o.x && p.y >= o.y + o.h && p.y <= o.y + o.h + ABOUT_REACH)));
   // Rows within half a sticky of each other read as one row.
-  placed.sort((a, b) => (Math.abs(a.y - b.y) < 40 ? a.x - b.x : a.y - b.y));
+  placed.sort(readingOrder);
   if (!placed.length && !frames.length) return null;
   const only = selection.length === 1 && frames.length >= 1 ? frames[0] : undefined;
   const head = placed[0];
@@ -382,11 +386,41 @@ export function builderPrefill(o: Outline): string {
 /** The view params that open the selection again: a Canvas link to these shapes (links.ts takes `go`). */
 export type CanvasBack = { go: string; board?: string };
 
-export interface SentToBuilder { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; prefill: string; back?: CanvasBack } }
+export interface SentToBuilder { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; prefill: string; screen?: WorkScreen; back?: CanvasBack } }
 export interface SentToCreative { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; kind: "brainstorm"; cards: string[]; back?: CanvasBack } }
 
-export function toBuilder(o: Outline, id: string, at: number, back: CanvasBack | null): SentToBuilder {
-  return { handoff: { v: 1, id, at, from: "canvas", title: o.title, prefill: builderPrefill(o), ...(back ? { back } : {}) } };
+/**
+ * Make an app from a sketch (Trail, Labs; sketchToApp.ts): the same head, then the sketched parts in the order they sit on the
+ * board, one line each ("- Button “Add”"), in place of "It should cover". Whole lines only; what does not fit is counted.
+ */
+export function sketchPrefill(title: string, screen: WorkScreen): string {
+  const head = `Make an app for "${title}". In this order, top to bottom:`;
+  const rows = screen.map((p) => `- ${SKETCH_KIND_WORD[p.k]} “${p.t}”`);
+  let text = head;
+  for (let i = 0; i < rows.length; i++) {
+    const more = rows.length - i - 1;
+    const next = `${text}\n${rows[i]}`;
+    const tail = more ? `\n- and ${more} more ${more === 1 ? "part" : "parts"}` : "";
+    if (`${next}${tail}`.length > SEND_LIMITS.prefill) { const left = rows.length - i; text += `\n- and ${left} more ${left === 1 ? "part" : "parts"}`; break; }
+    text = next;
+  }
+  return text.length > SEND_LIMITS.prefill ? `${text.slice(0, SEND_LIMITS.prefill - 1).trimEnd()}…` : text;
+}
+/** A sketched part's kind, as the prompt names it. */
+export const SKETCH_KIND_WORD: Record<WorkScreen[number]["k"], string> = { heading: "Heading", button: "Button", field: "Field" };
+
+/**
+ * Make an app from this. With `screen` (Canvas's Trail lab on and the selection one frame drawn as a sketch of a screen,
+ * sketchToApp.ts), the parts go along in page order and the prompt lists them in that order; Builder may show the sketch.
+ */
+export function toBuilder(o: Outline, id: string, at: number, back: CanvasBack | null, screen?: WorkScreen | null): SentToBuilder {
+  const sketch = screen?.length ? screen : null;
+  return {
+    handoff: {
+      v: 1, id, at, from: "canvas", title: o.title, prefill: sketch ? sketchPrefill(o.title, sketch) : builderPrefill(o),
+      ...(sketch ? { screen: sketch } : {}), ...(back ? { back } : {}),
+    },
+  };
 }
 
 export function toCreative(o: Outline, id: string, at: number, back: CanvasBack | null): SentToCreative {

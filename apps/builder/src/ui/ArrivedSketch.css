@@ -1,0 +1,26 @@
+/* Make an app from a sketch (Trail, Labs; ArrivedSketch.tsx): the screen drawn on a board, as a small quiet card under Start's
+   arrival note. Kit tokens only, so it reads in light, dark and any theme pack. The parts arrive a beat apart, top to bottom,
+   with opacity and a small lift only; with reduced motion, or in a hidden frame, nothing moves. */
+.bd-sketch {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); min-width: 0; max-width: 100%;
+  padding: var(--sp-2) var(--sp-3) var(--sp-3); border-radius: var(--r-panel); background: var(--wash);
+}
+.bd-sketch-title { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.bd-sketch-parts {
+  list-style: none; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2);
+  width: 15rem; max-width: 100%; margin: 0; padding: var(--sp-3); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow);
+}
+.bd-sketch-part { display: flex; align-items: center; min-width: 0; font-size: var(--fs-sm); color: var(--ink); }
+.bd-sketch-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-sketch-part.heading { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+/* A button: a small filled pill in the accent, as wide as its words. */
+.bd-sketch-part.button { align-self: flex-start; max-width: 100%; padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); }
+/* A field: an outlined box the full width, its label inside like a placeholder. */
+.bd-sketch-part.field { padding: var(--sp-1) var(--sp-2); border: 1px solid var(--line-2); border-radius: var(--r-sm); color: var(--muted); }
+.bd-sketch .bd-sketch-more { min-height: var(--hit-sm); }
+.bd-sketch:not([data-still]) .bd-sketch-part {
+  opacity: 1; transform: none;
+  transition: opacity var(--dur-slow) var(--ease) calc(var(--sk-i, 0) * var(--dur-base)), transform var(--dur-slow) var(--ease) calc(var(--sk-i, 0) * var(--dur-base));
+}
+@starting-style { .bd-sketch:not([data-still]) .bd-sketch-part { opacity: 0; transform: translateY(var(--sp-1)); } }
+@media (prefers-reduced-motion: reduce) { .bd-sketch .bd-sketch-part { transition: none; } }

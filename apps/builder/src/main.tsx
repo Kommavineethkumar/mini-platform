@@ -6,6 +6,7 @@ import { sentencePrefill } from "./core/draftCreate";
 import { HANDOFF_SEEN_KEY } from "./core/handoff";
 import { FEEDBACK_DONE_KEY } from "./core/feedback";
 import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
+import { SKETCHES_KEY } from "./core/arrivedSketch";
 import { ASKS_KEY } from "./core/ask";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { connect } from "./core/connect";
@@ -163,6 +164,8 @@ async function boot() {
         sessions: { get: () => mini.kv.get(SESSIONS_KEY), set: (v: unknown) => mini.kv.set(SESSIONS_KEY, v) },
         // Ask the session (Labs, core/ask.ts): the questions asked of an app's review session, per app.
         asks: { get: () => mini.kv.get(ASKS_KEY), set: (v: unknown) => mini.kv.set(ASKS_KEY, v) },
+        // Make an app from a sketch (Labs, core/arrivedSketch.ts): the sketch each app was made from, per app.
+        sketches: { get: () => mini.kv.get(SKETCHES_KEY), set: (v: unknown) => mini.kv.set(SKETCHES_KEY, v) },
       },
       request: (method: string, path: string) => mini.request(method, path),
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
