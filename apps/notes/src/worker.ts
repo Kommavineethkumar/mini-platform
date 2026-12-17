@@ -495,6 +495,15 @@ export default defineWorker<NotesActions>({
     return { notes: await search(ctx, input.query, clampLimit(input.limit, 50, 200), optionalKind(input.kind)) };
   },
 
+  /** One note by id, for the Agent's chip of the note beside its chat. Read only; a note in Trash is not reached. */
+  async "notes.get.v1"(input, ctx) {
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to read.");
+    const id = requireId(input?.id);
+    const cur = await kv.get(ctx, id, input.expectedWorkspace);
+    if (!cur) throw new Error(`No note with id ${id}`);
+    if (isTrashed(cur)) throw new Error("That note is in Trash, so it can't be read. Restore it first.");
+    return { note: view(cur) };
+  },
   async "notes.update.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
     const id = requireId(input?.id);

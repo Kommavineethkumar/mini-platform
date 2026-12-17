@@ -416,6 +416,8 @@ export interface ContextAttachment {
    * sees it under the same notice as a web page (`userContent`), an image included.
    */
   untrusted?: true;
+  /** When the note a `doc` chip from the split holds last changed (`notes.get.v1`'s `updatedAt`), so a write to it can be guarded. */
+  updatedAt?: number;
 }
 
 /** Longest excerpt kept as provenance on a saved chat item (the full text still goes to the model). */

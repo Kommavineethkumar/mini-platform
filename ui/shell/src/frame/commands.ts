@@ -16,6 +16,7 @@ import { QUIET_COMMANDS, QUIET_PALETTE_COMMANDS } from "./quietCommands";
 import { FULL_SCREEN_COMMANDS, FULL_SCREEN_PALETTE_COMMANDS } from "./fullScreenCommands";
 import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimCommands";
 import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCommands";
+import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
 
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
 import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
@@ -251,6 +252,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...FOCUS_DIM_COMMANDS,
   // The pane's Trust ledger sheet for the focused pane (labs.touch; frame/paneTrustCommands.ts).
   ...PANE_TRUST_COMMANDS,
+  // What sits beside the Chat: add it, or add a note beside (frame/besideCommands.ts).
+  ...BESIDE_COMMANDS,
 
   // Ambient rim: Whisper or Clear (labs.rim; frame/rimCommands.ts).
   ...RIM_COMMANDS,
@@ -366,6 +369,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...FULL_SCREEN_PALETTE_COMMANDS,
   ...FOCUS_DIM_PALETTE_COMMANDS,
   ...PANE_TRUST_PALETTE_COMMANDS,
+  ...BESIDE_PALETTE_COMMANDS,
 
 
   ...RIM_PALETTE_COMMANDS,

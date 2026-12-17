@@ -28,7 +28,8 @@ const taskGraphs = () => import("../core/task-graph");
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
-import { indexedSearchKeys, isMiniError, type InitInfo, type Mini } from "@mini/sdk";
+import { indexedSearchKeys, isMiniError, type BesideView, type InitInfo, type Mini } from "@mini/sdk";
+import { besideChipId, besideRows, noteChip } from "./besideChips";
 import { clearSelection, readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
@@ -1765,6 +1766,84 @@ export class Controller {
     }
   }
 
+  /** What sits beside this view (a Browser page, a Notes note), as the shell tells it. An older shell, or none, gives nothing. */
+  async besideViews(): Promise<BesideView[]> {
+    try { return (await this.mini.ui.besideViews?.()) ?? []; } catch { return []; }
+  }
+
+  /**
+   * One view from beside this chat as a chip. A note is read by its id (`notes.get.v1`) and holds its text and when it last
+   * changed; a page is read by its tab like the "@" pick reads it. Picking the same view again replaces its chip; a message that
+   * is full says so and keeps its chips. A view that cannot be read is told in plain words and leaves the message as it was.
+   */
+  async attachBeside(v: BesideView): Promise<void> {
+    const id = besideChipId(v);
+    if (v.kind === "note") return this.attachBesideNote(v, id);
+    const pages = this.state.attachments.filter((a) => a.kind === "page");
+    if (pages.length >= MAX_ATTACHMENTS && !pages.some((a) => a.refId === id)) {
+      this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} pages.` });
+      return;
+    }
+    const src = this.attachSources().find((x) => x.kind === "page");
+    if (!src) {
+      this.set({ error: tabReadError("failed", undefined, v.title) });
+      return;
+    }
+    const read = this.startAttachmentRead("page");
+    let failure: TabFailure | undefined;
+    try {
+      const res = await this.mini.invoke(src.action, { tabId: v.tabId });
+      if (!read.current()) return;
+      if (res.status !== "ok") {
+        failure = { id: v.tabId, title: v.title, status: res.status, ...(res.status === "denied" ? { code: res.error.code } : {}) };
+      } else {
+        const chip = this.tabChip(res.output, { id: v.tabId, title: v.title });
+        chip.refId = id;
+        this.set({ attachments: [...this.state.attachments.filter((a) => a.refId !== id), chip] });
+      }
+    } catch {
+      failure = { id: v.tabId, title: v.title, status: "failed" };
+    } finally {
+      read.finish(undefined, failure);
+    }
+  }
+
+  private async attachBesideNote(v: Extract<BesideView, { kind: "note" }>, id: string) {
+    const notes = this.state.attachments.filter((a) => a.refId?.startsWith("beside:note:"));
+    if (notes.length >= MAX_ATTACHMENTS && !notes.some((a) => a.refId === id)) {
+      this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} notes.` });
+      return;
+    }
+    const read = this.startAttachmentRead("doc");
+    let error: string | undefined;
+    try {
+      const res = await this.mini.invoke("notes.get.v1", { id: v.noteId });
+      if (!read.current()) return;
+      const name = tabText(v.title, 40);
+      if (res.status !== "ok") {
+        error = res.status === "pending" ? `Waiting for an answer to read ${name ? `“${name}”` : "that note"}.` : `Could not read ${name ? `“${name}”` : "that note"}: ${res.status === "denied" ? res.error.message : "it could not be read"}`;
+        return;
+      }
+      const chip = noteChip(v, res.output, ATTACH_MAX_CHARS);
+      if (!chip) {
+        error = `Could not read ${name ? `“${name}”` : "that note"}.`;
+        return;
+      }
+      this.set({ attachments: [...this.state.attachments.filter((a) => a.refId !== id), chip] });
+    } catch (e) {
+      error = `Could not read that note: ${errMessage(e)}`;
+    } finally {
+      read.finish(error);
+    }
+  }
+
+  /** Every view beside this chat that is not already a chip, each read as `attachBeside` reads one. */
+  async attachAllBeside(): Promise<void> {
+    const have = new Set(this.state.attachments.map((a) => a.refId));
+    const rows = besideRows(await this.besideViews(), []).filter((r) => !have.has(r.id));
+    await Promise.all(rows.map((r) => this.attachBeside(r.view)));
+  }
+
   /**
    * A tab's page as a chip: read by its id, wrapped as untrusted and cut like "This page", named by the page's title (then the
    * row's) and carrying no address, so a page that moved on is still the one picked. A page that is not the tab asked for is
@@ -2066,6 +2145,8 @@ export class Controller {
     return this.mini.on("command", (cmd) => {
       const args = (cmd.args ?? {}) as { text?: unknown; params?: unknown };
       if (cmd.name === "palette.ask") this.applyLaunch(parseLaunch({ prefill: args.text, source: "palette" }));
+      // The palette's "Add what's beside this to Chat": the views beside this chat become chips on the message being written.
+      else if (cmd.name === "beside.add") void this.attachAllBeside();
       else if (cmd.name === "view.params") {
         // Living seams (labs): the seam ledger's "Go to where it came from" names a message; only the view moves to it.
         const back = seamItemOf(args.params);

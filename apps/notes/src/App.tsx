@@ -4,6 +4,7 @@ import type { CollabScope } from "@mini/types";
 import { Banner, useCollabRoom, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
+import { useBesideNote } from "./besideNote";
 import { KEY_PREFIX, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
 import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
@@ -626,7 +627,7 @@ export function App() {
   /** View params (CONTRACT § 5): `{ noteId }` opens a note, `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
-    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; trash?: unknown; mode?: unknown; source?: unknown; item?: unknown };
+    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; trash?: unknown; fresh?: unknown; mode?: unknown; source?: unknown; item?: unknown };
     // `{ source: "dev.mini.agent/memory", item? }`: another app's source in the rail; one not here shows every note.
     if (a.source !== undefined && typeof a.noteId !== "string") {
       const want = shelfParam(a.source), item = shelfItemParam(a.item);
@@ -634,12 +635,14 @@ export function App() {
       if (selRef.current.kind === "none") shelf.want(want, item);
       else void acts.current.back().then((ok) => { if (ok) shelf.want(want, item); });
     }
-    else if (a.noteId !== undefined || a.tag !== undefined || a.kind !== undefined || a.query !== undefined || a.trash === true) shelf.leave();
+    else if (a.noteId !== undefined || a.fresh === true || a.tag !== undefined || a.kind !== undefined || a.query !== undefined || a.trash === true) shelf.leave();
     if (a.mode === "write" || a.mode === "split" || a.mode === "preview") setMode(a.mode);
     if (typeof a.tag === "string") { setViewScope("notes"); setTag(a.tag.replace(/^#/, "").trim().toLowerCase().slice(0, 80) || null); }
     if (typeof a.kind === "string") { setViewScope("notes"); setKind(kindParam(a.kind)); }
     if (typeof a.query === "string") { setViewScope("notes"); setQuery(a.query.slice(0, 200)); }
     if (a.trash === true) void acts.current.openTrash();
+    // `{ fresh: true }` (the palette's "Add a note beside"): a new, empty note, ready to type in.
+    if (a.fresh === true && typeof a.noteId !== "string") void acts.current.startNew();
     if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void openNote(a.noteId); }
   }
 
@@ -650,6 +653,8 @@ export function App() {
   // Looking at another app's source: the title band names it and the app that keeps it.
   const [docTitle, docSubtitle] = sel.kind === "none" && shelfProvider && shelfSource ? [shelfSource.label, `${shelfProvider.appName}, shown in ${APP_NAME}`] : notesTitles;
   useEffect(() => { try { mini.ui?.setTitle?.(docTitle, docSubtitle); } catch { /* not hosted */ } }, [docTitle, docSubtitle]);
+  // Beside a chat, the Agent can offer the open note: the shell is told its id and title, never its words.
+  useBesideNote(sel.kind === "note" ? { id: sel.id, title: titleOf(draft) } : null);
 
   // ---- search (through notes.search.v1)
   useEffect(() => {

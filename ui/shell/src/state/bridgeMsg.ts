@@ -153,6 +153,11 @@ export type AppMessage =
   // Customs (labs), a paste from another Room's pane: the Agent asks whether a paste matches text selected while the window was
   // in another Room (state/roomPaste.ts). Answered with `room.paste.result {re, here?, room?}`, never the selected words.
   | { type: "room.paste"; id: string; text: string }
+  // What sits beside the Agent's view (state/besideViews.ts): the Agent asks which pages and notes are on screen next to it, answered
+  // with `beside.list.result {re, views}` (ids, titles and a host, no text). A Notes view tells the shell its open note's id and title
+  // (`beside.note`, null when none); the shell keeps it in memory only.
+  | { type: "beside.list"; id: string }
+  | { type: "beside.note"; note: { id: string; title: string } | null }
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -554,6 +559,14 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "room.paste": { // Customs (labs): needs an id (the answer is `room.paste.result {re}`) and a bounded paste
       const text = str(d.text, ROOM_PASTE_TEXT_MAX);
       return id && text ? { type: "room.paste", id, text } : null;
+    }
+    case "beside.list": return id ? { type: "beside.list", id } : null; // the answer is `beside.list.result {re}`
+    case "beside.note": { // an id and a title, both bounded and free of control characters; null says no note is open
+      if (d.note === null) return { type: "beside.note", note: null };
+      if (!isObj(d.note)) return null;
+      const nid = str(d.note.id, 200), title = str(d.note.title, 400);
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+      return nid && !/[\u0000-\u001f\u007f]/.test(nid) && title !== undefined ? { type: "beside.note", note: { id: nid, title } } : null;
     }
     case "widgets.suggest": { // needs an id (the answer is `widgets.suggest.result {re}`); the words are cut and cleaned by the shell
       const widget = str(d.widget, 80), reason = str(d.reason, 400), level = optStr(d.level, 20);
