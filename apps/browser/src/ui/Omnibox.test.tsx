@@ -158,6 +158,62 @@ describe("Omnibox typing", () => {
     expect(onGo).toHaveBeenCalledExactlyOnceWith(action === "Enter" ? current : action === "ArrowUp" ? visits[43]?.url : visits[48]?.url);
   });
 
+  it("references the suggestion list only while it is mounted", async () => {
+    const go = vi.fn();
+    await show("https://current.fixture.invalid/page", go);
+    const list = () => root.querySelector('[role="listbox"]');
+    expect(input().getAttribute("aria-expanded")).toBe("false");
+    expect(input().hasAttribute("aria-controls")).toBe(false);
+    expect(list()).toBeNull();
+
+    await act(() => input().focus());
+    expect(input().getAttribute("aria-expanded")).toBe("true");
+    expect(input().getAttribute("aria-controls")).toBe(list()?.id);
+    const draft = input().value;
+    await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(list()).toBeNull();
+    expect(input().hasAttribute("aria-controls")).toBe(false);
+    expect(input().value).toBe(draft);
+    expect(document.activeElement).toBe(input());
+
+    await type("@tabs missing");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("No matching tabs");
+    expect(input().getAttribute("aria-expanded")).toBe("false");
+    expect(input().hasAttribute("aria-controls")).toBe(false);
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it("drops a stale active-option reference when recent suggestions shrink without changing the draft", async () => {
+    const go = vi.fn();
+    await show("https://current.fixture.invalid/page", go);
+    await act(() => input().focus());
+    const hovered = [...root.querySelectorAll<HTMLElement>('[role="option"]')].at(-1);
+    if (!hovered) throw new Error("Missing recent suggestions");
+    await act(() => { hovered.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
+    const previous = input().getAttribute("aria-activedescendant");
+    expect(previous).toBe("sug-5");
+
+    const draft = input().value;
+    await act(() => { history.value = visits.slice(-1); });
+    expect(root.querySelectorAll('[role="option"]')).toHaveLength(1);
+    expect(input().getAttribute("aria-expanded")).toBe("true");
+    expect(input().hasAttribute("aria-activedescendant")).toBe(false);
+    expect(input().value).toBe(draft);
+    expect(document.activeElement).toBe(input());
+    expect(go).not.toHaveBeenCalled();
+
+    await act(() => { history.value = visits; });
+    expect(input().getAttribute("aria-activedescendant")).toBe(previous);
+    expect(root.querySelector(`#${previous}`)?.getAttribute("role")).toBe("option");
+    await act(() => { history.value = visits.slice(-1); });
+    expect(input().hasAttribute("aria-activedescendant")).toBe(false);
+    await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    expect(input().getAttribute("aria-activedescendant")).toBe(root.querySelector('[role="option"]')?.id);
+    await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(go).toHaveBeenCalledExactlyOnceWith(visits.at(-1)?.url);
+  });
+
   it("does not reopen recent visits when Escape dismisses the initial list", async () => {
     await show("https://example.com/");
     await act(() => input().focus());

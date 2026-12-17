@@ -370,8 +370,8 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
               <Icon name={sec === "secure" ? "lock" : sec === "insecure" ? "warn" : sec === "internal" ? "globe" : "globe"} size={13} />
               {sec === "insecure" && <span class="omni-warn">Not secure</span>}
             </button>}
-        <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={open} aria-controls="omni-list" aria-autocomplete="list"
-          aria-activedescendant={open && sel >= 0 ? `sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off" title={url || undefined}
+        <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={open} aria-controls={open ? "omni-list" : undefined} aria-autocomplete="list"
+          aria-activedescendant={open && sel >= 0 && sel < rows.length ? `sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off" title={url || undefined}
           placeholder={tab?.private ? "Private tab: search or type an address" : "Search or type an address"} value={shown}
           class={focused ? "" : "idle"}
           onFocus={(e) => {
