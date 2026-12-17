@@ -31,6 +31,24 @@ const typePath = async (v: string) => {
 const page = async () => { await act(async () => { render(h(Developer, { params: {}, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() } as never), root); }); await flush(); };
 
 describe("Install from file on the Developer page (SET-33)", () => {
+
+  it("names each creator path by its purpose, not its example", async () => {
+    const inspect = vi.spyOn(api, "inspectPackage");
+    const link = vi.spyOn(api, "devLink");
+    const publish = vi.spyOn(api, "publish");
+    await page();
+    const file = must(root.querySelector<HTMLInputElement>('input[placeholder$=".minipkg"]'), "path field");
+    const folder = must(root.querySelector<HTMLInputElement>('input[placeholder="~/projects/my-app"]'), "folder field");
+    expect([file, folder].map((input) => input.getAttribute("aria-label"))).toEqual(["Package file path", "Dev app folder path"]);
+    for (const input of [file, folder]) {
+      expect(input.tabIndex).toBe(0);
+      input.focus();
+      expect(document.activeElement).toBe(input);
+    }
+    expect(inspect).not.toHaveBeenCalled();
+    expect(link).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
   it("shows the drop zone with Choose…, and previews a typed path before the install review", async () => {
     const inspect = vi.spyOn(api, "inspectPackage").mockResolvedValue({ appId: "dev.x.notes", name: "Notes Plus", version: "0.3.0", publisher: "Example Co", sha256: "abcdef0123456789", capabilities: [{ id: "net.fetch", autoGranted: false }] } as never);
     await page();
