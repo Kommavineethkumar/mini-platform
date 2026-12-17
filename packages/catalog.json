@@ -10917,7 +10917,8 @@
           "id": "work.feedback.creative",
           "version": "1.2.0",
           "features": [
-            "answered"
+            "answered",
+            "update"
           ]
         }
       ],

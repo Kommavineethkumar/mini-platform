@@ -87,6 +87,16 @@ export function sessionHere(back: unknown, rooms: ReadonlyMap<string, HereRoom>,
   return workHereOf(r.freshPresence?.() ?? r.presence(), r.scope.self?.id, now);
 }
 
+/** Wait for a room that is still loading, at most `ms` (Feedback comes home, Keeping the session in step). */
+export function roomSettled(room: { status: string; subscribe(type: "status", cb: (e: { status: string }) => void): () => void }, ms = 1500): Promise<void> {
+  if (room.status !== "loading") return Promise.resolve();
+  return new Promise((resolve) => {
+    let off: () => void = () => {};
+    const timer = setTimeout(() => { off(); resolve(); }, ms);
+    off = room.subscribe("status", ({ status }) => { if (status !== "loading") { clearTimeout(timer); off(); resolve(); } });
+  });
+}
+
 const linkApi = (): MiniLink | undefined => { try { return (mini as { link?: MiniLink }).link; } catch { return undefined; } };
 const activeApi = () => { try { return (mini as { onActive?: (cb: (active: boolean) => void) => () => void }).onActive; } catch { return undefined; } };
 

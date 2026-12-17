@@ -336,4 +336,23 @@ describe("1.2, keeping the board in step: the `update` call", () => {
     expect(await workFeedbackSource(f.link).update("../p", OUTLINE)).toEqual(absent);
     expect(f.calls).toEqual([]);
   });
+  it("asks Creative on its own link when told to: the same args and the same answer, and an older Creative is not open", async () => {
+    const f = fakeConsume({ answer: (id) => (id === WORK_FEEDBACK_LINKS.creative ? { ok: true, added: 2, gone: 1 } : null) });
+    const s = workFeedbackSource(f.link);
+    expect(await s.update("p1", OUTLINE, "creative")).toEqual({ state: "updated", added: 2, gone: 1 });
+    expect(f.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} update`, { project: "p1", outline: OUTLINE }]]);
+    expect(f.opened).toEqual([`${WORK_FEEDBACK_LINKS.creative} ${WORK_FEEDBACK_RANGE}`]);
+    const old = fakeConsume({ peer: { appId: "dev.mini.creative", version: "1.2.0", features: ["answered"] }, answer: () => ({ ok: true, added: 1, gone: 0 }) });
+    expect(await workFeedbackSource(old.link).update("p1", OUTLINE, "creative")).toEqual({ state: "absent" });
+    expect(old.calls).toEqual([]);
+    expect(await workFeedbackSource(f.link).update("p1", OUTLINE, "elsewhere" as never)).toEqual({ state: "absent" });
+  });
+  it("Creative serves it the same way: the feature, the strict args and counts only", async () => {
+    const { link, served } = fakeProvide();
+    serveWorkFeedback(link, "creative", { notes: () => null, answered: () => true, update: () => ({ added: 1, gone: 0 }) });
+    expect(served[0]?.link).toBe(WORK_FEEDBACK_LINKS.creative);
+    expect(served[0]?.opts.features).toEqual(["answered", "update"]);
+    expect(await served[0]?.opts.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: OUTLINE }, { appId: "a" })).toEqual({ ok: true, added: 1, gone: 0 });
+    expect(await served[0]?.opts.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: OUTLINE, by: "Asha" }, { appId: "a" })).toEqual({ ok: false, added: 0, gone: 0 });
+  });
 });

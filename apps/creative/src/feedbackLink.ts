@@ -10,6 +10,9 @@
 // Closing the loop (1.1, `answered`): when the person presses Done on a note in Builder, the card it came from is marked
 // "Changed in Builder" in the session's room, where everyone in the session sees it; done: false takes the mark off. The mark
 // is one field on the card (as its label is), holding when and the Builder app's name, never who.
+//
+// Keeping the session in step (1.2, `update`; sessionInStep.ts): Builder's Update tells the newest session from that app what
+// changed, in one card written by no person. That card is Creative's own words, so it never goes back to Builder as a note.
 import { useEffect, useRef } from "preact/hooks";
 import type { TrailEntry } from "@mini/kit";
 import {
@@ -17,7 +20,8 @@ import {
   type MiniLink, type WorkFeedback,
 } from "@mini/sdk";
 import { MAX_CHANGED_APP, roomOf, SESSION_ID, validItem, type Card, type Item, type SessionInfo } from "./model";
-import { checkBack, openRoomEntries, openRoomOf, readBook, TRAIL_BOOK_KEY } from "./trail";
+import { updateSession } from "./sessionInStep";
+import { checkBack, openRoomEntries, openRoomOf, readBook, roomSettled, TRAIL_BOOK_KEY } from "./trail";
 
 /** At most this many sessions from one app are read for one answer, the newest. */
 export const FEEDBACK_SESSIONS = 3;
@@ -39,6 +43,8 @@ export function sessionNotes(session: string, entries: Iterable<{ id: string; va
   for (const e of entries) {
     if (validItem(e.id, e.value) !== null || (e.value as Item).t !== "card") continue;
     const c = e.value as Card;
+    // What Creative itself wrote about the app ("What changed in …") is not what people said about it.
+    if (c.fromApp) continue;
     notes.push({ id: feedbackNoteId("creative", session, e.id), text: c.text, at: c.at, ...(c.changed ? { answered: true } : {}) });
   }
   return notes;
@@ -54,16 +60,6 @@ export interface SessionFeedbackPane {
   openEntries?: (session: string) => { id: string; value: unknown }[] | null;
   /** Closing the loop: the room of a session a session screen has open, to mark a card in; else undefined. */
   openRoom?: (session: string) => unknown;
-}
-
-/** Wait for a room that is still loading, at most `ms`. */
-function settled(room: { status: string; subscribe(type: "status", cb: (e: { status: string }) => void): () => void }, ms = 1500): Promise<void> {
-  if (room.status !== "loading") return Promise.resolve();
-  return new Promise((resolve) => {
-    let off: () => void = () => {};
-    const timer = setTimeout(() => { off(); resolve(); }, ms);
-    off = room.subscribe("status", ({ status }) => { if (status !== "loading") { clearTimeout(timer); off(); resolve(); } });
-  });
 }
 
 /** Read what came back for `project`, from Trail's book and the sessions' rooms, without joining any room's presence. */
@@ -85,7 +81,7 @@ export async function readSessionFeedback(project: string, pane: SessionFeedback
     let room: Awaited<ReturnType<MiniCollab["room"]>> | null = null;
     try {
       room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
-      await settled(room as never);
+      await roomSettled(room as never);
       if (room.status !== "access-removed") notes.push(...sessionNotes(session, room.entries()));
     } catch {
       /* a session that cannot be read says nothing */
@@ -112,7 +108,7 @@ async function sessionsAsked(project: string, pane: SessionFeedbackPane): Promis
 /** The card behind note `id` in `session`'s entries, matched as `sessionNotes` made it; null when it is not there. */
 export function findSessionCard(session: string, id: string, entries: Iterable<{ id: string; value: unknown }>): { id: string; card: Card } | null {
   for (const e of entries) {
-    if (validItem(e.id, e.value) !== null || (e.value as Item).t !== "card") continue;
+    if (validItem(e.id, e.value) !== null || (e.value as Item).t !== "card" || (e.value as Card).fromApp) continue;
     if (feedbackNoteId("creative", session, e.id) === id) return { id: e.id, card: e.value as Card };
   }
   return null;
@@ -159,7 +155,7 @@ export async function markSessionNote(a: FeedbackAnswer, pane: SessionFeedbackPa
     let room: Awaited<ReturnType<MiniCollab["room"]>> | null = null;
     try {
       room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
-      await settled(room as never);
+      await roomSettled(room as never);
       if (room.status === "access-removed") continue;
       const out = await markIn(room as unknown as CardRoom, session, a, app, now());
       if (out !== undefined) return out;
@@ -186,6 +182,8 @@ export function useServeSessionFeedback(on: boolean, pane: () => Omit<SessionFee
       served = serveWorkFeedback(link, "creative", {
         notes: (project) => readSessionFeedback(project, { ...now.current(), openEntries: openRoomEntries }),
         answered: (a) => markSessionNote(a, { ...now.current(), openRoom: openRoomOf }),
+        // Keeping the session in step (sessionInStep.ts): the newest session from that app hears what changed.
+        update: (u, until) => updateSession(u, until, { ...now.current(), openRoom: openRoomOf }),
       });
     } catch { return; }
     return () => served?.close();

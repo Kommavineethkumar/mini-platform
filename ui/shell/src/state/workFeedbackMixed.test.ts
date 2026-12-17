@@ -162,4 +162,31 @@ describe("work.feedback through the shell", () => {
     const r = result(b2) as { ok?: boolean; output?: unknown } | undefined;
     expect(r?.ok ? r.output : null).toBeNull();
   });
+
+  it("keeping the session in step: one Update reaches Canvas and Creative, each on its own link, with the same args and answer", async () => {
+    const asked: [string, WorkOutlineUpdate][] = [];
+    const w = world([app("dev.mini.builder"), app("dev.mini.canvas", WORK_FEEDBACK_LINKS.canvas), app("dev.mini.creative", WORK_FEEDBACK_LINKS.creative)]);
+    const canvas = w.add(providerFrame("f-cv", "dev.mini.canvas", "canvas", () => BOARD, () => true, (u) => { asked.push(["canvas", u]); return { added: 2, gone: 1 }; }));
+    const creative = w.add(providerFrame("f-cr", "dev.mini.creative", "creative", () => SESSION, () => true, (u) => { asked.push(["creative", u]); return u.project === "p1" ? { added: 1, gone: 1 } : null; }));
+    w.b.hello(canvas, { type: "link.hello", link: WORK_FEEDBACK_LINKS.canvas, role: "provider", version: "1.2.0", features: ["answered", "update"] });
+    w.b.hello(creative, { type: "link.hello", link: WORK_FEEDBACK_LINKS.creative, role: "provider", version: "1.2.0", features: ["answered", "update"] });
+    const builder = w.consumer("f-bd", "dev.mini.builder");
+    for (const link of [WORK_FEEDBACK_LINKS.canvas, WORK_FEEDBACK_LINKS.creative]) w.b.hello(builder, { type: "link.hello", link, role: "consumer", range: "^1.0.0", features: [] });
+    await tick();
+    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.creative)).toMatchObject({ state: "up", peer: { appId: "dev.mini.creative", features: ["answered", "update"] } });
+    const update = async (link: string, args: unknown) => {
+      await w.b.call(builder.frameId, { type: "link.call", id: `u${builder.posted.length}`, link, name: "update", args });
+      for (let i = 0; i < 5; i++) await tick();
+      const r = result(builder) as { ok?: boolean; output?: unknown } | undefined;
+      return r?.ok ? parseWorkFeedbackUpdated(r.output) : { state: "absent" };
+    };
+    const outline = { title: "Launch tracker", groups: [{ title: "Buttons", items: ["Sign up", "Export"] }] };
+    expect(await update(WORK_FEEDBACK_LINKS.canvas, { project: "p1", outline })).toEqual({ state: "updated", added: 2, gone: 1 });
+    expect(await update(WORK_FEEDBACK_LINKS.creative, { project: "p1", outline })).toEqual({ state: "updated", added: 1, gone: 1 });
+    expect(asked).toEqual([["canvas", { project: "p1", outline }], ["creative", { project: "p1", outline }]]);
+    // No session from that app here, or more than the outline: not done.
+    expect(await update(WORK_FEEDBACK_LINKS.creative, { project: "p2", outline })).toEqual({ state: "refused" });
+    expect(await update(WORK_FEEDBACK_LINKS.creative, { project: "p1", outline, people: ["Asha"] })).toEqual({ state: "refused" });
+    expect(asked).toHaveLength(3);
+  });
 });
