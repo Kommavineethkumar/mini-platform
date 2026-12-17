@@ -3,7 +3,7 @@ import { historyFor } from "../core/identity";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Chip, Icon, Kbd, ListRow, MenuItem, formatShortcut } from "@mini/kit";
 import { completion, type Suggestion } from "../core/suggest";
-import { displayUrl, fieldText, securityOf } from "../core/url";
+import { displayUrl, fieldText, isWebUrl, securityOf } from "../core/url";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import type { Tab } from "../core/types";
 import { bookmarks, history, searchChoice, tabs } from "../state";
@@ -44,13 +44,15 @@ interface OmniboxProps {
   /** Labs, X-ray: the shield opens its quick view (ui/CutQuick.tsx); without this it opens site information. */ onCuts?(el: HTMLElement): void;
   /** Middle-click on a suggestion: open its page in a new tab behind this one. The popup stays open so several can be opened. */
   onBackground?(url: string): void;
+  /** Copy the page's address (the same as Copy link in the tab menu). With it, the field's menu offers "Copy link" while the field shows the page's own address. */
+  onCopyLink?(): void;
 }
 
 export function Omnibox(props: OmniboxProps) {
   return <TabOmnibox {...props} />;
 }
 
-function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, onBeside, onAsk, onSwitch, onSite, onCuts, onBackground }: OmniboxProps) {
+function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, onBeside, onAsk, onSwitch, onSite, onCuts, onBackground, onCopyLink }: OmniboxProps) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
@@ -291,7 +293,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
   const sec = securityOf(url);
   const shown = focused ? text : fieldText(url);
 
-  const commit = (value: string, r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
+  const commit = (value: string, r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean; shift?: boolean }) => {
     const el = input.current;
     const active = document.activeElement;
     if (composing.current || !el || committed.current || !(active instanceof HTMLElement) || !box.current?.contains(active) || canCommit?.() === false) return;
@@ -305,7 +307,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
     const raw = value.trim();
     active.blur();
     if (canCommit?.() === false) return;
-    const at = opensAtChange(changeOf(r), mods);
+    const at = !(c.kind === "open" && c.forced) && opensAtChange(changeOf(r), mods);
     if (c.kind === "ask") onAsk(raw);
     else if (c.kind === "switch") { if (at) onSwitch(c.tabId, true); else onSwitch(c.tabId); }
     else if (c.beside) onBeside(c.url); else if (at) onGo(c.url, true); else onGo(c.url);
@@ -348,8 +350,10 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
       const movedThisQuery = moved.current && shownFor === value;
       const index = selectedIndex(liveRows);
       if (movedThisQuery && index < 0) return;
-      const pick = enterPick(value, liveRows, index, movedThisQuery, searchChoice.value);
-      commit(value, pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
+      const ask = e.metaKey || e.ctrlKey;
+      // Shift+Enter searches the text itself: the highlighted row is not looked at.
+      const pick = e.shiftKey && !ask ? undefined : enterPick(value, liveRows, index, movedThisQuery, searchChoice.value);
+      commit(value, pick, { alt: e.altKey, meta: ask, shift: e.shiftKey });
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -414,7 +418,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
       </div>
       {noMatches && <div role="status" class="sug muted">No matching tabs</div>}
       {note && !noMatches && <div role="status" class="sug muted">{note}</div>}
-      {menu && <Popup x={menu.x} y={menu.y} width={200} label="Address field menu" onClose={closeMenu}><MenuItem onClick={() => void run()}>Paste and go</MenuItem></Popup>}
+      {menu && <Popup x={menu.x} y={menu.y} width={200} label="Address field menu" onClose={closeMenu}><MenuItem onClick={() => void run()}>Paste and go</MenuItem>{onCopyLink && draft === "initial" && isWebUrl(url) && <MenuItem onClick={() => { closeMenu(); onCopyLink(); }}>Copy link</MenuItem>}</Popup>}
       {open && (
         <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()} onKeyDown={(e) => {
           if (e.key !== "Escape" || e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
@@ -434,7 +438,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
             const word = enterWord(enterPick(text, rows, sel, moved.current && shownFor === text, searchChoice.value));
             const enter = formatShortcut("Enter");
             const ask = formatShortcut("Mod+Enter");
-            const all = [query.trim() && `${formatShortcut("Tab")} complete`, `${enter} ${word}`, `${formatShortcut("Alt+Enter")} open beside`, `${ask} ask the agent`].filter(Boolean).join(" · ");
+            const all = [query.trim() && `${formatShortcut("Tab")} complete`, `${enter} ${word}`, `${formatShortcut("Alt+Enter")} open beside`, `${formatShortcut("Shift+Enter")} search`, `${ask} ask the agent`].filter(Boolean).join(" · ");
             return <div class="sug-foot" title={all}><span><Kbd>{enter}</Kbd> {word}</span><span><Kbd>{ask}</Kbd> ask the agent</span></div>;
           })()}
         </div>
