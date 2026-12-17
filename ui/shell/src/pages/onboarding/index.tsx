@@ -332,7 +332,7 @@ function Frame({ title, sub, children, left, right, lead }: { title: string; sub
     <>
       <div class="onb-head">
         {lead}
-        <h1 class="t-head" style={{ margin: lead ? "14px 0 0" : 0 }}><Words key={title} text={title} /></h1>
+        <h1 class="t-head" style={{ margin: lead ? "14px 0 0" : 0 }}><Words key={title} text={title} /></h1>{sub && !/[.!?…]$/.test(title) && <span class="onb-stop" aria-hidden="true">.</span>}
         {sub && <div class="muted onb-desc" style={{ fontSize: "var(--fs-body)", marginTop: "var(--sp-1)", lineHeight: 1.45 }}>{sub}</div>}
       </div>
       <div ref={body} class="onb-body mini-scroll-fade">{children}</div>
