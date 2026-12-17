@@ -149,6 +149,46 @@ it("retries the exact same-titled handoff evidence in place without losing the r
   expect(fx.fresh).toHaveBeenCalledTimes(4);
 });
 
+
+it("keeps a focused keyboard retry in the same evidence sheet without changing the review draft", async () => {
+  document.body.append(root);
+  try {
+    offer.evidence.push({ snapshotId: "evidence-2", title: "Shared test log", accessible: true });
+    await open(); await choose("Release notes");
+    await select(0, "Casual");
+    fx.fresh.mockClear().mockResolvedValueOnce({ handoff: offer }).mockRejectedValueOnce(new Error("Fixture interruption"));
+    const opener = button("Shared test log (2 of 2)");
+    if (!opener) throw new Error("Missing exact evidence opener");
+    opener.focus();
+    await click("Shared test log (2 of 2)");
+    await waitText("Shared evidence could not be confirmed.");
+    const sheet = root.querySelector<HTMLElement>('aside[role="dialog"][aria-label="Shared evidence"]');
+    const retry = button("Retry shared evidence");
+    if (!sheet || !retry) throw new Error("Missing evidence retry");
+    let release!: (value: unknown) => void;
+    const held = new Promise(resolve => { release = resolve; });
+    fx.fresh.mockResolvedValueOnce({ handoff: offer }).mockReturnValueOnce(held);
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+    await act(() => { retry.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
+    expect(document.activeElement).toBe(sheet);
+    expect(sheet.textContent).toContain("Checking shared evidence…");
+    await act(() => { release({ snapshot: { id: "evidence-2" }, content: "Second same-title log", readOnly: true }); });
+    await waitText("Second same-title log");
+    expect(document.activeElement).toBe(sheet);
+    expect(fx.fresh.mock.calls.map(([, path]) => path)).toEqual([
+      "/api/v1/portal/receipt-fixture/orgs/org/handoffs/handoff",
+      "/api/v1/portal/receipt-fixture/snapshots/evidence-2",
+      "/api/v1/portal/receipt-fixture/orgs/org/handoffs/handoff",
+      "/api/v1/portal/receipt-fixture/snapshots/evidence-2",
+    ]);
+    expect(posts()).toEqual([]);
+    await act(() => { sheet.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" })); });
+    await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(root.querySelector("select")?.value).toBe("Casual");
+  } finally { root.remove(); }
+});
+
 it("does not read the snapshot if the fresh handoff no longer confirms access", async () => {
   await open(); await choose("Release notes");
   fx.fresh.mockClear().mockResolvedValueOnce({ handoff: { ...offer, evidence: [{ snapshotId: "evidence-1", accessible: false }] } });

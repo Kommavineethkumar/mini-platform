@@ -252,12 +252,15 @@ function Review({ account, offer, place, now, refreshing, refresh, currentReview
     }
   }
 
-  async function openEvidence(id: string, retry?: object) {
+  async function openEvidence(id: string, retry?: object, retryFrom?: EventTarget | null) {
     if (!live.current || evidenceRequest.current !== (retry ?? null) || !currentReview() || s.account !== account ||
         bare(s.org.id) !== offer.orgId || (!recipient && !sender)) return;
     const request = {};
     evidenceRequest.current = request;
     const current = () => live.current && evidenceRequest.current === request && currentReview();
+    // The focused retry is replaced by the loading state; keep the keyboard in its own sheet.
+    if (retry && retryFrom instanceof HTMLButtonElement && retryFrom.isConnected && retryFrom.ownerDocument.hasFocus() &&
+        retryFrom.ownerDocument.activeElement === retryFrom) retryFrom.closest<HTMLElement>('aside[role="dialog"]')?.focus({ preventScroll: true });
     setEvidence({ state: "loading" });
     try {
       const content = await api.readHandoffEvidence(account, offer, id, current);
@@ -336,7 +339,7 @@ function Review({ account, offer, place, now, refreshing, refresh, currentReview
         {evidence.state === "loading" ? <p role="status">Checking shared evidence…</p>
           : evidence.state === "ready" ? <SnapshotBody view={viewOfSnapshot(evidence.content)} reviewsUnavailable />
           : <><p role="alert">Shared evidence could not be confirmed.</p>
-            <Button size="sm" onClick={() => void openEvidence(evidence.id, evidence.request)}>Retry shared evidence</Button></>}
+            <Button size="sm" onClick={e => void openEvidence(evidence.id, evidence.request, e.detail === 0 ? e.currentTarget : null)}>Retry shared evidence</Button></>}
       </Sheet>}
       {decisionUnconfirmed && status === "offered" && <>
         <p role="status">Portal did not confirm this handoff decision. Check what Portal recorded without sending it again.</p>
