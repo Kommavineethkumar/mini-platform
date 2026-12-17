@@ -22,6 +22,7 @@ import { applyImprovement, improvements, pageOf, type ImprovementId } from "../c
 import { rapidOn } from "../core/rapid";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
+import { pinNext, pointOn, pointedPaths, withPointed, type Pointed } from "../core/point";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { StartScreen, hasRecentWork } from "./StartScreen";
@@ -234,12 +235,27 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [picked, setPicked] = useState("");
   // BLD-01: the "What are you making?" sheet, opened from Compose's New… button.
   const [starting, setStarting] = useState(false);
+  // Labs: Point at your app. Off unless the Builder setting `labsPointAt` is on.
+  const [pointLab, setPointLab] = useState(() => { try { return pointOn(host.settings?.()); } catch { return false; } });
+  const [pointing, setPointing] = useState(false);
+  const [pins, setPins] = useState<Pointed[]>([]);
+  const pinsRef = useRef(pins);
+  pinsRef.current = pins;
+  const [glow, setGlow] = useState<{ key: number; paths: string[] } | undefined>(undefined);
   // One listener for Builder's Labs switches (Set up by talking, First look, From sentence to app, Rapid): a host may keep only the last one it was given.
   useEffect(() => { host.onSettings?.((s) => {
     const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true);
     const said = sentenceAppOn(s); setSentenceLab(said); if (!said) { setSentencing(false); setPublished(""); }
     const rapid = rapidOn(s); setRapidLab(rapid); if (!rapid) { setRapiding(false); setPicked(""); }
+    const point = pointOn(s); setPointLab(point); if (!point) { setPointing(false); setPins([]); }
   }); }, []);
+  // Esc stops pointing from anywhere in Builder (inside the app the frame says so itself).
+  useEffect(() => {
+    if (!pointing) return;
+    const off = (e: KeyboardEvent) => { if (e.key === "Escape") setPointing(false); };
+    window.addEventListener("keydown", off);
+    return () => window.removeEventListener("keydown", off);
+  }, [pointing]);
 
   // What it can touch (core/accessTaken.ts): the workspace folder the person took back on Mini's map. While it is taken Ship
   // offers only the download and says why, and a write under way stops at the next file. Put back (or found allowed again when
@@ -494,6 +510,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       });
       if (!live()) return;
       if (result.committed) {
+        // What was pointed at is done with: the pins come off and the places glow once the new version shows.
+        const lit = pointedPaths(ask);
+        if (lit.length > 0) {
+          setGlow((g) => ({ key: (g?.key ?? 0) + 1, paths: lit }));
+          setPins((now) => now.filter((p) => !lit.includes(p.path)));
+          setPointing(false);
+        }
         const next = result.draft;
         const named = next.app?.header.name;
         update(!next.name.trim() && named ? { ...next, name: named } : next);
@@ -538,6 +561,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     }
   };
   const send = (ask: string) => { void runAsk(ask, currentDraft.current ?? draft); };
+  // The chat's own sends carry what is pinned on the stage (Point at your app); a fix or a retry is sent as it was.
+  const sendPointed = (ask: string) => send(withPointed(ask, pointLab ? pinsRef.current : []));
   const stop = () => {
     const ctl = runCtl.current;
     runCtl.current = null;
@@ -705,7 +730,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ) : null}
         <div class="bd-work">
           <Thread turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
-            onSend={send} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
+            onSend={sendPointed} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
             onAllow={() => answer.current?.(true)} onNotNow={() => answer.current?.(false)} />
@@ -719,7 +744,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {draft.app
               ? (previewMod
                 ? <previewMod.AppStage draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
-                    onWidth={setStageWidth} sample={sample} busy={running && !running.approval ? <StageBusy step={running.step} /> : undefined} />
+                    onWidth={setStageWidth} sample={sample}
+                    {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
+                    busy={running && !running.approval ? <StageBusy step={running.step} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
               : running
                 ? <BuildStage step={running.step} detail={running.progress} />
