@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BUILTIN_COMMANDS, asSkills, promptSkills, skillsBlock, slashSuggestions } from "../src/core/skills";
+import { BUILTIN_COMMANDS, asSkills, isStarterSkill, promptSkills, skillsBlock, slashSuggestions } from "../src/core/skills";
+import { skillsForPalette } from "../src/core/paletteSkills";
 import { BUILTIN_TEMPLATES } from "../src/core/templates";
 
 // The starter skills the Agent ships (static/skills/<name>/SKILL.md, copied to dist as is). These cases check the
@@ -140,5 +141,21 @@ describe("starter skills in the Agent's lists", () => {
     expect(names("/draft")).toContain("draft-reply");
     expect(names("/summarize-page")).toContain("summarize-page");
     expect(names("/explain")).toContain("explain-error");
+  });
+});
+
+// The command bar and the Skills sheet list what "/" lists, so every starter skill can be found by its name and tried.
+describe("starter skills in the command bar and the Skills sheet", () => {
+  it("are all offered to the bar by name, marked as Mini's starter skills", () => {
+    const skills = asSkills({ skills: rows });
+    const offered = skillsForPalette(skills).skills;
+    expect(offered.map((x) => x.name).sort()).toEqual(folders);
+    for (const o of offered) expect(o.source).toBe("Mini's starter skills");
+    for (const k of skills) expect(isStarterSkill(k)).toBe(true);
+  });
+
+  it("have names the bar can match exactly: lower case, no spaces, so typing the name runs the skill", () => {
+    for (const name of folders) expect(name).toBe(name.trim().toLowerCase());
+    for (const name of folders) expect(name).not.toMatch(/\s/);
   });
 });

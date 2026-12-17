@@ -252,12 +252,20 @@ const COMPARE_MAX = 6;
 /** A title that is really a web address: one with a scheme, or a dotted site followed by a path ("AC/DC" is a title, not this). */
 const ADDRESS_LIKE = /^(?:[a-z][a-z0-9+.-]*:\/\/|[^\s/]+\.[^\s/]+\/\S*$)/i;
 
+const activeTab = (tabs: readonly OpenTab[]): OpenTab | undefined => tabs.find((t) => t.active === true);
+
+/** The page the person is viewing (the active tab), as `sendPage` takes it; undefined when no tab is in front. */
+export function currentPage(tabs: readonly OpenTab[]): { id: string; title: string } | undefined {
+  const here = activeTab(tabs);
+  return here && { id: here.id, title: here.title };
+}
+
 /**
  * Up to two chips for the page being viewed: "Sum up" it, and "Compare" the tabs in its group. Pure: no page is read here.
  * With no viewed tab in the list (private, agent, asleep or snoozed tabs are left out by openTabsFrom) it offers nothing.
  */
 export function pageStarters(tabs: readonly OpenTab[]): PageStarter[] {
-  const here = tabs.find((t) => t.active === true);
+  const here = activeTab(tabs);
   if (!here) return [];
   const title = tabText(here.title, 40);
   const name = !title || ADDRESS_LIKE.test(title) ? here.host : title;

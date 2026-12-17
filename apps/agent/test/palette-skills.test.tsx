@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { skillNameOf, skillsForPalette, withSkill } from "../src/core/paletteSkills";
+import { PALETTE_SKILLS_BROWSE, skillNameOf, skillRunOf, skillsForPalette, withSkill } from "../src/core/paletteSkills";
 import type { SkillInfo, Step } from "../src/core/types";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
@@ -97,11 +97,90 @@ describe("starting a skill from a palette", () => {
   });
 });
 
+describe("running a skill from the shell's bar (palette.skill with run)", () => {
+  const ready = () => {
+    const c = controller();
+    c.set({ skills: SKILLS, models: [{ id: "m", provider: "p", name: "M" }] as never });
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    return { c, send };
+  };
+
+  it("asks to run only with an explicit run: true", () => {
+    expect(skillRunOf({ name: "triage", run: true })).toBe(true);
+    for (const input of [{ name: "triage" }, { name: "triage", run: "true" }, { run: 1 }, null, undefined]) expect(skillRunOf(input)).toBe(false);
+    expect(PALETTE_SKILLS_BROWSE).toBe("palette.skills.browse");
+  });
+
+  it("sends /name at once when the box is empty, nothing runs and a model is ready, and leaves the box alone", async () => {
+    const { c, send } = ready();
+    expect(await c.runSkillFromPalette("triage", true)).toEqual({ ok: true, ran: true });
+    expect(send).toHaveBeenCalledWith("/triage");
+    expect(c.state.prefill).toBeUndefined();
+  });
+
+  it("only fills the box without run, as before, and sends nothing", async () => {
+    const { c, send } = ready();
+    expect(await c.runSkillFromPalette("triage", false)).toEqual({ ok: true, ran: false });
+    expect(c.state.prefill).toMatchObject({ text: "/triage ", skill: "triage" });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("fills the box and says why when words are in it, a task is running, or no model is ready", async () => {
+    const typed = ready();
+    typed.c.saveDraft(typed.c.state.conv?.id ?? "", "fix the build");
+    expect(await typed.c.runSkillFromPalette("triage", true)).toEqual({ ok: true, ran: false, note: "Your message is still in the box, so /triage was added to it." });
+    expect(typed.c.state.prefill).toMatchObject({ text: "/triage " });
+    expect(typed.send).not.toHaveBeenCalled();
+
+    const busy = ready();
+    busy.c.set({ session: { running: true, runId: "r", queue: [] } });
+    expect(await busy.c.runSkillFromPalette("triage", true)).toEqual({ ok: true, ran: false, note: "A task is running, so /triage is waiting in the message box." });
+    expect(busy.send).not.toHaveBeenCalled();
+
+    const none = ready();
+    none.c.set({ models: [], modelsLoaded: true });
+    expect(await none.c.runSkillFromPalette("triage", true)).toEqual({ ok: true, ran: false, note: "Choose a model first. /triage is in the message box." });
+    expect(none.send).not.toHaveBeenCalled();
+  });
+
+  it("sends while the model list is still loading, since send waits for it instead of refusing", async () => {
+    const { c, send } = ready();
+    c.set({ models: [], modelsLoaded: false });
+    expect(await c.runSkillFromPalette("triage", true)).toEqual({ ok: true, ran: true });
+    expect(send).toHaveBeenCalledWith("/triage");
+  });
+
+  it("refuses an unknown or shadowed name in the words startSkill uses, and sends nothing", async () => {
+    const { c, send } = ready();
+    expect(await c.runSkillFromPalette("nope", true)).toEqual({ ok: false, reason: "There is no skill called /nope in this chat." });
+    expect(await c.runSkillFromPalette("", true)).toEqual({ ok: false, reason: "No skill was named." });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("reads the skills first when none are known yet", async () => {
+    const c = controller();
+    c.set({ models: [{ id: "m", provider: "p", name: "M" }] as never });
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    expect(await c.runSkillFromPalette("summarize", true)).toEqual({ ok: true, ran: true });
+    expect(send).toHaveBeenCalledWith("/summarize");
+  });
+});
+
 describe("the Agent's own ⌘K palette", () => {
+  it("lists Browse skills first in Skills, and picking it opens the Skills sheet", () => {
+    const c = controller();
+    c.set({ skills: SKILLS });
+    const open = vi.spyOn(c, "openSkills").mockResolvedValue(undefined);
+    const rows = paletteCommands(c, c.state).filter((r) => r.group === "Skills");
+    expect(rows[0]).toMatchObject({ id: "skills.browse", label: "Browse skills", icon: "wand" });
+    rows[0]?.run();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
   it("lists each skill under Skills with its description and source, and picking one starts it", () => {
     const c = controller();
     c.set({ skills: SKILLS });
-    const rows = paletteCommands(c, c.state).filter((r) => r.group === "Skills");
+    const rows = paletteCommands(c, c.state).filter((r) => r.group === "Skills" && r.id !== "skills.browse");
     expect(rows.map((r) => [r.label, r.sub])).toEqual([
       ["Skill: /triage", "Sort the inbox by what needs you · from your skills folder"],
       ["Skill: /summarize", "Summarize a note · from the app dev.mini.notes"],

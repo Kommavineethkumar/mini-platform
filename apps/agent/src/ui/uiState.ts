@@ -270,6 +270,16 @@ export type InspectorTab = "run" | "agents" | "plan" | "files" | "tree" | "timel
 /** A sub-agent picked out for the Agents tab: the run that started the family, and the piece opened in it. */
 export interface AgentFocus { runId: string; id?: string }
 /** Bot Studio's tabs. */
+/** The Skills sheet: `page` is the tab being viewed (set only when the Browser can list it), `trying` the skill being started. */
+export interface SkillsSheetState {
+  open: boolean;
+  loading: boolean;
+  page?: { id: string; title: string };
+  usePage: boolean;
+  trying?: string;
+  error?: string;
+}
+
 export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs" | "memory";
 
 /** The composer's context review (Prompt 35, `controllerContextReview.ts`): what a run of the typed message would read. */
@@ -411,6 +421,8 @@ export interface UiState {
   /** A task typed again and again may become a skill: the offer, its draft and its preview. Cleared by the next send. */
   skillOffer?: SkillOfferUi;
   memory: MemorySheetState;
+  /** The Skills sheet (command bar "Browse skills", the Agent's ⌘K): the skills to try, and the page a Try would hand over. */
+  skillsSheet: SkillsSheetState;
   /**
    * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
    * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not. For a stop
