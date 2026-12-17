@@ -1267,3 +1267,37 @@ it.each(["same row with feedback", "another row during composition", "Sent rehea
   expect(fx.kv.compareExchange.mock.calls).toHaveLength(priorCAS);
   expect(editor()).toBeNull();
 });
+
+it("shows only the locally checked rehearsal profiles and score coverage before any Portal preview", async () => {
+  const team = { id: "support", name: "Support" };
+  const service = ownerService("owner", "eng", [team]);
+  const score = { passed: true, modelCalls: 1, policyDenials: 0, latencyMs: 10, failedChecks: [], usage: { label: "unknown" } };
+  const localReport = (candidate: "short-answer" | "codex-wire", present: number) => JSON.stringify({
+    kind: "mini.agent.shadow-rehearsal.v1", fixtureDigest: "b".repeat(64),
+    names: { current: "standard", candidate },
+    configs: { current: agentRehearsalConfig("standard"), candidate: agentRehearsalConfig(candidate) },
+    rows: suite.map((row, i) => ({ id: row.id, team: row.team, ...(i < present ? { current: score, candidate: score } : {}) })),
+  });
+  const summary = () => root.querySelector('[aria-label="Local comparison summary"]')?.textContent;
+  const pick = async (contents: string) => {
+    const input = need(root.querySelector<HTMLInputElement>('input[type="file"]'), "rehearsal chooser");
+    const file = new File([contents], "private-local.json", { type: "application/json" });
+    Object.defineProperty(file, "text", { value: async () => contents });
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  };
+  const mutations = fx.kv.compareExchange.mock.calls.length;
+  await showPrepare("author", "owner", "eng", service, [team]);
+  expect(summary()).toBeUndefined();
+  await pick(localReport("short-answer", 1));
+  expect(summary()).toBe("Current: Standard replay · Candidate: Short-answer replay · Scored in both: 1 of 3 fixtures.");
+  await pick(localReport("codex-wire", 0));
+  expect(summary()).toBe("Current: Standard replay · Candidate: Codex wire replay · Scored in both: 0 of 3 fixtures.");
+  expect(text()).not.toContain("private-local.json");
+  expect(text()).not.toContain("bbbbbbbbbbbb");
+  expect(text()).toContain("Offline rehearsal loaded. Nothing shared.");
+  await pick("not json");
+  expect(summary()).toBeUndefined();
+  expect(fx.request).not.toHaveBeenCalled();
+  expect(fx.kv.compareExchange.mock.calls).toHaveLength(mutations);
+});

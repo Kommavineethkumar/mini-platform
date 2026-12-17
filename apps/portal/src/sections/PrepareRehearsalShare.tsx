@@ -4,7 +4,7 @@ import { layoutBundle } from "@mini/types";
 import { mini, toPortalError } from "../host";
 import { agentRehearsals, getAccount, type ManagedAgentService, type RehearsalPreview,
   type PreviousRehearsal, type RehearsalPreviewInput, type RehearsalReviewers, type RehearsalPublication } from "../portal";
-import { checkLabels, maxRehearsalBytes, parseRehearsal, rehearsalReviewProjection, suite } from "../strategyRehearsal";
+import { checkLabels, maxRehearsalBytes, parseRehearsal, profileLabels, rehearsalReviewProjection, suite } from "../strategyRehearsal";
 import { bare } from "../util";
 import { RehearsalEvidence } from "./AgentRehearsalReview";
 import { matchesRehearsalShare, rehearsalShareReceipt, type PendingRehearsalShare } from "../rehearsalShareReceipt";
@@ -320,6 +320,9 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
             : comparison ? "Offline rehearsal loaded. Nothing shared." : undefined}
           onFiles={fs => void read(fs[0])} />
         {fileError && <p role="alert">{fileError}</p>}
+        {comparison && <section class="hint" aria-label="Local comparison summary">
+          Current: {profileLabels[comparison.names.current]} · Candidate: {profileLabels[comparison.names.candidate]} · Scored in both: {comparison.rows.filter(row => row.current && row.candidate).length} of {comparison.rows.length} fixtures.
+        </section>}
         {followUp ? <p>Same receiving team and reviewer: {followUp.receiver.name} · {followUp.reviewer.name}.</p> : <>
         <label>Receiving team <select disabled={shareBusy} value={team} onChange={e => void load(e.currentTarget.value)}>
           <option value="">Choose a team</option>
