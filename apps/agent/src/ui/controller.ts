@@ -1997,7 +1997,7 @@ export class Controller {
     const draft = (await this.draftOf(this.state.conv?.id).catch(() => "x")).trim();
     const note = draft || this.state.attachments.length ? `Your message is still in the box, so /${name} was added to it.`
       : this.state.session.running ? `A task is running, so /${name} is waiting in the message box.`
-      : !this.state.models.length ? `Choose a model first. /${name} is in the message box.` : "";
+      : this.state.modelsLoaded && !this.state.models.length ? `Choose a model first. /${name} is in the message box.` : "";
     if (note) { this.startSkill(name); return { ok: true, ran: false, note }; }
     void this.send(`/${skill.name}`);
     return { ok: true, ran: true };

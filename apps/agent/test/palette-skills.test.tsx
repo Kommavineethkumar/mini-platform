@@ -138,9 +138,16 @@ describe("running a skill from the shell's bar (palette.skill with run)", () => 
     expect(busy.send).not.toHaveBeenCalled();
 
     const none = ready();
-    none.c.set({ models: [] });
+    none.c.set({ models: [], modelsLoaded: true });
     expect(await none.c.runSkillFromPalette("triage", true)).toEqual({ ok: true, ran: false, note: "Choose a model first. /triage is in the message box." });
     expect(none.send).not.toHaveBeenCalled();
+  });
+
+  it("sends while the model list is still loading, since send waits for it instead of refusing", async () => {
+    const { c, send } = ready();
+    c.set({ models: [], modelsLoaded: false });
+    expect(await c.runSkillFromPalette("triage", true)).toEqual({ ok: true, ran: true });
+    expect(send).toHaveBeenCalledWith("/triage");
   });
 
   it("refuses an unknown or shadowed name in the words startSkill uses, and sends nothing", async () => {
