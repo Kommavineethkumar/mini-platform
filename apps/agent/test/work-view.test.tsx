@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BotAddress } from "@mini/types";
 import type { WorkTask } from "../src/core/work";
+import { reportHash } from "../src/core/work-run";
 import type { ScheduledRun } from "../src/core/schedule-queue";
 import type { Controller, UiState } from "../src/ui/controller";
 import { ControllerWork, type WorkUiHost } from "../src/ui/controllerWork";
@@ -191,6 +192,111 @@ it.each(["failed", "missing list", "invalid row"])("keeps the work queue while b
     root.remove();
   }
 });
+
+it.each(["renamed", "temporarily unavailable", "other workspace", "replacement bot", "replacement report", "replacement task"] as const)(
+  "keeps held report drafts tied to the exact Work queue (%s)", async scenario => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const state = {
+      convs: [{ id: "b1", title: "Triage", bot: true }, { id: "b2", title: "Planner", bot: true }],
+      sessions: {}, runs: {},
+    } as unknown as UiState;
+    const scope = { kind: "workspace", workspaceId: "ws1", orgId: "team", account: "fixture", role: "member", self: { id: "usr_me" } };
+    const body = "Saved suggested report";
+    const heldTask = task();
+    heldTask.work = { ...must(heldTask.work), held: { run: "run_1", hash: reportHash(body), body } };
+    let queueReads = 0;
+    let mounted = true;
+    let finish: ((rows: { tasks: WorkTask[] }) => void) | undefined;
+    let fail: ((reason: Error) => void) | undefined;
+    const request = vi.fn(async (account: string, method: string, path: string, payload?: unknown) => {
+      expect([account, method, payload]).toEqual(["fixture", "GET", undefined]);
+      if (path === "orgs/team/work?owner=me") {
+        return ++queueReads === 2
+          ? new Promise<{ tasks: WorkTask[] }>((resolve, reject) => { finish = resolve; fail = reject; })
+          : { tasks: [heldTask] };
+      }
+      expect(path).toBe("orgs/team/bots/members");
+      return { bots: [] };
+    });
+    const work = new ControllerWork({
+      state, disposed: false,
+      set: (patch: Partial<UiState>) => { Object.assign(state, patch); queueMicrotask(show); },
+      mini: { collab: { scope: () => scope }, portal: { request } },
+      store: { getConversation: async () => undefined },
+      platform: { store: { get: async () => undefined } },
+    } as unknown as WorkUiHost);
+    const workAct = vi.fn();
+    const c = { state, workAct, loadWork: () => work.load(), scheduledRuns: async () => [] } as unknown as Controller;
+    function show() { if (mounted) render(<WorkView c={c} s={{ ...state }} />, root); }
+    const report = () => root.querySelector("textarea");
+    const waitingText = "Reviewed locally:\nAdd the exact owner to the summary.";
+    const replacementReport = scenario === "replacement report";
+    const replacementTask = scenario === "replacement task";
+    const otherQueue = scenario === "other workspace" || scenario === "replacement bot";
+    try {
+      await act(() => show());
+      const initial = await vi.waitFor(() => must(report(), "the held report"));
+      expect(initial.value).toBe(body);
+      await act(() => {
+        initial.value = waitingText;
+        initial.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(() => {
+        if (scenario === "other workspace") scope.workspaceId = "ws2";
+        state.convs = state.convs.map(bot => bot.id === "b2" ? {
+          ...bot, id: scenario === "replacement bot" ? "b3" : bot.id, title: "Renamed Planner",
+        } : bot);
+        show();
+      });
+      await vi.waitFor(() => expect(finish).toBeDefined());
+      if (otherQueue) expect(report()).toBeNull();
+      else {
+        expect(report()).toBe(initial);
+        expect(report()?.value).toBe(waitingText);
+        expect(button(root, "Post report")?.disabled).toBe(true);
+      }
+      await act(() => {
+        if (scenario === "temporarily unavailable") must(fail)(new Error("Synthetic queue unavailable"));
+        else if (replacementReport) {
+          const output = "New report from the next run";
+          must(finish)({ tasks: [{ ...heldTask, work: {
+            ...must(heldTask.work), held: { run: "run_2", hash: reportHash(output), body: output },
+          } }] });
+        } else if (replacementTask) must(finish)({ tasks: [{ ...heldTask, id: "t2", title: "Another teammate task" }] });
+        else must(finish)({ tasks: [heldTask] });
+      });
+      if (scenario === "temporarily unavailable") {
+        await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Last confirmed work is shown"));
+        expect(button(root, "Post report")?.disabled).toBe(true);
+      } else {
+        await vi.waitFor(() => expect(root.textContent).toContain("Renamed Planner"));
+        expect(button(root, "Post report")?.disabled).toBe(replacementReport);
+      }
+      if (replacementReport) {
+        expect(report()?.value).toBe("New report from the next run");
+        expect(report()?.readOnly).toBe(true);
+        const old = root.querySelectorAll("textarea")[1];
+        expect(old?.value).toBe(waitingText);
+        expect(old?.readOnly).toBe(true);
+      } else {
+        expect(report()?.value).toBe(otherQueue || replacementTask ? body : waitingText);
+        if (replacementTask) expect(root.querySelectorAll("textarea")).toHaveLength(1);
+      }
+      const reads = [
+        ["fixture", "GET", "orgs/team/work?owner=me", undefined],
+        ["fixture", "GET", "orgs/team/bots/members", undefined],
+      ];
+      expect(request.mock.calls).toEqual([...reads, ...reads]);
+      expect(workAct).not.toHaveBeenCalled();
+    } finally {
+      mounted = false;
+      finish?.({ tasks: [heldTask] });
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
 
 describe("the Work page's scheduled runs", () => {
   it("loads the replacement bot's queue even when the bot count is unchanged", async () => {

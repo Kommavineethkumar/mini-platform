@@ -31,6 +31,7 @@ export class ControllerWork {
   private loading: { key: string; request: Promise<void>; invalidated?: boolean } | undefined;
   private loadRevision = 0;
   private displayedKey: string | undefined;
+  private displayedRowsKey: string | undefined;
   private offs: (() => void)[] = [];
 
   constructor(private readonly h: WorkUiHost) {}
@@ -101,8 +102,11 @@ export class ControllerWork {
     const current = (accessDenied = false) => !this.h.disposed && revision === this.loadRevision
       && (accessDenied || this.loading?.key !== key || !this.loading.invalidated)
       && key === this.loadKey(this.scope(), this.h.state.convs.filter(c => c.bot));
-    const keepRows = this.displayedKey === key;
+    // A bot rename still invalidates the request, but does not retire private drafts for this same roster and scope.
+    const rowsKey = JSON.stringify([sc ?? null, bots.map(b => b.id).sort()]);
+    const keepRows = this.displayedRowsKey === rowsKey;
     this.displayedKey = key;
+    this.displayedRowsKey = rowsKey;
     const request = this.loadOnce(sc, bots, current, keepRows).finally(() => {
       if (revision !== this.loadRevision) return;
       const refresh = this.loading?.invalidated;
