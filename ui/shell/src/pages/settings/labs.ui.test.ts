@@ -23,7 +23,7 @@ let core: Record<string, unknown>;
 let perApp: Record<string, Record<string, unknown>>;
 const props = { navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() };
 
-const app = (id: string, enabled = true) => ({ id, version: "1", manifest: { name: id }, enabled }) as never;
+const app = (id: string, enabled = true, version = "1.0.0") => ({ id, version, manifest: { name: id }, enabled }) as never;
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
 const mount = async () => { act(() => render(h(Labs, props), root)); await settle(); };
 /** The thing a check needs, or a failure that names it. */
@@ -328,8 +328,10 @@ describe("Settings › Labs", () => {
     }
   });
 
-  it.each([false, true])("only an accepted Labs review turns on a Lab, even if that version is later installed separately (accept %s)", async (accept) => {
+  it.each(["keep", "accept", "leave"])("only a review accepted while in Labs turns on its switch (action: %s)", async (action) => {
     const real = await vi.importActual<typeof import("../../state/updates")>("../../state/updates");
+    const accept = action !== "keep";
+    const enableSwitch = action === "accept";
     const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
     const save = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(tooOld);
     const added = [{ id: "vault", change: "new" as const }];
@@ -345,29 +347,64 @@ describe("Settings › Labs", () => {
       .mockResolvedValueOnce({ status: "updated", app: { version: offer.to } as never });
     const confirm = vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { version: offer.to } as never });
     updateOffers.value = { [TERMINAL_APP]: offer };
+    const frame = (showLabs: boolean) => h(Fragment, null, showLabs ? h(Labs, props) : null, h(UpdateReview, { key: "frame-update-review" }));
     try {
-      act(() => render(h(Fragment, null, h(Labs, props), h(UpdateReview, {})), root));
+      act(() => render(frame(true), root));
       await settle();
       await press("copilot");
       const update = must(row("copilot").querySelector<HTMLButtonElement>(".lab-update button"), "the update button");
       act(() => update.click());
       await settle();
-      const action = accept ? "Accept and update" : "Keep current";
-      act(() => must([...document.querySelectorAll("button")].find((b) => b.textContent === action), action).click());
+      if (action === "leave") {
+        act(() => render(frame(false), root));
+        await settle();
+        expect(root.querySelector(`[data-setting="${labRowId("copilot")}"]`)).toBeNull();
+      }
+      const label = accept ? "Accept and update" : "Keep current";
+      act(() => must([...document.querySelectorAll("button")].find((b) => b.textContent === label), label).click());
       await settle();
       expect(confirm).toHaveBeenCalledTimes(accept ? 1 : 0);
       if (accept) expect(confirm).toHaveBeenCalledWith(review.reviewId, ["vault"]);
-      expect(toggle("copilot").getAttribute("aria-checked")).toBe(String(accept));
+      if (action === "leave") {
+        expect(real.recentUpdates.value[TERMINAL_APP]?.to).toBe(offer.to);
+        act(() => render(frame(true), root));
+        await settle();
+      }
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe(String(enableSwitch));
 
       await act(async () => { await real.startUpdate(TERMINAL_APP, offer); });
       await settle();
       expect(real.recentUpdates.value[TERMINAL_APP]?.to).toBe(offer.to);
-      expect(save).toHaveBeenCalledTimes(accept ? 2 : 1);
-      expect(toggle("copilot").getAttribute("aria-checked")).toBe(String(accept));
+      expect(save).toHaveBeenCalledTimes(enableSwitch ? 2 : 1);
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe(String(enableSwitch));
     } finally {
       real.updateReview.value = null;
       updateOffers.value = {};
       recentUpdates.value = {};
+    }
+  });
+
+  it("retires the old-version update prompt when the app updates elsewhere, without turning the lab on", async () => {
+    const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
+    const save = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(tooOld);
+    const offer = { appId: TERMINAL_APP, name: "Terminal", from: "1.0.0", to: "1.2.0", added: [], policy: "click" as const, locked: false };
+    apps.value = [app(TERMINAL_APP, true, offer.from), app(SYSMON_APP)];
+    updateOffers.value = { [TERMINAL_APP]: offer };
+    try {
+      await mount();
+      await press("copilot");
+      expect(row("copilot").querySelector(".lab-update")?.textContent).toContain("You have 1.0.0.");
+      // The host's installed-app refresh can finish before its update-offer refresh.
+      act(() => { apps.value = [app(TERMINAL_APP, true, offer.to), app(SYSMON_APP)]; });
+      await settle();
+      expect(row("copilot").querySelector(".lab-update")).toBeNull();
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("false");
+      expect(save).toHaveBeenCalledTimes(1);
+      await press("copilot");
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
+      expect(save).toHaveBeenCalledTimes(2);
+    } finally {
+      updateOffers.value = {};
     }
   });
 

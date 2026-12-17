@@ -164,6 +164,13 @@ function Stream({ mini, renderReplies, renderEntryTools, renderEnd, railExtra, o
   const counts = useMemo(() => tagCounts(inView), [inView]);
   // A list whose last entry went (edited in Notes) falls back to All.
   const current = list && counts.some((c) => c.tag === list) ? list : null;
+  useEffect(() => {
+    // An empty Room can hide a list temporarily. Forget the selection only when the loaded Stream
+    // no longer has that tag, so a note added later cannot silently switch the view back.
+    if (state.kind === "ready" && list && !current && !entries.some((e) => e.tags.includes(list))) {
+      setList((chosen) => chosen === list ? null : chosen);
+    }
+  }, [current, entries, list, state.kind]);
   const shown = useMemo(() => inList(inView, current), [inView, current]);
   // The clock, to the minute: day headings and what is due move on with it, without a new layout on every render.
   const at = Math.floor((now?.() ?? Date.now()) / 60_000) * 60_000;

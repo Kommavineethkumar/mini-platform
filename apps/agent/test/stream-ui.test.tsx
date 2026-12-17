@@ -121,6 +121,40 @@ describe("stream view", () => {
     expect(root.querySelectorAll(".st-entry")).toHaveLength(3);
   });
 
+  it("stays on All when a vanished list comes back later", async () => {
+    let notes = NOTES;
+    const { mini } = stub({ labsStream: true }, () => ({ status: "ok", output: { notes }, invocation: "i" }));
+    let time = at(9, 15);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => time);
+    const refresh = async () => {
+      time += 6_000;
+      await act(() => { window.dispatchEvent(new Event("focus")); });
+      await settle();
+    };
+    const selected = () => root.querySelector("nav[aria-label='Lists'] button[aria-pressed='true']")?.getAttribute("aria-label");
+    try {
+      await act(() => { render(<StreamView mini={mini} now={now} />, root); });
+      await settle();
+      await act(() => { need(root.querySelector<HTMLButtonElement>("button[aria-label='#reading, 1 entry']")).click(); });
+      expect(selected()).toBe("#reading, 1 entry");
+
+      notes = NOTES.filter((note) => note.id !== "n_2");
+      await refresh();
+      expect(selected()).toBe("All, 2 entries");
+
+      notes = [...notes, { id: "n_4", text: "Another page #reading", pinned: false, createdAt: at(9, 14), updatedAt: at(9, 14) }];
+      await refresh();
+      expect(selected()).toBe("All, 3 entries");
+      expect(root.querySelectorAll(".st-entry")).toHaveLength(3);
+
+      await act(() => { need(root.querySelector<HTMLButtonElement>("button[aria-label='#reading, 1 entry']")).click(); });
+      expect(selected()).toBe("#reading, 1 entry");
+      expect(root.querySelector(".st-text")?.textContent).toBe("Another page #reading");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("posts what you write to Notes and adds it to the stream", async () => {
     const { mini, calls } = stub({ labsStream: true }, (action, input) => action === "notes.create.v1"
       ? { status: "ok", output: { id: "n_4", note: { id: "n_4", text: `${input.text}\n\n> — Source: Stream`, pinned: false, createdAt: at(9, 14), updatedAt: at(9, 14) } }, invocation: "i" }

@@ -898,7 +898,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     });
     return () => { live = false; };
   }, [picturesLab, atStart, apps, host.store]);
-  const openApp = async (id: string) => {
+  const openApp = async (id: string, { fromHandoff = false } = {}) => {
     const seq = ++switchSeq.current;
     setAppsNotice(undefined);
     try {
@@ -916,7 +916,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (next.app) setWorking(true);
       else { setWorking(false); setPane(next.visual ? "visual" : "compose"); }
     } catch (e) {
-      if (switchSeq.current === seq) setAppsNotice(e instanceof Error ? e.message : "This app could not be opened.");
+      if (switchSeq.current !== seq) return;
+      setAppsNotice(e instanceof Error ? e.message : "This app could not be opened.");
+      // Only a current hand-off can fall back to Start and say the project could not be opened.
+      if (fromHandoff && host.model) { setWorking(false); setAtStart(true); }
     }
   };
   // Hand-offs (core/handoff.ts). Make an app from this in Canvas or Creative opens Start with its words in the box, focused,
@@ -924,13 +927,16 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // person's apps (the way back from a board or a session it was sent to). A hand-off is offered once: its id is kept.
   const onParams = useRef<(params: unknown) => Promise<void>>(async () => {});
   const handedIn = useRef(new Set<string>());
+  const promptOrder = useRef({ received: 0, offered: 0 });
   onParams.current = async (params: unknown) => {
     const project = projectParam(params);
     if (project) {
-      if (currentDraft.current?.projectId === project && !atStart) return;
-      await openApp(project);
-      // Not opened (deleted since, or not on this device): Start says so under Your apps.
-      if (currentDraft.current?.projectId !== project && host.model) { setWorking(false); setAtStart(true); }
+      if (currentDraft.current?.projectId === project && !atStart) {
+        // Choosing the app already on screen still supersedes an older pending selection.
+        switchSeq.current += 1;
+        return;
+      }
+      await openApp(project, { fromHandoff: true });
       return;
     }
     const read = readPromptArrival(params, Date.now());
@@ -940,9 +946,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const h = read.value;
     if (handedIn.current.has(h.id)) return;
     handedIn.current.add(h.id);
+    const order = ++promptOrder.current.received;
     let seen: string[] = [];
     try { seen = readSeen(await host.handoffsSeen?.get()); } catch { /* this view still remembers it */ }
-    if (seen.includes(h.id)) return;
+    // A slow seen-ID read must not replace the newer prompt or any edits already made to it.
+    if (seen.includes(h.id) || order < promptOrder.current.offered) return;
+    promptOrder.current.offered = order;
     void host.handoffsSeen?.set(addSeen(seen, h.id)).catch(() => {});
     setArrivalProblem(undefined);
     const trail = trailLabNow.current ? promptTrail(params) : null;

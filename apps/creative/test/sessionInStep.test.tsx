@@ -5,7 +5,7 @@
 // a view-only or ended session is refused; the lab off serves nothing. The rooms are real (personal scope); the link is faked.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
-import { personalCollabScope, type CollabScope } from "@mini/types";
+import { personalCollabScope, type CollabScope, type WireOp } from "@mini/types";
 import type { TrailEntry } from "@mini/kit";
 
 const mocks = vi.hoisted(() => ({ link: undefined as unknown }));
@@ -14,7 +14,7 @@ vi.mock("@mini/sdk", async (actual) => {
   return { ...real, mini: new Proxy(real.mini, { get: (t, k) => (k === "link" ? mocks.link : Reflect.get(t, k)) }) };
 });
 import {
-  createCollabRoom, liveSession, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_UPDATE_CALL, type CollabHost, type CollabRoom, type CollabRoomOptions, type MiniCollab,
+  createCollabRoom, liveSession, MiniApiError, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_UPDATE_CALL, type CollabHost, type CollabRoom, type CollabRoomOptions, type CollabSendResult, type MiniCollab,
   type WorkOutline,
 } from "@mini/sdk";
 import { useServeSessionFeedback, sessionNotes } from "../src/feedbackLink";
@@ -27,6 +27,7 @@ import {
 } from "../src/sessionInStep";
 import { keepOpenRoom, TRAIL_BOOK_KEY } from "../src/trail";
 import { act } from "preact/test-utils";
+import { fakeCollabHost, fakePortal, teamScope } from "../../../sdk/js/test/harness";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -267,6 +268,55 @@ describe("updateSession: telling the session what changed", () => {
     expect(quiet).toEqual([]);
   });
 
+  it("can't undo a Builder update after a reviewer revises the card and restores the same words", async () => {
+    const s = await setup();
+    const heard: Told[] = [];
+    const off = onSessionTold((t) => heard.push(t));
+    try {
+      expect(await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 100)).toEqual({ added: 1, gone: 1 });
+      const card = s.appCards()[0];
+      if (!card) throw new Error("No Builder card");
+      const first = s.room.get(card.id);
+      if (!first) throw new Error("No saved Builder entry");
+      const edited = await s.room.patch(card.id, { text: "Check the sign-up page" }, card.value);
+      const restored = await s.room.patch(card.id, { text: card.value.text }, edited.value);
+      expect(restored.value).toEqual(first.value);
+      expect(restored.seq).toBeGreaterThan(first.seq);
+      expect(restored.pending).not.toBe(true);
+      const beforeUndo = s.room.entries();
+      expect(await heard[0]?.undo()).toBe(false);
+      expect(s.room.entries()).toEqual(beforeUndo);
+      const reopened = await s.f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+      try {
+        expect(reopened.get(card.id)).toMatchObject({ value: restored.value, seq: restored.seq });
+        expect(reopened.get(appOutlineId("builder"))?.value).toMatchObject({ outline: NOW });
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      off();
+      s.room.close();
+    }
+  });
+
+  it("can undo a Builder update without touching a newer unrelated reviewer card", async () => {
+    const s = await setup();
+    const heard: Told[] = [];
+    const off = onSessionTold((t) => heard.push(t));
+    try {
+      expect(await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 100)).toEqual({ added: 1, gone: 1 });
+      const other = PEOPLE[0]?.value as Card;
+      const edited = await s.room.patch("c1", { text: "Sort by date or name" }, other);
+      expect(await heard[0]?.undo()).toBe(true);
+      expect(s.appCards()).toEqual([]);
+      expect(s.room.get("c1")).toMatchObject({ value: edited.value, seq: edited.seq });
+      expect(s.kept()).toEqual({ t: "outline", app: "builder", outline: OLD, at: 5 });
+    } finally {
+      off();
+      s.room.close();
+    }
+  });
+
   it("knows a card whose words the app wrote again, so it can arrive again", () => {
     const card = (at: number): Card => ({ t: "card", text: "What changed", lane: "good", at, fromApp: { app: "builder", at } });
     const people: Card = { t: "card", text: "x", lane: "good", at: 1, by: ASHA };
@@ -274,6 +324,89 @@ describe("updateSession: telling the session what changed", () => {
     expect([...seen]).toEqual([["a1", 1]]);
     expect(refreshedAppCards(seen, [{ id: "a1", card: card(1) }])).toEqual([]);
     expect(refreshedAppCards(seen, [{ id: "a1", card: card(2) }, { id: "a2", card: card(2) }])).toEqual(["a1"]);
+  });
+});
+
+describe("team session update and undo require room receipts", () => {
+  async function sharedSession() {
+    const portal = fakePortal();
+    const scope = teamScope();
+    const key = appOutlineId("builder");
+    portal.set(key, { t: "outline", app: "builder", outline: OLD, at: 5 });
+    const route = vi.fn(portal.request);
+    const h = fakeCollabHost(scope, { request: route });
+    const room = await createCollabRoom<Item, unknown>(h.host, roomOf("s1"), { validate: validItem, presenceMs: 0 });
+    await h.kv.set(TRAIL_BOOK_KEY, [started("s1")]);
+    const collab: MiniCollab = { scope: h.host.scope, onScope: h.host.onScope, room: () => { throw new Error("Session is already open"); }, setMode: vi.fn() };
+    const pane = { collab, kv: h.kv, listed: (id: string) => LISTED[id], openRoom: () => room };
+    const heard: Told[] = [];
+    const off = onSessionTold((t) => heard.push(t));
+    const tell = (outline: WorkOutline, at: number) => updateSession({ project: "p1", outline }, FAR, pane, () => at);
+    const offline = () => route.mockRejectedValueOnce(new MiniApiError("network_error", "No connection.", 0));
+    const close = () => { off(); room.close(); };
+    return { portal, key, room, heard, tell, offline, route, close };
+  }
+
+  it("does not report success for a queued update or an identical repeat of that pending outline", async () => {
+    const s = await sharedSession();
+    try {
+      s.offline();
+      expect(await s.tell(NOW, 100)).toBeNull();
+      expect(s.room.get(s.key)).toMatchObject({ pending: true, value: { outline: NOW } });
+      expect(s.portal.entries[s.key].value.outline).toEqual(OLD);
+      expect(await s.tell(NOW, 200)).toBeNull();
+      expect(s.heard).toEqual([]);
+    } finally { s.close(); }
+  });
+
+  it("does not announce a removal when just the outline was acknowledged", async () => {
+    const s = await sharedSession();
+    try {
+      expect(await s.tell(NOW, 100)).toEqual({ added: 1, gone: 1 });
+      const card = s.room.get(s.key)?.value as AppOutline;
+      if (!card.card) throw new Error("Missing saved card");
+      const before = s.portal.entries[card.card];
+      // A reply that did not account for the delete cannot support a take-back notice.
+      s.route.mockImplementationOnce(async (method, path, body: { ops: WireOp[] }) => {
+        const [del, outline] = body.ops;
+        expect(del).toMatchObject({ op: "del", id: card.card });
+        expect(outline).toMatchObject({ op: "set", id: s.key });
+        const reply = await s.portal.request(method, path, { ...body, ops: [outline] }) as CollabSendResult;
+        return { ...reply, applied: reply.applied.map((ack) => ({ ...ack, i: 1 })) };
+      });
+      expect(await s.tell(OLD, 200)).toBeNull();
+      expect(s.portal.entries[s.key].value.outline).toEqual(OLD);
+      expect(s.portal.entries[card.card]).toEqual(before);
+      expect(s.heard).toHaveLength(1);
+    } finally { s.close(); }
+  });
+
+  it("reports an Undo as unconfirmed when the reverse writes are only queued", async () => {
+    const s = await sharedSession();
+    try {
+      expect(await s.tell(NOW, 100)).toEqual({ added: 1, gone: 1 });
+      expect(s.heard).toHaveLength(1);
+      s.offline();
+      expect(await s.heard[0]?.undo()).toBe(false);
+      expect(s.room.get(s.key)).toMatchObject({ pending: true, value: { outline: OLD } });
+      expect(s.portal.entries[s.key].value.outline).toEqual(NOW);
+    } finally { s.close(); }
+  });
+
+  it("confirms Undo of a stored removal and restores the exact deleted app card", async () => {
+    const s = await sharedSession();
+    try {
+      expect(await s.tell(NOW, 100)).toEqual({ added: 1, gone: 1 });
+      const outline = s.room.get(s.key)?.value as AppOutline;
+      if (!outline.card) throw new Error("Missing saved card");
+      const before = s.portal.entries[outline.card].value;
+      expect(await s.tell(OLD, 200)).toEqual({ added: 1, gone: 1 });
+      expect(s.portal.entries[outline.card]).toMatchObject({ tomb: true });
+      expect(s.heard).toHaveLength(2);
+      expect(await s.heard[1]?.undo()).toBe(true);
+      expect(s.portal.entries[outline.card].value).toEqual(before);
+      expect(s.portal.entries[s.key].value).toEqual(outline);
+    } finally { s.close(); }
   });
 });
 

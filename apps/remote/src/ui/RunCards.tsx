@@ -30,7 +30,7 @@ export function RunCards({ digest, online, send, haptic, newId = newCmdId }: Run
   return (
     <section class="rc" aria-label="Agent runs on your Mac">
       {digest.runs.map((c) => (
-        <Card key={c.id} card={c} online={online} haptic={haptic} last={digest.last?.run === c.id ? digest.last : null} newId={newId}
+        <Card key={c.id} card={c} online={online} haptic={haptic} last={digest.last} newId={newId}
           send={(kind, cmd, chip) => send({ runcard: 1, kind, run: c.id, cmd, ...(chip ? { chip } : {}) })} />
       ))}
     </section>
@@ -45,7 +45,7 @@ function Card({ card, online, haptic, last, newId, send }: {
 }) {
   const [panel, setPanel] = useState<Panel>("none");
   // Both transport replies and the Mac's digest belong to the newest press from this phone.
-  const [feedback, setFeedback] = useState({ cmd: "", note: "" });
+  const [feedback, setFeedback] = useState<{ cmd: string; note: string; answer: RunCardDigest["last"] }>({ cmd: "", note: "", answer: null });
   const pct = percent(card);
   const stopping = card.state === "stopping";
   const visiblePanel = stopping || (panel === "steer" && !card.steer) ? "none" : panel;
@@ -58,15 +58,26 @@ function Card({ card, online, haptic, last, newId, send }: {
     haptic?.();
     setPanel("none");
     const cmd = newId();
-    setFeedback({ cmd, note: kind === "stop" ? "Asking the Mac to stop the run…" : "Sending to the Mac…" });
-    const settle = (note: string) => setFeedback((current) => current.cmd === cmd ? { cmd, note } : current);
+    setFeedback({ cmd, note: kind === "stop" ? "Asking the Mac to stop the run…" : "Sending to the Mac…", answer: null });
+    const settle = (note: string) => setFeedback((current) => current.cmd === cmd ? { ...current, note } : current);
     void send(kind, cmd, chip).then(
       (r) => settle(r.ok ? "" : r.error?.message ?? "The Mac did not take that."),
       () => settle("The Mac did not take that. Try again."),
     );
   };
   const open = (p: Panel) => { haptic?.(); setFeedback((current) => ({ ...current, note: "" })); setPanel(p); };
-  const answer = last && feedback.cmd && last.cmd === feedback.cmd ? last : null;
+  const observed = feedback.cmd && last?.run === card.id && last.cmd === feedback.cmd ? last : null;
+  const mayRemember = !!last && !card.private;
+  // The host digest carries one global answer. A reply for another press must not blank the answer this card saw.
+  useLayoutEffect(() => {
+    if (!mayRemember) {
+      setFeedback((current) => current.answer ? { ...current, answer: null } : current);
+    } else if (observed) {
+      setFeedback((current) => current.cmd !== observed.cmd || (current.answer?.state === observed.state && current.answer.say === observed.say)
+        ? current : { ...current, answer: observed });
+    }
+  }, [mayRemember, observed]);
+  const answer = observed ?? (mayRemember ? feedback.answer : null);
   const said = answer ? lastLine(answer) : feedback.note;
   return (
     <article class={`deck-sec rc-card st-${card.state}`} aria-label={`Agent run: ${card.title || headline(card)}`}>

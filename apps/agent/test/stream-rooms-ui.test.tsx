@@ -136,6 +136,21 @@ describe("a stream per Room", () => {
     expect(shown()).toHaveLength(4);
   });
 
+  it("remembers a list that This room only hides temporarily", async () => {
+    await open({ room: B, record: RECORD });
+    const selected = () => root.querySelector("nav[aria-label='Lists'] button[aria-pressed='true'].st-list")?.getAttribute("aria-label");
+    await act(() => { need(root.querySelector<HTMLButtonElement>("button[aria-label='#work, 1 entry']")).click(); });
+    expect(selected()).toBe("#work, 1 entry");
+
+    await act(() => { chip("This room").click(); });
+    expect(selected()).toBe("All, 1 entry");
+    expect(shown()).toEqual(["n_b"]);
+
+    await act(() => { chip("All rooms").click(); });
+    expect(selected()).toBe("#work, 1 entry");
+    expect(shown()).toEqual(["n_a"]);
+  });
+
   it("keeps companions' echoes from reaching an entry walled in another Room, and says where it was written", async () => {
     await open({ room: A, record: RECORD });
     expect(echoTexts()).toEqual(["Sleep earlier this week"]);

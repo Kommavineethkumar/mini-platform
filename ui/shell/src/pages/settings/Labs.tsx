@@ -7,7 +7,7 @@ import { Button, Toggle } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
 import { LABS, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
-import { activeContext, apps, boot, readSetting } from "../../state/store";
+import { activeContext, appById, apps, boot, readSetting } from "../../state/store";
 import { refreshUpdates, startUpdate, updateFailureFor, updateOffers, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
@@ -74,8 +74,8 @@ export function Labs(props: PageProps) {
   // core switches can share one nested settings object, so each read-modify-write must see the previous save.
   const pending = useRef(new Map<Lab, boolean>());
   const [failed, setFailed] = useState<Partial<Record<LabId, string>>>({});
-  // Labs whose app is installed at a version older than the lab: the switch is not one that copy knows, so it needs an update.
-  const [stale, setStale] = useState<Partial<Record<LabId, true>>>({});
+  // Remember which installed copy did not know the switch, not the newer copy that might replace it.
+  const [stale, setStale] = useState<Partial<Record<LabId, string | null>>>({});
   // A Labs row may only finish the app update it requested in this visit, not another update of the same version.
   const afterUpdate = useRef(new Map<string, symbol>());
   useLayoutEffect(() => {
@@ -96,6 +96,7 @@ export function Labs(props: PageProps) {
     if (queue.size > 1) return; // the running loop will pick up this row
     for (const [item, next] of queue) {
       setFailed((prev) => ({ ...prev, [item.id]: undefined }));
+      const version = item.switch.kind === "app" ? appById.peek().get(item.switch.app)?.version ?? null : null;
       try {
         // A different save may have held the queue while this app was removed or disabled.
         if (item.switch.kind === "app" && labNeeds(item, availableApps())) continue;
@@ -106,7 +107,7 @@ export function Labs(props: PageProps) {
       } catch (e) {
         if (item.switch.kind === "app" && appTooOld(e)) {
           // Not a failure to show as an error: the row offers the update instead (refreshed now, so the button is there).
-          setStale((prev) => ({ ...prev, [item.id]: true }));
+          setStale((prev) => ({ ...prev, [item.id]: version }));
           void refreshUpdates();
         } else {
           setFailed((prev) => ({ ...prev, [item.id]: `${item.name} is still ${next ? "off" : "on"}. ${humanError(e)}` }));
@@ -145,9 +146,13 @@ export function Labs(props: PageProps) {
       : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
       : on ? `On${lab.defaultOn ? " by default" : ""}.` : "Off.";
     const quiet = on ? quietDays(lab.id, true) : null;
-    const owner = lab.switch.kind === "app" && stale[lab.id] ? lab.switch.app : null;
-    const offer = owner ? updateOffers.value[owner] : undefined;
-    const ownerName = offer?.name ?? apps.value.find((a) => a.id === owner)?.manifest.name ?? "its app";
+    const staleVersion = stale[lab.id];
+    const owner = lab.switch.kind === "app" && !needs && staleVersion !== undefined && (appById.value.get(lab.switch.app)?.version ?? null) === staleVersion
+      ? lab.switch.app : null;
+    const candidate = owner ? updateOffers.value[owner] : undefined;
+    // Inventory and update offers refresh separately. Don't offer a package for another installed version.
+    const offer = candidate && (staleVersion === null || candidate.from === staleVersion) ? candidate : undefined;
+    const ownerName = offer?.name ?? (owner ? appById.value.get(owner)?.manifest.name : undefined) ?? "its app";
     const updating = !!owner && updatingApps.value.has(owner);
     const updateFailure = owner ? updateFailureFor(owner, offer) : undefined;
     const error = failed[lab.id] ?? (updateFailure ? `Couldn’t update ${ownerName}. ${updateFailure}` : undefined);

@@ -130,8 +130,9 @@ function fakeHost(over: Partial<Host> = {}) {
     request: async () => [{ id: "dev.mini.canvas", enabled: true }, { id: "dev.mini.creative", enabled: true }],
     ...over,
   };
-  const params = async (p: unknown) => { await act(async () => { await listener?.(p); }); await settle(); };
-  return { host, params, seen, opened };
+  const deliver = (p: unknown) => listener?.(p);
+  const params = async (p: unknown) => { await act(async () => { await deliver(p); }); await settle(); };
+  return { host, deliver, params, seen, opened };
 }
 
 describe("Make an app from this, arriving in Builder", () => {
@@ -167,6 +168,86 @@ describe("Make an app from this, arriving in Builder", () => {
     await act(async () => { button("Dismiss where this came from")?.click(); });
     await f.params(p);
     expect(root.querySelector(".bd-start-origin")).toBeNull();
+  });
+
+  it.each(["another app", "the current app"])("keeps %s open when an earlier return from a board finishes last", async (target) => {
+    const store = new Store(null);
+    const a = await appDraft();
+    const draftB = await store.create("Other board app");
+    const draftC = await store.create("Newest board app");
+    const { app } = a;
+    if (!app || !a.projectId || !draftB.projectId || !draftC.projectId) throw new Error("Missing saved app fixtures");
+    const b = withApp(draftB, app);
+    const c = withApp(draftC, app);
+    await store.save(a);
+    await store.save(b);
+    await store.save(c);
+    let loading = () => {};
+    const started = new Promise<void>((resolve) => { loading = resolve; });
+    let finish = () => {};
+    const delayed = new Promise<void>((resolve) => { finish = resolve; });
+    const loadProject = store.project.bind(store);
+    vi.spyOn(store, "project").mockImplementation(async (id) => {
+      if (id === b.projectId) { loading(); await delayed; }
+      return loadProject(id);
+    });
+    const f = fakeHost({ store });
+    await act(async () => { render(h(App, { initial: a, host: f.host }), root); });
+    await settle();
+
+    // The first handoff is waiting on storage. A newer click can arrive before it returns.
+    let earlier = Promise.resolve();
+    await act(async () => { earlier = Promise.resolve(f.deliver({ project: b.projectId })); });
+    try {
+      await started;
+      const latest = target === "another app" ? c : a;
+      await f.params({ project: latest.projectId });
+      expect(root.querySelector(".bd-work-head")?.textContent ?? "").toContain(latest.name);
+      await act(async () => { finish(); await earlier; });
+      expect(root.querySelector(".bd-work-head")?.textContent ?? "").toContain(latest.name);
+      expect(box()).toBeNull();
+      expect(complete).not.toHaveBeenCalled();
+    } finally { finish(); await earlier; }
+  });
+
+  it("does not replace a newer incoming draft prompt when an earlier hand-off read finishes last", async () => {
+    let read = () => {};
+    const started = new Promise<void>((resolve) => { read = resolve; });
+    let finish = () => {};
+    const delayed = new Promise<void>((resolve) => { finish = resolve; });
+    const written = vi.fn(async (_ids: string[]) => {});
+    const get = vi.fn(async () => []);
+    get.mockImplementationOnce(async () => { read(); await delayed; return []; });
+    const f = fakeHost({ handoffsSeen: { get, set: written } });
+    await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
+    const oldPrompt = sent({ at: Date.now(), title: "Old ideas", prefill: "Start with the old notes." });
+    const newPrompt = sent({ id: "newabc345def", at: Date.now(), title: "New ideas", prefill: "Use the new ideas." });
+    let earlier = Promise.resolve();
+    await act(async () => { earlier = Promise.resolve(f.deliver(oldPrompt)); });
+    try {
+      await started;
+      await f.params(newPrompt);
+      const latestBox = box();
+      expect(latestBox?.value).toBe("Use the new ideas.");
+      if (!latestBox) throw new Error("Missing newer prompt textbox");
+      await act(async () => {
+        latestBox.value = "Use the new ideas. Keep the deadline.";
+        latestBox.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => { finish(); await earlier; });
+      expect(box()?.value).toBe("Use the new ideas. Keep the deadline.");
+      expect(written.mock.calls).toEqual([[["newabc345def"]]]);
+      expect(root.querySelector(".bd-start-origin")?.textContent).toContain("New ideas");
+      expect(complete).not.toHaveBeenCalled();
+    } finally { finish(); await earlier; }
+  });
+
+  it("falls back to Start with an explanation when the latest return points to a missing app", async () => {
+    const f = fakeHost();
+    await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
+    await f.params({ project: "b19347cb-84d2-4a97-a0c7-0c9eb33c1053" });
+    expect(box()).toBeTruthy();
+    expect(root.textContent).toContain("This project could not be found.");
   });
 
   it("says on Start, in words, why an old send was not filled in", async () => {

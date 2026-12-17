@@ -188,23 +188,45 @@ export function sayTold(t: Told): void {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** A resolved batch can mean the team room queued offline drafts, not that it applied every change. */
+async function confirmedBatch(room: TellRoom, ops: Op[]): Promise<Map<string, number> | null> {
+  const confirmed = new Map<string, number>();
+  await room.batch(ops, { onApplied: (i, seq) => {
+    const op = ops[i];
+    if (op) confirmed.set(op.id, seq);
+  } });
+  return ops.every((op) => confirmed.has(op.id)) ? confirmed : null;
+}
+
 /** Write what `telling` said into `room`, refusing a view-only, closed or ended session, and never once `until` has passed. */
 export async function tellRoom(room: TellRoom, session: string, now: OutlineWords, kind: SessionInfo["kind"], until: number, clock: () => number, heard: boolean): Promise<WorkUpdateCounts | null> {
   if (room.readOnly || room.status === "loading" || room.status === "closed" || room.status === "access-removed" || sessionEnded(room)) return null;
+  // In particular, an identical repeat of a pending outline is not "the session already shows this version".
+  if (room.get(appOutlineId(IN_STEP_APP))?.pending) return null;
   const t = telling(now, kind, room as never, clock(), () => crypto.randomUUID());
   if (!t) return { added: 0, gone: 0 };
   if (clock() > until) return null;
-  try { await room.batch(t.ops); } catch { return null; }
+  let confirmed: Map<string, number> | null;
+  try { confirmed = await confirmedBatch(room, t.ops); } catch { return null; }
+  if (!confirmed) return null;
   if (heard && t.said) {
     const wrote = new Map(t.ops.map((o) => [o.id, o.op === "set" ? o.value : undefined]));
     const undo = async (): Promise<boolean> => {
-      // Only while the room still holds what was written: anything someone did since stays.
-      for (const [id, v] of wrote) if (!same(room.get(id)?.value, v)) return false;
+      // Matching words aren't enough: a reviewer may have edited a card and returned it to the same text.
+      for (const [id, v] of wrote) {
+        const current = room.get(id);
+        if (!same(current?.value, v)) return false;
+        if (v !== undefined && (current?.pending || current?.seq !== confirmed.get(id))) return false;
+      }
       const card = t.ops.find((o) => o.id !== appOutlineId(IN_STEP_APP))?.id;
       if (card && takenUp(room.entries(), card)) return false;
       if (room.readOnly || room.status === "closed" || room.status === "access-removed") return false;
-      await room.batch([...t.before].map(([id, v]): Op => (v === undefined ? { op: "del", id, ifSeq: room.get(id)?.seq ?? 0 } : { op: "set", id, value: v, ifSeq: room.get(id)?.seq ?? 0 })));
-      return true;
+      const ops = [...t.before].map(([id, v]): Op => {
+        // Collab compares an absent entry at zero, even when the delete itself was acknowledged.
+        const ifSeq = wrote.get(id) === undefined ? 0 : (confirmed.get(id) ?? 0);
+        return v === undefined ? { op: "del", id, ifSeq } : { op: "set", id, value: v, ifSeq };
+      });
+      return (await confirmedBatch(room, ops)) !== null;
     };
     sayTold({ session, room, said: t.said, undo });
   }
