@@ -575,6 +575,47 @@ the colour check, and the frame script `bootPointAt`; the frame runs the same fu
 (`buildAppDoc` option `pointAt`), `ui/usePreview.ts`, `ui/PreviewPane.tsx` (`AppStage` `pointAt`), `ui/AroundThisApp.tsx`
 (`onPoint`), `ui/App.tsx`. Tests: `apps/builder/test/pointAt.test.tsx`.
 
+## Make an app from a sketch
+
+Part of the same lab, with no switch of its own. A sketch of the screen went one way: Builder drew an app on a board. Now a person
+can go the other way and draw the screen first. On a board they put a frame and, inside it, a text for a heading, a box in the
+accent colour for a button and an outlined box for a field, the same look A sketch of the screen uses; with that one frame
+selected, **Make an app from this** sends Builder the screen as well as the words.
+
+- **What reads as a screen.** Exactly one frame selected, every shape directly inside it a text or a box (`kindOfShape`: a text is
+  a heading, a box filled with the accent a button, any other box a field), and at least one with words. Any frame qualifies,
+  also a "Screen" Builder put there earlier, so a sketch people changed goes back with their changes. A frame holding a sticky, a
+  line, an image or another frame is a board of ideas and goes as it always did. A part Update dimmed as "Not in the app now" is
+  left out.
+- **The prompt.** The same head, then the parts in order, in place of "It should cover": "In this order, top to bottom:" and one
+  line each, "- Heading “Tally”", "- Field “Name”", "- Button “Add”". Whole lines only, within Builder's 2000 characters; what does
+  not fit ends as "- and 3 more parts".
+- **On Start.** Under the note that says where the words came from, a small quiet card, **Sketched on the board · 4 parts**: the
+  parts top to bottom, a heading as text, a button as a small accent pill, a field as an outlined box with its label inside, the
+  same picture the review session shows. It is only a picture, a list a screen reader reads as "Heading: Tally", "Button: Add".
+  A long sketch shows its first six parts and **Show all 12** opens the rest in place. The parts arrive a beat apart, top to
+  bottom, the way the Trail chips walk a path; with reduced motion (the Settings choice, else the system's), or in a hidden frame,
+  they simply appear. Dismissing the note takes the card with it; the words stay in the box.
+- **After Make it.** The new app keeps the sketch on this device. Once the app is built, its headings, buttons and fields
+  (`partsOf`) are compared with the sketch's, by kind and words, case and the punctuation around them aside, counting repeats.
+  While any sketched part is missing, the notes list has **one** note from the board, "From the sketch: 2 parts aren't in the
+  app yet: Button “Export”, Field “Due date”", with its chip opening the board. Its one action is **Add them** (in place of
+  Change this), which puts a plain request in the chat box and waits: "Add the parts from the sketch that aren't in the app yet,
+  where the sketch has them: a button “Export” after the button “Add”, and a field “Due date” after the button “Export”." Each
+  part's place is the part before it in the sketch (else the one after it). The note counts in the strip like any other, Done
+  keeps it away for that app on this device (the same Done list as every note; nothing is told to Canvas, since nothing was
+  written there) and Not now for this visit. It goes by itself once the app has every sketched part. The strip gains no action.
+- **How it travels.** The hand-off from Canvas gains one optional field, `screen`, after `prefill`: exactly the shape Builder's
+  own sketch uses (at most 40 parts, each `{ k, t }`, `k` one of `heading`, `button`, `field`, `t` cut to 60). Canvas sends it only
+  with its lab on (`apps/canvas/src/sketchToApp.ts` `selectionScreen`, `handoff.ts` `sketchPrefill`); Builder reads it only with
+  its lab on and only from Canvas (`readPromptArrival` with `{ screen }`, `readWorkScreen`: a part with any other key or kind is
+  left out, and a bad screen is no screen, never a refusal).
+- **Kept.** `mini.builder.sketches.v1`, `{ v: 1, projects: [{ project, at, title, screen, back? }] }`, newest 20 apps, read
+  strictly (a bad project, time, name or screen drops the record; a way back Builder would not open is left off). Only the board's
+  words and its way back: no names, ids of people, votes or comments.
+- **Lab off.** Canvas with its `labsTrail` off sends no screen and the prompt as before; Builder with its lab off reads none,
+  shows no card, keeps nothing and shows no note.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -596,7 +637,9 @@ in step); `apps/canvas/src/screenSketch.ts` (A sketch of the screen); `apps/crea
 screen in the session); `apps/creative/src/aboutPart.ts`, `AboutChip.tsx` and `AboutChip.css` (A card about a part); `apps/builder/src/core/pointAt.ts` (Point at the part); `apps/canvas/src/sketchChanges.ts` (Changes drawn on the sketch
 come home); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/canvas/src/sessionInStep.ts` and `SessionNews.tsx`
 (New cards from the session); `apps/creative/src/askLink.ts`, `apps/canvas/src/askLink.ts`, `AskedMark.tsx` and `askedMark.css`,
-`apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the board and the session); the Labs
+`apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the board and the session); `apps/canvas/src/sketchToApp.ts`,
+`apps/builder/src/core/arrivedSketch.ts`, `ui/ArrivedSketch.tsx`, `ArrivedSketch.css` and `ui/sketchHome.ts` (Make an app from a
+sketch); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -610,7 +653,8 @@ a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.t
 `apps/builder/test/inStep.test.tsx`; for New cards from the session
 `sdk/js/test/workCards.test.ts`, `apps/creative/test/cardsLink.test.tsx`, `apps/canvas/test/sessionInStep.test.tsx` and
 `ui/shell/src/state/workCardsMixed.test.ts`; for Ask the board and the session `apps/creative/test/askLink.test.tsx`, `session-told.test.tsx`,
-`apps/canvas/test/askLink.test.tsx` and `apps/builder/test/ask.test.tsx`; for the one strip
+`apps/canvas/test/askLink.test.tsx` and `apps/builder/test/ask.test.tsx`; for Make an app from a sketch
+`apps/canvas/test/sketchToApp.test.tsx` and `apps/builder/test/arrivedSketch.test.tsx`; for the one strip
 `apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

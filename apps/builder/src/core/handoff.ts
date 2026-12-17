@@ -6,7 +6,7 @@
 // Leaving: "Get feedback in a session" (a Review session in Creative, named for the app) and "Put on a board" (the app's name,
 // the person's first ask, and its headings, buttons and fields, as a frame on Canvas). The app's code, its data and its other
 // turns stay here.
-import type { WorkScreen } from "@mini/sdk";
+import { readWorkScreen, type WorkScreen } from "@mini/sdk";
 import type { Part } from "./app/changes";
 
 export const HANDOFF_KEY = "handoff";
@@ -65,14 +65,21 @@ export function readBack(from: AppKey, v: unknown): Back | undefined {
   return undefined;
 }
 
-export interface PromptArrival { id: string; from: AppKey; title: string; prefill: string; back?: Back }
+export interface PromptArrival {
+  id: string; from: AppKey; title: string; prefill: string;
+  /** Make an app from a sketch (Trail, Labs; core/arrivedSketch.ts): the parts of a screen drawn on a board, in page order. */
+  screen?: WorkScreen;
+  back?: Back;
+}
 export type Read<T> = { ok: true; value: T } | { ok: false; reason: string } | null;
 
 /**
  * A prompt another app asks Builder to offer, read from view params: null when they carry no hand-off, a refusal in words when
- * one is there but cannot be used, else what goes in the prompt box and the note beside it.
+ * one is there but cannot be used, else what goes in the prompt box and the note beside it. With `screen` (Builder's Trail lab
+ * on), a Canvas hand-off's `screen` is read too (`readWorkScreen`: a part that cannot be read is left out); a bad or empty one
+ * is no screen, never a refusal.
  */
-export function readPromptArrival(params: unknown, now: number): Read<PromptArrival> {
+export function readPromptArrival(params: unknown, now: number, o: { screen?: boolean } = {}): Read<PromptArrival> {
   const p = rec(params);
   if (!p || !(HANDOFF_KEY in p)) return null;
   const h = rec(p[HANDOFF_KEY]);
@@ -86,7 +93,8 @@ export function readPromptArrival(params: unknown, now: number): Read<PromptArri
   const prefill = lines(h.prefill);
   if (!prefill) return refuse("Builder could not read what was sent.");
   const back = readBack(from, h.back);
-  return { ok: true, value: { id: h.id, from, title, prefill, ...(back ? { back } : {}) } };
+  const screen = o.screen && from === "canvas" ? readWorkScreen(h.screen) : null;
+  return { ok: true, value: { id: h.id, from, title, prefill, ...(screen ? { screen } : {}), ...(back ? { back } : {}) } };
 }
 
 /** `{ project }` in the view params: one of the person's apps to open (the way back from a board or a session). */

@@ -66,6 +66,9 @@ import {
   APP_NAME, addSeen, handoffId, projectParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
 } from "../core/handoff";
 import { promptTrail, readBook, trailOn } from "../core/trail";
+import type { SketchRecord } from "../core/arrivedSketch";
+import { ArrivedSketch } from "./ArrivedSketch";
+import { useSketchBook, useSketchNotes } from "./sketchHome";
 import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFront, together } from "../core/lineUp";
 import { claimsAfter, forFrame, leftSearches, toggleLeft, type Tracked, type WatchPhase, watchOn } from "../core/watchWork";
 import { type Toured, whereOn, whereWords } from "../core/whereChanged";
@@ -384,6 +387,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   trailLabNow.current = trailLab;
   const [trailBook, setTrailBook] = useState<TrailEntry[]>([]);
   const pendingTrail = useRef<TrailStop[] | null>(null);
+  // Make an app from a sketch (Labs, Trail; core/arrivedSketch.ts): the sketch a prompt came with waits for Make it, then is kept.
+  const sketches = useSketchBook(trailLab, host.feedback?.sketches);
+  const pendingSketch = useRef<Omit<SketchRecord, "project"> | null>(null);
   useEffect(() => {
     if (!trailLab || !host.trails) return;
     let live = true;
@@ -825,6 +831,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         const id = fresh.projectId;
         setTrailBook((b) => { const next = keepTrail(b, { key: id, trail }); void host.trails?.set(next).catch(() => {}); return next; });
       }
+      const sketch = pendingSketch.current;
+      pendingSketch.current = null;
+      if (sketch && trailLabNow.current && fresh.projectId) sketches.keep({ project: fresh.projectId, ...sketch });
       if (runCtl.current !== ctl) return;
       update(fresh);
       await runAsk(ask, fresh, ctl);
@@ -1079,7 +1088,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (currentDraft.current?.projectId !== project && host.model) { setWorking(false); setAtStart(true); }
       return;
     }
-    const read = readPromptArrival(params, Date.now());
+    const read = readPromptArrival(params, Date.now(), { screen: trailLabNow.current });
     if (!read) return;
     if (!host.model) return;
     if (!read.ok) { setArrival(null); setArrivalProblem(read.reason); setWorking(false); setAtStart(true); return; }
@@ -1232,7 +1241,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const shownTrail = atStart ? (arrival && !arrival.quiet ? arrivalTrail : null) : keptTrail.length ? keptTrail : null;
   const shownHere = useTrailHere(shownTrail, hereSource, { onActive: host.trailHere?.onActive });
   // Feedback comes home (Labs, Trail): notes left on this app's board frames or in its review session, on its working screen.
-  const feedbackHome = useFeedbackHome(working && !atStart ? draft.projectId : null, trailLab, host.feedback);
+  // Make an app from a sketch: while the app lacks parts its sketch has, one note says which, among the others.
+  const sketchNotes = useSketchNotes(trailLab && working && !atStart, sketches.book, draft.projectId, parts0);
+  const feedbackHome = useFeedbackHome(working && !atStart ? draft.projectId : null, trailLab, host.feedback, sketchNotes);
   // Point at the part (Trail, Labs; core/pointAt.ts): the part a note in the list is about, while it has the pointer or focus.
   const [pointedPart, setPointedPart] = useState<string | null>(null);
   // Ask the board and the session (Labs, Trail; ui/AskSession.tsx): one question to the app's board and review session, from the
@@ -1253,8 +1264,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             // The words stay in the box; only the note goes.
             onDismiss: () => setArrival((a) => a && { ...a, quiet: true }),
           } : undefined}
+          {...(trailLab && arrival?.screen ? { sketch: <ArrivedSketch screen={arrival.screen} /> } : {})}
           problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
-          onSend={(ask) => { pendingTrail.current = trailLab ? arrival?.trail ?? null : null; setArrival(null); void startApp(ask); }}
+          onSend={(ask) => {
+            pendingTrail.current = trailLab ? arrival?.trail ?? null : null;
+            pendingSketch.current = trailLab && arrival?.screen ? { at: Date.now(), title: arrival.title, screen: arrival.screen, ...(arrival.back?.app === "canvas" ? { back: arrival.back.params } : {}) } : null;
+            setArrival(null); void startApp(ask);
+          }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}

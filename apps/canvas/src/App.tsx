@@ -96,6 +96,7 @@ import {
   APP_NAME, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, readBoardArrival, readSeen,
   selectionOutline, sendTo, sourceLine, toBuilder, toCreative, type AppKey, type Back, type CanvasBack,
 } from "./handoff";
+import { selectionScreen } from "./sketchToApp";
 import { boundsOfAll } from "./fit";
 import { linkParams } from "./links";
 import { boardHere, boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
@@ -1538,7 +1539,9 @@ export function App() {
     const onlyFrame = sel.length === 1 && one !== undefined && layout.doc.get(one)?.kind === "frame";
     const link = linkParams(onlyFrame && one !== undefined ? [one] : sel, copyBoard);
     const back: CanvasBack | null = link?.go ? { go: link.go, ...(link.board ? { board: link.board } : {}) } : null;
-    const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back) : toCreative(outline, handoffId(), Date.now(), back);
+    // Make an app from a sketch (Trail, Labs; sketchToApp.ts): one frame drawn as a screen also sends its parts in page order.
+    const screen = to === "builder" && trailRef.current ? selectionScreen({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id) }, sel) : null;
+    const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen) : toCreative(outline, handoffId(), Date.now(), back);
     const params = trailRef.current ? withTrail(made, await trailOfSelection(sel)) : made;
     if (!current()) return;
     const sent = await sendTo(to, params, {

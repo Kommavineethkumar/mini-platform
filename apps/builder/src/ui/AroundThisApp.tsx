@@ -195,7 +195,7 @@ export function AroundThisApp(p: AroundThisAppProps) {
           {n.part && <span class="bd-feedback-part">On {n.part}</span>}
         </p>
         <div class="bd-feedback-acts">
-          <Button kind="primary" size="sm" class="bd-feedback-change" onClick={() => { setOpen(false); p.onChange(n); }}>Change this</Button>
+          <Button kind="primary" size="sm" class="bd-feedback-change" onClick={() => { setOpen(false); p.onChange(n); }}>{n.act ?? "Change this"}</Button>
           <Button kind="ghost" size="sm" onClick={() => leave(i, n.key, p.onDone)}>Done</Button>
           <Button kind="ghost" size="sm" onClick={() => leave(i, n.key, p.onLater)}>Not now</Button>
         </div>
