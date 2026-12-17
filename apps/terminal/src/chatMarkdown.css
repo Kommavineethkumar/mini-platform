@@ -9,6 +9,9 @@
 .term .chatview .md > :last-child { margin-bottom: 0; }
 
 .term .chatview .md p { margin: 0 0 var(--sp-3, 12px); }
+.term .chatview .md p,
+.term .chatview .md li,
+.term .chatview .md blockquote { text-wrap: pretty; }
 
 .term .chatview .md h3,
 .term .chatview .md h4,
@@ -18,6 +21,7 @@
   font-weight: 600;
   line-height: 1.3;
   color: var(--ink, inherit);
+  text-wrap: balance;
 }
 .term .chatview .md h3 { font-size: 1.25em; }
 .term .chatview .md h4 { font-size: 1.12em; }

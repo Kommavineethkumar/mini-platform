@@ -904,7 +904,7 @@ function ArrivalNotice({ text, sub, icon, back, trail, onUndo, onBack, onDismiss
         <Button size="sm" onClick={onUndo}>Undo</Button>
         {back && onBack && <Button size="sm" kind="ghost" onClick={onBack}>{back}</Button>}
       </span>
-      {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}
+      {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}
     </div>
   );
 }

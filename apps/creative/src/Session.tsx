@@ -1582,7 +1582,7 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
   return (
     <section class={`recap${open ? " open" : ""}${arriving ? " arrive" : ""}`} aria-label="Recap"
       onAnimationEnd={(e) => { if (e.target === e.currentTarget && e.animationName === "creative-recap-in") setArriving(false); }}>
-      <button ref={toggleRef} type="button" class="recap-toggle" aria-expanded={open} aria-controls="creative-recap" onClick={() => { reveal.current = false; setOpen(!open); }}>
+      <button ref={toggleRef} type="button" class="recap-toggle" aria-expanded={open} aria-controls="creative-recap" title={open ? "Hide the recap" : "Show the recap"} onClick={() => { reveal.current = false; setOpen(!open); }}>
         <Icon name="right" size={12} />
         <span class="recap-name">Recap</span>
         <span class="muted">{tallyOf(recap)}</span>

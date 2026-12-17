@@ -344,7 +344,7 @@ function YourApps({ onMakeFrom, apps, recent, onOpenApp, onRenameApp, onDuplicat
               <span class="bd-app-name ell">{label ?? (query.trim()
                 ? highlightParts(appName(a), query).map((p, i) => p.hit ? <mark key={i} class="bd-app-hit">{p.text}</mark> : p.text)
                 : appName(a))}</span>
-              {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
+              {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
               {isNewApp(a) && <span class="bd-app-new">New</span>}
             </span>
             <span class="bd-app-when muted small" title={editedOn(a.updatedAt)}>{editedAgo(a.updatedAt)}</span>

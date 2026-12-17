@@ -103,7 +103,7 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
           {p.agent && (working || p.agent.status === "waiting" || p.agent.status === "failed") && (
             <div class={`chat-status ${p.agent.status}`} role="status">
               {working && <span class="chat-dots" aria-hidden="true"><i /><i /><i /></span>}
-              <span>{statusText(p.agent)}</span>
+              <span class={working ? "chat-shimmer" : undefined}>{statusText(p.agent)}</span>
             </div>
           )}
           {asks && (
@@ -133,7 +133,7 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
             ? <IconButton icon="stop" label="Stop" onClick={() => p.source.type("\x1b")} />
             : <IconButton icon="up" label="Send" disabled={p.ended || !draft.trim()} onClick={send} />}
         </div>
-        <p class="chat-hint">Enter to send · Shift+Enter for a new line</p>
+        <p class="chat-hint"><kbd>Enter</kbd> to send · <kbd>Shift</kbd> <kbd>Enter</kbd> for a new line</p>
       </form>
     </section>
   );

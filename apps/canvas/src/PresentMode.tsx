@@ -203,9 +203,9 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, from = 
         </ul>
       )}
       <div class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">
-        <IconButton icon="left" label="Previous slide" disabled={here.slide === null || here.index === 0} onClick={() => go(-1)} />
+        <IconButton icon="left" label="Previous slide" shortcut="Left" disabled={here.slide === null || here.index === 0} onClick={() => go(-1)} />
         <span class="canvas-present-count num" aria-hidden="true">{count}</span>
-        <IconButton icon="right" label="Next slide" disabled={here.slide === null || here.index >= slides.length - 1} onClick={() => go(1)} />
+        <IconButton icon="right" label="Next slide" shortcut="Right" disabled={here.slide === null || here.index >= slides.length - 1} onClick={() => go(1)} />
         <span class="canvas-present-title">{title}</span>
         <IconButton icon="list" label="Slides" title="Choose which frames to show" pressed={deckOpen} expanded={deckOpen} onClick={() => setDeckOpen(!deckOpen)} />
         {fullscreenOffered && <IconButton icon="window" label={full ? "Leave full screen" : "Full screen"} pressed={full} onClick={toggleFull} />}

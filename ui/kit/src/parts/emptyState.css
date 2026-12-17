@@ -17,8 +17,8 @@
 }
 .mini-empty-panel-art[data-icon] > svg { width: var(--sp-5); height: var(--sp-5); }
 .mini-empty-panel-text { display: flex; flex-direction: column; align-items: inherit; gap: var(--sp-1); min-width: 0; max-width: 44ch; }
-.mini-empty-panel-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); margin-top: var(--sp-1); }
-.mini-empty-panel-body { font-size: var(--fs-body); color: var(--muted); line-height: var(--lh); letter-spacing: var(--track-body); }
+.mini-empty-panel-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); margin-top: var(--sp-1); text-wrap: balance; overflow-wrap: anywhere; }
+.mini-empty-panel-body { font-size: var(--fs-body); color: var(--muted); line-height: var(--lh); letter-spacing: var(--track-body); text-wrap: pretty; overflow-wrap: anywhere; }
 .mini-empty-panel-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-2); margin-top: var(--sp-15); }
 /* Under the actions: a keyboard hint, a form, a recent list. */
 .mini-empty-panel-extra { min-width: 0; margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }

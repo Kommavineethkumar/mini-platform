@@ -29,6 +29,12 @@ export function findHits(root: ParentNode, query: string, who: FindWho = "all"):
   });
 }
 
+/** The find box's hint: how many messages it looks through, e.g. "Find in 12 messages"; plain "Find in this chat" when empty. */
+export function findPlaceholder(count: number): string {
+  if (count <= 0) return "Find in this chat";
+  return `Find in ${count} ${count === 1 ? "message" : "messages"}`;
+}
+
 /** Where the query sits in each hit's text, as ranges (for the browser's text highlight). */
 export function matchRanges(hits: readonly HTMLElement[], query: string): Range[] {
   const q = query.trim().toLowerCase();
@@ -64,6 +70,7 @@ export function FindInChat({ target, chatId }: { target: () => HTMLElement | nul
   const [at, setAt] = useState(0);
   const [hits, setHits] = useState<HTMLElement[]>([]);
   const [who, setWho] = useState<FindWho>("all");
+  const [total, setTotal] = useState(0);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => { setOpen(false); setQuery(""); }, [chatId]);
@@ -86,6 +93,7 @@ export function FindInChat({ target, chatId }: { target: () => HTMLElement | nul
     const found = open && root ? findHits(root, query, who) : [];
     setHits(found);
     setAt(0);
+    setTotal(open && root ? root.querySelectorAll("[data-item]").length : 0);
   }, [open, query, who, target]);
 
   useEffect(() => {
@@ -112,7 +120,7 @@ export function FindInChat({ target, chatId }: { target: () => HTMLElement | nul
   return (
     <div class="ag-find" role="search" aria-label="Find in this chat">
       <Icon name="search" size={13} />
-      <input ref={input} class="ag-find-input" type="search" aria-label="Find in this chat" placeholder="Find in this chat" value={query}
+      <input ref={input} class="ag-find-input" type="search" aria-label="Find in this chat" placeholder={findPlaceholder(total)} value={query}
         onInput={(e) => setQuery(e.currentTarget.value)}
         onKeyDown={(e) => {
           if (e.isComposing) return;

@@ -101,7 +101,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty 
               <div class="q">{h.text}</div>
               {h.reply && <div class="a faint">{h.reply}</div>}
               <div class="meta">
-                {pill(h.agent)}<span class="faint num">{ago(h.at)}</span>{wordsLabel(h.text) && <span class="faint num hist-words">· {wordsLabel(h.text)}</span>}<span style={{ flex: 1 }} />
+                {pill(h.agent)}<span class="faint num" title={new Date(h.at).toLocaleString()}>{ago(h.at)}</span>{wordsLabel(h.text) && <span class="faint num hist-words">· {wordsLabel(h.text)}</span>}<span style={{ flex: 1 }} />
                 {(h.reply || keep || copyIt || open) && (
                   <span class="hist-more" data-open={shown ? "" : undefined}>
                     <IconButton icon="more" label={`More for “${h.text}”`} haspopup="menu" expanded={shown}

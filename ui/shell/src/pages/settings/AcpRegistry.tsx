@@ -1,8 +1,9 @@
-import { useState } from "preact/hooks";
-import { Button, Empty, Field } from "@mini/kit";
+import { useRef, useState } from "preact/hooks";
+import { Button, Empty, Field, Kbd } from "@mini/kit";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { Setting, SettingGroup } from "./SettingsUi";
+import { useSlashFind } from "./slashFind";
 
 export interface AcpRegistryRow {
   id: string;
@@ -23,6 +24,8 @@ export function AcpRegistry({ list, register }: AcpRegistryProps) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<AcpRegistryRow>();
   const [registered, setRegistered] = useState<ReadonlySet<string>>(() => new Set());
+  const findBox = useRef<HTMLDivElement>(null);
+  useSlashFind(findBox, () => selected !== undefined); // "/" jumps to the search, unless the Register question is up
   const term = query.trim().toLowerCase();
   const rows = catalog.data?.filter((row) =>
     [row.name, row.id, row.description].some((value) => value.toLowerCase().includes(term)),
@@ -41,7 +44,8 @@ export function AcpRegistry({ list, register }: AcpRegistryProps) {
       {catalog.loading ? <Loading />
         : catalog.error ? <ErrorState title="Mini cannot load the ACP Registry" error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} safe="Nothing was installed or changed." />
         : <>
-          <Setting title="Search agents" control={<Field ariaLabel="Search agents" value={query} onInput={setQuery} />} />
+          <Setting title="Search agents" control={<div ref={findBox}><Field ariaLabel="Search agents" value={query} onInput={setQuery}
+            trailing={query === "" ? <span class="muted" title="Press / to search" aria-hidden="true" style={{ display: "inline-flex", pointerEvents: "none" }}><Kbd>/</Kbd></span> : undefined} /></div>} />
           {rows?.length ? rows.map((row) => (
             <Setting key={row.id} title={row.name} sub={row.description}
               control={registered.has(row.id) ? <span role="status">Registered</span>
