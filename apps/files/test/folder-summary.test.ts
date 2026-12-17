@@ -10,3 +10,10 @@ it("counts folders and files and adds up the file sizes", () => {
 it("says nothing for an empty list", () => {
   expect(folderSummary([])).toBe("");
 });
+
+it("counts search matches in plain words", async () => {
+  const { matchSummary } = await import("../src/core");
+  expect(matchSummary(1)).toBe("1 match");
+  expect(matchSummary(3)).toBe("3 matches");
+  expect(matchSummary(0)).toBe("");
+});

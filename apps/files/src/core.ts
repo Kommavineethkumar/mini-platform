@@ -211,3 +211,8 @@ export function folderSummary(rows: readonly { kind: string; size: number }[]): 
   if (files) parts.push(`${files} ${files === 1 ? "file" : "files"}`, formatBytes(bytes));
   return parts.join(" · ");
 }
+
+/** The same quiet line during a search: how many matches the list shows, like "3 matches". */
+export function matchSummary(count: number): string {
+  return count > 0 ? `${count} ${count === 1 ? "match" : "matches"}` : "";
+}
