@@ -115,6 +115,31 @@ describe("publishing tabs as shell.sidebar entries", () => {
     expect(a.thumbnail).toBe("data:image/jpeg;base64,/9j/xx");
   });
 
+  it("publishes a pinned tab's page colour, and one change when the colour arrives later", async () => {
+    await open("a"); await open("b");
+    await S.dispatch({ type: "pin", id: "a", pinned: true });
+    P.pages.value = { ...P.pages.value, a: { loading: false, color: "rgb(47, 111, 228)" }, b: { loading: false, color: "rgb(1, 2, 3)" } };
+    await B.publishNow();
+    const entries = sidebarCalls().at(0)?.args.entries as Array<{ id: string; accent?: string }>;
+    expect(entries.find((e) => e.id === "a")?.accent).toBe("#2f6fe4");
+    expect(entries.find((e) => e.id === "b")).not.toHaveProperty("accent"); // not pinned
+
+    vi.useFakeTimers();
+    const stop = B.startSidebarPublisher();
+    try {
+      await vi.advanceTimersByTimeAsync(50);
+      const before = sidebarCalls().length;
+      P.pages.value = { ...P.pages.value, a: { ...P.pages.value.a, color: "rgb(47, 111, 228)", progress: 0.4 } }; // same colour, other page news
+      await vi.advanceTimersByTimeAsync(50);
+      expect(sidebarCalls()).toHaveLength(before);
+      P.pages.value = { ...P.pages.value, a: { ...P.pages.value.a, color: "rgb(228, 87, 47)" } };
+      await vi.advanceTimersByTimeAsync(50);
+      const sent = sidebarCalls().slice(before);
+      expect(sent).toHaveLength(1);
+      expect((sent.at(0)?.args.entries as Array<{ id: string; accent?: string }>).map((e) => [e.id, e.accent])).toEqual([["a", "#e4572f"]]);
+    } finally { stop(); vi.useRealTimers(); }
+  });
+
   it("resyncs the next workspace when an old publish finishes after invalidation", async () => {
     const { mini } = await import("./mini");
     await open("a");

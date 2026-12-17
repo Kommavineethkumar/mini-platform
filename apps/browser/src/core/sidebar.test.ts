@@ -949,3 +949,60 @@ describe("a sharing tab", () => {
     expect(buildEntries(muted, { now: 1000, sharing: new Set(["a"]) } as never)[0]?.state?.sharing).toBe(true);
   });
 });
+
+describe("pinned tile accent", () => {
+  const pinned = (...ids: string[]) => ids.reduce((s, id) => r(open(s, id), { type: "pin", id, pinned: true } as TabAction), emptyTabs());
+  const accent = (s: TabsState, accents: Record<string, string> | undefined, id = "a") => buildEntries(s, { now: 5000, accents }).find((e) => e.id === id)?.accent;
+
+  it("gives a pinned web tab the colour its page gave", () => {
+    expect(accent(pinned("a"), { a: "#2f6fe4" })).toBe("#2f6fe4");
+  });
+
+  it("gives an unpinned tab none, even when the env names a colour for it", () => {
+    expect(accent(open(emptyTabs(), "a"), { a: "#2f6fe4" })).toBeUndefined();
+  });
+
+  it("gives a private or agent pinned tab none", () => {
+    const priv = r(open(emptyTabs(), "a", { private: true }), { type: "pin", id: "a", pinned: true } as TabAction);
+    expect(accent(priv, { a: "#2f6fe4" })).toBeUndefined();
+    const agent = open(pinned("p"), "a", { agent: true });
+    expect(agent.tabs.find((t) => t.id === "a")?.pinned).toBe(false);
+    expect(accent(agent, { a: "#2f6fe4" })).toBeUndefined();
+  });
+
+  it("sends nothing for a pinned tab with no colour or an invalid one", () => {
+    expect(accent(pinned("a"), undefined)).toBeUndefined();
+    expect(accent(pinned("a"), {})).toBeUndefined();
+    expect(accent(pinned("a"), { a: "url(x)" })).toBeUndefined();
+    expect(accent(pinned("a"), { a: "rgba(1, 2, 3, 0.5)" })).toBeUndefined();
+  });
+
+  it("keeps the entry the same object for the same colour, so the diff finds no change", () => {
+    const s = pinned("a", "b");
+    const first = buildEntries(s, { now: 5000, accents: { a: "#2f6fe4" } });
+    const again = buildEntries(s, { now: 6000, accents: { a: "#2f6fe4" } });
+    expect(again[0]).toBe(first[0]);
+    const sent = diffEntries(new Map(), first).json;
+    expect(diffEntries(sent, again).upsert).toEqual([]);
+  });
+
+  it("sends one changed entry when the colour changes, and drops the field when it goes", () => {
+    const s = pinned("a", "b");
+    const first = buildEntries(s, { now: 5000, accents: { a: "#2f6fe4" } });
+    const sent = diffEntries(new Map(), first).json;
+    const changed = buildEntries(s, { now: 5000, accents: { a: "#e4572f" } });
+    const d = diffEntries(sent, changed);
+    expect(d.upsert.map((e) => [e.id, e.accent])).toEqual([["a", "#e4572f"]]);
+    expect(JSON.parse(d.json.get("a")?.body ?? "{}").accent).toBe("#e4572f");
+    const gone = diffEntries(d.json, buildEntries(s, { now: 5000 }));
+    expect(gone.upsert.map((e) => [e.id, e.accent])).toEqual([["a", undefined]]);
+    expect(JSON.parse(gone.json.get("a")?.body ?? "{}")).not.toHaveProperty("accent");
+  });
+
+  it("carries the colour in the body that is sent, also when the tab has a thumbnail", () => {
+    const s = pinned("a");
+    const e = buildEntries(s, { now: 5000, accents: { a: "#2f6fe4" }, thumbs: { a: "data:image/jpeg;base64,xx" } }).at(0) as ReturnType<typeof buildEntries>[number];
+    expect(e.accent).toBe("#2f6fe4");
+    expect(JSON.parse(diffEntries(new Map(), [e]).json.get("a")?.body ?? "{}").accent).toBe("#2f6fe4");
+  });
+});

@@ -2,6 +2,7 @@
 // Pure: no DOM, no host calls, so the UI, the headless worker and the tests share it.
 import type { KinLink } from "@mini/types";
 import { fallbackIcon, validIcon } from "./icon";
+import { accentHex } from "./pinAccent";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
 import { getSingleReplace, MAX_TAB_NAME, tabName, tabSummary, type TabAction } from "./tabs";
 import type { Group, Tab, TabsState } from "./types";
@@ -77,6 +78,8 @@ export interface SidebarEntry {
   snoozedUntil?: number;
   state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; badge?: string };
   thumbnail?: string;
+  /** The page's colour as #rrggbb, pinned web tabs only; the shell draws it on the selected pinned tile. */
+  accent?: string;
   order?: number;
   actions?: SidebarAction[];
 }
@@ -107,6 +110,8 @@ export interface EntryEnv {
   icons?: Readonly<Record<string, string>>;
   /** tab id -> JPEG data URL, ≤ 64 KB */
   thumbs?: Readonly<Record<string, string>>;
+  /** tab id -> the page's colour as #rrggbb; only pinned web tabs (not private, not the agent's) carry it into their entry. */
+  accents?: Readonly<Record<string, string>>;
   /** Engines, site rules and where each tab runs, for "Reopen in Chromium" and "Always open … in …". */
   engines?: EngineMenuCtx;
   owners?: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; sharing?: boolean; asking?: string }>;
@@ -814,6 +819,22 @@ let lastBuiltEntries: SidebarEntry[] | null = null;
 let lastSmallDelta: SmallEntryDelta | null = null;
 const sentEntriesSource = new WeakMap<SentEntries, readonly SidebarEntry[]>();
 
+const accentCache = new WeakMap<SidebarEntry, { hex: string; entry: SidebarEntry }>();
+
+/**
+ * The entry with the page's colour on it. The same entry and colour give the same object back, so `diffEntries` sees no change.
+ * The cached JSON body of `e` is left behind on purpose: it was made without the colour.
+ */
+function withAccent(e: SidebarEntry, raw: string): SidebarEntry {
+  const hex = accentHex(raw);
+  if (hex === undefined) return e;
+  const hit = accentCache.get(e);
+  if (hit && hit.hex === hex) return hit.entry;
+  const entry: SidebarEntry = { ...e, accent: hex };
+  accentCache.set(e, { hex, entry });
+  return entry;
+}
+
 /** All entries, in tab order. Thumbnails are attached within a size budget (the active tab never gets one: it is on screen). */
 export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
   let tabs: readonly Tab[] = s.tabs;
@@ -867,6 +888,15 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
         }
         entries[idx] = wrapped;
       }
+    }
+  }
+  const accents = env.accents;
+  if (accents) {
+    for (let index = 0; index < tabs.length; index++) {
+      const tab = at(tabs, index);
+      if (!tab.pinned || tab.private || tab.agent) continue;
+      const hex = accents[tab.id];
+      if (hex !== undefined) entries[index] = withAccent(at(entries, index), hex);
     }
   }
   // Record exact <=4-entry delta against the previous build (1-slot, never retained in a chain)
