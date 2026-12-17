@@ -30,6 +30,7 @@ import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, dup
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
+import { accentHex } from "./core/pinAccent";
 import { pauseAgent, resume, takeOver } from "./agent";
 import { placeSpots } from "./placeSpot";
 import { noteAtPlace, returnToPlace } from "./lookAgainPlace";
@@ -81,6 +82,25 @@ const pagesShape = computed(() => {
   let key = "";
   for (const [id, p] of Object.entries(pages.value)) key += `${id}\u0001${p.wvId ?? ""}\u0001${p.engine ?? ""}\u0001${p.loading ? 1 : 0}\u0002`;
   return key;
+});
+
+/**
+ * Pinned tabs' page colours (tab id -> #rrggbb) for the tiles. Returns the same object while the (id, colour) pairs are unchanged, so a
+ * colour arriving late (a theme-color read after the load) republishes one entry and nothing else. `pagesShape` leaves colour out on
+ * purpose: it also reruns on every loading change.
+ */
+let lastAccents: Readonly<Record<string, string>> = {};
+const pinAccents = computed((): Readonly<Record<string, string>> => {
+  const out: Record<string, string> = {};
+  for (const t of tabs.value.tabs) {
+    if (!t.pinned || t.private || t.agent) continue;
+    const hex = accentHex(pages.value[t.id]?.color);
+    if (hex) out[t.id] = hex;
+  }
+  const keys = Object.keys(out);
+  if (keys.length === Object.keys(lastAccents).length && keys.every((k) => lastAccents[k] === out[k])) return lastAccents;
+  lastAccents = out;
+  return out;
 });
 
 /**
@@ -172,6 +192,7 @@ const liveEntries = (now: number): SidebarEntry[] => {
     sharing: sharing.value,
     icons: siteIcons.value,
     thumbs: thumbs.value,
+    accents: pinAccents.value,
     engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
     inspect: (id) => !!pageMap[id]?.wvId && !reportsUnsupported(automationOf(engineOfTab(id)), "inspect"),
     mute: tabMuteStatus.value,
@@ -237,7 +258,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
