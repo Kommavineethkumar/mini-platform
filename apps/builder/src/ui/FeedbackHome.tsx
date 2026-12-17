@@ -45,6 +45,7 @@ export interface FeedbackHost {
 }
 
 const NONE: readonly HomeNote[] = [];
+const NO_ANSWERS: WorkFeedbackBack = { canvas: null, creative: null };
 /** The notes with Builder's own among them, newest first; one ticked off or set aside stays away. */
 const withOwn = (notes: HomeNote[], own: readonly HomeNote[], hidden: ReadonlySet<string>): HomeNote[] =>
   own.length ? [...notes, ...own.filter((n) => !hidden.has(n.key) && !notes.some((x) => x.key === n.key))].sort((a, b) => b.at - a.at) : notes;
@@ -123,6 +124,8 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
     hasSession: live && !!back.creative,
     // Ask the board: a board this app was put on answered.
     hasBoard: live && !!back.canvas,
+    // Where this app is (core/whereItIs.ts): what the board and the review session answered (their names and ways back).
+    answers: live ? back : NO_ANSWERS,
     after: live ? after : null,
     done: (key: string) => {
       const n = noteOf(key);

@@ -108,7 +108,8 @@ export function AroundThisApp(p: AroundThisAppProps) {
   const listOpen = open && (notes.length > 0 || !!p.ask);
   // What a press said: Update's result ("Updated: …" for a few seconds, or which place could not be reached while it is still
   // behind), and the line Done left with its Undo.
-  const updated = inStep.said?.ok && !inStep.behind ? inStep.said : null;
+  // An update of one place (Where this app is, ui/WhereItIs.tsx) says so even while another place is still behind.
+  const updated = inStep.said?.ok ? inStep.said : null;
   const problem = inStep.said && !inStep.said.ok && inStep.behind ? inStep.said : null;
   const message = updated ?? problem ?? p.asked ?? null;
   // Answers to a question asked here stand under it; the rest stay as they come (core/ask.ts).

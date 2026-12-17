@@ -4,7 +4,8 @@
 //   [Creative · Spring launch] › [Canvas · Launch board] › Builder · Launch tracker
 //
 // Every earlier stop is a real button that opens the work there again (each app's own, re-checked way back); the last chip
-// is where you are now and is not a button. A chip whose name is the one before it says only its app, so a board made from
+// is where you are now and is not a button (unless `here.open` makes it one that opens a panel about where the work is now,
+// as Builder's "Where this app is" does). A chip whose name is the one before it says only its app, so a board made from
 // a session reads "Creative · Spring launch › Canvas". The chips arrive a beat apart, left to right, like a trail being
 // walked; with reduced motion they simply appear. Left and Right move between the chips. Tokens only (trail.css).
 //
@@ -37,11 +38,24 @@ export interface TrailChip {
   where?: string;
 }
 
+/**
+ * The last chip as a button that opens a small panel about where the work is now (Builder's "Where this app is"): its name says
+ * what it opens, and it says whether that panel is open. It never opens the work somewhere else.
+ */
+export interface TrailHereOpen {
+  /** The chip's accessible name ("Where Tally is"). */
+  label: string;
+  /** The panel is open. */
+  expanded: boolean;
+  /** Pressed: the chip itself, so the panel can sit under it. */
+  onPress: (chip: HTMLButtonElement) => void;
+}
+
 export interface TrailProps {
   /** The stops before this one, oldest first. */
   stops: readonly TrailChip[];
-  /** Where the work is now: the last chip, never a button. */
-  here: { app: string; icon?: string; title: string };
+  /** Where the work is now: the last chip, a button only when `open` is given. */
+  here: { app: string; icon?: string; title: string; open?: TrailHereOpen };
   /** The trail's name for assistive technology. Default "Where this has been". */
   label?: string;
   class?: string;
@@ -56,7 +70,8 @@ export function trailWords(stops: readonly { app: string; title: string }[]): { 
 
 /** Where this piece of work has been, as one line of chips; earlier stops open it there again. */
 export function Trail(p: TrailProps): JSX.Element {
-  const all = [...p.stops, { ...p.here, onOpen: undefined }];
+  const { open: hereOpen, ...hereChip } = p.here;
+  const all = [...p.stops, { ...hereChip, onOpen: undefined }];
   const words = trailWords(all);
   const ol = useRef<HTMLOListElement>(null);
   // The newest stops matter most: when the line is wider than its place, it starts scrolled to its end.
@@ -91,7 +106,10 @@ export function Trail(p: TrailProps): JSX.Element {
           );
           return (
             <li key={`${i}-${s.app}`} style={{ "--trail-i": String(i) }} aria-current={last ? "location" : undefined}>
-              {!last && s.onOpen
+              {last && hereOpen
+                ? <button type="button" class="mini-trail-chip" data-here="" aria-haspopup="dialog" aria-expanded={hereOpen.expanded}
+                    aria-label={hereOpen.label} title={hereOpen.label} onClick={(e) => hereOpen.onPress(e.currentTarget)}>{inner}</button>
+                : !last && s.onOpen
                 ? <button type="button" class="mini-trail-chip" data-people={people ? "" : undefined}
                     aria-label={people ? `Join them in ${s.app}: ${s.title}. ${people}` : `Open in ${s.app}: ${s.title}`}
                     title={people ? `${people}. Open in ${s.app} to join them` : `Open in ${s.app}`} onClick={s.onOpen}>{inner}</button>

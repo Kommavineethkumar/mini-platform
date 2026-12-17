@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useTrailHere, withTrail, type TrailEntry, type TrailHere, type TrailHereSource, type TrailStop } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useTrailHere, withTrail, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -69,6 +69,9 @@ import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
 import { useSketchBook, useSketchNotes, useTellMade } from "./sketchHome";
+import { useWhereItIs } from "./WhereItIs";
+import { wherePlaces } from "../core/whereItIs";
+import { sketchFor } from "../core/arrivedSketch";
 import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFront, together } from "../core/lineUp";
 import { claimsAfter, forFrame, leftSearches, toggleLeft, type Tracked, type WatchPhase, watchOn } from "../core/watchWork";
 import { type Toured, whereOn, whereWords } from "../core/whereChanged";
@@ -1230,9 +1233,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   };
 
   /** Trail (Labs): the chips of a path, each earlier stop opening the work there again by that app's own way back. */
-  const trailView = (stops: readonly TrailStop[], here: string, people: readonly (TrailHere | undefined)[] = []) => (
+  const trailView = (stops: readonly TrailStop[], here: string, people: readonly (TrailHere | undefined)[] = [], open?: TrailHereOpen) => (
     <Trail stops={stops.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(people[i] ? { here: people[i] } : {}), ...(s.back && host.openView ? { onOpen: () => { const b = s.back; if (b) void openBack({ app: s.from, params: b }, atStart ? setArrivalProblem : setSendNote); } } : {}) }))}
-      here={{ app: "Builder", icon: TRAIL_APP_ICON.builder, title: here }} />
+      here={{ app: "Builder", icon: TRAIL_APP_ICON.builder, title: here, ...(open ? { open } : {}) }} />
   );
   const keptTrail = trailLab ? trailFor(trailBook, draft.projectId) : [];
   const arrivalTrail = trailLab && arrival?.trail && arrival.trail.length > 1 ? arrival.trail : null;
@@ -1253,6 +1256,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const askSession = useAskSession(working && !atStart ? draft.projectId : null, feedbackHome.source, feedbackHome.hasSession, host.feedback?.asks, feedbackHome.notes,
     feedbackHome.hasBoard);
   const [fillAsk, setFillAsk] = useState<{ ask: string; key: number }>();
+  // Where this app is (Labs, Trail; ui/WhereItIs.tsx): the app's own chip opens the places it has gone to, one row each.
+  const placesOn = trailLab && working && !atStart;
+  const placesNow = useMemo(() => (placesOn ? wherePlaces({
+    board: { sent: boardInStep.sentTo.includes("canvas"), behind: boardInStep.to.includes("canvas"), answer: feedbackHome.answers.canvas },
+    session: { sent: boardInStep.sentTo.includes("creative"), behind: boardInStep.to.includes("creative"), answer: feedbackHome.answers.creative },
+    sketch: sketchFor(sketches.book, draft.projectId), notes: feedbackHome.notes, questions: askSession.questions,
+  }) : []), [placesOn, boardInStep.sentTo.join(), boardInStep.to.join(), feedbackHome.answers, sketches.book, draft.projectId, feedbackHome.notes, askSession.questions]);
+  const whereIs = useWhereItIs({ on: placesOn, name: activeTitle, places: placesNow, busy: boardInStep.busy,
+    onUpdate: (to) => { void boardInStep.update(to); }, onOpen: (b) => { void openBack(b, setSendNote); } });
 
   if (atStart) {
     const view = host.openView;
@@ -1311,7 +1323,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Trail (Labs): one calm strip under the app's name: where its work has been, and at most one thing to do about it
             (an older version on the board or in the review session, else notes that came back). ui/AroundThisApp.tsx. */}
-        {trailLab && <AroundThisApp narrow={narrow} path={keptTrail.length > 0 ? trailView(keptTrail, activeTitle, shownHere) : null}
+        {trailLab && <AroundThisApp narrow={narrow} path={keptTrail.length > 0 || whereIs.chip ? trailView(keptTrail, activeTitle, shownHere, whereIs.chip) : null}
           notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
           after={feedbackHome.after} onUndo={feedbackHome.undo} onHold={feedbackHome.hold}
           onPoint={(n) => setPointedPart(n?.part ?? null)}
@@ -1320,6 +1332,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           inStep={{ behind: boardInStep.behind, to: boardInStep.to, said: boardInStep.said, busy: boardInStep.busy, onUpdate: () => { void boardInStep.update(); } }}
           ask={askSession.canAsk ? { busy: askSession.busy, onAsk: askSession.send, places: askSession.places, chosen: askSession.chosen, onToggle: askSession.toggle } : null}
           questions={askSession.questions} asked={askSession.said} />}
+        {whereIs.sheet}
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."
