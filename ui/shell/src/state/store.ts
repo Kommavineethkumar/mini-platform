@@ -142,6 +142,8 @@ export const onboarded = signal<boolean>(ls.get("mini.onboarded", false));
 export const windowMode: WindowMode = parseWindowMode(location.search);
 /** A runtime window: its own panes, no sidebar, its layout kept on this device. */
 export const isRuntimeWindow = windowMode.kind === "runtime";
+/** Fledge (Labs): a runtime window that holds one app as an app of its own, in a satellite process (frame/Standalone.tsx). */
+export const isStandaloneWindow = windowMode.kind === "runtime" && windowMode.standalone === true;
 /** Standalone global floating command palette window (`?palette=1`). */
 export const isPaletteWindow = windowMode.kind === "palette";
 /** Standalone menu bar extra popover window (`?menubar=1`). */
@@ -1382,6 +1384,11 @@ export const paneMoves: { left: ((items: readonly ViewItem[]) => void)[]; came: 
 export function viewsCameBack(ids: readonly string[]): void {
   const items = ids.map((id) => findItem(layout.peek(), id)).filter((i): i is ViewItem => !!i);
   if (items.length) for (const f of paneMoves.came) f(items);
+}
+
+/** Views that moved out of Mini (Fledge, state/fledge.ts): they leave this window as in a tear-off, not as a close (no recents). */
+export function letGoViews(ids: readonly string[]): void {
+  letGo(ids.map((id) => findItem(layout.value, id)).filter((i): i is ViewItem => !!i));
 }
 
 function letGo(items: readonly ViewItem[]) {

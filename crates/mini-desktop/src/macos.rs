@@ -759,6 +759,53 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     MenuController { target, app_menu_top, app_submenu }
 }
 
+// ---------------------------------------------------------------- a standalone app's menu (Fledge)
+
+/// The menu bar of a standalone Mini app (the Fledge satellite, `satellite.rs`): the app menu (Hide, Hide Others, Show
+/// All, Quit), Edit (so Command-C and Command-V reach the web view) and Window. Every item goes up the responder chain;
+/// nothing here talks to a host. The returned menu stays the app's main menu.
+pub fn install_standalone_menu(mtm: MainThreadMarker, app_name: &str) -> Retained<NSMenu> {
+    let cmd = NSEventModifierFlags::Command;
+    let opt = NSEventModifierFlags::Option;
+    let none = NSEventModifierFlags::empty();
+    let app_items = [
+        item(mtm, &format!("Hide {app_name}"), Some(sel!(hide:)), "h", cmd, None),
+        item(mtm, "Hide Others", Some(sel!(hideOtherApplications:)), "h", cmd | opt, None),
+        item(mtm, "Show All", Some(sel!(unhideAllApplications:)), "", none, None),
+        NSMenuItem::separatorItem(mtm),
+        item(mtm, &format!("Quit {app_name}"), Some(sel!(terminate:)), "q", cmd, None),
+    ];
+    let (app_top, _) = submenu(mtm, app_name, &app_items);
+    let (edit_top, edit_menu) = submenu(mtm, "Edit", &[]);
+    fill_menu(mtm, &edit_menu, &edit_menu_model());
+    let window_items = [
+        item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m", cmd, None),
+        item(mtm, "Zoom", Some(sel!(performZoom:)), "", none, None),
+        item(mtm, "Close", Some(sel!(performClose:)), "w", cmd, None),
+    ];
+    let (window_top, window_menu) = submenu(mtm, "Window", &window_items);
+    let bar = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
+    for top in [&app_top, &edit_top, &window_top] {
+        bar.addItem(top);
+    }
+    let app = NSApplication::sharedApplication(mtm);
+    app.setMainMenu(Some(&bar));
+    app.setWindowsMenu(Some(&window_menu));
+    bar
+}
+
+/// A plain modal error alert, for a standalone app that could not open its window. Does nothing off the main thread.
+pub fn alert(title: &str, text: &str) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
+    let alert = objc2_app_kit::NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(text));
+    alert.runModal();
+}
+
 // ---------------------------------------------------------------- Dock menu
 
 /// What Mini adds to the Dock icon's menu (right-click or long-press). The Dock lists the open windows and Quit by

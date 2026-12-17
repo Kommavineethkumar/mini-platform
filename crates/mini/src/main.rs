@@ -147,6 +147,7 @@ const USAGE: &str = "Usage:
                                                      or the log folder. Logs: docs/dev/LOGS.md
   mini completions bash|zsh|fish                     print a completion script for your shell
   mini [--profile DIR] [--dev]                       open the desktop app (default)
+  mini --app-window <appId> [--profile DIR]          open one app as an app of its own (starts Mini if needed)
   mini --version | --help
   mini --licenses                                   print Mini's licence, notice and third-party licences
 
@@ -212,13 +213,33 @@ fn portal_runtime() -> Result<tokio::runtime::Runtime> {
 fn run() -> Result<()> {
     let mut p = lexopt::Parser::from_env();
     let Some(first) = p.next()? else {
+        // macOS: the program of an app bundle Fledge generated, started from Finder or the Dock (no arguments).
+        if let Some(sidecar) = app_window_sidecar() {
+            return app_window_from_sidecar(sidecar);
+        }
         return desktop(None, false);
     };
     match first {
         Long("profile") => {
             let profile: PathBuf = p.value()?.into();
-            let dev = matches!(p.next()?, Some(Long("dev")));
-            desktop(Some(profile), dev)
+            match p.next()? {
+                Some(Long("app-window")) => {
+                    let app_id = p.value()?.string()?;
+                    app_window(app_id, Some(profile))
+                }
+                next => desktop(Some(profile), matches!(next, Some(Long("dev")))),
+            }
+        }
+        // Fledge: one Mini app as an app of its own, borrowing the running Mini (`mini --app-window <appId> [--profile DIR]`).
+        // Branches off before anything that takes the profile.
+        Long("app-window") => {
+            let app_id = p.value()?.string()?;
+            let profile = match p.next()? {
+                Some(Long("profile")) => Some(p.value()?.into()),
+                None => None,
+                Some(other) => return Err(other.unexpected().into()),
+            };
+            app_window(app_id, profile)
         }
         Long("dev") => desktop(None, true),
         // The login entry (`mini [--profile DIR] --background`): the desktop reads the flag itself (mini_desktop::login).
@@ -440,6 +461,48 @@ fn desktop(profile: Option<PathBuf>, dev: bool) -> Result<()> {
 #[cfg(not(feature = "desktop"))]
 fn desktop(_profile: Option<PathBuf>, _dev: bool) -> Result<()> {
     bail!("this build has no desktop window (built without the `desktop` feature); use `mini serve`\n\n{USAGE}")
+}
+
+/// Logging for a standalone app (Fledge's satellite): stderr only. It never opens Mini's log file, which belongs to
+/// the Mini that owns the profile.
+#[cfg(feature = "desktop")]
+fn app_window_logging() {
+    mini_host::hygiene::harden_process();
+    use tracing_subscriber::EnvFilter;
+    let filter = EnvFilter::try_from_env("MINI_LOG").or_else(|_| EnvFilter::try_from_default_env()).unwrap_or_else(|_| EnvFilter::new("warn"));
+    let _ = tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).with_target(false).try_init();
+}
+
+#[cfg(feature = "desktop")]
+fn app_window(app_id: String, profile: Option<PathBuf>) -> Result<()> {
+    app_window_logging();
+    mini_desktop::satellite::run(&app_id, profile)
+}
+
+#[cfg(feature = "desktop")]
+fn app_window_sidecar() -> Option<mini_desktop::satellite::Sidecar> {
+    mini_desktop::satellite::Sidecar::next_to_exe()
+}
+
+#[cfg(feature = "desktop")]
+fn app_window_from_sidecar(sidecar: mini_desktop::satellite::Sidecar) -> Result<()> {
+    app_window_logging();
+    mini_desktop::satellite::run_sidecar(sidecar)
+}
+
+#[cfg(not(feature = "desktop"))]
+fn app_window(_app_id: String, _profile: Option<PathBuf>) -> Result<()> {
+    bail!("this build has no desktop window (built without the `desktop` feature)\n\n{USAGE}")
+}
+
+#[cfg(not(feature = "desktop"))]
+fn app_window_sidecar() -> Option<()> {
+    None
+}
+
+#[cfg(not(feature = "desktop"))]
+fn app_window_from_sidecar(_sidecar: ()) -> Result<()> {
+    bail!("this build has no desktop window (built without the `desktop` feature)")
 }
 
 // ---------------------------------------------------------------- portal

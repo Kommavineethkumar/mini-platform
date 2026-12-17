@@ -22,6 +22,7 @@ import "./frame/frames/sheet/sheet.css";
 import "./frame/frames/tint/tint.css";
 import "./motion.css";
 import "./frame/unfold.css";
+import "./frame/fledge.css";
 import { isLabKey, isShellKey } from "@mini/types/shellKeys";
 import { App, preloadWindow } from "./App";
 import { windowModule } from "./windowModule";
@@ -175,6 +176,9 @@ function bootShell() {
     // Unfold (Labs): keeps index.html's opening player in step with the switch, and plays it once when the switch is turned
     // on (state/unfold.ts). Main windows only; a runtime window opens without it.
     if (!isRuntimeWindow) whenIdle(() => { void import("./state/unfold").then((m) => { m.startUnfold(); }, () => {}); });
+    // Fledge (Labs): Back to Mini from an app that has its own window lands the view here (host event `fledge.back`,
+    // state/fledge.ts). The desktop's main window only; the host sends it only while the lab is on.
+    if (!isRuntimeWindow && isDesktop()) whenIdle(() => { void import("./state/fledge").then((m) => { m.startFledge(); }, () => {}); });
   }
   void init();
 

@@ -449,7 +449,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
 
 const GROUP_ORDER = ["The bar and Mini", "Panes", "Layout", "Workspaces", "Windows", "Voice and Lasso", "More"];
 export function groupOf(name: string): string {
-  if (/^(pane\.|closeView$|detachPane$|reloadView$)/.test(name)) return "Panes";
+  if (/^(pane\.|closeView$|detachPane$|openAsApp$|reloadView$)/.test(name)) return "Panes";
   if (/^(layout|arrange\.|zoomout\.|commons\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|peekSidebar$|toggleToolsPanel$|toggleSidePanels$|moveToolsPanel$|toggleSidebar$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
   if (/^(workspace|newFromKit$|publishKit$|reviewKitUpdate$|rooms\.)/.test(name)) return "Workspaces";
   if (/^(openWindows$|closeWindow$|layoutLab$)/.test(name)) return "Windows";

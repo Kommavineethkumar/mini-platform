@@ -1,0 +1,67 @@
+/* Fledge (lab `labs.fledge`, state/fledge.ts, frame/fledgeMotion.ts; docs/design/fledge.md): "lift and drop", the pane
+   leaving the desk to become an app of its own. One clock (--fl-clock) for every part, keyframes in percent of it:
+     0-20   the pane lifts: a touch bigger, with a shadow under it, as if picked up off the desk;
+     20-55  it folds into the app's icon: the pane shrinks toward its middle and fades while the tile grows into its place;
+     55-70  the tile holds a beat and draws a small breath;
+     70-100 it drops toward the bottom middle of the window, where the Dock is, shrinking, and fades as it lands.
+   Transform and opacity only. Motion "off" never adds these classes; reduced motion only fades the pane. */
+
+.fledge-fly {
+  --fl-clock: 900ms;
+  position: fixed; pointer-events: none; z-index: var(--z-lightbox); contain: layout;
+}
+.fledge-fly > * { position: absolute; display: block; }
+
+/* The lift's shadow: its own layer the pane's size, so only its opacity moves. */
+.fledge-lift {
+  inset: 0; border-radius: var(--pane-r, var(--r-xl)); box-shadow: var(--win-shadow, var(--pop-shadow));
+  opacity: 0; animation: fl-lift var(--fl-clock) linear both;
+}
+@keyframes fl-lift { 0% { opacity: 0; transform: scale(1); } 20% { opacity: 1; transform: scale(1.015); } 50% { opacity: 0; transform: scale(.6); } 100% { opacity: 0; } }
+
+/* The tile: the app's own rendered icon, centred over the pane. */
+.fledge-tile {
+  left: 50%; top: 50%; width: var(--fl-size); height: var(--fl-size);
+  margin-left: calc(var(--fl-size) / -2); margin-top: calc(var(--fl-size) / -2);
+  object-fit: contain; user-select: none; -webkit-user-select: none;
+  opacity: 0; transform-origin: 50% 50%; will-change: transform, opacity;
+  animation: fl-tile var(--fl-clock) both;
+}
+@keyframes fl-tile {
+  0%, 22% { opacity: 0; transform: scale(1.7); animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+  55% { opacity: 1; transform: scale(1); animation-timing-function: ease-in-out; }
+  62% { opacity: 1; transform: scale(1.05); animation-timing-function: ease-in-out; }
+  70% { opacity: 1; transform: translate(0, -4px) scale(1); animation-timing-function: cubic-bezier(.55, 0, .8, .4); }
+  88% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--fl-dx), var(--fl-dy)) scale(.45); }
+}
+
+/* The pane itself lifts, then folds toward its middle and fades; it stays out of sight until Mini lets it go. */
+.fledge-leaving {
+  --fl-pane-t: 900ms;
+  transform-origin: 50% 50%; will-change: transform, opacity;
+  animation: fl-pane var(--fl-pane-t) both;
+}
+@keyframes fl-pane {
+  0% { opacity: 1; transform: scale(1); animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+  20% { opacity: 1; transform: scale(1.015); animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
+  50% { opacity: 0; transform: scale(var(--fl-s, .2)); }
+  100% { opacity: 0; transform: scale(var(--fl-s, .2)); }
+}
+.fledge-fading {
+  --fl-fade-t: 200ms;
+  animation: fl-fade var(--fl-fade-t) var(--ease-exit) both;
+}
+@keyframes fl-fade { to { opacity: 0; } }
+.fledge-gone { opacity: 0; pointer-events: none; }
+
+/* Back to Mini: the view lands gently, a little from below. */
+.fledge-arrive { --fl-in-t: 420ms; animation: fl-arrive var(--fl-in-t) var(--ease) both; }
+@keyframes fl-arrive { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+.fledge-arrive-fade { --fl-in-t: 200ms; animation: fl-fade-in var(--fl-in-t) var(--ease) both; }
+@keyframes fl-fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* The standalone window (frame/Standalone.tsx): the app alone, full window, under one slim strip. */
+.pop.standalone .pop-bar { min-height: max(34px, calc(var(--hit-sm) + 2px)); }
+.pop.standalone .sa-back { -webkit-app-region: no-drag; }
+.pop.standalone .rt-main { margin: 0; }

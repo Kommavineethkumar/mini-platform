@@ -14,7 +14,7 @@ import { Rehearse } from "./Rehearse";
 import { wireLassoPrefs } from "../state/lasso";
 import "../state/developerMode"; // answers the bridge message `developerMode.ask`
 import { pushAllSettings, pushSettingsNow } from "./settingsPush";
-import { firstRun, hooks, isRuntimeWindow } from "../state/store";
+import { firstRun, hooks, isRuntimeWindow, isStandaloneWindow } from "../state/store";
 import { wireRemoteSync } from "../state/remoteSync";
 import { wireAudience } from "../state/audience";
 import { wireSuggestions } from "../state/suggestions"; // widget suggestions (AK10)
@@ -23,6 +23,8 @@ import { isDesktop } from "../state/popWindows";
 import { whenIdle } from "../state/idle";
 
 const RuntimeWindow = lazyComponent(() => import("./PopWindow").then((m) => m.RuntimeWindow));
+// Fledge (Labs): a satellite's one app, alone in its window with Back to Mini (frame/Standalone.tsx).
+const StandaloneWindow = lazyComponent(() => import("./Standalone").then((m) => m.StandaloneWindow));
 
 let installed = false;
 /** The store's hooks into the frame layer. Once per window, as soon as this module has loaded (windowModule.ts). */
@@ -47,6 +49,7 @@ export function WindowApp() {
     // processor and the connections to itself.
     return whenIdle(wireSuggestions);
   }, []);
+  if (isStandaloneWindow) return <><StandaloneWindow /><IntentChooser /></>;
   if (isRuntimeWindow) return <><RuntimeWindow /><IntentChooser /><Lasso /><LassoCapture /></>;
   if (firstRun.value && hasOnboardingPage()) return <Gate />;
   return <><Frame /><IntentChooser /><Lasso /><LassoCapture /><TalkPointOverlay /><FirstLook /><Rehearse /></>;
