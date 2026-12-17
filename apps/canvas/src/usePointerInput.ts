@@ -2,7 +2,8 @@
 // machine (tools.ts), whose effects are applied here; the cursor and a drag in flight are sent to teammates.
 import { useEffect, useRef } from "preact/hooks";
 import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
-import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId } from "./model";
+import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
+import { aimPort } from "./ports";
 import { setFinger, setHover } from "./handleHover";
 import type { useMindMap } from "./mindmap";
 import { TEXT_SIZE } from "./render";
@@ -104,6 +105,8 @@ export interface PointerHost {
   resizeInterrupted?(): void;
   dragInterrupted?(): void;
   mind: ReturnType<typeof useMindMap>;
+  /** Side dots (Labs, ports.ts): a line's end aimed at a side's dot pins to that side. */
+  portsRef?: { readonly current: boolean };
 }
 
 export interface PointerApi {
@@ -131,6 +134,22 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const hostRef = useRef(host);
   hostRef.current = host;
   const activePointer = useRef<number | null>(null);
+  /** The shape a line in hand starts from (the end not being dragged): its own dots do not catch the dragged end from outside it. */
+  const startOf = (layout: Layout, m: Mode): ShapeId | null => {
+    if (m.kind !== "connecting") return null;
+    if (m.fixed) return "shape" in m.fixed ? m.fixed.shape : null;
+    const c = m.id ? layout.doc.get(m.id) : undefined;
+    if (!isConnector(c)) return null;
+    const other = m.end === "from" ? c.to : c.from;
+    return "shape" in other ? other.shape : null;
+  };
+  /** The box a line's end at `at` would land on, and with side dots on, the side it would pin to (ports.ts). */
+  const aimAt = (layout: Layout, at: Pt, skip: ShapeId | null): { over: ShapeId | null; side: Side | null } => {
+    const over = boxAtPoint(layout, at.x, at.y);
+    if (!hostRef.current.portsRef?.current) return { over, side: null };
+    const port = aimPort(layout, at, hostRef.current.vpRef.current.zoom, over, skip);
+    return port ? { over: port.shape, side: port.side } : { over, side: null };
+  };
   const textStart = useRef<{ room: CanvasRoom | null; id: ShapeId; value: string } | null>(null);
   const cursorThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null; pending: { x: number; y: number } | null }>({
     room: null, last: 0, timer: null, pending: null,
@@ -453,8 +472,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
       if (e.key !== "Shift" || e.repeat || activePointer.current === null) return;
       const m = hostRef.current.mode.current, p = lastPoint.current;
       if (!p || !(m.kind === "drawing" || m.kind === "resizing" || (m.kind === "connecting" && m.id === null))) return;
-      const over = m.kind === "connecting" ? boxAtPoint(hostRef.current.store.current, p.at.x, p.at.y) : null;
-      dispatch({ type: "move", at: p.at, screen: p.screen, over, shift: e.type === "keydown" });
+      const aimed = m.kind === "connecting" ? aimAt(hostRef.current.store.current, p.at, startOf(hostRef.current.store.current, m)) : null;
+      dispatch({ type: "move", at: p.at, screen: p.screen, ...aimed, shift: e.type === "keydown" });
     };
     window.addEventListener("keydown", onShift);
     window.addEventListener("keyup", onShift);
@@ -508,14 +527,14 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const wide = e.pointerType === "touch" || e.pointerType === "pen";
     const handle = handleUnder(at)?.handle ?? (wide && hit !== only ? handleUnder(at, TOUCH_GRAB_SLOP)?.handle : null) ?? null;
     const end = line && !readOnly ? endAt(line, at.x, at.y, (wide ? TOUCH_GRAB_SLOP : GRAB_SLOP) / z) : null;
-    const over = toolRef.current === "connector" ? boxAtPoint(layout, at.x, at.y) : null;
+    const { over, side } = toolRef.current === "connector" ? aimAt(layout, at, null) : { over: null, side: null };
     activePointer.current = e.pointerId;
     lastPoint.current = { at, screen };
     const finger = e.pointerType === "touch";
     setFinger(hostRef.current.mode, finger);
     // What was selected before a finger's press: a second finger turns the press into a pinch and puts it back.
     touchSelection.current = finger ? selRef.current : null;
-    dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, end, ...(finger ? { finger } : {}) });
+    dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, side, end, ...(finger ? { finger } : {}) });
   };
   const onPointerMove = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchMove(e)) return;
@@ -524,7 +543,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     sendCursor({ x: Math.round(at.x), y: Math.round(at.y) });
     const m = mode.current;
     if (activePointer.current === e.pointerId) lastPoint.current = { at, screen };
-    if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, over: m.kind === "connecting" ? boxAtPoint(store.current, at.x, at.y) : null, shift: e.shiftKey });
+    if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, ...(m.kind === "connecting" ? aimAt(store.current, at, startOf(store.current, m)) : { over: null }), shift: e.shiftKey });
     // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; a closed hand while the
     // board is pulled along; elsewhere the stylesheet's cursor for the tool.
     const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;
@@ -546,7 +565,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const { mode, store, canvasRef } = hostRef.current;
     if (mode.current.kind === "connecting" && canvasRef.current) {
       const at = toWorld(local(e));
-      dispatch({ type: "up", release: { at, over: boxAtPoint(store.current, at.x, at.y) } });
+      dispatch({ type: "up", release: { at, ...aimAt(store.current, at, startOf(store.current, mode.current)) } });
     } else dispatch({ type: "up" });
     if (canvasRef.current) canvasRef.current.style.cursor = "";
     hover(null);

@@ -4,7 +4,7 @@ import { LIVE_REACTION_MARKS } from "@mini/kit";
 import { describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { itemProblem, REACTION_NAME, REACTIONS, reactId, reactionLabel, reactionsOf, removalOf, type Entry, type Item } from "../src/model";
-import { REACTIONS_SETTING, reactionsLab, reactWho } from "../src/reactions";
+import { AWARD_TITLE, awardsOf, awardsText, REACTIONS_SETTING, reactionsLab, reactWho } from "../src/reactions";
 
 const me = { id: "me", name: "Rico" };
 const asha = { id: "asha", name: "Asha" };
@@ -63,5 +63,32 @@ describe("reading reactions", () => {
     const list = [card("c1"), react("c1", "love", asha), react("c2", "love", asha)];
     expect(removalOf(list, "c1").map((o) => o.id)).toEqual(["c1", reactId("c1", "asha", "love")]);
     expect(removalOf(new Set(list), "c1").map((o) => o.id)).toEqual(["c1", reactId("c1", "asha", "love")]);
+  });
+});
+
+describe("recap awards", () => {
+  const text = (id: string) => (id === "gone" ? undefined : `Card ${id}`);
+  const rows = [
+    react("a", "love", asha), react("a", "love", ben), react("b", "love", me),
+    react("b", "laugh", asha), react("c", "laugh", ben),
+    react("a", "agree", me), react("gone", "agree", asha), react("gone", "agree", ben),
+    react("c", "applause", asha),
+  ];
+
+  it("names each reaction's clear favourite in the order the marks are offered, and nobody on a tie", () => {
+    const awards = awardsOf(reactionsOf(rows, me.id), text);
+    // Laugh is a tie (1 each), so it names nobody; the deleted card cannot win Agree.
+    expect(awards.map((a) => [a.kind, a.text, a.count])).toEqual([["agree", "Card a", 1], ["applause", "Card c", 1], ["love", "Card a", 2]]);
+  });
+
+  it("says nothing with no reactions, and has a title for every mark", () => {
+    expect(awardsOf(new Map(), text)).toEqual([]);
+    expect(awardsText([])).toBe("");
+    expect(Object.keys(AWARD_TITLE).sort()).toEqual([...REACTIONS].sort());
+  });
+
+  it("adds a Reactions section to the copied summary", () => {
+    const awards = awardsOf(reactionsOf(rows, me.id), text);
+    expect(awardsText(awards)).toBe("\n## Reactions\n\n- Most agreed with: Card a (1 person)\n- Most applause: Card c (1 person)\n- Most loved: Card a (2 people)\n");
   });
 });

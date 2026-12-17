@@ -143,6 +143,9 @@ describe("the toolbar", () => {
     await press(el.querySelector('[data-starter="brainstorm"]'));
     const group = el.querySelector('.bar .sel-group');
     expect([...(group?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Delete", "Arrange", "Copy link to selection"]);
+    // One named group for a screen reader: a fieldset (role group) called "Selection".
+    expect(group?.tagName).toBe("FIELDSET");
+    expect(group?.getAttribute("aria-label")).toBe("Selection");
   });
 
   it("on a narrow pane, folds Comments and the zoom into More, floats the selection's actions, and loses nothing", async () => {
@@ -162,6 +165,7 @@ describe("the toolbar", () => {
     await press(el.querySelector('[data-starter="flow"]'));
     expect(el.querySelector('.bar .sel-group')).toBeNull();
     expect(el.querySelector('.stage .sel-float button[aria-label="Delete"]')).not.toBeNull();
+    expect(el.querySelector('.stage fieldset.sel-float')?.getAttribute("aria-label")).toBe("Selection");
     // The command menu keeps every one of them.
     const labels = commands.list().map((c) => c.label);
     for (const l of ["Zoom to fit", "Zoom in", "Zoom out", "Copy link to selection", "Delete selection", "Undo", "Redo"]) expect(labels).toContain(l);

@@ -68,16 +68,20 @@ export function App() {
     return () => { offScope?.(); offParams(); };
   }, []);
 
+  // A session offered by another app is offered over the list (Home), never over whichever session happens to be open: the
+  // open one stays as it is, listed there, and comes back on Cancel.
+  const home = !open || !!offer;
+
   // The list sorts by what is on now, so it needs the time; a minute is fine for that.
   useEffect(() => {
-    if (open) return;
+    if (!home) return;
     // Active means the shell shows this frame and the document is visible; a parked frame keeps no timer.
     return mini.activeInterval(() => setNow(Date.now()), 60_000, { immediate: true, resume: "always" });
-  }, [open]);
+  }, [home]);
 
   useEffect(() => {
-    if (!open) try { mini.ui.setTitle("Creative"); } catch { /* a host without titles */ }
-  }, [open]);
+    if (home) try { mini.ui.setTitle("Creative"); } catch { /* a host without titles */ }
+  }, [home]);
 
   useEffect(() => {
     const room = index.room;
@@ -135,7 +139,7 @@ export function App() {
 
   const origin = open ? started.get(open.opening.session) : undefined;
   const originBack = origin?.back;
-  if (open && opening) return <SessionScope.Provider value={open.scope}>
+  if (open && opening && !offer) return <SessionScope.Provider value={open.scope}>
     <Session key={open.opening.session} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards,
@@ -143,12 +147,12 @@ export function App() {
       }}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length ? new Map(m).set(open.opening.session, { ...was, cards: [] }) : m; })}
       onBack={() => { slideOut(document.querySelector("main.creative-app.session")); setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined }); setOpen(null); }} />
-    {offerSheet}
   </SessionScope.Provider>;
   return (
     <>
     {offerSheet}
-    <Home room={index.room} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused} back={back?.session} backTo={back?.to} onOpen={(opening, via) => {
+    <Home room={index.room} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
+      back={open ? open.opening.session : back?.session} backTo={open ? undefined : back?.to} onOpen={(opening, via) => {
       const scope = index.room?.scope.key;
       if (scope && scope === mini.collab.scope().key) setOpen({ opening, scope, from: "home", via });
     }} />

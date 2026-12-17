@@ -13,6 +13,7 @@ import { fingerOf, hoverOf } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
 import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
+import { portMarks, type PortMark } from "./ports";
 import { LANTERN_CARRY, LANTERN_FADE_MS, LANTERN_IDLE_MS, LANTERN_MAX, LANTERN_PEER_MARGIN, LANTERN_PEER_MAX, LANTERN_PEER_STRENGTH, LANTERN_REACH, chase, fadeToward, type Lantern } from "./lantern";
 import { readPalette } from "./palette";
 import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type Palette, type Scene } from "./render";
@@ -63,6 +64,8 @@ export interface DrawLoopHost {
   flowRef?: { current: boolean };
   /** The lit grid (Labs, `labsLantern`): when on, the grid's dots brighten around your pointer and each collaborator. */
   lanternRef?: { current: boolean };
+  /** Side dots (Labs, `labsPorts`): while a line is in hand, nearby shapes show the dots it can land on (ports.ts). */
+  portsRef?: { current: boolean };
   /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
   sayFlow?: (text: string) => void;
 }
@@ -497,6 +500,29 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const aim = useRef<{ x: number; y: number; at: number; over: boolean } | null>(null);
   const lamps = useRef(new Map<string, { x: number; y: number; r: number; strength: number; colour: string }>());
   const lampsAt = useRef(0);
+  // Side dots (Labs): which dots show while a line is in hand, and when each taken one was taken, so it grows in.
+  const portsTaken = useRef(new Map<string, number>());
+  const portsNow = (t: number, m: Mode, layout: Layout, zoom: number): { list: (PortMark & { on: number })[] | null; easing: boolean } => {
+    const taken = portsTaken.current;
+    if (!host.portsRef?.current || m.kind !== "connecting") { taken.clear(); return { list: null, easing: false }; }
+    const at = m.at ?? ("at" in m.tip ? m.tip.at : m.start);
+    const aimed = "shape" in m.tip ? m.tip : null, fixed = m.fixed && "shape" in m.fixed ? m.fixed : null;
+    const marks = portMarks(layout, at, zoom, aimed, fixed), still = reduced();
+    let easing = false;
+    const keep = new Set<string>();
+    const list = marks.map((p) => {
+      if (!p.taken) return { ...p, on: 0 };
+      keep.add(p.key);
+      const since = taken.get(p.key) ?? t;
+      taken.set(p.key, since);
+      const e = still ? null : liftEase(t - since, true);
+      if (e !== null) easing = true;
+      return { ...p, on: e ?? 1 };
+    });
+    for (const key of [...taken.keys()]) if (!keep.has(key)) taken.delete(key);
+    return { list, easing };
+  };
+
   const lanternNow = (t: number, m: Mode, layout: Layout, placed: ReadonlyMap<ShapeId, Placed>, pal: Palette): { list: Lantern[] | null; easing: boolean } => {
     const lit = lamps.current;
     if (!host.lanternRef?.current) { lit.clear(); return { list: null, easing: false }; }
@@ -563,6 +589,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const look = handleLook(t, m), group = groupBoxNow(t, selRef.current, placed, m.kind === "idle" || m.kind === "editingText");
     const held = liftNow(t, m, doc), flat = printing(), flowing = flat ? { look: null, easing: false } : flowNow(t, m, doc);
     const lighting = flat ? { list: null, easing: false } : lanternNow(t, m, layout, placed, palette.current);
+    const docking = flat ? { list: null, easing: false } : portsNow(t, m, layout, shown().zoom);
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
     // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
     lastDraft.current = drafted;
@@ -583,6 +610,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(flat ? {} : { depth: true }),
       ...(flowing.look ? { flow: flowing.look } : {}),
       ...(lighting.list ? { lanterns: lighting.list } : {}),
+      ...(docking.list?.length ? { ports: docking.list } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
       ...(gone.length ? { leaving: gone } : {}),
@@ -596,7 +624,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing) invalidate();
+    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);

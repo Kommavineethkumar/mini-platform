@@ -147,6 +147,8 @@ describe("Settings › Labs", () => {
     ["compare", BUILDER_APP, "labsCompare"],
     ["lightup", CREATIVE_APP, "labsLightUp"],
     ["droplet", CANVAS_APP, "labsDroplet"],
+    ["ports", CANVAS_APP, "labsPorts"],
+    ["ideas", BUILDER_APP, "labsIdeas"],
   ] as const)("keeps the %s switch in its owning app across visits", async (id, owner, key) => {
     apps.value = [app(BUILDER_APP), app(CANVAS_APP), app(CREATIVE_APP)];
     perApp = { [BUILDER_APP]: {}, [CANVAS_APP]: {}, [CREATIVE_APP]: {} };

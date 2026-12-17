@@ -111,6 +111,25 @@ describe("Pour in Canvas", () => {
     const said = must(el.querySelector(".sr-only[role=status][aria-live=polite]")).textContent;
     if (on) expect(said).toContain("Leads to 1 shape.");
     else expect(said).not.toContain("Leads to");
+    const changes = vi.fn();
+    const observer = new MutationObserver(changes);
+    observer.observe(must(el.querySelector(".sr-only[role=status][aria-live=polite]")), { childList: true, characterData: true, subtree: true });
+    for (const x of [280, 190]) {
+      for (const type of ["pointerdown", "pointerup"]) {
+        await act(async () => { canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: x === 280 ? 360 : 290, bubbles: true, button: 0, pointerId: 1 })); });
+      }
+      await tick(80);
+      if (x === 280) {
+        expect(canvasLabel()).not.toContain("selected");
+        changes.mockClear();
+      }
+    }
+    expect(canvasLabel()).toContain("1 selected");
+    observer.disconnect();
+    if (on) {
+      expect(must(el.querySelector(".sr-only[role=status][aria-live=polite]")).textContent).toContain("Leads to 1 shape.");
+      expect(changes).toHaveBeenCalled();
+    }
     const read = await room("canvas");
     expect(read.entries()).toEqual(before);
     read.close();

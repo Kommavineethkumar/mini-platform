@@ -8841,6 +8841,13 @@
           "title": "Labs: Quick style",
           "description": "Press Style above your app's preview to try another accent colour or typeface: each press shows on your app at once, Keep saves it as its own step (no wait for the AI), and Cancel puts it back. Light and dark themes both follow. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsIdeas",
+          "type": "boolean",
+          "title": "Labs: Ideas from your app",
+          "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -9389,6 +9396,13 @@
           "type": "boolean",
           "title": "Labs: Pour in from the top",
           "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of shapes to add, and the new shape pours out of the pill into the middle of the view. Drag shapes onto the pill to keep a copy in its pocket, and pour the copy back out later. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPorts",
+          "type": "boolean",
+          "title": "Labs: Side dots",
+          "description": "While you draw a line, or drag one of its ends, the shapes near your pointer show a small dot on each side. Aim at a dot and the line lands on that side and stays there; a dot also catches the line from just outside its shape. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

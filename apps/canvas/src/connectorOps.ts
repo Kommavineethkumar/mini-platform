@@ -11,7 +11,7 @@ import type { Tip } from "./tools";
 import { applyLinear, boxBounds, invert, localMatrix, type Box, type Pt } from "./transform";
 
 const endAt = (w: World, parent: ParentId, tip: Tip): End =>
-  "shape" in tip ? { shape: tip.shape, side: "auto" } : freeEnd(frameMatrix(w, parent), tip.at);
+  "shape" in tip ? { shape: tip.shape, side: tip.side ?? "auto" } : freeEnd(frameMatrix(w, parent), tip.at);
 
 /** Hands out positions in front of everything in a parent, one after another, so several new shapes keep their order. */
 function fronts(w: World): (parent: ParentId) => string {

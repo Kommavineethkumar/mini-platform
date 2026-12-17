@@ -2,7 +2,7 @@
 // events into inputs (with hit tests already done) and carries out the effects (writes, selection, presence, panning).
 import { COLLAB_LIMITS } from "@mini/types";
 import { DEFAULT_SIZE } from "./kinds";
-import type { BoxKind, Rect, ShapeId, ShapeKind } from "./model";
+import type { BoxKind, Rect, ShapeId, ShapeKind, Side } from "./model";
 
 /** `connector` drags a line between shapes; every other kind drags out a box. */
 export type Tool = "select" | ShapeKind;
@@ -15,7 +15,8 @@ export const HANDLES: readonly Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw"
 export type Turned = Rect & { rot?: number };
 
 /** Where one end of a connector is while it is drawn or dragged: on a shape, or loose at a canvas point. */
-export type Tip = { shape: ShapeId } | { at: Pt };
+/** Where a line's end is: on a shape (`side` when it is pinned to one, ports.ts), or at a point. */
+export type Tip = { shape: ShapeId; side?: Side } | { at: Pt };
 
 export type Mode =
   | { kind: "idle" }
@@ -24,9 +25,9 @@ export type Mode =
   /**
    * Dragging one end of a connector: a new one (`id` null; `fixed` is the end the press began on) or an existing one's
    * `end`. `tip` is where the dragged end is now. `square` (Shift held) turns a new connector's loose end onto the
-   * nearest eighth of a turn about `start` when it is let go.
+   * nearest eighth of a turn about `start` when it is let go. `at` is where the pointer is now, wherever the tip is.
    */
-  | { kind: "connecting"; id: ShapeId | null; end: "from" | "to"; fixed: Tip | null; start: Pt; tip: Tip; square?: boolean }
+  | { kind: "connecting"; id: ShapeId | null; end: "from" | "to"; fixed: Tip | null; start: Pt; tip: Tip; square?: boolean; at?: Pt }
   /** A marquee: what was selected before it (shift adds to it), and the corner it started from. */
   | { kind: "selecting"; from: Pt; to: Pt; base: ShapeId[] }
   /** `written` is the part of the offset already sent as a durable write; the rest travels as live presence. */
@@ -45,12 +46,15 @@ export type Mode =
   | { kind: "editingText"; id: ShapeId };
 
 export type Input =
-  /** `over` is the box shape under the pointer that a connector's end can attach to; `end` is the end of the one selected connector that was pressed. */
+  /**
+   * `over` is the box shape under the pointer that a connector's end can attach to, and `side` the side of it the
+   * pointer aims at (ports.ts), if any; `end` is the end of the one selected connector that was pressed.
+   */
   /** `finger`: the press is a touch, where one finger on the empty board pulls it along instead of drawing a marquee. */
-  | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean; over?: ShapeId | null; end?: "from" | "to" | null; finger?: boolean }
+  | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean; over?: ShapeId | null; side?: Side | null; end?: "from" | "to" | null; finger?: boolean }
   /** `shift` is whether Shift is held, when the move says; a press or let go of Shift alone comes as a move where the pointer is. */
-  | { type: "move"; at: Pt; screen: Pt; over?: ShapeId | null; shift?: boolean }
-  | { type: "up"; release?: { at: Pt; over: ShapeId | null } }
+  | { type: "move"; at: Pt; screen: Pt; over?: ShapeId | null; side?: Side | null; shift?: boolean }
+  | { type: "up"; release?: { at: Pt; over: ShapeId | null; side?: Side | null } }
   | { type: "cancel" }
   | { type: "edit"; id: ShapeId }
   | { type: "editDone" };
@@ -197,12 +201,12 @@ export function handleCursor(h: Handle, rot = 0): (typeof RESIZE_CURSORS)[number
 }
 
 const same = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
-const tipAt = (at: Pt, over: ShapeId | null | undefined): Tip => (over ? { shape: over } : { at });
+const tipAt = (at: Pt, over: ShapeId | null | undefined, side?: Side | null): Tip => (over ? { shape: over, ...(side ? { side } : {}) } : { at });
 
 function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effects: Effect[] } {
   if (e.pan) return none({ kind: "panning", from: e.screen, start: c.viewport });
   const square = e.shift ? { square: true } : {};
-  if (c.tool === "connector" && !c.readOnly) return none({ kind: "connecting", id: null, end: "to", fixed: tipAt(e.at, e.over), start: e.at, tip: { at: e.at }, ...square });
+  if (c.tool === "connector" && !c.readOnly) return none({ kind: "connecting", id: null, end: "to", fixed: tipAt(e.at, e.over, e.side), start: e.at, tip: { at: e.at }, ...square });
   if (c.tool !== "select" && c.tool !== "connector" && !c.readOnly) return none({ kind: "drawing", shape: c.tool, from: e.at, to: e.at, ...square });
   const only = c.selection.length === 1 ? c.selection[0] : undefined;
   if (e.end && only !== undefined && !c.readOnly) return none({ kind: "connecting", id: only, end: e.end, fixed: null, start: e.at, tip: { at: e.at } });
@@ -264,11 +268,11 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
     }
 
     case "connecting": {
-      if (e.type === "move") return none({ ...mode, tip: tipAt(e.at, e.over), ...(e.shift !== undefined && mode.id === null ? { square: e.shift } : {}) });
+      if (e.type === "move") return none({ ...mode, at: e.at, tip: tipAt(e.at, e.over, e.side), ...(e.shift !== undefined && mode.id === null ? { square: e.shift } : {}) });
       if (e.type === "cancel") return none(idle);
       if (e.type !== "up") return none(mode);
       // Pointerup can be newer than the last move, including which box was actually under the pointer.
-      const raw = e.release ? tipAt(e.release.at, e.release.over) : mode.tip;
+      const raw = e.release ? tipAt(e.release.at, e.release.over, e.release.side) : mode.tip;
       // Held with Shift, a new connector's loose end lies flat, upright or at 45 degrees from where it started.
       const tip: Tip = mode.square && mode.id === null && "at" in raw ? { at: angleTo(mode.start, raw.at) } : raw;
       // Released on the shape it started from: a shape is not joined to itself, nor to a point inside itself.

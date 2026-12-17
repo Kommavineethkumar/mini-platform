@@ -19,7 +19,7 @@ import {
   cardCount, voteCount, votedBy, reactId, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
 import { KEYS, SESSION_SHORTCUTS } from "./shortcuts";
-import { reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL } from "./reactions";
+import { AWARD_TITLE, awardsOf, awardsText, peopleCount, reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL, type Award } from "./reactions";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
@@ -33,6 +33,7 @@ import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 import { cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type SendHost } from "./handoff";
+import { useCardLeave } from "./cardLeave";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
@@ -277,6 +278,7 @@ interface CardProps {
 }
 const NO_HUES: ReadonlyMap<string, number> = new Map();
 const NO_REACTS: readonly ReactionView[] = [];
+const ON_BOARD = () => true;
 /** Light up: a flick or a sticker that has played is marked, so a move in the page (votes reordering the lane) does not
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
@@ -626,6 +628,8 @@ interface LaneProps {
   /** Card reactions (Labs): each card's reactions, by card id; left out while the lab is off. */
   reacts?: ReadonlyMap<string, readonly ReactionView[]>;
   meId?: string;
+  /** Whether a card is still somewhere on the board: one that left this lane for another does not fold away here. */
+  onTheBoard?: (id: string) => boolean;
   pulse?: { id: string; n: number } | null;
 }
 const NO_AWAY: ReadonlyMap<string, string> = new Map();
@@ -639,7 +643,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
@@ -750,6 +754,8 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const flipKeys = useMemo(() => (hidden ? NO_KEYS : visibleCards.map((c) => c.id)), [visibleCards, hidden]);
   const unseen = useRef<HTMLUListElement>(null);
   useFlipSettled(flipKeys, hidden ? unseen : list, { selector: ".card[data-flip-key]" });
+  // A card that leaves the board folds away where it stood while the others close up (cardLeave.ts).
+  useCardLeave(list, flipKeys, onTheBoard, hidden);
   // The lane under a dragged card draws a line where the card will go; it glides (transform only) if that place moves.
   const lineAt = takes && over && dropAt !== undefined && visibleCards.length > 0 ? dropAt : null;
   const [lineY, setLineY] = useState<number | null>(null);
@@ -1350,10 +1356,14 @@ function RecapLine({ c, lane = false, veiled = false }: { c: RecapCard; lane?: b
 export const SAVED_FILE = "Sent to your downloads";
 export const SAVE_FAILED = "Could not save a file here. Copy the summary instead.";
 
-const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, veiled = false }: {
+const NO_AWARDS: readonly Award[] = [];
+
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, veiled = false, awards = NO_AWARDS }: {
   recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; veiled?: boolean;
   /** Put on a board (Canvas) and Make an app from this (Builder): the session's cards to another app (handoff.ts). */
   onBoard?: () => void; onApp?: () => void;
+  /** Card reactions (Labs): each reaction's clear favourite, as small awards under the votes. None while votes are hidden. */
+  awards?: readonly Award[];
 }) {
   const [open, setOpen] = useState(false);
   const [arriving, setArriving] = useState(() => arrive && motionLevel() === "full");
@@ -1429,6 +1439,21 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
                     {recap.top.map((c) => <li key={c.id} style={rowIn(row++)}><RecapLine c={c} lane /></li>)}
                   </ol>
                 )}
+                {!veiled && awards.length > 0 && <>
+                  <h3 class="recap-awards-head">Reactions</h3>
+                  <ul class="recap-awards">
+                    {awards.map((a) => (
+                      <li key={a.kind} class="recap-award" style={rowIn(row++)}>
+                        <span class="recap-award-mark" aria-hidden="true">{LIVE_REACTION_MARKS[a.kind].glyph}</span>
+                        <span class="recap-award-body">
+                          <span class="recap-award-title">{AWARD_TITLE[a.kind]}</span>
+                          <span class="recap-text">{a.text}</span>
+                          <span class="recap-award-n muted">{peopleCount(a.count)}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>}
               </div>
               <div class="recap-lanes-wrap">
                 <h3>By lane</h3>
@@ -1451,7 +1476,7 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
               <span class={`recap-said${said && !said.ok ? " bad" : ""}${copied ? " sr-only" : ""}`} role="status">
                 {said ? said.text : ""}
               </span>
-              {canCopy && onBoard && <Button size="sm" icon="lay1" onClick={onBoard}>Put on a board</Button>}
+              {canCopy && onBoard && <Button size="sm" icon="note" onClick={onBoard}>Put on a board</Button>}
               {canCopy && onApp && <Button size="sm" icon="puzzle" onClick={onApp}>Make an app from this</Button>}
               {canCopy && onSave && <Button size="sm" icon="download" onClick={save}>Save as file</Button>}
               {canCopy && (
@@ -1625,6 +1650,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [rs.entries, kind, me.id, byVotes, veiled]);
   lastBoard.current = board;
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
+  // One function for every lane, so a change on the board does not draw lanes it did not touch; it reads the board of
+  // the commit under way.
+  const cardsNow = useRef(cards);
+  cardsNow.current = cards;
+  const onTheBoard = useCallback((id: string) => cardsNow.current.has(id), []);
   // The lane can optimistically show my edit, but that view is not what teammates have on their stage.
   const shown = spot !== null && cards.has(spot) ? room?.get(spot) : undefined;
   const shownCard = shown?.value.t === "card" ? shown.value : undefined;
@@ -2022,8 +2052,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // The summary, as Copy summary and Save as file give it: hidden votes stay hidden in it too.
   const summaryText = () => {
     const read = boardOf(rs.entries, kind, me.id);
-    return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now()));
+    // Card reactions (Labs) add their awards after the lanes; never while the votes are hidden.
+    return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "");
   };
+  const awardsNow = useRef<readonly Award[] | undefined>(undefined);
   const saveRecapNow = useRef<() => boolean>(() => false);
   saveRecapNow.current = () => room !== null && canCopy() && saveText(recapFileName(opening.title), summaryText());
   const onRecapSave = useCallback(() => saveRecapNow.current(), []);
@@ -2162,6 +2194,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     lastReacts.current = out;
     return out;
   }, [reactOn, rs.entries, me.id, veiled]);
+  // The recap's small awards: the card with the most of each reaction, once the votes can be seen.
+  const awards = useMemo(() => (reacts && !veiled ? awardsOf(reacts, (id) => cards.get(id)?.card.text) : undefined), [reacts, veiled, cards]);
+  awardsNow.current = awards;
 
   // Catch up (Labs): the first time the board has loaded on this visit, what came in from other people since this
   // person was last here (on this device) is read once and kept for the visit; things that come in while the session
@@ -2431,7 +2466,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {/* The actions people reach for most come first, then the order of the cards as one checked pair. A row
               that does not apply here is left out, not greyed. */}
           {copyable && <MenuItem icon="copy" onClick={() => { setMenu(null); void copy(); }}>Copy summary</MenuItem>}
-          {copyable && <MenuItem icon="lay1" onClick={() => { setMenu(null); void putOnBoard(); }}>Put on a board</MenuItem>}
+          {copyable && <MenuItem icon="note" onClick={() => { setMenu(null); void putOnBoard(); }}>Put on a board</MenuItem>}
           {copyable && <MenuItem icon="puzzle" onClick={() => { setMenu(null); void makeApp(null); }}>Make an app from this</MenuItem>}
           {canRun && veiled && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
           {toBuild.length > 0 && <MenuItem icon="wand" onClick={() => { setMenu(null); void fanOutToBuilder(); }}>{fanOutLabel(toBuild.length)}</MenuItem>}
@@ -2528,7 +2563,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={hues}
-                marks={marks} pulse={catchUpShown && pulse && steps.includes(pulse.id) ? pulse : null} reacts={reacts} meId={me.id}
+                marks={marks} pulse={catchUpShown && pulse && steps.includes(pulse.id) ? pulse : null} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
                 veiled={veiled} spent={spent} revealing={revealing}
               />
             ))}
@@ -2543,7 +2578,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} veiled={veiled} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} veiled={veiled} awards={awards} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>

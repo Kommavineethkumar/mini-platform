@@ -194,6 +194,31 @@ describe("the colour bar on its own", () => {
     expect(top?.hasAttribute("data-below")).toBe(true);
   });
 
+  it("keeps off the whole selection and the shape just above it: below, when there is room there", () => {
+    // A text box (no colour of its own) selected with the rectangle, and a shape of someone's right above them both.
+    const near = new Map<ShapeId, Shape>([
+      ["a" as ShapeId, rect({ x: 100, y: 200 })],
+      ["t" as ShapeId, { ...rect({ x: 100, y: 160, w: 300, h: 30 }), kind: "text", text: "Heading" } as Shape],
+      ["n" as ShapeId, rect({ x: 100, y: 60, h: 80 })],
+    ]) as Doc;
+    const sized = (o: Partial<ColourBarProps>) => {
+      const { stage } = mount({ doc: near, bounds: (id) => near.get(id) as BoxShape | undefined, ...o });
+      return stage;
+    };
+    Object.defineProperties(HTMLElement.prototype, { clientWidth: { configurable: true, get: () => 800 }, clientHeight: { configurable: true, get: () => 600 } });
+    try {
+      const all = sized({ selection: ["a" as ShapeId, "t" as ShapeId] }).querySelector<HTMLElement>(".colour-bar");
+      // Above the text box too, not on it.
+      expect(all?.style.top).toBe(`${160 - 10 - 36}px`);
+      const flipped = sized({ selection: ["a" as ShapeId, "t" as ShapeId], near: () => ["n" as ShapeId, "t" as ShapeId, "a" as ShapeId] }).querySelector<HTMLElement>(".colour-bar");
+      expect(flipped?.hasAttribute("data-below")).toBe(true);
+      expect(flipped?.style.top).toBe(`${300 + 10}px`);
+    } finally {
+      delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+    }
+  });
+
   it("writes one edit for a pick", () => {
     const { stage, commit } = mount();
     act(() => { stage.querySelector<HTMLButtonElement>('button[aria-label="Purple"]')?.click(); });

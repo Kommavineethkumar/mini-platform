@@ -2,7 +2,8 @@
 //
 // It grows with what is typed, up to about six lines, then scrolls. Enter sends the card; Shift+Enter starts a new line,
 // which a card keeps (its text is drawn with white-space: pre-wrap). Under the field, one quiet line says so while the
-// field is in use, and says how many characters are left once the card is near its limit.
+// field is in use, and says how many characters are left once the card is near its limit. That line keeps its place
+// while the field has text, focused or not, so nothing beside the field moves when the focus leaves it.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { fieldSpellcheck, motionLevel, pointerKind } from "@mini/kit";
@@ -97,7 +98,10 @@ export function CardField(props: {
   };
 
   const left = charsLeft(props.value);
-  const hint = props.offer ?? (focused && props.value !== "" ? <span class="field-hint">Shift+Enter for a new line</span> : null);
+  // The line under the field stays in place while the field has text, focused or not: the hint is only hidden when the
+  // field loses focus (styles.css), never taken out. A press on the lane's "+" first takes the focus away, so a line that
+  // came and went with the focus moved the button out from under the pointer before the click landed.
+  const hint = props.offer ?? (props.value !== "" ? <span class="field-hint" aria-hidden={focused ? undefined : "true"}>Shift+Enter for a new line</span> : null);
   const foot = hint !== null || left !== null;
   return (
     <div class="card-field">

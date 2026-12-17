@@ -317,6 +317,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Shown only while the field is empty (one line), so it spans the field's height and stays centred on that line at any text size. */
 .creative-app .card-field-trailing { position: absolute; inset-inline-end: var(--sp-15); inset-block: 0; display: flex; align-items: center; }
 .creative-app .card-field-foot { display: flex; align-items: center; gap: var(--sp-15); min-height: 1.5em; margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-sm); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+/* Out of use, the hint keeps its space but is not shown, so the "+" beside the field stays where the pointer is. */
+.creative-app .field-hint[aria-hidden="true"] { visibility: hidden; }
 .creative-app .chars-left { flex: none; font-variant-numeric: tabular-nums; }
 .creative-app .lane-add > :first-child { flex: 1; min-width: 0; }
 
@@ -863,3 +865,22 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .react-pill[aria-pressed="true"], .creative-app .react-choice[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 @media (pointer: coarse) { .creative-app .react-pill { min-height: 44px; min-width: 44px; justify-content: center; } .creative-app .react-choice { width: 44px; height: 44px; } }
+
+/* A card that left the board folds away where it stood (cardLeave.ts): a picture only, out of the flow, while the lane
+   closes up under it. Under reduced motion the hook draws none. */
+.creative-app .card-gone { position: absolute; z-index: 0; margin: 0; pointer-events: none; transform-origin: 50% 50%; animation: creative-card-gone var(--dur-slow) var(--ease-exit) forwards; }
+@keyframes creative-card-gone { from { opacity: 1; transform: none; filter: none; } to { opacity: 0; transform: scale(.94); filter: blur(1px); } }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-gone { display: none; animation: none; } }
+:root[data-motion="reduced"] .creative-app .card-gone, :root[data-motion-off] .creative-app .card-gone { display: none; animation: none; }
+@media (forced-colors: active) { .creative-app .card-gone { display: none; } }
+
+/* Card reactions (Labs) in the recap: each reaction's favourite as a small award under the votes (reactions.ts). */
+.creative-app .recap-awards-head { margin-top: var(--sp-25); }
+.creative-app .recap-awards { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); max-width: 60ch; }
+.creative-app .recap-award { display: flex; align-items: flex-start; gap: var(--sp-2); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
+.creative-app .recap-award-mark { flex: none; font-size: var(--fs-lg); line-height: var(--lh-tight); }
+.creative-app .recap-award-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.creative-app .recap-award-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-app .recap-award-n { font-size: var(--fs-sm); }
+@media (prefers-reduced-motion: reduce) { .creative-app .recap-award { animation: none; } }
+:root[data-motion="reduced"] .creative-app .recap-award { animation: none; }

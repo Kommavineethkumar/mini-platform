@@ -28,3 +28,12 @@ export const FOLLOW_UPS: readonly string[] = [
   "Make the buttons bigger",
   "Add a short summary at the top",
 ];
+
+/** An ask as it compares with another: case, spacing and the full stop at the end do not count. */
+const sameAsk = (s: string) => s.toLowerCase().replace(/\s+/g, " ").replace(/[.!?\s]+$/, "").trim();
+
+/** The follow-ups still worth offering: one the person has already asked for in this thread (in its words) is left out. */
+export function freshFollowUps(suggestions: readonly string[], asked: readonly string[]): string[] {
+  const done = new Set(asked.map(sameAsk));
+  return suggestions.filter((s) => !done.has(sameAsk(s)));
+}

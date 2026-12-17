@@ -79,14 +79,31 @@ export const BAR_GAP = 10, BAR_MARGIN = 8;
 
 /**
  * Where the bar goes: centred above the selection, below it when there is no room above, and always inside the stage
- * (a selection reaching past an edge keeps the bar in sight at that edge).
+ * (a selection reaching past an edge keeps the bar in sight at that edge). `clear` says whether a place leaves the
+ * shapes next to the selection in sight: above is taken when it is clear, else below, else beside it on the right, else
+ * on the left, each only where it fits in the stage; with none of those clear it goes above as before (on a crowded
+ * board something is covered either way, and above is where the eye looks first).
  */
-export function placeBar(sel: ScreenRect, bar: { w: number; h: number }, stage: { w: number; h: number }): { x: number; y: number; below: boolean } {
+export function placeBar(sel: ScreenRect, bar: { w: number; h: number }, stage: { w: number; h: number }, clear?: (r: ScreenRect) => boolean): { x: number; y: number; below: boolean } {
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
   const x = clamp(sel.x + sel.w / 2 - bar.w / 2, BAR_MARGIN, stage.w - bar.w - BAR_MARGIN);
   const above = sel.y - BAR_GAP - bar.h;
-  const below = above < BAR_MARGIN;
-  const y = clamp(below ? sel.y + sel.h + BAR_GAP : above, BAR_MARGIN, stage.h - bar.h - BAR_MARGIN);
+  const under = sel.y + sel.h + BAR_GAP;
+  const roomAbove = above >= BAR_MARGIN, roomBelow = under + bar.h <= stage.h - BAR_MARGIN;
+  const at = (y: number) => ({ x, y, w: bar.w, h: bar.h });
+  let below = !roomAbove;
+  if (clear && roomAbove && !clear(at(above))) {
+    if (roomBelow && clear(at(under))) below = true;
+    else {
+      // Beside the selection, level with its middle.
+      const sy = clamp(sel.y + sel.h / 2 - bar.h / 2, BAR_MARGIN, stage.h - bar.h - BAR_MARGIN);
+      const right = sel.x + sel.w + BAR_GAP, left = sel.x - BAR_GAP - bar.w;
+      const side = (sx: number) => ({ x: sx, y: sy, w: bar.w, h: bar.h });
+      if (right + bar.w <= stage.w - BAR_MARGIN && clear(side(right))) return { x: Math.round(right), y: Math.round(sy), below: false };
+      if (left >= BAR_MARGIN && clear(side(left))) return { x: Math.round(left), y: Math.round(sy), below: false };
+    }
+  }
+  const y = clamp(below ? under : above, BAR_MARGIN, stage.h - bar.h - BAR_MARGIN);
   return { x: Math.round(x), y: Math.round(y), below };
 }
 
