@@ -42,6 +42,7 @@ describe("iconSourceOf", () => {
   it("takes the newest version when there are several", () => {
     const a = (v: number) => ({ id: `browser.icons.v${v}`, appId: BROWSER, sideEffect: "none" });
     expect(iconSourceOf([a(1), a(2)])).toBe("browser.icons.v2");
+    expect(iconSourceOf([a(9), a(10)])).toBe("browser.icons.v10");
   });
 });
 
@@ -208,5 +209,17 @@ describe("the store", () => {
     store.want("https://example.com/");
     await settle();
     expect(calls).toHaveLength(asked);
+  });
+
+  it("leaves a call that needs the person's OK alone for a long while, so no request is raised again and again", async () => {
+    answer = async () => ({ status: "pending" });
+    store.want("https://example.com/");
+    await settle();
+    expect(calls).toHaveLength(1);
+    await settle(5 * 60_000);
+    store.want("https://example.com/");
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(store.get("https://example.com/")).toBeUndefined();
   });
 });

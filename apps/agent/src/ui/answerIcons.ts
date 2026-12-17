@@ -12,6 +12,8 @@ const KNOWN_MAX = 200;
 const MISS_MS = 5 * 60_000;
 /** After a failed call those sites are left alone for this long. */
 const FAILED_MS = 60_000;
+/** After the host answered that the call needs a person's OK (or refused it), the sites are left alone this long, so a link never raises a request again and again. */
+const REFUSED_MS = 30 * 60_000;
 /** Same shape and size test as the Browser's own icons (not imported across apps). */
 const MAX_ICON = 8 * 1024;
 const IMAGE_DATA_URL = /^data:image\/(png|jpeg|svg\+xml|x-icon|vnd\.microsoft\.icon|webp|gif)[;,]/i;
@@ -21,7 +23,7 @@ const validIcon = (v: unknown): v is string => typeof v === "string" && v.length
 
 /** The Browser's icon action, when it is installed and only reads: any app can declare an id of that shape, so the owner is checked. */
 export function iconSourceOf(actions: readonly { id: string; appId?: string; sideEffect?: string }[]): string | undefined {
-  return actions.filter((a) => a.appId === BROWSER_APP && /^browser\.icons\.v\d+$/.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0]?.id;
+  return actions.filter((a) => a.appId === BROWSER_APP && /^browser\.icons\.v\d+$/.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }))[0]?.id;
 }
 
 /** The site of a web address as the Browser keys it (port kept, no leading `www.`), or null for anything but http and https. */
@@ -132,10 +134,12 @@ export class AnswerIcons {
     const epoch = this.epoch;
     this.inFlight = true;
     let icons: Record<string, unknown> | undefined;
+    let refused = false;
     try {
       const res = await caller.invoke(action, { urls: batch.map(([, url]) => url) }, { waitMs: 0 });
       const out = res.status === "ok" && res.output && typeof res.output === "object" ? (res.output as { icons?: unknown }).icons : undefined;
       if (out && typeof out === "object" && !Array.isArray(out)) icons = out as Record<string, unknown>;
+      refused = res.status === "pending" || res.status === "denied";
     } catch {
       // A failed read is never shown: the links stay plain.
     }
@@ -145,7 +149,7 @@ export class AnswerIcons {
     const now = Date.now();
     for (const [host, url] of batch) {
       const icon = icons && Object.hasOwn(icons, url) && validIcon(icons[url]) ? (icons[url] as string) : null;
-      this.remember(host, { icon, until: icon ? Infinity : now + (icons ? MISS_MS : FAILED_MS) });
+      this.remember(host, { icon, until: icon ? Infinity : now + (icons ? MISS_MS : refused ? REFUSED_MS : FAILED_MS) });
     }
     this.notify();
     this.schedule();
