@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { categoryCounts, dayLabel, filterHours, groupByDay, highlight, weekSummary } from "../src/history";
 import { HistoryList } from "../src/HistoryList";
 import type { Row } from "../src/core";
@@ -60,5 +60,18 @@ describe("HistoryList", () => {
     await act(() => { learning?.click(); });
     expect(learning?.getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelectorAll("article")).toHaveLength(2);
+  });
+
+  it("exports only the hours a filter shows", async () => {
+    const onExport = vi.fn();
+    await act(() => render(<HistoryList hours={hours} today={today} onExport={onExport} />, host));
+    expect(host.textContent).not.toContain("Export these as CSV");
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Search hours"]');
+    if (!input) throw new Error("no search");
+    await act(() => { input.value = "read"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const button = [...host.querySelectorAll("button")].find(b => b.textContent === "Export these as CSV");
+    expect(button?.getAttribute("type")).toBe("button");
+    await act(() => { button?.click(); });
+    expect(onExport.mock.calls[0]?.[0].map((h: { id: string }) => h.id)).toEqual(["b", "c"]);
   });
 });
