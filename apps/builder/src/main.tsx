@@ -16,6 +16,7 @@ import { FAN_OUT_INTENT, handOffOf } from "./core/fanOut";
 import { hostModel } from "./core/app/model";
 import type { FsState } from "./ui/Ship";
 import "./styles.css";
+import "./press.css";
 import "./stage.css";
 import "./studio.css";
 import { applyVisual, visualOf } from "./core/visual";
