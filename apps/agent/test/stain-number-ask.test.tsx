@@ -9,6 +9,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AskQuestionPart, Step } from "../src/core/types";
+import { parseAsk } from "../src/core/virtual";
 import { AskCard, formatAnswers } from "../src/ui/AskCard";
 import { answeredLine } from "../src/ui/childRequests";
 import type { Controller } from "../src/ui/controller";
@@ -183,6 +184,105 @@ describe("the question card", () => {
     await act(() => { input.value = "nothing"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => { must(root.querySelector<HTMLFormElement>("form.ask-parts")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(sent()[0]).toMatchObject({ decision: "answer", text: "1. Pay with card 4242 4242 4242 4242?: Yes, card 4111 1111 1111 1111\n2. Anything for routing 021000021?: nothing" });
+  });
+
+  it("keeps every answer and selection editable when a multi-question reply cannot fit", async () => {
+    const choices = [
+      "Keep test owners visible while triaging the release board",
+      "List the dependency team and ask for a named point of contact",
+      "Keep a manual go/no-go checkpoint after the preview handoff",
+      "Review the tablet layout with the accessibility reviewer",
+      "Preserve old links as references while checking the new flow",
+      "Leave optional styling for a separate pass with the designer",
+    ];
+    const prompts = [
+      "Review discovery evidence and nominate a volunteer",
+      "Prepare handoff with design owners and project-review checkpoints",
+      "Review the release rehearsal notes before sharing them with triage",
+      "Confirm the final requests for the next planning cycle",
+    ];
+    const parsed = parseAsk({ question: "Review the launch checkpoints together",
+      questions: prompts.map(prompt => ({ prompt, choices, multiSelect: true, allowText: true })) });
+    if ("error" in parsed) throw Error(parsed.error);
+    const step = question({ ask: parsed.q });
+    await act(() => render(<AskCard step={step} c={c} />, root));
+    const form = must(root.querySelector("form.ask-parts"));
+    const groups = [...form.querySelectorAll(".ask-part")];
+    const options = (group: Element) => [...group.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')];
+    const inputs = [...form.querySelectorAll("input")];
+    const short = ["First note", "Second note", "Third note", "Keep the exact fourth review note"];
+    const draft = short.map(t => "Keep the original review summary editable at the next checkpoint. ".repeat(4) + t);
+    const edit = (i: number, text: string) => {
+      const input = must(inputs[i]);
+      input.value = text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    expect(groups).toHaveLength(4);
+    await act(() => {
+      for (const group of groups) for (const option of options(group).slice(0, 5)) option.click();
+      draft.forEach((value, i) => edit(i, value));
+    });
+    await act(() => { submit(); });
+    expect(sent()).toEqual([]);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("This reply was not sent.");
+    expect(inputs.map(input => input.value)).toEqual(draft);
+    expect(form.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(20);
+
+    await act(() => {
+      for (const group of groups) for (const option of options(group).slice(1, 5)) option.click();
+      short.forEach((value, i) => edit(i, value));
+      submit();
+      submit();
+    });
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({ type: "question.answer", requestId: "req_1", decision: "answer",
+      text: prompts.map((prompt, i) => `${i + 1}. ${prompt}: ${choices[0]} — ${short[i]}`).join("\n"),
+    });
+  });
+
+  it("uses the Shell UTF-16 limit and sends one complete reply at exactly 2,000 units", async () => {
+    const prompts = ["Review checkpoint 1", "Review checkpoint 2", "Review checkpoint 3", "Review checkpoint 4"];
+    const choices = [
+      "Keep test owners visible while triaging the release board",
+      "List the dependency team and ask for a named point of contact",
+      "Keep a manual go/no-go checkpoint after the preview handoff",
+    ];
+    const parsed = parseAsk({ question: "Review the launch checkpoints together",
+      questions: prompts.map(prompt => ({ prompt, choices, multiSelect: true, allowText: true })) });
+    if ("error" in parsed) throw Error(parsed.error);
+    await act(() => render(<AskCard step={question({ ask: parsed.q })} c={c} />, root));
+
+    const form = must(root.querySelector("form.ask-parts"));
+    const inputs = [...form.querySelectorAll("input")];
+    const select = (i: number, text: string) => {
+      const input = must(inputs[i]);
+      input.value = text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const earlier = ["a".repeat(290), "b".repeat(290), "c".repeat(290)];
+    const reply = (last: string) => [...earlier, last].map((text, i) => `${i + 1}. ${prompts[i]}: ${choices.join(", ")} — ${text}`).join("\n");
+    const suffix = "Finish 🚀 here";
+    const exact = "x".repeat(2_000 - reply(suffix).length) + suffix;
+    const over = "Z" + exact;
+    expect(reply(over)).toHaveLength(2_001);
+    expect(Array.from(reply(over))).toHaveLength(2_000);
+
+    await act(() => {
+      for (const option of form.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')) option.click();
+      [...earlier, over].forEach((text, i) => select(i, text));
+      submit();
+    });
+    expect(sent()).toEqual([]);
+    expect(inputs.map(input => input.value)).toEqual([...earlier, over]);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("This reply was not sent.");
+
+    await act(() => { select(3, exact); submit(); submit(); });
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({ requestId: "req_1", decision: "answer", text: reply(exact) });
+    expect(sent()[0].text).toHaveLength(2_000);
   });
 
   it("names a choice it could not confirm masked", async () => {

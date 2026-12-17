@@ -362,7 +362,8 @@ export function formatAnswers(parts: AskQuestionPart[], picks: Picks, texts: Tex
     const out = lines(max);
     if (out.length <= ANSWER_TEXT_MAX) return out;
   }
-  return lines(40).slice(0, ANSWER_TEXT_MAX);
+  // Let the form detect overflow instead of dropping someone's selections or final answers.
+  return lines(40);
 }
 
 const picked: JSX.CSSProperties = { background: "var(--agent-wash)", color: "var(--agent-ink)", boxShadow: "inset 0 0 0 1.5px var(--agent)" };
@@ -535,7 +536,12 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
       setState({ error: parts.length === 1 ? "Pick a choice or write an answer." : `Answer every question first (${parts.length - stillMissing} of ${parts.length} answered).` });
       return;
     }
-    void send("answer", { text: formatAnswers(parts, picks, texts) }, "all");
+    const text = formatAnswers(parts, picks, texts);
+    if (text.length > ANSWER_TEXT_MAX) {
+      setState({ error: "These answers are too long to send together. Shorten the text or select fewer options. This reply was not sent." });
+      return;
+    }
+    void send("answer", { text }, "all");
   };
   const typed = multi ? Object.values(texts).join("\n") : text;
   // Round two hundred and fifty-four: the agent's own words (its question, each part's question, every choice's label and
