@@ -148,7 +148,12 @@ export function RequestsPage(props: PageProps) {
           <RequestsLeash />
           {current
             ? <Detail key={current.id} settle={chosen} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
-                onDecided={(msg, action) => { if (action) props.toast(msg, action); else props.toast(msg); setSel(undefined); void list.reload(); }} />
+                onDecided={(msg, action) => {
+                  if (action) props.toast(msg, action); else props.toast(msg);
+                  // A decision can finish after the person has picked another request. Refresh without replacing that choice.
+                  setSel((selected) => selected === current.id ? undefined : selected);
+                  void list.reload();
+                }} />
             : <div style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
         </div>}
       </div>

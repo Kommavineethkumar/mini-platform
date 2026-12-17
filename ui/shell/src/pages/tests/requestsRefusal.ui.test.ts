@@ -73,6 +73,40 @@ describe("Hands on the desk in Requests", () => {
     expect(decide).not.toHaveBeenCalled();
   });
 
+  it("keeps the next desktop request the person selected when an earlier decision finishes", async () => {
+    const a = desktop("snapshot");
+    const pending = (id: string, summary: string) => {
+      const r = { ...a, id, summary };
+      return { ...r, detail: { ...r.detail, card: cardFromLegacy(r) } };
+    };
+    const first = pending("req_first", "Read Desktop snapshot one");
+    const second = pending("req_second", "Read Desktop snapshot two");
+    const third = pending("req_third", "Read Desktop snapshot three");
+    let result = [first, second, third];
+    vi.mocked(api.requests).mockImplementation(async () => result);
+    let finish = () => {};
+    decide.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({}); }));
+    await mount();
+    const detail = () => root.querySelector(".rq-head h2")?.textContent;
+    expect(detail()).toBe(first.summary);
+    await press("Allow once");
+    expect(decide).toHaveBeenCalledExactlyOnceWith(first.id, "allow_once", undefined);
+
+    const row = [...root.querySelectorAll<HTMLButtonElement>("button.row")].find((b) => b.textContent?.includes(third.summary));
+    act(() => { must(row, third.summary).click(); });
+    expect(detail()).toBe(third.summary);
+
+    result = [{ ...first, status: "allowed", decision: "allow_once" }, second, third];
+    await act(async () => { finish(); });
+    await flush();
+    expect(toast).toHaveBeenCalledWith("Allowed once");
+    expect(detail()).toBe(third.summary);
+    expect(decide).toHaveBeenCalledTimes(1);
+
+    await press("Allow once");
+    expect(decide).toHaveBeenLastCalledWith(third.id, "allow_once", undefined);
+  });
+
   it("keeps an explicit task offer for a task, without adding Always", async () => {
     const r = desktop("snapshot");
     const card = cardFromLegacy(r);
