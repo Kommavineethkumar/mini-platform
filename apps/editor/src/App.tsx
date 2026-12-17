@@ -1973,7 +1973,7 @@ export function App() {
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 250), y: r.bottom + 6 })); }} />}
           <IconButton icon="search" label="Quick open" shortcut="Mod+P" onClick={() => void openQuick()} />
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
-            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu((m) => (m ? null : { x: Math.max(8, r.right - 220), y: r.bottom + 6 })); }} />
+            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu((m) => (m ? null : { x: Math.max(8, r.right - 248), y: r.bottom + 6 })); }} />
         </div>
 
         {(tabs.length > 0 || dryTab?.ghost) && (
@@ -2081,7 +2081,7 @@ export function App() {
         </div>
 
         <div class="status" role="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
-          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb" title="UTF-8">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length} open</span>}
+          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb" title="UTF-8">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <span class="grow" />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved · <Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
@@ -2095,7 +2095,7 @@ export function App() {
         </Popover>
       )}
       {moreMenu && (
-        <Popover x={moreMenu.x} y={moreMenu.y} width={220} label="More" onClose={() => setMoreMenu(null)}>
+        <Popover x={moreMenu.x} y={moreMenu.y} width={248} label="More" onClose={() => setMoreMenu(null)}>
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}

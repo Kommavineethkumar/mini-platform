@@ -11,7 +11,7 @@ describe("Dashboard widgets", () => {
     expect(checkWidgetData(w)).toBeNull();
     expect(w).toMatchObject({ kind: "chart", chart: "area", title: "System use" });
     expect(w.series![0]!.points).toHaveLength(60);
-    expect(w.subtitle).toBe("Mini: 12% CPU · 640 MB memory · 2.29 GB");
+    expect(w.subtitle).toBe("Mini: 12% CPU · 640 MB memory · 2.29 GB on disk");
     expect(w.footer!.open).toEqual({ app: "dev.mini.sysmon", view: "diagnostics" });
   });
   it("System use carries a glance for the top bar: short, with the CPU figure", () => {

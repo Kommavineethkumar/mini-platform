@@ -128,6 +128,20 @@
       "title": "Labs: Rapid",
       "description": "Start an app from one sentence and get several takes on it at once, side by side, each running in the preview. Builder makes them itself from its blueprints and page layouts, without a model, so they appear at once. Pick one to make it your draft, or ask for more like it. Nothing is written until you pick one. Off by default.",
       "default": false
+    },
+    {
+      "key": "labsPointAt",
+      "type": "boolean",
+      "title": "Labs: Point at your app",
+      "description": "Press Point above your app's preview, then click any part of it (a button, a list, a heading) to talk about just that part. Shift adds up to three; each gets a number, a plain name and a few one-press changes, and the parts you pointed at glow once the new version shows. Clicks while pointing never press your app's buttons. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCompare",
+      "type": "boolean",
+      "title": "Labs: Before and now",
+      "description": "Press Compare above your app's preview to lay the version before your last change over the app as it is now, split by a line you drag or move with the arrow keys: left of the line is before, right of it is now. Neither copy takes clicks while you compare. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": ["desktop", "server"],

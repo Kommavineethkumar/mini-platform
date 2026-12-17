@@ -1482,7 +1482,7 @@ export function Main() {
           <IconButton icon="download" label={busy ? `Downloads, ${busy} in progress` : "Downloads"} active={menu?.kind === "downloads"} onClick={(e) => open("downloads", e.currentTarget as Element, 340)} />
           <span class={`tb-dot ${busy ? "busy" : ""}`} aria-hidden="true" />
         </span>}
-        <IconButton icon="more" label="More" active={menu?.kind === "more"} onClick={(e) => open("more", e.currentTarget as Element, 252)} />
+        <IconButton icon="more" label="More" active={menu?.kind === "more"} onClick={(e) => open("more", e.currentTarget as Element, 272)} />
       </div>}
 
       {Object.keys(pendingSwitches.value).map((id) => <EngineProgress key={id} tabId={id} />)}
@@ -1650,7 +1650,7 @@ export function Main() {
       {pageDialog && pageDialog.kind === "dialog" && !auth && <PageDialog key={pageDialog.requestId} prompt={pageDialog} host={tabHost} />}
 
       {menu?.kind === "more" && (
-        <Popup label="More" x={menu.x} y={menu.y} width={252} onClose={() => setMenu(null)}>
+        <Popup label="More" x={menu.x} y={menu.y} width={272} onClose={() => setMenu(null)}>
           <MenuItem icon="plus" shortcut={formatShortcut("Mod+T")} onClick={() => { setMenu(null); openBlank(false); }}>New tab</MenuItem>
           <MenuItem icon="eyeoff" shortcut={formatShortcut("Mod+Shift+N")} onClick={() => { setMenu(null); runCommand("browser.newPrivateTab"); }}>New private tab</MenuItem>
           <MenuSep />

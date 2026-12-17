@@ -224,6 +224,8 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 
 /* ---------------------------------------------------------------- personal board + Run with Agent */
 .tb-personal { display: inline-flex; }
+/* In a narrow pane the pill keeps its name and drops where the board lives, rather than being cut off mid-word. */
+@media (max-width: 420px) { .tb-personal-where, .tb-personal svg { display: none; } }
 .tb-pointer { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; }
 .task-wrap { position: relative; flex: none; }
 .task-wrap.dragging .t-run { visibility: hidden; }

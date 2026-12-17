@@ -136,7 +136,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
         <span class="rw-by">{st.status === "ready" && rw ? (rw.engine === "model" ? "By your model" : "On this device") : ""}</span>
         <span class="rw-grow" />
         <Button size="sm" onClick={() => showOriginal(tabId)}>Show original</Button>
-        <IconButton icon="close" size={14} label="Close the rewrite" onClick={() => closeRewrite(tabId)} />
+        <IconButton icon="x" size={14} label="Close the rewrite" onClick={() => closeRewrite(tabId)} />
       </div>
 
       {st.status === "asking" && (

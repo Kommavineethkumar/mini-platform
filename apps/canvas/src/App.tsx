@@ -24,7 +24,10 @@ import {
   DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isKnown, moveOps, newClientId, removeOps, reorder, toLocal,
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId,
 } from "./model";
-import { TOOL_ENTRIES, } from "./kinds";
+import { DEFAULT_SIZE, TOOL_ENTRIES, } from "./kinds";
+import { STARTERS, starterOps, starterSize, type StarterId } from "./starters";
+import { commands, needsEditable, type CommandContext } from "./commands";
+import { fitViewport } from "./fit";
 import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { readPalette } from "./palette";
 import type { Palette } from "./render";
@@ -46,6 +49,7 @@ import { createSnapper } from "./snap";
 import { useBoardKeys, useSnapKeys, useTidyKeys } from "./keymap";
 import type { TidyAction } from "./Tidy";
 import { annotateLab, queueKey, target } from "./annotate";
+import { dropletLab } from "./SelectionDroplet";
 import { sentKey } from "./agentReplies";
 import { boardPicture } from "./boardPicture";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
@@ -208,6 +212,9 @@ export function App() {
   const [doorwayOn, setDoorwayOn] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => mini.on("settings", (s) => setDoorwayOn(doorwayLab(s))), []);
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
+  // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
+  const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => mini.on("settings", (s) => setDropletOn(dropletLab(s))), []);
   const chipAnchors = useRef(new Map<string, HTMLElement>());
   const [commenting, setCommenting] = useState(false);
   const [composeFor, setComposeFor] = useState<ShapeId | null>(null);
@@ -391,20 +398,59 @@ export function App() {
   const commit = (ops: DocOp[], extend = false) => edits.current?.commit(ops, extend) ?? false;
   const travel = (dir: "undo" | "redo") => { if (mode.current.kind === "idle") edits.current?.travel(dir); };
 
-  const create = (kind: BoxKind, rect: Rect) => {
+  const create = (kind: BoxKind, rect: Rect): ShapeId | null => {
     const layout = store.current, { doc, tree } = layout, cap = capacity(doc.size);
-    if (cap.state === "full") { setToast(fullMessage(cap.max)); return; }
+    if (cap.state === "full") { setToast(fullMessage(cap.max)); return null; }
     const id = `${client.current.id}:${++client.current.n}` as ShapeId;
     const r = round(rect);
     const parent = frameAt(layout, center(r));
     const at = toLocal(layout, parent, r);
     const shape: Shape = { kind, parent: { id: parent, pos: edgePos(doc, tree, parent, "front") }, ...r, x: Math.round(at.x), y: Math.round(at.y), rot: 0, ...DEFAULT_FILL[kind], ...(kind === "text" ? { text: "" } : {}) };
-    if (!commit([{ op: "create", id, shape }])) return;
+    if (!commit([{ op: "create", id, shape }])) return null;
     arrive(id);
     setSelection([id]);
     setTool("select");
     if (kind === "text") { fresh.current = id; dispatch({ type: "edit", id }); }
+    return id;
   };
+  /** The canvas point in the middle of what the stage shows now. */
+  const viewMiddle = () => {
+    const s = stageRef.current, v = vpRef.current;
+    return { x: v.x + (s?.clientWidth ?? 0) / 2 / v.zoom, y: v.y + (s?.clientHeight ?? 0) / 2 / v.zoom };
+  };
+  /** The empty board's first step: a sticky note in the middle of the view, open for typing, as one undo step. */
+  const firstSticky = () => {
+    if (readOnly || mode.current.kind !== "idle") return;
+    const m = viewMiddle(), { w, h } = DEFAULT_SIZE.sticky;
+    const id = create("sticky", { x: m.x - w / 2, y: m.y - h / 2, w, h });
+    if (!id) return;
+    fresh.current = id;
+    dispatch({ type: "edit", id });
+  };
+  /** A starter layout (starters.ts) in the middle of the view: one commit, so one undo step; then selected and brought into view. */
+  const startLayout = (id: StarterId) => {
+    if (readOnly || mode.current.kind !== "idle" || !fits(starterSize(id))) return;
+    const { doc, tree } = store.current;
+    const placed = starterOps(id, { doc, tree, anchor: viewMiddle(), nextId });
+    if (!commit(placed.ops)) return;
+    for (const t of placed.top) arrive(t);
+    setTool("select");
+    setSelection(placed.top);
+    const s = stageRef.current, w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
+    if (w && h) easeTo(fitViewport(placed.bounds, { width: w, height: h, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+  };
+  const [layoutPicker, setLayoutPicker] = useState(false);
+  // "Start from a layout…" and one command per layout, in the command menu as long as the board can be changed.
+  const layoutAct = useRef(startLayout);
+  layoutAct.current = startLayout;
+  useEffect(() => {
+    const can = (ctx: CommandContext) => !ctx.presenting && needsEditable(ctx);
+    const undo = [
+      commands.register({ id: "layout.pick", label: "Start from a layout…", keywords: ["template", "starter", ...STARTERS.map((s) => s.label.toLowerCase())], enabled: can, run: () => setLayoutPicker(true) }),
+      ...STARTERS.map((s) => commands.register({ id: `layout.add:${s.id}`, label: `Add layout: ${s.label}`, keywords: ["template", "starter", ...s.keywords], enabled: can, run: () => layoutAct.current(s.id) })),
+    ];
+    return () => { for (const u of undo) u(); };
+  }, []);
   const moveBy = (ids: ShapeId[], dx: number, dy: number, final: boolean) => {
     const wrote = commit(moveOps(store.current, ids, dx, dy, final), gesture.current);
     gesture.current = !final && (gesture.current || wrote);
@@ -1045,7 +1091,7 @@ export function App() {
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
-        annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
+        annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, firstSticky, startLayout, layoutPicker, setLayoutPicker, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
       }}
     />
   );

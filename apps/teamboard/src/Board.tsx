@@ -1272,7 +1272,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const timelineMilestoneError = view === "timeline" && effMs !== "none" ? milestoneError : null;
   const empty = !!data && tasks.length === 0 && adding === null && !hasTimelineTargets;
   const embedded = inShell();
-  const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board · On this device</Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
+  const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board<span class="tb-personal-where"> · On this device</span></Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
   // the empty state owns the primary "New task", so the header leaves it out while the board is empty
   // The empty state carries its own "New task" unless it reports a failed read, so the header leaves it out only then.
   const emptyHasNew = empty && !(!personal && boardReadError);

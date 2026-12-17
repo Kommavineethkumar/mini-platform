@@ -129,12 +129,14 @@ describe("the recap under the board", () => {
     expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
     expect(toggle()?.textContent).toBe("Recap4 cards · 6 votes");
     expect(recap()?.querySelector(".recap-body")).toBeNull();
-    expect(button("Copy as text")).toBeUndefined();
+    expect(button("Copy summary")).toBeUndefined();
 
     await click(toggle());
     expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
     const body = recap()?.querySelector(".recap-body") as HTMLElement;
-    expect([...body.querySelectorAll(".recap-lanes li")].map((l) => l.textContent)).toEqual(["Ideas3 cards", "Shortlist1 card", "DecidedNo cards"]);
+    // By lane: each lane's name and count, then its cards with the most votes first, each with its count.
+    expect([...body.querySelectorAll(".recap-group h4")].map((l) => l.textContent)).toEqual(["Ideas3 cards", "Shortlist1 card", "DecidedNo cards"]);
+    expect([...body.querySelectorAll('.recap-group[aria-label="Ideas"] li')].map((l) => l.textContent)).toEqual(["Hack week3 votes", "Team offsite in Lisbon1 vote", "Quiet Fridays"]);
     expect([...body.querySelectorAll(".recap-top li")].map((l) => l.textContent)).toEqual([
       "Hack weekIdeas · 3 votes", "Customer dayShortlist · 2 votes", "Team offsite in LisbonIdeas · 1 vote",
     ]);
@@ -162,7 +164,7 @@ describe("the recap under the board", () => {
     const room = await open(sample());
     await click(toggle());
     vi.useFakeTimers();
-    await act(async () => { button("Copy as text")?.click(); await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => { button("Copy summary")?.click(); await Promise.resolve(); await Promise.resolve(); });
     expect(writeText).toHaveBeenCalledOnce();
     const [written] = writeText.mock.calls;
     if (!written) throw new Error("Missing recap clipboard write");
@@ -172,7 +174,7 @@ describe("the recap under the board", () => {
     expect(text).toContain("## Ideas\n\n- Hack week (3 votes)\n- Team offsite in Lisbon (1 vote)\n- Quiet Fridays");
     // The button itself says it, and one polite status line tells a screen reader once.
     expect(button("Copied")).toBeTruthy();
-    expect(button("Copy as text")).toBeUndefined();
+    expect(button("Copy summary")).toBeUndefined();
     const said = recap()?.querySelector('[role="status"]');
     expect(said?.textContent).toBe("Copied");
     expect(said?.classList.contains("sr-only")).toBe(true);
@@ -181,7 +183,7 @@ describe("the recap under the board", () => {
     expect(root.querySelector(".creative-notice")).toBeNull();
     await act(() => { vi.advanceTimersByTime(1500); });
     expect(said?.textContent).toBe("");
-    expect(button("Copy as text")).toBeTruthy();
+    expect(button("Copy summary")).toBeTruthy();
     expect(room.update).not.toHaveBeenCalled();
     expect(room.patch).not.toHaveBeenCalled();
     expect(room.batch).not.toHaveBeenCalled();
@@ -194,11 +196,11 @@ describe("the recap under the board", () => {
     try {
       await open(sample());
       await click(toggle());
-      await act(async () => { button("Copy as text")?.click(); await Promise.resolve(); await Promise.resolve(); });
+      await act(async () => { button("Copy summary")?.click(); await Promise.resolve(); await Promise.resolve(); });
       const said = recap()?.querySelector('[role="status"]');
       expect(said?.textContent).toBe("Could not copy. Select the text instead.");
       expect(said?.classList.contains("sr-only")).toBe(false);
-      expect(button("Copy as text")).toBeTruthy();
+      expect(button("Copy summary")).toBeTruthy();
       expect(window.getSelection()?.toString()).toContain("Hack week");
     } finally {
       if (exec) Object.defineProperty(document, "execCommand", exec); else Reflect.deleteProperty(document, "execCommand");
@@ -213,7 +215,7 @@ describe("the recap under the board", () => {
     expect(root.querySelector(".lane-add")).toBeNull();
     await click(toggle());
     expect(recap()?.querySelectorAll(".recap-top li")).toHaveLength(3);
-    await act(async () => { button("Copy as text")?.click(); await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => { button("Copy summary")?.click(); await Promise.resolve(); await Promise.resolve(); });
     expect(writeText).toHaveBeenCalledOnce();
     expect(recap()?.querySelector('[role="status"]')?.textContent).toBe("Copied");
     expect(room.update).not.toHaveBeenCalled();

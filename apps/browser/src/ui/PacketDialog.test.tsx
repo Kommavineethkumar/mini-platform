@@ -1020,7 +1020,7 @@ it("retries packet send discovery without opening or sending the packet", async 
   discoveryError = new Error("Temporary identity read failure");
   await act(async () => render(h(PacketSendChecks, { onClose: undefined }), root));
   await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t load packet send checks."));
-  expect(root.textContent).not.toContain("No saved packet send to check here.");
+  expect(root.textContent).not.toContain("No sent packets to check here.");
   const retry = need([...root.querySelectorAll("button")].find(b => b.textContent === "Retry packet send checks"), "retry missing");
   await act(() => { retry.click(); retry.click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Check packet send"));
@@ -1074,7 +1074,7 @@ it("P114 finds only the author's held packet without the composer and preserves 
   const open = async () => { await act(async () => render(null, root)); await act(async () => render(h(PacketSendChecks, { onClose: () => {} }), root)); };
   fixtureUser = "other";
   await open();
-  await vi.waitFor(() => expect(document.body.textContent).toContain("No saved packet send to check here."));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("No sent packets to check here."));
   expect(document.body.textContent).not.toContain("Check packet send");
   fixtureUser = "me";
   await open();
@@ -1114,7 +1114,7 @@ it("P114 project check does not surface another project's send or apply a late r
   await act(async () => render(null, root));
   await setProject("p-2");
   await open();
-  await vi.waitFor(() => expect(root.textContent).toContain("No saved packet send to check here."));
+  await vi.waitFor(() => expect(root.textContent).toContain("No sent packets to check here."));
   expect(receipts()).toHaveLength(0);
   await open(true);
   await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
@@ -1645,12 +1645,12 @@ it("P168 checks a lost preparation outside the composer without changing a newer
   const lookups = () => request.mock.calls.filter(([, method, route]) => method === "GET" && route.includes("/reservations/"));
   await setProject("p-2");
   await open();
-  await vi.waitFor(() => expect(root.textContent).toContain("No saved packet send"));
+  await vi.waitFor(() => expect(root.textContent).toContain("No sent packets"));
   expect(root.textContent).not.toContain("Check preparation");
   await setProject("p-1");
   fixtureUser = "other";
   await open();
-  await vi.waitFor(() => expect(root.textContent).toContain("No saved packet send"));
+  await vi.waitFor(() => expect(root.textContent).toContain("No sent packets"));
   expect(root.textContent).not.toContain("Check preparation");
   fixtureUser = "me";
   await open();

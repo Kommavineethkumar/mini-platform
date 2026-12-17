@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
-import { Chip, Icon, IconButton, ListRow, Segmented, Tabs } from "@mini/kit";
+import type { ComponentChildren } from "preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Chip, Icon, IconButton, ListRow, Segmented, Tabs } from "@mini/kit";
+import { readPointed, type Pointed } from "../core/point";
+import { beforeLabel, clampSplit, splitKey, type Before } from "../core/compare";
 import { draftToManifest, skillName } from "../core/generate";
-import { previewSandbox, previewTabs, type PreviewTab } from "../core/preview";
+import { buildAppDoc, previewSandbox, previewTabs, type PreviewTab } from "../core/preview";
 import type { Draft } from "../core/types";
 import type { WidgetDef } from "../core/widget";
 import { usePreview, type RunResult } from "./usePreview";
@@ -83,7 +86,9 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
 
 /** What the app's storage holds at start: nothing, or a few records from the last smoke run (§1.10). */
 export type StageData = "empty" | "sample";
-export type StageWidth = "phone" | "wide";
+export type StageWidth = "phone" | "tablet" | "wide";
+/** What the size label beside the device switch says for each width. Phone and tablet are the widths the frame is held to. */
+export const STAGE_SIZE: Record<StageWidth, string> = { phone: "390 px wide", tablet: "768 px wide", wide: "Full width" };
 
 export interface AppStageProps {
   /** A draft with an html app (`draft.app`). */
@@ -95,26 +100,105 @@ export interface AppStageProps {
   onWidth: (w: StageWidth) => void;
   /** The "With sample data" records, keyed as the app names them. Undefined until a smoke run has seen the app save. */
   sample?: Record<string, string>;
+  /** Shown over the app while a change to it runs (BuildProgress.tsx StageBusy). */
+  busy?: ComponentChildren;
+  /** Point at your app (Labs `labsPointAt`). Absent: no Point button and no pointer in the frame. */
+  point?: StagePoint;
+  /**
+   * Before and now (Labs `labsCompare`). Absent: no Compare button. `before` is the version the last change replaced, or null
+   * when there is none yet (the button then says so instead of comparing).
+   */
+  compare?: { before: Before | null };
+}
+
+/** What the stage needs for pointing: whether Point is on, the pins, and what to glow once the new version shows. */
+export interface StagePoint {
+  on: boolean;
+  onToggle: (on: boolean) => void;
+  pins: readonly Pointed[];
+  onPointed: (p: Pointed, add: boolean) => void;
+  /** Places to light once, after the next reload. A new `key` asks again. */
+  glow?: { key: number; paths: readonly string[] };
 }
 
 /**
- * The working screen's stage (build plan §2): the html app, live, under a toolbar of two controls. It has no theme switch (the app
- * follows Mini's), no tabs and no call log: an html app talks to no pretend SDK.
+ * The working screen's stage (build plan §2): the html app, live, under a toolbar of four controls: the data, the device size
+ * with a label of its width, and Reload. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
+ * talks to no pretend SDK.
  */
-export function AppStage({ draft, theme, data, onData, width, onWidth, sample }: AppStageProps) {
-  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined);
+export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare }: AppStageProps) {
+  const [comparing, setComparing] = useState(false);
+  const before = compare?.before ?? null;
+  const showCompare = comparing && before !== null;
+  const toggleCompare = () => {
+    if (!showCompare && point?.on) point.onToggle(false);
+    setComparing(!showCompare);
+  };
+  const pointRef = useRef(point);
+  pointRef.current = point;
+  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point ? {
+    onEvent: (e) => {
+      const now = pointRef.current;
+      if (!now) return;
+      if (e.type === "point-off") { now.onToggle(false); return; }
+      const got = readPointed(e);
+      if (got) now.onPointed(got, e.add === true);
+    },
+  } : undefined);
+  const on = point?.on === true;
+  const paths = (point?.pins ?? []).map((x) => x.path);
+  const pathKey = paths.join("\n");
+  // The frame forgets everything on a reload, so the pointer's state is sent again on every load as well as on every change.
+  const sync = () => {
+    if (!point) return;
+    p.command("point", { on });
+    p.command("pins", { paths });
+  };
+  useEffect(sync, [on, pathKey, p.command]);
+  const glowed = useRef(point?.glow?.key ?? 0);
+  const loaded = () => {
+    p.loaded();
+    sync();
+    const g = pointRef.current?.glow;
+    if (g && g.key !== glowed.current) {
+      glowed.current = g.key;
+      p.command("glow", { paths: [...g.paths] });
+    }
+  };
   return (
-    <section class="bd-stage" aria-label="Your app">
+    <section class="bd-stage" aria-label="Your app" data-pointing={on ? "true" : undefined}>
       <div class="bd-stage-bar">
+        {point && (
+          <Button size="sm" kind={on ? "primary" : undefined} icon="cursor" pressed={on} onClick={() => { if (!on) setComparing(false); point.onToggle(!on); }}
+            title={on ? "Stop pointing (Esc)" : "Point at a part of your app to change it. Shift adds another."}>
+            Point
+          </Button>
+        )}
+        {compare && (
+          <Button size="sm" kind={showCompare ? "primary" : undefined} icon="split" pressed={showCompare} disabled={!before}
+            onClick={toggleCompare}
+            title={!before ? "Nothing to compare yet: make a change first." : showCompare ? "Stop comparing (Esc)" : "See this version beside the one before the last change."}>
+            Compare
+          </Button>
+        )}
         <Segmented label="Data" value={data} onChange={onData}
           items={[{ value: "empty", label: "Empty" }, { value: "sample", label: "With sample data" }]} />
-        <Segmented label="Width" value={width} onChange={onWidth}
-          items={[{ value: "phone", label: "Phone" }, { value: "wide", label: "Wide" }]} />
+        <span class="grow" />
+        <span class="bd-stage-size muted small num" aria-live="polite">{STAGE_SIZE[width]}</span>
+        <Segmented label="Device size" value={width} onChange={onWidth}
+          items={[{ value: "phone", label: "Phone" }, { value: "tablet", label: "Tablet" }, { value: "wide", label: "Wide" }]} />
+        <IconButton icon="refresh" label="Reload the app" onClick={p.reload} />
       </div>
-      <div class={`bd-stage-view${width === "phone" ? " phone" : ""}`}>
+      {busy}
+      <div class={`bd-stage-view${width === "wide" ? "" : ` ${width}`}`}>
         {/* Opaque origin, scripts and the app's dialogs only: the app cannot reach Builder or the real Mini. */}
-        <iframe ref={p.frame} title="Your app" sandbox={previewSandbox(draft)} srcDoc={p.doc} class="bd-stage-frame" onLoad={p.loaded} />
+        <iframe ref={p.frame} title="Your app" sandbox={previewSandbox(draft)} srcDoc={p.doc} class="bd-stage-frame" onLoad={loaded} />
+        {showCompare && before && (
+          <CompareLayer before={before} theme={theme} kv={data === "sample" ? sample : undefined} sandbox={previewSandbox(draft)}
+            onClose={() => setComparing(false)} />
+        )}
       </div>
+      {on && <p class="bd-point-hint" role="status">Click a part of your app to talk about it. Shift adds another; Esc stops.</p>}
       {data === "sample" && sample && Object.keys(sample).length === 0 && (
         <p class="muted small" role="status">The app saved nothing in its test run, so there is no sample data yet.</p>
       )}
@@ -191,3 +275,57 @@ function SkillStage({ md }: { md: string }) {
   );
 }
 
+
+/**
+ * Before and now: the version before the last change, laid over the live app and cut at a line. Left of the line is before,
+ * right of it is now. Drag anywhere on the app (or use the arrow keys on the line) to move it; neither app takes clicks while
+ * comparing. The earlier version runs in its own copy of the same sandbox, with the same start data and no channel back.
+ */
+function CompareLayer({ before, theme, kv, sandbox, onClose }: {
+  before: Before; theme: "light" | "dark"; kv?: Record<string, string>; sandbox: string; onClose: () => void;
+}) {
+  const [x, setX] = useState(50);
+  const box = useRef<HTMLDivElement>(null);
+  const line = useRef<HTMLDivElement>(null);
+  const doc = useMemo(() => buildAppDoc(before.html, { theme, ...(kv ? { kv } : {}) }), [before.html, theme, kv]);
+  useEffect(() => {
+    line.current?.focus({ preventScroll: true });
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+  const at = (clientX: number) => {
+    const r = box.current?.getBoundingClientRect();
+    if (r && r.width > 0) setX(clampSplit(((clientX - r.left) / r.width) * 100));
+  };
+  const down = (e: PointerEvent) => {
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    at(e.clientX);
+  };
+  const move = (e: PointerEvent) => { if (e.buttons & 1) at(e.clientX); };
+  const key = (e: KeyboardEvent) => {
+    const next = splitKey(x, e.key, e.shiftKey);
+    if (next === null) return;
+    e.preventDefault();
+    setX(next);
+  };
+  const label = beforeLabel(before);
+  return (
+    <div class="bd-compare">
+      <div class="bd-compare-box" ref={box}>
+        <iframe title="Your app before the last change" sandbox={sandbox} srcDoc={doc} class="bd-stage-frame bd-compare-before" tabIndex={-1}
+          style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }} />
+        {/* The whole app is the handle while comparing, so neither copy is pressed by a stray click. */}
+        <div class="bd-compare-surface" onPointerDown={down} onPointerMove={move} aria-hidden="true" />
+        <div class="bd-compare-line" ref={line} role="slider" tabIndex={0} aria-label="Before and now"
+          aria-valuemin={0} aria-valuemax={100} aria-valuenow={x} aria-valuetext={`${x}% before`}
+          style={{ left: `${x}%` }} onKeyDown={key} onPointerDown={down} onPointerMove={move} />
+        <div class="bd-compare-tags">
+          <button type="button" class="bd-compare-tag" onClick={() => setX(100)} title="Show all of the version before">{label}</button>
+          <button type="button" class="bd-compare-tag" onClick={() => setX(0)} title="Show all of the app as it is now">Now</button>
+        </div>
+      </div>
+    </div>
+  );
+}

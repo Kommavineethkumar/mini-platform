@@ -1037,7 +1037,7 @@ export function App() {
         <h1 class="range" aria-live="polite">{view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days)}</h1>
         <span class="grow" />
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
-        <div ref={searchRegion}><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width={170} onInput={(value) => {
+        <div ref={searchRegion} class="bar-search"><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width="100%" onInput={(value) => {
           setQuery(value);
           if (view === "river" && value.trim()) { focusAgendaSearch.current = true; chooseView("agenda"); }
         }} /></div>
@@ -1053,7 +1053,7 @@ export function App() {
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>}
-        <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility, newEventDay) })}>New event</Button>
+        <Button kind="primary" size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility, newEventDay) })}><span class="new-ev-t">New event</span></Button>
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
@@ -1141,7 +1141,7 @@ export function App() {
         />
       ) : view === "agenda" ? (
         <section class="agenda" aria-label="Agenda">
-          {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title={agendaEmptyTitle} />}
+          {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title={agendaEmptyTitle} body={canCreate && !q && agendaEmptyTitle === "Nothing is planned this week." ? "Choose New event to add one." : undefined} />}
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day">
               <h2>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>

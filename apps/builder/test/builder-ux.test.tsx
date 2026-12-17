@@ -1,0 +1,279 @@
+// @vitest-environment happy-dom
+// The no-code path's polish: Start's "Your apps" (open, rename, delete with a confirm), the template entry on Start, the honest
+// build steps, follow-up ideas, Show changes and Go back to this version, the keyboard shortcuts, and the device sizes.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { changeLines, partsOf, turnChanges } from "../src/core/app/changes";
+import { PROGRESS } from "../src/core/app/engine";
+import type { AppHeader } from "../src/core/app/format";
+import { canGoTo, commit, goTo, withApp } from "../src/core/app/history";
+import type { HostModel } from "../src/core/app/model";
+import type { SmokeResult } from "../src/core/app/smoke";
+import { draftOf } from "../src/core/blueprints";
+import { FOLLOW_UPS } from "../src/core/examples";
+import { type KvLike, Store } from "../src/core/persist";
+import type { Draft, Turn } from "../src/core/types";
+import { App, type Host } from "../src/ui/App";
+import { BuildSteps, stepOf } from "../src/ui/BuildProgress";
+import { StartScreen, editedAgo } from "../src/ui/StartScreen";
+import { Thread } from "../src/ui/Thread";
+import { shortcutOf } from "../src/ui/useShortcuts";
+
+const header: AppHeader = { name: "Tally", description: "Count things.", icon: "check", permissions: [] };
+const page = (body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Tally</title></head><body><main>${body}</main></body></html>`;
+
+async function appDraft(): Promise<Draft> {
+  let app = await commit(undefined, { html: page("<h1>One</h1><button>Add</button>"), header, ask: "A tally", status: "done", at: 1 });
+  app = await commit(app, { html: page('<h1>One</h1><button>Add</button><button>Reset</button><input placeholder="Search">'), ask: "Add reset and search", status: "done", say: "Added Reset and a search box.", at: 2 });
+  return { ...withApp(draftOf("focus"), app), name: "Tally", surfaces: ["main"] };
+}
+
+const model: HostModel = {
+  complete: async function* () { yield { type: "done" as const }; },
+  catalog: async () => ({ access: "ready" as const, model: "Qwen" }),
+};
+const smokePassed = (): SmokeResult => ({ run: { fixture: "Smoke run", passed: true, steps: [] }, problems: [], sample: {} });
+const host = (over: Partial<Host> = {}): Host => ({
+  store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
+  model, smoke: async () => smokePassed(), ...over,
+});
+/** A kv in memory, so the store keeps what it writes as a real one does. */
+const memoryKv = (): KvLike => {
+  const m = new Map<string, unknown>();
+  return { get: async (k) => m.get(k), set: async (k, v) => { m.set(k, v); } };
+};
+
+let root: HTMLElement;
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+afterEach(() => { render(null, root); root.remove(); document.getElementById("mini-overlay-root")?.remove(); for (const m of document.querySelectorAll('[role="menu"], [role="dialog"], [role="alertdialog"]')) m.remove(); });
+
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+async function until(check: () => boolean, what: string) {
+  for (let i = 0; i < 50; i++) {
+    if (check()) return;
+    await settle();
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+const named = (name: string, within: ParentNode = document) =>
+  [...within.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+const press = async (name: string, within: ParentNode = document) => {
+  const b = named(name, within);
+  if (!b) throw new Error(`No "${name}" button`);
+  await act(async () => { b.click(); });
+};
+
+describe("Start › Your apps", () => {
+  it("lists the kept apps with when each was edited, and says so plainly when there are none", async () => {
+    const onOpenApp = vi.fn();
+    const now = Date.now();
+    await act(async () => {
+      render(h(StartScreen, { model: { access: "ready" }, onSend: () => {}, onContinue: () => {}, onOpenApp,
+        apps: [{ id: "a", name: "Chores", blueprint: "focus", updatedAt: now }, { id: "b", name: "", blueprint: "focus", updatedAt: now }] }), root);
+    });
+    const cards = [...root.querySelectorAll(".bd-app")];
+    expect(cards.map((c) => c.querySelector(".bd-app-name")?.textContent)).toEqual(["Chores", "Untitled app"]);
+    expect(cards[0]?.textContent).toContain("Edited just now");
+    await act(async () => { root.querySelector<HTMLButtonElement>(".bd-app-open")?.click(); });
+    expect(onOpenApp).toHaveBeenCalledWith("a");
+    render(null, root);
+    await act(async () => { render(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {}, apps: [] }), root); });
+    expect(root.textContent).toContain("Apps you make are kept here");
+  });
+
+  it("says when an app was edited in plain words", () => {
+    const now = Date.UTC(2026, 11, 17, 12);
+    expect(editedAgo(now - 5 * 60_000, now)).toBe("Edited 5 min ago");
+    expect(editedAgo(now - 30 * 3600_000, now)).toBe("Edited yesterday");
+  });
+
+  it("renames from the row menu and deletes only after a confirm that names the app", async () => {
+    const onRenameApp = vi.fn();
+    const onDeleteApp = vi.fn();
+    await act(async () => {
+      render(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {}, onRenameApp, onDeleteApp,
+        apps: [{ id: "a", name: "Chores", blueprint: "focus", updatedAt: Date.now() }] }), root);
+    });
+    await press("More for Chores");
+    await press("Rename");
+    const field = root.querySelector<HTMLInputElement>('input[aria-label="App name"]');
+    expect(document.activeElement).toBe(field);
+    await act(async () => {
+      if (!field) return;
+      field.value = "House jobs";
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onRenameApp).toHaveBeenCalledWith("a", "House jobs");
+
+    await press("More for Chores");
+    await press("Delete…");
+    const dialog = document.querySelector('[role="alertdialog"]');
+    expect(dialog?.textContent).toContain("Delete Chores?");
+    expect(dialog?.textContent).toContain("every version of it");
+    expect(onDeleteApp).not.toHaveBeenCalled();
+    await press("Delete app");
+    expect(onDeleteApp).toHaveBeenCalledWith("a");
+  });
+
+  it("in the App: opens a kept app on the working screen, and a deleted one leaves the list", async () => {
+    const store = new Store(memoryKv());
+    const kept = { ...(await appDraft()), projectId: "p1", name: "Tally" };
+    await store.save(kept);
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ store }) }), root); });
+    await until(() => root.querySelector(".bd-app") !== null, "the apps list");
+    await act(async () => { root.querySelector<HTMLButtonElement>(".bd-app-open")?.click(); });
+    await until(() => root.querySelector(".bd-working") !== null, "the working screen");
+    expect(root.querySelector(".bd-work-name")?.textContent).toBe("Tally");
+
+    render(null, root);
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ store }) }), root); });
+    await until(() => root.querySelector(".bd-app") !== null, "the apps list");
+    await press("More for Tally");
+    await press("Delete…");
+    await press("Delete app");
+    await until(() => root.querySelector(".bd-app") === null, "the app to leave the list");
+    expect((await store.projects()).some((p) => p.id === "p1")).toBe(false);
+    await expect(store.project("p1")).rejects.toThrow();
+  });
+
+  it("Start from a template opens the template picker (moved from the More menu)", async () => {
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host() }), root); });
+    await press("Start from a template");
+    await until(() => root.querySelector(".bd-start") === null && document.querySelector('[role="dialog"]') !== null, "the template picker");
+    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Compose");
+  });
+});
+
+describe("Store rename and remove", () => {
+  it("renames in the payload and the list, and removes both", async () => {
+    const store = new Store(memoryKv());
+    const d = await store.create("Old");
+    if (!d.projectId) throw new Error("no project id");
+    await store.rename(d.projectId, "New");
+    expect((await store.project(d.projectId)).name).toBe("New");
+    expect((await store.projects()).find((p) => p.id === d.projectId)?.name).toBe("New");
+    await store.remove(d.projectId);
+    expect((await store.projects()).find((p) => p.id === d.projectId)).toBeUndefined();
+    // Builder opened on it; next time it opens on the first blueprint.
+    expect((await store.open()).projectId).toBeUndefined();
+  });
+});
+
+describe("history › go back to a version", () => {
+  it("goes back to an earlier kept turn, keeping the later ones to redo", async () => {
+    const app = (await appDraft()).app;
+    if (!app) throw new Error("no app");
+    expect(canGoTo(app, 0)).toBe(true);
+    expect(canGoTo(app, 1)).toBe(false);
+    const back = goTo(app, 0);
+    expect(back.head).toBe(0);
+    expect(back.turns).toHaveLength(2);
+    expect(back.html).toContain("<h1>One</h1>");
+    expect(canGoTo({ ...app, snapshots: {} }, 0)).toBe(false);
+  });
+});
+
+describe("what changed", () => {
+  it("names the headings, buttons and fields a turn added or removed", async () => {
+    const app = (await appDraft()).app;
+    if (!app) throw new Error("no app");
+    expect(changeLines(turnChanges(app, 0))).toEqual(["Made the first version of the app."]);
+    expect(changeLines(turnChanges(app, 1))).toEqual(['Added the button "Reset"', 'Added the field "Search"']);
+    expect(partsOf(page('<label for="n">Name</label><input id="n">')).map((p) => p.text)).toEqual(["Name"]);
+    expect(changeLines({ kind: "parts", added: [], removed: [] })[0]).toContain("how the app looks or works");
+  });
+
+  it("Show changes in the thread opens the sheet, and Go back to this version moves the app", async () => {
+    await act(async () => { render(h(App, { initial: await appDraft(), host: host() }), root); });
+    await settle();
+    const turns = root.querySelectorAll(".bd-turn");
+    await press("Show changes", turns[1] as ParentNode);
+    const sheet = document.querySelector('[role="dialog"]');
+    expect(sheet?.textContent).toContain("What changed");
+    expect(sheet?.textContent).toContain('Added the button "Reset"');
+    await press("Close", sheet as ParentNode);
+    await press("Go back to this version", root.querySelectorAll(".bd-turn")[0] as ParentNode);
+    await until(() => root.querySelectorAll(".bd-turn")[1]?.textContent?.includes("Undone") ?? false, "the later turn undone");
+    expect(named("Redo", root)?.disabled).toBe(false);
+  });
+});
+
+describe("build steps", () => {
+  it("map the engine's real progress lines, and say each state in words", () => {
+    expect(stepOf(PROGRESS.reading)).toBe("reading");
+    expect(stepOf(`${PROGRESS.writing} (40 lines)`)).toBe("writing");
+    expect(stepOf(PROGRESS.editMiss)).toBe("fixing");
+    expect(stepOf(PROGRESS.done)).toBeUndefined();
+    act(() => { render(h(BuildSteps, { step: "checking" }), root); });
+    const rows = [...root.querySelectorAll(".bd-step")];
+    expect(rows.map((r) => r.getAttribute("data-state"))).toEqual(["done", "done", "now"]);
+    expect(rows[2]?.getAttribute("aria-current")).toBe("step");
+    expect(rows[0]?.textContent).toContain("done");
+  });
+});
+
+describe("follow-up ideas", () => {
+  const turn = (over: Partial<Turn> = {}): Turn => ({ id: "a", at: 1, ask: "A tally", sha: "s", status: "done", fixes: 0, added: [], ...over });
+  it("show under a finished turn, fill the box without sending, and hide while a change runs or after a failure", async () => {
+    const onSend = vi.fn();
+    act(() => { render(h(Thread, { turns: [turn()], head: 0, onSend, onStop: () => {} }), root); });
+    const group = root.querySelector('[role="group"][aria-label="Ideas for a next change"]');
+    expect([...(group?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim())).toEqual([...FOLLOW_UPS]);
+    await act(async () => { group?.querySelector("button")?.click(); });
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]');
+    expect(box?.value).toBe(FOLLOW_UPS[0]);
+    expect(document.activeElement).toBe(box);
+    expect(onSend).not.toHaveBeenCalled();
+    render(null, root);
+    act(() => { render(h(Thread, { turns: [turn({ status: "failed" })], head: 0, onSend, onStop: () => {} }), root); });
+    expect(root.querySelector('[aria-label="Ideas for a next change"]')).toBeNull();
+    act(() => { render(h(Thread, { turns: [turn()], head: 0, running: { ask: "More" }, onSend, onStop: () => {} }), root); });
+    expect(root.querySelector('[aria-label="Ideas for a next change"]')).toBeNull();
+  });
+});
+
+describe("keyboard shortcuts and the stage", () => {
+  it("reads / and ? as plain keys", () => {
+    expect(shortcutOf(new KeyboardEvent("keydown", { key: "/" }))).toBe("focus");
+    expect(shortcutOf(new KeyboardEvent("keydown", { key: "?" }))).toBe("help");
+    expect(shortcutOf(new KeyboardEvent("keydown", { key: "/", metaKey: true }))).toBeNull();
+  });
+
+  it("? and More › Keyboard shortcuts open the list; / goes to the chat box", async () => {
+    await act(async () => { render(h(App, { initial: await appDraft(), host: host() }), root); });
+    await settle();
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true, cancelable: true })); });
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Keyboard shortcuts");
+    await press("Close", document.querySelector('[role="dialog"]') as ParentNode);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await press("More", root.querySelector(".bd-work-head") as ParentNode);
+    const row = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Keyboard shortcuts");
+    await act(async () => { row?.click(); });
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Undo the last change");
+    expect(root.querySelector(".bd-working")).toBeTruthy();
+    await press("Close", document.querySelector('[role="dialog"]') as ParentNode);
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(root.querySelector(".bd-thread-composer textarea"));
+  });
+
+  it("offers Phone, Tablet and Wide with a label of the width, and Reload", async () => {
+    await act(async () => { render(h(App, { initial: await appDraft(), host: host() }), root); });
+    await until(() => root.querySelector(".bd-stage-view") !== null, "the stage");
+    const tab = (n: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === n);
+    expect(root.querySelector(".bd-stage-size")?.textContent).toBe("Full width");
+    await act(async () => { tab("Tablet")?.click(); });
+    expect(root.querySelector(".bd-stage-view")?.classList.contains("tablet")).toBe(true);
+    expect(root.querySelector(".bd-stage-size")?.textContent).toBe("768 px wide");
+    expect(named("Reload the app", root)).toBeTruthy();
+  });
+
+  it("Undo and Redo are labelled buttons with their shortcuts in the tooltip, not arrows", async () => {
+    await act(async () => { render(h(App, { initial: await appDraft(), host: host() }), root); });
+    await settle();
+    const undoBtn = named("Undo", root.querySelector(".bd-work-head") as ParentNode);
+    expect(undoBtn?.textContent?.trim()).toBe("Undo");
+    expect(undoBtn?.querySelector("svg")).toBeNull();
+    expect(undoBtn?.title).toMatch(/Undo the last change \((⌘Z|Ctrl\+Z)\)/);
+  });
+});

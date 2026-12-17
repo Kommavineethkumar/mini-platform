@@ -88,7 +88,7 @@ describe("the board view", () => {
     await open();
     const card = el.querySelector(".hint.first-run");
     expect(card?.querySelector(".first-run-title")?.textContent).toBe("Start your board");
-    expect(card?.querySelector(".first-run-step")?.textContent).toBe("Pick a tool and drag on the board to draw.");
+    expect(card?.querySelector(".first-run-step")?.textContent).toBe("Add a note and type, or start from a layout.");
     // The keys are the toolbar's own: S, R and T pick those tools, and the command menu's shortcut opens it.
     const keys = [...(card?.querySelectorAll(".first-run-key") ?? [])].map((k) => k.textContent);
     expect(keys.slice(0, 3)).toEqual(["S Sticky note", "R Rectangle", "T Text"]);

@@ -307,8 +307,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .pal-item[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .pal-item .tl { flex: 1; min-width: 0; }
 .pal-item .tl .a { font-size: var(--fs-body); line-height: 1.25; white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; display: block; }
-.pal-item .tl .b { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); font-family: var(--mono); letter-spacing: 0; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
-.pal-foot { display: flex; align-items: center; gap: var(--sp-35); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); flex-wrap: wrap; }
+.pal-item .tl .b { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); letter-spacing: 0; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.pal-item .tl .b.code { font-family: var(--mono); }
+.pal-foot { display: flex; align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); flex-wrap: wrap; }
 .pal-foot span { display: inline-flex; align-items: center; gap: 5px; }
 /* The palette could not reach the host for everything: a quiet line lies over the foot's key hints (which stay in the layout,
    hidden, so nothing moves) and leaves "esc close" where it is. */

@@ -94,10 +94,35 @@ export interface Person { id: string; name: string }
 /** A session as the list knows it. `starts` and `ends` are there when it came from an event on the Schedule. */
 export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Person; at: number }
 
-export interface Card { t: "card"; text: string; lane: string; by: Person; at: number }
+/**
+ * The one optional label a card can carry: a small fixed set whose words suit every kind of session. A card written
+ * before labels existed has none, and `null` is "no label" written on purpose (a field edit cannot remove a key).
+ */
+export const LABELS = ["idea", "question", "risk", "action"] as const;
+export type Label = (typeof LABELS)[number];
+export const LABEL_TEXT: Record<Label, string> = { idea: "Idea", question: "Question", risk: "Risk", action: "Action" };
+/** Each label is also said with an icon and its word, never by its colour alone. */
+export const LABEL_ICON: Record<Label, string> = { idea: "zap", question: "info", risk: "warn", action: "flag" };
+export const isLabel = (x: unknown): x is Label => typeof x === "string" && (LABELS as readonly string[]).includes(x);
+
+export interface Card { t: "card"; text: string; lane: string; by: Person; at: number; label?: Label | null }
 /** One person's vote for one card. Each vote is an entry of its own, so two people voting at once never collide. */
 export interface Vote { t: "vote"; card: string; by: Person; at: number }
-export type Item = Card | Vote;
+/**
+ * How the session votes, set by whoever runs it: how many votes each person has (0: as many as there are cards), and
+ * whether the counts stay hidden until they are shown. One entry under `RULES_ID`; a room without it votes freely.
+ */
+export interface Rules { t: "rules"; votes: number; hidden: boolean; by: Person; at: number }
+export type Item = Card | Vote | Rules;
+
+/** The entry id of a session's voting rules. */
+export const RULES_ID = "rules";
+/** The vote limits a session offers; 0 is no limit. */
+export const VOTE_BUDGETS = [0, 3, 5] as const;
+/** The highest limit a stored rule may hold: room for a later version to offer more choices than this one shows. */
+export const MAX_BUDGET = 20;
+export interface VoteRules { votes: number; hidden: boolean }
+export const FREE_VOTES: VoteRules = { votes: 0, hidden: false };
 
 export interface Entry<T> { id: string; value: T }
 
@@ -126,16 +151,30 @@ export function itemProblem(x: unknown): string | null {
   if (!isRecord(x)) return "This is not a card.";
   if (!isPerson(x.by) || !isTime(x.at)) return "The card does not say who wrote it.";
   if (x.t === "vote") return isText(x.card, LIMITS.id) ? null : "The vote does not say which card it is for.";
+  if (x.t === "rules") {
+    if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
+    return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
+  }
   if (x.t !== "card") return "This is not a card.";
   if (typeof x.text !== "string" || x.text.trim() === "") return "Write something on the card.";
   if (x.text.length > LIMITS.text) return `Keep a card under ${LIMITS.text} characters.`;
   if (!isText(x.lane, 64)) return "The card does not say where it belongs.";
+  if (x.label !== undefined && x.label !== null && !isLabel(x.label)) return "Choose one of the card labels.";
   return null;
 }
 
+/** A value is the voting rules only under their own id: a rules value under any other id is refused. */
+export const validEntry = (id: string, value: unknown): string | null => {
+  const problem = itemProblem(value);
+  if (problem !== null) return problem;
+  const isRules = (value as { t?: unknown }).t === "rules";
+  if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
+  return null;
+};
+
 /** The rooms' `validate` option: these refuse a local or remote value that is not one of ours. */
 export const validSession = (_id: string, value: unknown): string | null => sessionProblem(value);
-export const validItem = (_id: string, value: unknown): string | null => itemProblem(value);
+export const validItem = (id: string, value: unknown): string | null => validEntry(id, value);
 
 // ---------------------------------------------------------------- opening a session
 
@@ -266,7 +305,7 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
   for (const e of entries) {
     if (itemProblem(e.value) !== null) continue;
     if (e.value.t === "card") cards.set(e.id, { id: e.id, card: e.value, votes: 0, mine: false, voters: [] });
-    else votes.push(e.value);
+    else if (e.value.t === "vote") votes.push(e.value);
   }
   const seen = new Set<string>();
   let counted = 0;
@@ -304,7 +343,7 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by.id, c.card.by.name, c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, c.card.at, c.card.by.id, c.card.by.name, c.card.label ?? "", c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
@@ -381,6 +420,59 @@ export function tallyOf(board: Pick<Board, "cards" | "votes">): string {
   return `${cards} · ${board.votes === 1 ? "1 vote" : `${board.votes} votes`}`;
 }
 
+// ---------------------------------------------------------------- voting rules
+
+/** A session's voting rules, read from its room: free voting with counts shown when none were set or they cannot be read. */
+export function rulesOf(entries: Iterable<Entry<Item>>): VoteRules {
+  for (const e of entries) {
+    if (e.id !== RULES_ID || e.value.t !== "rules" || itemProblem(e.value) !== null) continue;
+    return { votes: e.value.votes, hidden: e.value.hidden };
+  }
+  return FREE_VOTES;
+}
+
+/** How many of a person's votes are on the board's cards now: a vote for a deleted card is free again. */
+export function votesUsed(board: Board): number {
+  let n = 0;
+  for (const l of board.lanes) for (const c of l.cards) if (c.mine) n++;
+  return n;
+}
+
+/** How many votes this person has left, or null when the session has no limit. Never below 0: a limit lowered after
+ *  votes were given leaves them where they are, and the person takes some back to vote again. */
+export function votesLeft(board: Board, rules: VoteRules): number | null {
+  return rules.votes > 0 ? Math.max(0, rules.votes - votesUsed(board)) : null;
+}
+
+/** "2 votes left", "1 vote left", "No votes left", in plain words for the line near the cards. */
+export const votesLeftText = (n: number): string => n === 0 ? "No votes left" : n === 1 ? "1 vote left" : `${n} votes left`;
+
+/** The line said when someone with no votes left presses a vote: why, and what they can do, never blaming. */
+export const spentText = (budget: number): string =>
+  `You have used all ${budget === 1 ? "your vote" : `${budget} of your votes`}. Take one back to vote for another card.`;
+
+/** The words of a vote limit, for the session's menu: "No vote limit", "3 votes each". */
+export const budgetText = (n: number): string => n === 0 ? "No vote limit" : n === 1 ? "1 vote each" : `${n} votes each`;
+
+/**
+ * A board as it reads while the votes are hidden: each card keeps only whether this person voted for it, so nobody's
+ * count, voters, top card or vote order shows until whoever runs the session shows them. Lanes and cards keep the
+ * order they were written in.
+ */
+export function veil(board: Board): Board {
+  const lanes = board.lanes.map((l): LaneView => ({
+    lane: l.lane,
+    cards: l.cards.map((c) => ({ id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [] })),
+  }));
+  return { lanes, cards: board.cards, votes: 0 };
+}
+
+/** The label after this one, for the card key that steps through them; after the last, no label. */
+export function nextLabel(label: Label | null | undefined): Label | null {
+  const i = isLabel(label) ? LABELS.indexOf(label) : -1;
+  return LABELS[i + 1] ?? null;
+}
+
 /** The lane a card is shown in for this kind of session. */
 export function laneOf(card: Card, kind: Kind): Lane {
   return LANES[kind].find((l) => l.id === card.lane) ?? LANES[kind][0]!;
@@ -407,10 +499,15 @@ export function oneLine(text: string, max = 60): string {
 /** How many cards the recap names as the ones with the most votes. */
 export const RECAP_TOP = 3;
 
-export interface RecapCard { id: string; text: string; lane: string; votes: number }
+export interface RecapCard { id: string; text: string; lane: string; votes: number; label?: Label }
+/** How many cards each lane of the recap names before it says how many more there are. */
+export const RECAP_LANE_CARDS = 5;
 export interface Recap {
   /** Each lane in order, with how many cards it holds. */
   lanes: { id: string; title: string; cards: number }[];
+  /** Each lane in order with its cards, most votes first (a tie goes to the card written first), at most
+   *  RECAP_LANE_CARDS of them, and how many more it holds. */
+  groups: { id: string; title: string; cards: RecapCard[]; more: number }[];
   /** The cards with the most votes, most first (a tie goes to the card written first); only cards with a vote. */
   top: RecapCard[];
   cards: number;
@@ -418,15 +515,24 @@ export interface Recap {
 }
 
 /** What a session came to, at a glance: cards per lane, the cards with the most votes, and the total. */
-export function recapOf(board: Board, max = RECAP_TOP): Recap {
+const byVotesThenWritten = (a: CardView, b: CardView) => b.votes - a.votes || a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const recapCard = (c: CardView, lane: string): RecapCard => ({
+  id: c.id, text: oneLine(c.card.text), lane, votes: c.votes, ...(isLabel(c.card.label) ? { label: c.card.label } : {}),
+});
+
+export function recapOf(board: Board, max = RECAP_TOP, perLane = RECAP_LANE_CARDS): Recap {
   const all: (RecapCard & { at: number })[] = [];
+  const groups: Recap["groups"] = [];
   const lanes = board.lanes.map(({ lane, cards }) => {
-    for (const c of cards) if (c.votes > 0) all.push({ id: c.id, text: oneLine(c.card.text), lane: lane.title, votes: c.votes, at: c.card.at });
+    for (const c of cards) if (c.votes > 0) all.push({ ...recapCard(c, lane.title), at: c.card.at });
+    const sorted = [...cards].sort(byVotesThenWritten);
+    const shown = sorted.slice(0, Math.max(0, perLane));
+    groups.push({ id: lane.id, title: lane.title, cards: shown.map((c) => recapCard(c, lane.title)), more: sorted.length - shown.length });
     return { id: lane.id, title: lane.title, cards: cards.length };
   });
   all.sort((a, b) => b.votes - a.votes || a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const top = all.slice(0, Math.max(0, max)).map(({ at: _at, ...c }) => c);
-  return { lanes, top, cards: board.cards, votes: board.votes };
+  return { lanes, groups, top, cards: board.cards, votes: board.votes };
 }
 
 /** A lane's share of the recap in plain words: "2 cards", "1 card", "No cards". */
@@ -461,8 +567,11 @@ export function recapText(title: string, kind: Kind, board: Board, day: string):
   for (const { lane, cards } of board.lanes) {
     out.push("", `## ${lane.title}`, "");
     if (cards.length === 0) { out.push("No cards."); continue; }
-    const sorted = [...cards].sort((a, b) => b.votes - a.votes || a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    for (const c of sorted) out.push(`- ${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`);
+    const sorted = [...cards].sort(byVotesThenWritten);
+    for (const c of sorted) {
+      const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
+      out.push(`- ${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`);
+    }
   }
   return `${out.join("\n")}\n`;
 }

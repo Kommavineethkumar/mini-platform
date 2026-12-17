@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostModel, ModelStatus } from "../src/core/app/model";
 import { draftOf } from "../src/core/blueprints";
-import { EXAMPLES } from "../src/core/examples";
+import { STARTERS } from "../src/core/examples";
 import { Store } from "../src/core/persist";
 import { App, type Host } from "../src/ui/App";
 import { StartScreen, type StartScreenProps, hasRecentWork } from "../src/ui/StartScreen";
@@ -43,13 +43,14 @@ function start(over: Partial<StartScreenProps> = {}) {
 }
 
 describe("StartScreen", () => {
-  it("asks one question, with the box, its send button and the first three examples", async () => {
+  it("asks one question, with the box, its send button and the starters", async () => {
     await act(async () => { start(); });
     expect(root.querySelector("h1")?.textContent).toBe("What do you want to make?");
-    expect(box().placeholder).toBe("A habit tracker with streaks and a weekly view");
+    expect(box().placeholder).toBe("For example, a habit tracker with streaks and a weekly view");
     expect(button("Make it")).toBeTruthy();
     const chips = [...root.querySelectorAll(".bd-start-chips button")].map((b) => b.textContent?.trim());
-    expect(chips).toEqual(EXAMPLES.slice(0, 3).map((x) => x.label));
+    expect(chips).toEqual(STARTERS.map((x) => x.label));
+    expect(STARTERS.length).toBeGreaterThanOrEqual(5);
     expect(root.textContent).not.toContain("Continue");
     expect(root.querySelector(".banner, [role=status]")).toBeNull();
   });
@@ -59,7 +60,7 @@ describe("StartScreen", () => {
     await act(async () => { props = start(); });
     const chip = [...root.querySelectorAll<HTMLButtonElement>(".bd-start-chips button")][1];
     await act(async () => { chip.click(); });
-    expect(box().value).toBe(EXAMPLES[1].text);
+    expect(box().value).toBe(STARTERS[1].text);
     expect(document.activeElement).toBe(box());
     expect(props.onSend).not.toHaveBeenCalled();
   });

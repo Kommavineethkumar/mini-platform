@@ -148,7 +148,7 @@ describe("More menu", () => {
     expect(rows).not.toContain("Share with my team");
     expect(rows).not.toContain("Edit the page");
     expect(rows).not.toContain("Try the bot");
-    expect(rows).toEqual(["Home widget", "Check before sharing", "What it can access", "Export a copy", "Start another app", "Start from a template", "Code"]);
+    expect(rows).toEqual(["Home widget", "Check before sharing", "What it can access", "Export a copy", "Start another app", "Keyboard shortcuts", "Code"]);
   });
 
   it("puts the developer rows under a \"For developers\" separator", async () => {
@@ -172,7 +172,6 @@ describe("More menu", () => {
     ["Check before sharing", "Readiness"],
     ["What it can access", "Problems"],
     ["Export a copy", "Ship"],
-    ["Start from a template", "Compose"],
     ["Code", "Code"],
   ];
   it.each(paneRows)("%s opens its pane, marked current, and Back to chat returns", async (row, pane) => {

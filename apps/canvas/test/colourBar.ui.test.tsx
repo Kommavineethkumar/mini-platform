@@ -121,7 +121,7 @@ describe("the colour bar on the board", () => {
     await tick();
     expect(fills()).toEqual({ "me1:1": "danger", "me1:2": "danger" });
     expect(chip("Red")?.getAttribute("aria-pressed")).toBe("true");
-    const undo = [...el.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => b.textContent === "Undo");
+    const undo = [...el.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => b.getAttribute("aria-label") === "Undo");
     await act(async () => { undo?.click(); });
     await tick();
     expect(fills()).toEqual({ "me1:1": "accent", "me1:2": "ok" });

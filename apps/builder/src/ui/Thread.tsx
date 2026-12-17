@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, IconButton, TextArea } from "@mini/kit";
+import { Button, Chip, ChipGroup, Icon, IconButton, TextArea } from "@mini/kit";
+import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
+import { FOLLOW_UPS } from "../core/examples";
 import type { Turn } from "../core/types";
+import type { BuildStep } from "./BuildProgress";
 import { useEnterSend } from "./useEnterSend";
 
 /** The turn the engine is working on: what was asked and the one progress line shown for it. */
@@ -11,6 +14,8 @@ export interface ThreadRun {
   progress?: string;
   /** Capabilities an edit would add, while the engine waits for Allow or Not now (§1.7). */
   approval?: readonly string[];
+  /** The step the progress line belongs to (BuildProgress.tsx), for the stage's checklist. */
+  step?: BuildStep;
 }
 
 export interface ThreadProps {
@@ -25,9 +30,31 @@ export interface ThreadProps {
   onStop: () => void;
   onUndo?: () => void;
   onShowChanges?: (turn: Turn) => void;
+  /** Whether turn `i`'s version can be gone back to (`canGoTo` in core/app/history.ts). */
+  canGoTo?: (i: number) => boolean;
+  /** Go back to turn `i`'s version; the later turns stay, undone. */
+  onGoTo?: (i: number) => void;
   onFix?: () => void;
   onAllow?: () => void;
   onNotNow?: () => void;
+  /** Asks offered under a finished turn; a press only fills the box. Defaults to FOLLOW_UPS; an empty list shows none. */
+  suggestions?: readonly string[];
+  /** Point at your app (Labs): what is pinned on the stage, in order. Absent: the lab is off. */
+  pins?: readonly Pointed[];
+  /** Takes one pin off (by its path). */
+  onUnpin?: (path: string) => void;
+}
+
+/** "About the button “Add habit”": what an ask pointed at, under the person's words. Names only, never paths or markup. */
+function PointedLine({ names }: { names: readonly string[] }) {
+  if (names.length === 0) return null;
+  return <p class="bd-turn-about"><Icon name="cursor" size={12} />About {names.join(", ")}</p>;
+}
+
+/** The tweaks that fit every pin: one kind's own when they share a kind, the common ones otherwise. */
+function tweaksForPins(pins: readonly Pointed[]) {
+  const kinds = new Set(pins.map((p) => p.kind));
+  return tweaksFor(kinds.size === 1 ? (pins[0]?.kind ?? "") : "");
 }
 
 /** "Keep its own data on this Mac and show progress and messages in Mini": the plain words for what a change adds. */
@@ -39,27 +66,30 @@ export function capsSentence(ids: readonly string[]): string {
   return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
-function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onFix }: {
+function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix }: {
   turn: Turn; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean;
-  onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onFix?: () => void;
+  onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void;
 }) {
   const reply = turn.say || (turn.status === "stopped" ? "Stopped." : "Updated your app.");
   const failed = last && current && turn.status === "failed";
+  const asked = splitPointed(turn.ask);
   return (
     <article class="bd-turn" aria-current={current ? "step" : undefined}>
       {(current || undone) && <p class="muted small">{current ? "Current draft" : "Undone"}</p>}
-      <p class="bd-turn-ask">{turn.ask}</p>
-      <p class="bd-turn-say">{reply}</p>
+      <p class="bd-turn-ask">{asked.said}</p>
+      <PointedLine names={asked.pointed} />
+      <p class="bd-turn-say bd-turn-line"><span class="bd-turn-mark agent" aria-hidden="true"><Icon name="agent" size={14} /></span><span>{reply}</span></p>
       {failed && (
         <div class="bd-turn-problem">
-          <p>{problem ? `Something's still wrong: ${problem}` : "Something's still wrong."}</p>
+          <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>{problem ? `Something's still wrong: ${problem}` : "Something's still wrong."}</span></p>
           {onFix && <Button size="sm" onClick={onFix} disabled={running}>Try to fix it</Button>}
         </div>
       )}
-      {((last && current && onUndo) || onShowChanges) && (
+      {((last && current && onUndo) || onShowChanges || onGoTo) && (
         <div class="bd-turn-foot">
-          {last && current && onUndo && <Button kind="ghost" size="sm" onClick={onUndo} disabled={running}>Undo this</Button>}
-          {onShowChanges && <Button kind="ghost" size="sm" onClick={() => onShowChanges(turn)}>Show changes</Button>}
+          {last && current && onUndo && <Button size="sm" onClick={onUndo} disabled={running}>Undo this</Button>}
+          {onGoTo && <Button size="sm" onClick={onGoTo} disabled={running}>Go back to this version</Button>}
+          {onShowChanges && turn.parent !== turn.sha && <Button kind="ghost" size="sm" onClick={() => onShowChanges(turn)}>Show changes</Button>}
         </div>
       )}
     </article>
@@ -67,7 +97,7 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, onFix, onAllow, onNotNow }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, pins, onUnpin }: ThreadProps) {
   const [text, setText] = useState("");
   const send = () => {
     const ask = text.trim();
@@ -79,9 +109,19 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const stop = () => {
     if (!running) return;
     onStop();
-    setText(text.trim() ? `${running.ask}\n${text}` : running.ask);
+    // The words only: what was pointed at stays pinned above the box.
+    const said = splitPointed(running.ask).said;
+    setText(text.trim() ? `${said}\n${text}` : said);
   };
   const boxRef = useEnterSend(send);
+  const pinned = pins ?? [];
+  // A new pin means the next words are about it, so the box takes focus (without scrolling the page) when one is added.
+  const pinCount = pinned.length;
+  const lastPins = useRef(pinCount);
+  useEffect(() => {
+    if (pinCount > lastPins.current) boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
+    lastPins.current = pinCount;
+  }, [pinCount, boxRef]);
 
   // Keep the newest line in view as turns and progress arrive.
   const logRef = useRef<HTMLDivElement>(null);
@@ -91,16 +131,30 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   }, [turns.length, running?.progress, running?.approval, problem]);
 
   const lastIndex = turns.length - 1;
+  const last = turns[lastIndex];
+  // Follow-ups only after a change that worked and is the one on show, and only while the box is empty.
+  const offer = !running && last !== undefined && head === lastIndex && last.status === "done" && !text.trim() ? suggestions : [];
+  const fill = (ask: string) => {
+    setText(ask);
+    boxRef.current?.querySelector("textarea")?.focus();
+  };
   return (
     <section class="bd-thread" aria-label="Chat">
       <div class="bd-thread-log" role="log" aria-live="polite" ref={logRef}>
         {turns.map((turn, i) => (
           <TurnView key={turn.id} turn={turn} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}
-            running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix} />
+            running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix}
+            onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined} />
         ))}
+        {offer.length > 0 && (
+          <ChipGroup class="bd-turn-next" label="Ideas for a next change">
+            {offer.map((ask) => <Chip key={ask} size="sm" onClick={() => fill(ask)}>{ask}</Chip>)}
+          </ChipGroup>
+        )}
         {running && (
           <article class="bd-turn" aria-busy="true">
-            <p class="bd-turn-ask">{running.ask}</p>
+            <p class="bd-turn-ask">{splitPointed(running.ask).said}</p>
+            <PointedLine names={splitPointed(running.ask).pointed} />
             {/* The kit's shimmer says "still working" without a spinner; under reduced motion it is plain muted text. */}
             {running.progress && <p class="bd-turn-progress mini-shimmer">{running.progress}</p>}
             {running.approval && running.approval.length > 0 && (
@@ -115,8 +169,29 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           </article>
         )}
       </div>
-      <div class="bd-thread-composer" ref={boxRef}>
-        <TextArea ariaLabel="Ask for a change" placeholder="Ask for a change" rows={2} value={text} onInput={setText} />
+      {pinned.length > 0 && (
+        <div class="bd-pins">
+          <ul class="bd-pin-list" aria-label="What you pointed at">
+            {pinned.map((p, i) => (
+              <li key={p.path} class="bd-pin">
+                <span class="bd-pin-n" aria-hidden="true">{i + 1}</span>
+                <span class="ell">{pinLabel(p)}</span>
+                {onUnpin && <IconButton icon="x" size={12} label={`Stop pointing at ${pinLabel(p)}`} onClick={() => onUnpin(p.path)} />}
+              </li>
+            ))}
+          </ul>
+          <fieldset class="bd-tweaks">
+            <legend class="sr-only">Quick changes</legend>
+            {tweaksForPins(pinned).map((t) => (
+              <button key={t.label} type="button" class="bd-tweak" disabled={Boolean(running)} title={t.ask}
+                onClick={() => { if (!running) onSend(t.ask); }}>{t.label}</button>
+            ))}
+          </fieldset>
+        </div>
+      )}
+      <div class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined}>
+        <TextArea ariaLabel="Ask for a change" placeholder={running ? "Type your next change while this one finishes" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : "Ask for a change"}
+          rows={2} value={text} onInput={setText} />
         <div class="bd-thread-send">
           {running
             ? <IconButton icon="stop" label="Stop" onClick={stop} />

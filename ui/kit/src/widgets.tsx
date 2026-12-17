@@ -225,7 +225,7 @@ function More({ n }: { n: number }) { return n > 0 ? <div class="wv-more num">+{
 function ListView({ d, act, max, now }: { d: WgData; act?: WgActions; max: number; now: number }) {
   const all = d.items ?? [];
   const items = all.slice(0, max);
-  if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} />;
+  if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />;
   const timeline = d.kind === "timeline";
   const hot = timeline ? nowIndex(items, now) : -1;
   const Tag = timeline ? "ol" : "ul";
@@ -395,7 +395,7 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
     case "metric": body = <MetricView d={d} />; break;
     case "list": case "timeline": {
       const items = d.items ?? [];
-      if (!items.length) { body = <EmptyView text={d.empty?.text ?? "Nothing here."} />; break; }
+      if (!items.length) { body = <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />; break; }
       const hot = d.kind === "timeline" ? Math.max(0, nowIndex(items, now)) : 0;
       const it = items[hot];
       const n = typeof d.value === "number" ? d.value : items.length;

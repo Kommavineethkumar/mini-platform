@@ -17,7 +17,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, DoorCursor, DoorwayStack, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -35,9 +35,12 @@ import { placeBoard, } from "./usePins";
 import type { Tool } from "./tools";
 import { tidyTargets } from "./align";
 import type { TidyAction } from "./Tidy";
-import { ArrangeMenu, BoardMoreMenu, ShapePicker, type MoreRow } from "./boardMenus";
+import { ArrangeMenu, BoardMoreMenu, ShapePicker, ZoomMenu, type MoreRow } from "./boardMenus";
+import { ToolIcon } from "./toolIcons";
+import { hintText } from "./CommandMenu";
+import type { StarterId } from "./starters";
 import { MENU_SHORTCUT } from "./navigation";
-import { FirstRunCard } from "./FirstRun";
+import { FirstRunCard, StarterDialog } from "./FirstRun";
 import { KeyboardHelpSheet, shortcutGroups, useKeyboardHelp } from "./KeyboardHelp";
 import { AnnotateLayer } from "./AnnotateLayer";
 import { EXPORT_NOTICE_MS, ExportMenu } from "./ExportMenu";
@@ -48,6 +51,7 @@ import { revealLayerRow } from "./deleteNotice";
 import { NOTICE_EXIT_MS, PANE_EXIT_MS, leavingProps, useLeaving, useLeavingValue } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
 import { ColourBar } from "./ColourBar";
+import { SelectionDroplet } from "./SelectionDroplet";
 import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField } from "./textFit";
 import { BoardLoading } from "./BoardLoading";
 import { useZoomStirring } from "./zoomReadout";
@@ -104,6 +108,8 @@ export interface BoardViewProps {
   dispatch: (input: Input) => void;
   door: ReturnType<typeof useDoorway<BoardRoomState["peers"][number]>>;
   doorwayOn: boolean;
+  /** The liquid selection bar (Labs): the kit's Droplet above the selection, in place of the colour bar. */
+  dropletOn: boolean;
   draft: string;
   draftWorkspace: string;
   editShape: Rect | undefined;
@@ -210,6 +216,31 @@ export interface BoardViewProps {
   workshopOpen: boolean;
   ws: ReturnType<typeof useCollabRoom<WorkshopEntry, never>>;
   zoomBy: (factor: number) => void;
+  /** The empty board's first step: a sticky note in the middle of the view, open for typing. */
+  firstSticky: () => void;
+  /** Put a starter layout (starters.ts) in the middle of the view, as one undo step. */
+  startLayout: (id: StarterId) => void;
+  /** "Start from a layout…" is open. */
+  layoutPicker: boolean;
+  setLayoutPicker: (on: boolean) => void;
+}
+
+/** How narrow the pane is before the toolbar folds its extra controls into More (and the tools show only their glyphs). */
+export const NARROW_BAR = "(max-width: 560px)";
+
+/** Whether the pane is narrow (NARROW_BAR), following it as the pane is resized. False where it cannot be told. */
+function useNarrow(ref: RefObject<HTMLElement>): boolean {
+  const query = () => ref.current?.ownerDocument.defaultView?.matchMedia?.(NARROW_BAR) ?? null;
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const mq = query();
+    if (!mq) return;
+    const on = () => setNarrow(mq.matches);
+    on();
+    mq.addEventListener?.("change", on);
+    return () => mq.removeEventListener?.("change", on);
+  }, []);
+  return narrow;
 }
 
 /** A quiet hint in an empty sticky or text box while it is being typed in; only the editor shows it, never the board or an export. */
@@ -234,7 +265,7 @@ export function editorStyle(kind: string, text: string, box: Rect, h: number, vp
 export function BoardView(p: BoardViewProps): JSX.Element {
   const { incomplete, setIncomplete, textConflicts } = p;
   const {
-    annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
+    annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
   // Comments name a frame by its title, as Present does, and fall back to its number ("Frame 2"). Two frames with one
   // title keep their numbers too, so a thread's frame is never in doubt.
@@ -335,6 +366,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const lastShape = useRef(FIRST_SHAPE);
   const [allNotes, setAllNotes] = useState(false);
   const keysHelp = useKeyboardHelp(!nav.presenting);
+  const barRef = useRef<HTMLElement>(null);
+  const narrow = useNarrow(barRef);
   const inUse = SHAPE_TOOLS.find((t) => t.value === tool);
   if (inUse) lastShape.current = inUse;
   const tabs = TOOLS.filter((t) => TAB_TOOLS.includes(t.value) || t === lastShape.current);
@@ -521,16 +554,20 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // The More menu: what a person reaches for now and then, each row only when it applies. The rest waits behind "More…".
   const moreDaily: MoreRow[] = [];
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "play", run: nav.startPresent });
+  if (!readOnly) moreDaily.push({ label: "Start from a layout…", icon: "grid", run: () => p.setLayoutPicker(true) });
   if (!readOnly) moreDaily.push({ label: "New mind map", icon: "plus", run: mind.start });
   if (diagram.shown) moreDaily.push({ label: "Describe a diagram", icon: "wand", run: diagram.open });
   moreDaily.push({ label: "Layers", icon: "layers", check: layersOpen, run: () => setLayersOpen(!layersOpen) });
+  // A narrow pane folds Comments and the zoom figure into More; wide, they are on the bar.
+  if (narrow && room) moreDaily.push({ label: "Comments", icon: "pin", check: feedbackOpen, sub: openThreads > 0 ? `${openThreads} open` : undefined, run: toggleFeedback });
   if (chat.status !== "off") moreDaily.push({ label: "Chat", icon: "users", check: chatOpen, sub: chat.unread > 0 && !chatOpen ? `${chat.unread} unread` : undefined, run: toggleChat });
   if (team) moreDaily.push({ label: "Workshop", icon: "list", check: workshopOpen, run: toggleWorkshop });
   if (reviewOn && room) moreDaily.push({ label: "Inspect", icon: "edit", check: reviewOpen, run: () => setReviewOpen(!reviewOpen) });
-  const moreRest: MoreRow[] = [
+  const moreRest: MoreRow[] = narrow ? [
+    { label: "Zoom to fit", icon: "map", sub: `Now ${Math.round(vp.zoom * 100)}%`, run: fit },
     { label: "Zoom in", icon: "plus", run: () => zoomBy(1.25) },
     { label: "Zoom out", icon: "minus", run: () => zoomBy(1 / 1.25) },
-  ];
+  ] : [];
   if (p.overview) { const ov = p.overview; moreRest.push({ label: "Overview", icon: "map", check: ov.on, run: () => ov.set(!ov.on) }); }
   moreRest.push(
     { label: "Board history", icon: "history", disabled: !past.available, run: past.show },
@@ -540,6 +577,16 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (placeBoard(room) && kv) moreRest.push({ label: "Pin this board", icon: "bookmark", check: pinnedNow, run: () => void togglePin() });
   moreRest.push({ label: "Keyboard shortcuts", icon: "keyboard", shortcut: "?", run: keysHelp.show });
 
+  // What applies to the selection: Delete, Arrange and Copy link, together. On a wide pane they sit in the toolbar after
+  // Undo and Redo; on a narrow one they float at the foot of the board, so the toolbar keeps one row and does not jump.
+  const selActions = selection.length > 0 && !nav.presenting ? (
+    <span class={narrow ? "sel-group sel-float" : "group sel-group"}>
+      {hasSel && <IconButton icon="trash" label="Delete" shortcut="Delete" onClick={removeSelection} />}
+      {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} onOrder={reorderSelection} onTidy={tidy} />}
+      {narrow && canComment && focus && <IconButton icon="note" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
+      <IconButton icon="link" label={focus ? "Copy link to this frame" : "Copy link to selection"} onClick={() => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection"))} />
+    </span>
+  ) : null;
   // The toolbar readout marks a zoom under way (zoomReadout.ts); it is the one place the zoom is shown.
   const zoomStirring = useZoomStirring(vp.zoom);
   // The board's own words on its status line (boardSay.ts): a shape this person added and the way back, a tool picked
@@ -586,34 +633,33 @@ export function BoardView(p: BoardViewProps): JSX.Element {
 
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
-      <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
-        {!readOnly && <Segmented label="Tool" items={tabs.map((t) => ({ value: t.value, label: <span title={`${t.label} (${t.key.toUpperCase()})`}>{t.label}</span> }))} value={tool} onChange={(t) => setTool(t)} />}
+      <header ref={barRef} class="bar" data-narrow={narrow ? "" : undefined} data-mini-region="toolbar" data-mini-region-label="Toolbar">
+        {!readOnly && <Segmented label="Tool" items={tabs.map((t) => ({ value: t.value, label: (
+          <span class="tool-tab" title={`${t.label} (${t.key.toUpperCase()})`}><ToolIcon tool={t.value} /><span class="tool-name">{t.label}</span></span>
+        ) }))} value={tool} onChange={(t) => setTool(t)} />}
         {!readOnly && <ShapePicker tool={tool} shapes={SHAPE_TOOLS} onPick={setTool} />}
+        {/* Undo and Redo keep their place whatever happens: Redo is greyed out, not hidden, when there is nothing to redo. */}
+        {!readOnly && (
+          <span class="group hist-group">
+            <IconButton icon="rotate-left" label="Undo" shortcut="Mod+Z" disabled={!historyLen.undo} onClick={() => travel("undo")} />
+            <IconButton icon="rotate-right" label="Redo" shortcut="Mod+Shift+Z" disabled={!historyLen.redo} onClick={() => travel("redo")} />
+          </span>
+        )}
         {/* While the mode is on, its button stays in the bar so it can be turned off in one step; at rest it lives in More. */}
         {canAnnotate && commenting && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed onClick={toggleCommenting} />}
-        {hasSel && (
-          <span class="group sel-group">
-            <IconButton icon="trash" label="Delete" onClick={removeSelection} />
-            <ArrangeMenu count={tidyTargets(store.current, selection).length} onOrder={reorderSelection} onTidy={tidy} />
-          </span>
-        )}
-        {canComment && focus && <Button size="sm" kind="ghost" icon="note" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment}>Comment</Button>}
-        {!readOnly && (
-          <span class="group">
-            <Button size="sm" kind="ghost" disabled={!historyLen.undo} onClick={() => travel("undo")}>Undo</Button>
-            {historyLen.redo > 0 && <Button size="sm" kind="ghost" onClick={() => travel("redo")}>Redo</Button>}
-          </span>
-        )}
+        {!narrow && selActions}
+        {canComment && focus && !narrow && <Button size="sm" kind="ghost" icon="note" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment}>Comment</Button>}
         <span class="group">
-          <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num zoom-readout" data-stirring={zoomStirring ? "" : undefined}>{Math.round(vp.zoom * 100)}%</span></Button>
+          {!narrow && <ZoomMenu zoom={vp.zoom} stirring={zoomStirring} selection={selection.length > 0} onFit={fit} onActual={() => zoomBy(1 / vp.zoom)}
+            onSelection={() => nav.goTo(selection)} onIn={() => zoomBy(1.25)} onOut={() => zoomBy(1 / 1.25)} />}
           {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />}
-          {room && (
+          {room && !narrow && (
             <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
               Comments{openThreads > 0 && <span ref={countRef} class="fb-count"><Badge kind="progress">{openThreads}</Badge></span>}
             </Button>
           )}
-          {chat.status !== "off" && chat.unread > 0 && !chatOpen && (
+          {chat.status !== "off" && chat.unread > 0 && !chatOpen && !narrow && (
             <Button size="sm" kind="ghost" icon="users" pressed={false} label={`Chat, ${chat.unread} unread`} onClick={toggleChat}>
               Chat<span ref={chatCountRef} class="fb-count"><Badge kind="progress">{chat.unread}</Badge></span>
             </Button>
@@ -624,7 +670,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
         {team && !doorwayOn && rs.peers.length > 0 && <PresenceStack peers={rs.peers} />}
         {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} />}
-        <BoardMoreMenu daily={moreDaily} menu={{ label: "Command menu", icon: "search", shortcut: MENU_SHORTCUT, run: nav.openMenu }} rest={moreRest} />
+        <BoardMoreMenu daily={moreDaily} menu={{ label: "Command menu", icon: "search", shortcut: hintText(MENU_SHORTCUT), run: nav.openMenu }} rest={moreRest} />
       </header>
       {notes.length > 0 && (
         <div class="canvas-notes" style={allNotes ? { maxHeight: "35vh", overflowY: "auto" } : undefined}>
@@ -711,12 +757,19 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                 } else if (mind.editKey(e, editing, field.value, finishText) && e.key === "Enter") focusBoard();
               }} />
           )}
-          <ColourBar doc={store.current.doc} bounds={(id) => store.current.bounds(id)} selection={selection} vp={vp} stageRef={stageRef}
-            off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)} />
+          {dropletOn ? (
+            <SelectionDroplet doc={store.current.doc} bounds={(id) => store.current.bounds(id)} selection={selection} vp={vp} stageRef={stageRef}
+              readOnly={readOnly} presenting={nav.presenting} off={nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)}
+              recents={nav.recents} run={nav.runCommand} clear={() => setSelection([])} focusBoard={() => canvasRef.current?.focus({ preventScroll: true })} />
+          ) : (
+            <ColourBar doc={store.current.doc} bounds={(id) => store.current.bounds(id)} selection={selection} vp={vp} stageRef={stageRef}
+              off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)} />
+          )}
+          {narrow && !editing && selActions}
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
           <BoardLoading on={!!room && rs.status === "loading"} />
           {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this board yet. Shapes appear here when someone who can edit adds them.</div>}
-          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count} tools={TOOLS} menuShortcut={MENU_SHORTCUT} />}
+          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout} />}
           </>}
         </div>
         {layersPane.mounted && (
@@ -728,7 +781,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             e.stopPropagation();
             closeLayers(e);
           }}>
-            <div class="layers-head"><span>Layers</span><IconButton icon="x" label="Close layers" onClick={closeLayers} /></div>
+            <header class="layers-head chat-head"><h2 class="chat-title">Layers</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
+            {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape you add is listed here, front first." /></div>}
             <LayersList boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer} />
           </div>
         )}
@@ -779,6 +833,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {mermaid.overlay}
       {past.overlay}
       {diagram.overlay}
+      {p.layoutPicker && !readOnly && <StarterDialog onPick={p.startLayout} onClose={() => p.setLayoutPicker(false)} />}
       {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, readOnly, comment: canAnnotate })} onClose={keysHelp.close} />}
     </div>
   );

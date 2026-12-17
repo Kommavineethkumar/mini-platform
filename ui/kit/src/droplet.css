@@ -1,0 +1,118 @@
+/* Droplet (droplet.tsx): a row of glass drops that split from one bead, and a drop that swells into a sheet. Where each
+   piece is on a frame is written by the springs in script (transform, width, height, opacity, and the --droplet-* numbers
+   below); this file holds the looks. Colours are tokens only. A theme pack may set its own token `x-droplet` to tint the
+   glass. The app places the row (it is absolutely positioned) and gives it its stacking order. */
+
+.droplet {
+  --droplet-glass: var(--x-droplet, rgb(var(--mat-rgb) / .74));
+  position: absolute; left: 0; top: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+/* What it sits on is moving: the drops gather into the bead (script), and the bead steps aside. */
+.droplet[data-gathered] { opacity: 0; }
+
+.droplet-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* The goo: the same shapes, blurred and re-thresholded by the SVG filter, so drops close together melt into one with a
+   neck between them. Opaque inside the filter; see-through as a whole, and only while drops are pulling apart. */
+.droplet-goo { position: absolute; inset: 0; opacity: calc(var(--droplet-necks, 0) * .8); pointer-events: none; }
+.droplet-blob { position: absolute; left: 0; top: 0; border-radius: var(--r-pill); background: rgb(var(--mat-rgb)); transform-origin: center; }
+
+/* Glass: the material's own blur and rim, a thinner tint than a menu so the board shows through, and a highlight along
+   the top edge like light caught in a drop. */
+.droplet-bead, .droplet-drop, .droplet-sheet {
+  box-sizing: border-box;
+  background: var(--droplet-glass);
+  background-image: linear-gradient(to bottom, var(--highlight), transparent 55%);
+  -webkit-backdrop-filter: var(--mat-thin-filter);
+  backdrop-filter: var(--mat-thin-filter);
+  box-shadow: var(--mat-rim), var(--pop-shadow);
+  color: var(--ink);
+}
+
+/* The bead: what the row is for, in words, before it splits. */
+.droplet-bead {
+  position: absolute; left: 0; top: 0;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-sm); font-weight: 600; white-space: nowrap;
+  transform-origin: center;
+}
+
+.droplet-row { position: absolute; inset: 0; }
+.droplet-drop {
+  position: absolute; left: 0; top: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2);
+  padding: 0; border: 0;
+  border-radius: var(--r-pill);
+  font: inherit; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap;
+  cursor: pointer; pointer-events: auto;
+  transform-origin: center;
+}
+.droplet-drop[data-text] { padding: 0 var(--sp-4); }
+.droplet-drop:hover { background-color: color-mix(in srgb, var(--droplet-glass), var(--ink) 7%); }
+.droplet-drop:active { background-color: color-mix(in srgb, var(--droplet-glass), var(--ink) 12%); }
+.droplet-drop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.droplet-drop[aria-expanded="true"] { color: var(--accent-text, var(--accent)); }
+
+/* An icon comes into focus as its drop leaves the bead. */
+.droplet-icon { display: inline-flex; filter: blur(calc(var(--droplet-blur, 0) * 4px)); }
+.droplet-swatch { display: inline-block; box-sizing: border-box; width: 18px; height: 18px; border: 2px solid var(--faint); border-radius: var(--r-round); background: var(--raised); }
+.droplet-text { line-height: 1; }
+
+/* The sheet a drop swells into: a glass menu, its rows coming in once it is nearly full size. */
+.droplet-sheet {
+  position: absolute; left: 0; top: 0;
+  overflow: hidden;
+  padding: var(--sp-15);
+  border-radius: var(--r-xl);
+  -webkit-backdrop-filter: var(--mat-regular-filter);
+  backdrop-filter: var(--mat-regular-filter);
+  pointer-events: auto;
+}
+.droplet-option {
+  display: flex; align-items: center; gap: var(--sp-2);
+  box-sizing: border-box; width: 100%; height: 32px;
+  padding: 0 var(--sp-2); border: 0;
+  border-radius: var(--r-md);
+  background: transparent; color: var(--ink);
+  font: inherit; font-size: var(--fs-sm); text-align: left; white-space: nowrap;
+  cursor: pointer;
+  opacity: var(--droplet-bloom, 1);
+}
+.droplet-option:hover { background: var(--sel); }
+.droplet-option:focus-visible { background: var(--sel); outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.droplet-option-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.droplet-option-hint { color: var(--muted); font-size: var(--fs-meta); }
+.droplet-option-check { display: inline-flex; color: var(--accent-text, var(--accent)); }
+
+/* The hidden copy the script measures widths from, in the drops' own font and padding. */
+.droplet-measure { position: absolute; left: 0; top: 0; display: flex; visibility: hidden; pointer-events: none; }
+.droplet-measure .droplet-drop, .droplet-measure .droplet-bead { position: static; flex: none; height: 36px; transform: none; }
+
+/* Reduced motion: the script jumps (no bead, no split); nothing fades either. */
+:root[data-motion="reduced"] .droplet { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .droplet { transition: none; }
+}
+
+/* Reduced transparency and more contrast: solid drops and sheet, no goo. */
+:root[data-transparency="reduced"] .droplet, :root[data-contrast="more"] .droplet { --droplet-glass: var(--pop); }
+:root[data-transparency="reduced"] .droplet-goo, :root[data-contrast="more"] .droplet-goo { display: none; }
+:root[data-transparency="reduced"] :is(.droplet-bead, .droplet-drop, .droplet-sheet), :root[data-contrast="more"] :is(.droplet-bead, .droplet-drop, .droplet-sheet) { background-image: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (prefers-reduced-transparency: reduce) {
+  :root .droplet:where(:not(:root[data-transparency="full"] *)) { --droplet-glass: var(--pop); }
+  :root .droplet-goo:where(:not(:root[data-transparency="full"] *)) { display: none; }
+  :root :is(.droplet-bead, .droplet-drop, .droplet-sheet):where(:not(:root[data-transparency="full"] *)) { background-image: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  :root .droplet { --droplet-glass: var(--pop); }
+  :root .droplet-goo { display: none; }
+}
+@media (forced-colors: active) {
+  .droplet-goo { display: none; }
+  .droplet-bead, .droplet-drop, .droplet-sheet { forced-color-adjust: auto; border: 1px solid ButtonText; background: ButtonFace; color: ButtonText; box-shadow: none; }
+  .droplet-option:focus-visible, .droplet-option:hover { background: Highlight; color: HighlightText; }
+}

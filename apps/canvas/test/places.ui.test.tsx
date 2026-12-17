@@ -94,7 +94,7 @@ const row = (label: string) => moreRow(label, host);
 /** Whether the More menu's Pin row says the board is pinned, as aria-pressed did: "true" or "false". */
 const pinned = async () => { const r = await row("Pin this board"); const on = r?.getAttribute("aria-current") === "true" ? "true" : "false"; await closeMenus(); return on; };
 const click = async (b: Element | null) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await tick(60); };
-const zoomLabel = () => host.querySelector<HTMLButtonElement>('button[aria-label^="Zoom to fit"]')?.getAttribute("aria-label");
+const zoomLabel = () => host.querySelector<HTMLButtonElement>('button[aria-label^="Zoom, now"]')?.getAttribute("aria-label");
 const kept = () => appKv.store.get(placesKey("local:ws_1")) as Places | undefined;
 const lastRows = () => must(mocks.set.mock.calls.at(-1), "a publish")[0] as { id: string; title: string; subtitle?: string; actions: { id: string }[] }[];
 const command = async (cmd: string, args: { id: string; action?: string }) => {
@@ -224,7 +224,7 @@ it.each(["zoom", "selection"] as const)("does not override newer %s while a save
     if (change === "zoom") await click(await row("Zoom out"));
     else await click(layer(LEFT));
     const latestZoom = zoomLabel(), latestSelection = canvas().getAttribute("aria-label");
-    if (change === "zoom") expect(latestZoom).toBe("Zoom to fit, now 100%");
+    if (change === "zoom") expect(latestZoom).toBe("Zoom, now 100%");
     else expect(layer(LEFT).getAttribute("aria-pressed")).toBe("true");
     const focus = must(button("More"), "More");
     focus.focus();
@@ -239,7 +239,7 @@ it.each(["zoom", "selection"] as const)("does not override newer %s while a save
     expect(read.mock.calls.filter(([k]) => k === key)).toHaveLength(1);
 
     expect(await command("action", args)).toEqual({ done:true, found:"exact" });
-    expect(zoomLabel()).toBe("Zoom to fit, now 125%");
+    expect(zoomLabel()).toBe("Zoom, now 125%");
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
     expect(document.activeElement).toBe(canvas());
     expect(layer(RIGHT).getAttribute("aria-pressed")).toBe("true");
@@ -342,7 +342,7 @@ it("goes back to the view, zoom and selection kept, and never writes to the boar
   // What the Places section sends: show the board, then go back to the spot.
   expect(await command("activate", { id: SCOPE.key })).toEqual({ opened: true });
   expect(await command("action", { id: SCOPE.key, action: "place" })).toEqual({ done: true, found: "exact" });
-  expect(zoomLabel()).toBe("Zoom to fit, now 125%");
+  expect(zoomLabel()).toBe("Zoom, now 125%");
   expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
   expect(roomState()).toBe(before);
   // The view is the kept one: keeping a spot again keeps the same middle.
@@ -407,7 +407,7 @@ it("fits the board and says so when what the spot was on is gone, and offers to 
   expect(lastRows()[0]?.actions.map((a) => a.id)).toEqual(["unpin", "spot", "forgetSpot"]);
   expect(await command("action", { id: SCOPE.key, action: "place" })).toEqual({ done: true, found: "moved" });
   expect(toasts()).toContain("Your spot here moved, so the board opens to fit everything.");
-  expect(zoomLabel()).toBe("Zoom to fit, now 100%");
+  expect(zoomLabel()).toBe("Zoom, now 100%");
   expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape");
   expect(await command("action", { id: SCOPE.key, action: "forgetSpot" })).toEqual({ done: true });
   expect(kept()?.pins[0]?.spot).toBeUndefined();
@@ -542,7 +542,7 @@ it("keeps the spot saved by another pane that pins the same board first", async 
   expect(await pinned()).toBe("true");
   expect(toasts()).toContain("This board was already pinned. Nothing was changed.");
   expect(await command("action", { id: SCOPE.key, action: "place" })).toEqual({ done: true, found: "exact" });
-  expect(zoomLabel()).toBe("Zoom to fit, now 200%");
+  expect(zoomLabel()).toBe("Zoom, now 200%");
 });
 
 it.each(["removed", "replaced", "updated"] as const)("does not claim to remember a spot on a pin another pane %s", async change => {

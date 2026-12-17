@@ -15,6 +15,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- bar */
 .schedule-app .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); padding: var(--sp-15) var(--sp-25); border-bottom: 1px solid var(--hair); background: var(--side); }
+/* In a narrow pane New event keeps only its plus (its words stay its name and tooltip), and Search narrows, so the
+   bar fits one row rather than leaving the button alone on a second. */
+.schedule-app { container: sched-app / inline-size; }
+.schedule-app .bar-search { width: 170px; }
+@container sched-app (max-width: 900px) {
+  .schedule-app .bar { column-gap: var(--sp-15); }
+  .schedule-app .bar-search { width: 112px; }
+  .schedule-app .bar .new-ev { position: relative; padding: 0; width: var(--hit-sm); }
+  .schedule-app .bar .new-ev-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+/* Narrower still: Search takes its own full line under the views and buttons, which then stay together on one row. */
+@container sched-app (max-width: 520px) {
+  .schedule-app .bar-search { order: 1; flex: 1 1 100%; width: auto; }
+}
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
 .schedule-app .range { margin: 0 var(--sp-1); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); white-space: nowrap; }
 .schedule-app .notice { flex: none; }
@@ -45,7 +59,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .cols { flex: 1; min-width: 0; display: grid; }
 .schedule-app .cols.busy { user-select: none; cursor: grabbing; }
 /* An hour is 56px (HOUR_PX in WeekGrid.tsx): a line on the hour, a fainter one on the half. */
-.schedule-app .col { position: relative; min-width: 0; border-left: 1px solid var(--hair); touch-action: pan-y; background-image: linear-gradient(var(--hair) 1px, transparent 1px), linear-gradient(var(--hair2, var(--hair)) 1px, transparent 1px); background-size: 100% 56px, 100% 28px; }
+.schedule-app .col { position: relative; min-width: 0; border-left: 1px solid var(--hair); touch-action: pan-y; background-image: linear-gradient(var(--hair) 1px, transparent 1px), linear-gradient(color-mix(in srgb, var(--hair) 50%, transparent) 1px, transparent 1px); background-size: 100% 56px, 100% 28px; }
 /* Today is tinted with the accent, faintly: a grey column reads as a day that is switched off. */
 .schedule-app .col.today { background-color: color-mix(in srgb, var(--accent) 6%, transparent); }
 .schedule-app .now { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--danger); pointer-events: none; z-index: 3; }

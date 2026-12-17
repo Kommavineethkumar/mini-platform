@@ -19,6 +19,9 @@
 .mo-surface { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .mo-surface:focus-visible { outline-offset: -2px; }
 .mo-fill { min-height: 100%; }
+/* A section with side columns (Notebook, Code, Tools) fills the pane, so its column rule runs to the bottom. */
+.mo-fill:has(> .sf) { display: flex; flex-direction: column; }
+.mo-fill > .sf { flex: 1 0 auto; }
 .mo-split { flex: none; background: var(--hair); }
 .mo-body[data-layout="right"] .mo-split { width: 5px; cursor: col-resize; }
 .mo-body[data-layout="bottom"] .mo-split { height: 5px; cursor: row-resize; }

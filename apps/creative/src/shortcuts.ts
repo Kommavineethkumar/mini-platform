@@ -1,0 +1,90 @@
+// Creative's keyboard shortcuts, in one place. The handlers read their keys from here, and the "Keyboard shortcuts"
+// sheet lists these rows, so what the sheet says is what the keys do. docs/apps/creative.md lists the same keys; a test
+// holds the two together.
+
+/** The single keys Creative listens for. Letters are compared in lower case. */
+export const KEYS = {
+  /** Anywhere outside a field: the add field of the first lane shown (a session), or the search (the list). */
+  find: "/",
+  /** Anywhere outside a field: open the keyboard shortcuts. */
+  help: "?",
+  /** Anywhere outside a field, while a card is on screen: Full view. */
+  full: "f",
+  /** On a card. */
+  vote: "v",
+  edit: "e",
+  label: "l",
+} as const;
+
+export interface Shortcut {
+  /** The keys as they are written on the screen ("Shift+Enter", "V"). Two or more are alternatives. */
+  keys: readonly string[];
+  /** What the keys do, in plain words. */
+  what: string;
+  /** Only for people who can write on the board. */
+  writes?: boolean;
+}
+export interface ShortcutGroup { title: string; rows: readonly Shortcut[] }
+
+const shown = (k: string) => (k.length === 1 ? k.toUpperCase() : k);
+
+/** The shortcuts of a session, in the order the sheet shows them. */
+export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
+  {
+    title: "Anywhere",
+    rows: [
+      { keys: [KEYS.find], what: "Go to the add field of the first lane shown", writes: true },
+      { keys: [KEYS.help], what: "Show these keyboard shortcuts" },
+      { keys: [shown(KEYS.full)], what: "Open or close Full view, while a card is on screen" },
+    ],
+  },
+  {
+    title: "On a card",
+    rows: [
+      { keys: ["Up", "Down"], what: "Previous or next card in the lane" },
+      { keys: ["Left", "Right"], what: "Nearest card in the next lane" },
+      { keys: [shown(KEYS.vote)], what: "Vote, or take your vote back", writes: true },
+      { keys: [shown(KEYS.edit)], what: "Edit the card", writes: true },
+      { keys: [shown(KEYS.label)], what: "Change the label: Idea, Question, Risk, Action, none", writes: true },
+    ],
+  },
+  {
+    title: "Writing a card",
+    rows: [
+      { keys: ["Enter"], what: "Add the card, or save the edit", writes: true },
+      { keys: ["Shift+Enter"], what: "Start a new line", writes: true },
+      { keys: ["Escape"], what: "Clear the field or cancel the edit", writes: true },
+    ],
+  },
+  {
+    title: "Other places",
+    rows: [
+      { keys: ["F2"], what: "Rename the session, on its title", writes: true },
+      { keys: ["Left", "Right", "Home", "End"], what: "Show another lane, on the lane tabs of a narrow window" },
+      { keys: ["Escape"], what: "Put back a card being dragged, close Full view or leave People" },
+    ],
+  },
+];
+
+/** The shortcuts of the list of sessions. */
+export const HOME_SHORTCUTS: readonly ShortcutGroup[] = [
+  {
+    title: "The list of sessions",
+    rows: [
+      { keys: [KEYS.find], what: "Go to Search sessions, when it shows" },
+      { keys: ["Escape"], what: "Clear the search" },
+      { keys: ["Arrow keys"], what: "Choose another kind of session" },
+      { keys: ["Enter"], what: "Open the session named in New session", writes: true },
+      { keys: [KEYS.help], what: "Show these keyboard shortcuts" },
+    ],
+  },
+];
+
+/** The groups for someone who can only read: the rows that write are left out, and so is a group left empty. */
+export function shortcutsFor(groups: readonly ShortcutGroup[], readonly: boolean): ShortcutGroup[] {
+  return groups.map((g) => ({ ...g, rows: readonly ? g.rows.filter((r) => !r.writes) : g.rows })).filter((g) => g.rows.length > 0);
+}
+
+/** Whether a key press is `?`: on most layouts it is Shift with "/", which some browsers report as "/" with Shift. */
+export const isHelpKey = (e: KeyboardEvent): boolean =>
+  !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === KEYS.help || (e.key === KEYS.find && e.shiftKey));

@@ -29,6 +29,26 @@ h2 { margin-top: 0; }
   box-shadow: inset 0 0 0 1px var(--hair);
 }
 .capital.in-shell .sections { margin-top: 0; }
+/* When the tabs overflow, fade the edge that has more tabs past it, so a cut-off tab reads as "scroll for more".
+   The fade follows the scroll position; without scroll-driven animations the strip simply has no fade. */
+@property --sections-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --sections-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@supports (animation-timeline: scroll()) {
+  .sections {
+    -webkit-mask-image: linear-gradient(to right, transparent, black var(--sections-l), black calc(100% - var(--sections-r)), transparent);
+    mask-image: linear-gradient(to right, transparent, black var(--sections-l), black calc(100% - var(--sections-r)), transparent);
+    animation: sections-edge linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+:root[data-contrast="more"] .capital .sections { -webkit-mask-image: none; mask-image: none; }
+@media (forced-colors: active) { .capital .sections { -webkit-mask-image: none; mask-image: none; } }
+@keyframes sections-edge {
+  0% { --sections-l: 0px; --sections-r: 28px; }
+  8% { --sections-l: 28px; }
+  92% { --sections-r: 28px; }
+  100% { --sections-l: 28px; --sections-r: 0px; }
+}
 .sections::-webkit-scrollbar { display: none; }
 .sections button {
   flex: none;
@@ -225,6 +245,9 @@ dialog {
 }
 dialog::backdrop { background: var(--scrim); }
 dialog form { align-items: start; }
+/* A form with a tall field (Agent queue's instructions): labels line up along the top, and the button sits level with the field's foot. */
+form.top-form { align-items: start; }
+form.top-form > button { align-self: end; }
 
 /* Capital in plain sentences (Labs): the week as a few sentences above the numbers; each number opens what it rests on. */
 .cw { margin: var(--sp-3) 0 var(--sp-4); padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }

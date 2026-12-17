@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, ListRow, Segmented } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, ListRow, Segmented, Skeleton, Spinner } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
 import { previewTabs } from "../core/preview";
 import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft } from "../core/types";
-import { History, type Store } from "../core/persist";
+import { History, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
@@ -22,11 +22,15 @@ import { applyImprovement, improvements, pageOf, type ImprovementId } from "../c
 import { rapidOn } from "../core/rapid";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
+import { pinNext, pointOn, pointedPaths, withPointed, type Pointed } from "../core/point";
+import { beforeOf, compareOn } from "../core/compare";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { StartScreen, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
-import { canRedo, canUndo, redo, undo, withApp } from "../core/app/history";
+import { canGoTo, canRedo, canUndo, goTo, redo, undo, withApp } from "../core/app/history";
+import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
+import { ChangesSheet, KeysDialog } from "./WorkingSheets";
 import { Header, type MoreTarget } from "./Header";
 import { PublishMenu, type InstalledApp } from "./PublishMenu";
 import { useShortcuts } from "./useShortcuts";
@@ -92,6 +96,11 @@ function useNarrow(): boolean {
     return () => window.removeEventListener("resize", measure);
   }, []);
   return narrow;
+}
+
+/** A part of the studio that is still loading: the kit's spinner and the words, as one polite status line. */
+function Loading({ what = "Loading…" }: { what?: string }) {
+  return <p class="muted pad bd-loading" role="status"><Spinner size={12} color="var(--muted)" />{what}</p>;
 }
 
 /**
@@ -179,6 +188,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [stageWidth, setStageWidth] = useState<StageWidth>("wide");
   const [sample, setSample] = useState<Record<string, string> | undefined>(undefined);
   const [threadWidth, setThreadWidth] = useState<number>(THREAD_WIDTH.start);
+  // Start's "Your apps" (null while read), a problem with that list, the turn whose changes are open, and the shortcuts dialog.
+  const [apps, setApps] = useState<ProjectInfo[] | null>(null);
+  const [appsNotice, setAppsNotice] = useState<string | undefined>(undefined);
+  const [changesAt, setChangesAt] = useState<number | null>(null);
+  const [keysOpen, setKeysOpen] = useState(false);
   const narrow = useNarrow();
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
@@ -222,12 +236,30 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [picked, setPicked] = useState("");
   // BLD-01: the "What are you making?" sheet, opened from Compose's New… button.
   const [starting, setStarting] = useState(false);
+  // Labs: Point at your app. Off unless the Builder setting `labsPointAt` is on.
+  const [pointLab, setPointLab] = useState(() => { try { return pointOn(host.settings?.()); } catch { return false; } });
+  const [pointing, setPointing] = useState(false);
+  // Labs: Before and now. Off unless the Builder setting `labsCompare` is on.
+  const [compareLab, setCompareLab] = useState(() => { try { return compareOn(host.settings?.()); } catch { return false; } });
+  const [pins, setPins] = useState<Pointed[]>([]);
+  const pinsRef = useRef(pins);
+  pinsRef.current = pins;
+  const [glow, setGlow] = useState<{ key: number; paths: string[] } | undefined>(undefined);
   // One listener for Builder's Labs switches (Set up by talking, First look, From sentence to app, Rapid): a host may keep only the last one it was given.
   useEffect(() => { host.onSettings?.((s) => {
     const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true);
     const said = sentenceAppOn(s); setSentenceLab(said); if (!said) { setSentencing(false); setPublished(""); }
     const rapid = rapidOn(s); setRapidLab(rapid); if (!rapid) { setRapiding(false); setPicked(""); }
+    const point = pointOn(s); setPointLab(point); if (!point) { setPointing(false); setPins([]); }
+    setCompareLab(compareOn(s));
   }); }, []);
+  // Esc stops pointing from anywhere in Builder (inside the app the frame says so itself).
+  useEffect(() => {
+    if (!pointing) return;
+    const off = (e: KeyboardEvent) => { if (e.key === "Escape") setPointing(false); };
+    window.addEventListener("keydown", off);
+    return () => window.removeEventListener("keydown", off);
+  }, [pointing]);
 
   // What it can touch (core/accessTaken.ts): the workspace folder the person took back on Mini's map. While it is taken Ship
   // offers only the download and says why, and a write under way stops at the next file. Put back (or found allowed again when
@@ -452,8 +484,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ask,
         model: model.complete,
         signal: ctl.signal,
-        emit: (line) => { if (live()) setRunning((r) => r && { ...r, progress: line }); },
+        emit: (line) => {
+          if (!live()) return;
+          const step = stepOf(line);
+          setRunning((r) => r && { ...r, progress: line, ...(step ? { step } : {}) });
+        },
         smoke: async (html, signal) => {
+          // The smoke run is the "Try it out" step: the stage's checklist hears it here, where it really starts.
+          if (live()) setRunning((r) => r && { ...r, step: "checking" });
           const r = await smokeRun(html, signal);
           smoked.current = { html, result: r };
           if (live()) setSample(r.sample);
@@ -464,7 +502,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           const settle = (ok: boolean) => {
             answer.current = null;
             ctl.signal.removeEventListener("abort", refuse);
-            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}) });
+            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}) });
             resolve(ok);
           };
           const refuse = () => settle(false);
@@ -476,6 +514,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       });
       if (!live()) return;
       if (result.committed) {
+        // What was pointed at is done with: the pins come off and the places glow once the new version shows.
+        const lit = pointedPaths(ask);
+        if (lit.length > 0) {
+          setGlow((g) => ({ key: (g?.key ?? 0) + 1, paths: lit }));
+          setPins((now) => now.filter((p) => !lit.includes(p.path)));
+          setPointing(false);
+        }
         const next = result.draft;
         const named = next.app?.header.name;
         update(!next.name.trim() && named ? { ...next, name: named } : next);
@@ -520,6 +565,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     }
   };
   const send = (ask: string) => { void runAsk(ask, currentDraft.current ?? draft); };
+  // The chat's own sends carry what is pinned on the stage (Point at your app); a fix or a retry is sent as it was.
+  const sendPointed = (ask: string) => send(withPointed(ask, pointLab ? pinsRef.current : []));
   const stop = () => {
     const ctl = runCtl.current;
     runCtl.current = null;
@@ -533,6 +580,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setProblem(undefined);
   };
   const undoTurn = () => moveTurn("undo");
+  /** Back to turn `i`'s version (Go back to this version): the later turns stay, undone, and Redo brings them back. */
+  const goToTurn = (i: number) => {
+    const d = currentDraft.current;
+    if (!d?.app || running || !canGoTo(d.app, i)) return;
+    update(withApp(d, goTo(d.app, i)));
+    setProblem(undefined);
+    setChangesAt(null);
+  };
   // The header's Undo and Redo are off while a turn runs and at the ends of the history; the shortcuts follow them.
   const turnUndoable = !running && Boolean(draft.app && canUndo(draft.app));
   const turnRedoable = !running && Boolean(draft.app && canRedo(draft.app));
@@ -540,12 +595,64 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     save,
     undo: () => { if (turnUndoable) moveTurn("undo"); },
     redo: () => { if (turnRedoable) moveTurn("redo"); },
+    focus: () => { document.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea")?.focus(); },
+    help: () => setKeysOpen(true),
   });
-  // A More row leaves the working screen for the studio at that pane; "Back to chat" returns.
+  // A More row leaves the working screen for the studio at that pane; "Back to chat" returns. Keyboard shortcuts stays here.
   const openMore = (to: MoreTarget) => {
+    if (to === "keys") { setKeysOpen(true); return; }
     setWorking(false);
     if (to === "start") setAtStart(true);
     else setPane(to);
+  };
+
+  // Start's "Your apps": every kept project but the one Continue opens, newest first. Old blueprint drafts (the studio's own,
+  // listed as legacy:<blueprint>) stay in the studio's lists.
+  const refreshApps = useCallback(() => {
+    const open = currentDraft.current?.projectId;
+    host.store.projects().then(
+      (list) => setApps(list.filter((a) => !a.id.startsWith("legacy:") && a.id !== open).sort((a, b) => b.updatedAt - a.updatedAt)),
+      () => setApps([]),
+    );
+  }, [host.store]);
+  useEffect(() => { if (atStart) refreshApps(); }, [atStart, refreshApps]);
+  const openApp = async (id: string) => {
+    const seq = ++switchSeq.current;
+    setAppsNotice(undefined);
+    try {
+      const leaving = currentDraft.current;
+      cancelPendingSave();
+      if (leaving && hasRecentWork(leaving)) await host.store.save(leaving);
+      const next = await host.store.project(id);
+      if (switchSeq.current !== seq) return;
+      update(next);
+      setProblem(undefined);
+      setUnsent(null);
+      setSample(undefined);
+      setStageData("empty");
+      setAtStart(false);
+      if (next.app) setWorking(true);
+      else { setWorking(false); setPane(next.visual ? "visual" : "compose"); }
+    } catch (e) {
+      if (switchSeq.current === seq) setAppsNotice(e instanceof Error ? e.message : "This app could not be opened.");
+    }
+  };
+  const renameApp = async (id: string, name: string) => {
+    setAppsNotice(undefined);
+    try { await host.store.rename(id, name); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be renamed."); }
+    refreshApps();
+  };
+  const deleteApp = async (id: string) => {
+    setAppsNotice(undefined);
+    try { await host.store.remove(id); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be deleted."); }
+    refreshApps();
+  };
+  // Start › Start from a template: the studio's "What are you making?" sheet, over Compose.
+  const openTemplates = () => {
+    setAtStart(false);
+    setWorking(false);
+    setPane("compose");
+    setStarting(true);
   };
   const fixAsk = problem ? `Fix this: ${problem}` : "Fix what is still wrong with the app.";
   useEffect(() => () => runCtl.current?.abort(), []);
@@ -588,7 +695,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onSend={(ask) => { void startApp(ask); }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
-          onOpenPermissions={openLibrary} />
+          onOpenPermissions={openLibrary}
+          apps={apps} notice={appsNotice} onOpenApp={(id) => { void openApp(id); }}
+          onRenameApp={(id, name) => { void renameApp(id, name); }} onDeleteApp={(id) => { void deleteApp(id); }}
+          onTemplate={openTemplates} />
       </div>
     );
   }
@@ -616,7 +726,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             action={openLibrary && <Button size="sm" onClick={openLibrary}>Open permissions</Button>}>
             {modelStatus?.message}
           </Banner>
-        ) : unsent && !running ? (
+        ) : unsent && !running && draft.app ? (
           <Banner tone="warn" role="status" title="That change didn't go through."
             action={<Button size="sm" onClick={() => send(unsent.ask)}>Try again</Button>}>
             {unsent.message}
@@ -624,7 +734,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ) : null}
         <div class="bd-work">
           <Thread turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
-            onSend={send} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
+            onSend={sendPointed} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
+            onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
+            canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
             onAllow={() => answer.current?.(true)} onNotNow={() => answer.current?.(false)} />
           {!narrow && (
             // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
@@ -633,12 +745,26 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               onKeyDown={onSplitKey} onPointerDown={onSplitDown} />
           )}
           <div class="bd-work-stage">
-            {draft.app && previewMod
-              ? <previewMod.AppStage draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
-                  onWidth={setStageWidth} sample={sample} />
-              : <p class="muted pad" role="status">{draft.app ? "Loading…" : "Your app will show here."}</p>}
+            {draft.app
+              ? (previewMod
+                ? <previewMod.AppStage draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
+                    onWidth={setStageWidth} sample={sample}
+                    {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
+                    {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
+                    busy={running && !running.approval ? <StageBusy step={running.step} /> : undefined} />
+                : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
+              : running
+                ? <BuildStage step={running.step} detail={running.progress} />
+                : unsent
+                  ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)} />
+                  : <EmptyStage />}
           </div>
         </div>
+        {changesAt !== null && draft.app?.turns[changesAt] && (
+          <ChangesSheet app={draft.app} index={changesAt} onClose={() => setChangesAt(null)}
+            onGoTo={!running && canGoTo(draft.app, changesAt) ? () => goToTurn(changesAt) : undefined} />
+        )}
+        {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
       </div>
     );
   }
@@ -669,15 +795,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             <h2 class="bd-title">{PANE_LABEL[pane]}</h2>
           </div>
           <div class="bd-act">
-            {draft.app && <button type="button" class="btn" onClick={() => setWorking(true)}>Back to chat</button>}
+            {draft.app && <Button onClick={() => setWorking(true)}>Back to chat</Button>}
             {pane === "code" && lens === "build" && (
               <>
                 {saved === draft && <span role="status"><Chip tone="ok" size="sm">Saved{saveReload?.saves === saves ? ` · Reloaded in ${saveReload.ms} ms` : ""} <Kbd>⌘S</Kbd></Chip></span>}
-                <button type="button" class="btn" onClick={save}>Save</button>
+                <Button onClick={save}>Save</Button>
               </>
             )}
-            <button type="button" class="btn" disabled={!history.current.canUndo} onClick={() => step("undo")}>Undo</button>
-            <button type="button" class="btn" disabled={!history.current.canRedo} onClick={() => step("redo")}>Redo</button>
+            <Button disabled={!history.current.canUndo} onClick={() => step("undo")}>Undo</Button>
+            <Button disabled={!history.current.canRedo} onClick={() => step("redo")}>Redo</Button>
           </div>
         </header>
         <div class="bd-body">
@@ -686,24 +812,24 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               ? <rapidMod.Rapid draft={draft} initial={host.prefill} onApply={applyDrafted} onClose={() => setRapiding(false)}
                   onUsed={(v) => { setRapiding(false); setPicked(`${v.title}, ${v.page.charAt(0).toLowerCase()}${v.page.slice(1)}`); setPane("compose"); }}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active only={previewTabs(d)[0]} /> : undefined} />
-              : <p class="muted pad" role="status">Loading…</p>)
+              : <Loading />)
             : sentenceLab && sentencing
             ? (sentenceMod
               ? <sentenceMod.SentenceApp draft={draft} ask={host.ask ?? null} fs={host.fs} fsState={fsState} onApply={applyDrafted} onTaken={takeFolder}
                   onPublished={(said) => { setSentencing(false); setPublished(said); setPane("compose"); }} onClose={() => setSentencing(false)}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
-              : <p class="muted pad" role="status">Loading…</p>)
+              : <Loading />)
             : talkLab && talking
             ? (talkMod
               ? <talkMod.SetupTalk draft={draft} ask={host.ask ?? null} onCreate={createTalked} onClose={() => setTalking(false)}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
-              : <p class="muted pad" role="status">Loading…</p>)
+              : <Loading />)
             : <DraftBar draft={draft} ask={host.ask ?? null} initial={host.prefill} onApply={applyDrafted}
                 extra={talkLab || sentenceLab || rapidLab ? (
                   <>
-                    {rapidLab && <button type="button" class="btn" onClick={() => { setPicked(""); setTalking(false); setSentencing(false); setRapiding(true); }}>Rapid</button>}
-                    {sentenceLab && <button type="button" class="btn" onClick={() => { setPublished(""); setTalking(false); setRapiding(false); setSentencing(true); }}>From a sentence</button>}
-                    {talkLab && <button type="button" class="btn" onClick={() => { setTalked(false); setSentencing(false); setRapiding(false); setTalking(true); }}>Set up by talking</button>}
+                    {rapidLab && <Button onClick={() => { setPicked(""); setTalking(false); setSentencing(false); setRapiding(true); }}>Rapid</Button>}
+                    {sentenceLab && <Button onClick={() => { setPublished(""); setTalking(false); setRapiding(false); setSentencing(true); }}>From a sentence</Button>}
+                    {talkLab && <Button onClick={() => { setTalked(false); setSentencing(false); setRapiding(false); setTalking(true); }}>Set up by talking</Button>}
                   </>
                 ) : undefined} />}
           {published && pane === "compose" && !sentencing && (
@@ -737,7 +863,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {pane === "workshop" && hasWorkshop && (
             workshopMod && workshopStore
               ? <workshopMod.Workshop store={workshopStore} firstLook={firstLook} />
-              : <p class="muted pad" role="status">Loading workshop…</p>
+              : <Loading what="Loading workshop…" />
           )}
 
           {showCompose && (
@@ -746,7 +872,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 <>
                   <div class="bd-col">
                     <div class="panel">
-                      <div class="ph"><h2 class="cap-t">Blueprint</h2><span class="grow" /><button type="button" class="btn sm" onClick={() => setStarting(true)}>New…</button></div>
+                      <div class="ph"><h2 class="cap-t">Blueprint</h2><span class="grow" /><Button size="sm" onClick={() => setStarting(true)}>New…</Button></div>
                       <composeMod.BlueprintPicker current={draft.blueprint} onPick={pick} />
                       <ul class="hl" aria-label="What this blueprint does">{b.highlights.map((h) => <li key={h}><Icon name="check" size={12} />{h}</li>)}</ul>
                     </div>
@@ -758,7 +884,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       <div class="ph"><h2 class="cap-t">Preview</h2><span class="grow" /><span class="muted small bd-ver">{draft.version} · draft</span></div>
                       {previewMod
                         ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} onSaveReload={setSaveReload} />
-                        : <p class="muted pad" role="status">Loading preview…</p>}
+                        : <Loading what="Loading preview…" />}
                     </div>
                   </div>
                   <div class="bd-col">
@@ -767,10 +893,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       <composeMod.Permissions draft={draft} set={update} />
                       <composeMod.ReviewCard draft={draft} />
                     </div>
-                    <div class="row-gap"><span class="grow" /><button type="button" class="btn sm" onClick={() => setPane("ship")}>Publish…</button></div>
+                    <div class="row-gap"><span class="grow" /><Button size="sm" onClick={() => setPane("ship")}>Publish…</Button></div>
                   </div>
                 </>
-              ) : <div class="panel"><p class="muted pad" role="status">Loading composer…</p></div>}
+              ) : <div class="panel"><Loading what="Loading composer…" /></div>}
               {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={() => setStarting(false)} />}
             </section>
           )}
@@ -786,7 +912,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 {lens === "build"
                   ? (codeMod
                     ? <codeMod.CodeEditor draft={draft} set={update} issues={issues} file={file} onFile={setFile} />
-                    : <p class="muted pad" role="status">Loading editor…</p>)
+                    : <Loading what="Loading editor…" />)
                   : (
                     <div class="editor">
                       <div class="ed-bar"><span class="muted">Built from your choices. It is what the host reads.</span><CopyButton text={() => manifestText} label="Copy manifest.json" word="Copy manifest" /></div>
@@ -803,17 +929,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               <div class="panel">
                 {previewMod
                   ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} onSaveReload={setSaveReload} />
-                  : <p class="muted pad" role="status">Loading preview…</p>}
+                  : <Loading what="Loading preview…" />}
               </div>
             </div>
           )}
 
           {showWidget && (offered.includes("widget")
-            ? <div class="panel"><WidgetDesigner draft={draft} set={update} />{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="widget" /> : <p class="muted pad" role="status">Loading preview…</p>}</div>
+            ? <div class="panel"><WidgetDesigner draft={draft} set={update} />{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="widget" /> : <Loading what="Loading preview…" />}</div>
             : <EmptyPanel title="This app has no widget yet" body={b.offers.includes("widget") ? "A widget is the small tile the Dashboard draws from your app's data." : `${b.title} does not offer a widget. Pick a blueprint that does in Compose.`} action={b.offers.includes("widget") ? { label: "Add a widget", onClick: () => update(toggleSurface(draft, "widget", true)) } : undefined} />)}
 
           {showBot && (offered.includes("simulator")
-            ? <div class="panel">{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="simulator" /> : <p class="muted pad" role="status">Loading preview…</p>}</div>
+            ? <div class="panel">{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="simulator" /> : <Loading what="Loading preview…" />}</div>
             : <EmptyPanel title="This app has no bot yet" body={b.offers.includes("bot") ? "Turn on the Bot surface to try its conversation here." : `${b.title} does not offer a bot. Pick a blueprint that does in Compose.`} action={b.offers.includes("bot") ? { label: "Add a bot", onClick: () => update(toggleSurface(draft, "bot", true)) } : undefined} />)}
 
           {pane === "problems" && <div class="panel"><Problems issues={issues} onFix={onFix} onFixAll={onFixAll} /></div>}
@@ -825,7 +951,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               {shipMod
                 ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} set={firstLook ? update : undefined}
                     onTaken={takeFolder} openLibrary={openLibrary} />
-                : <p class="muted pad" role="status">Loading export…</p>}
+                : <Loading what="Loading export…" />}
             </div>
           )}
         </div>

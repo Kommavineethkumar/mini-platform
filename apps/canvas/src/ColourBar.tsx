@@ -9,6 +9,7 @@ import type { Viewport } from "./tools";
 import { FILL_LABEL } from "./review";
 import { ZOOM_EASE_MS } from "./motion";
 import { onGlide } from "./glideSignal";
+import { FRAME_LABEL } from "./textLayout";
 import { rememberStickyColour } from "./stickyColour";
 import { BAR_FILLS, BAR_SIZE, BAR_TOUCH_SIZE, colourOps, colourable, currentColour, fingerSized, placeBar, screenBounds, type BarFill } from "./recolour";
 
@@ -31,7 +32,7 @@ export interface ColourBarProps {
 }
 
 /** True while the board is moving under the bar: a press on the canvas until it lifts, a wheel, a zoom that eases, a glide. */
-function useBoardMoving(stageRef: RefObject<HTMLDivElement>, vp: Viewport): boolean {
+export function useBoardMoving(stageRef: RefObject<HTMLDivElement>, vp: Viewport): boolean {
   const [pressed, setPressed] = useState(false);
   const [settling, setSettling] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -75,7 +76,10 @@ export function ColourBar(p: ColourBarProps) {
   const moving = useBoardMoving(p.stageRef, p.vp);
   const ids = p.selection.filter((id) => colourable(p.doc.get(id)));
   if (p.off || moving || !ids.length) return null;
-  const sel = screenBounds(ids.map((id) => p.bounds(id)).filter((r): r is Rect => !!r), p.vp);
+  const box = screenBounds(ids.map((id) => p.bounds(id)).filter((r): r is Rect => !!r), p.vp);
+  // A frame's title sits just above it (the same size at any zoom): the bar keeps clear of it rather than covering it.
+  const title = ids.some((id) => p.doc.get(id)?.kind === "frame") ? FRAME_LABEL.size + 2 * FRAME_LABEL.gap : 0;
+  const sel = box && title ? { ...box, y: box.y - title, h: box.h + title } : box;
   const stage = p.stageRef.current;
   if (!sel || !stage) return null;
   const at = placeBar(sel, fingerSized() ? BAR_TOUCH_SIZE : BAR_SIZE, { w: stage.clientWidth, h: stage.clientHeight });

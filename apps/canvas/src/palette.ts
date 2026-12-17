@@ -7,7 +7,7 @@ import { FILL_TOKENS, type Palette } from "./render";
 export function readPalette(el: Element): Palette {
   const css = getComputedStyle(el);
   const v = (name: string) => (name ? css.getPropertyValue(name).trim() : "") || "transparent";
-  const fills = {} as Palette["fills"], hair = css.getPropertyValue("--hair3").trim();
+  const fills = {} as Palette["fills"], hair = css.getPropertyValue("--hair3").trim(), shadow = css.getPropertyValue("--scrim-picker").trim();
   for (const f of FILLS) fills[f] = { fill: v(FILL_TOKENS[f][0]), stroke: v(FILL_TOKENS[f][1]) };
   return {
     ground: v("--ground"), ink: v("--ink"), muted: v("--muted"), accent: v("--accent"), sel: v("--sel"),
@@ -15,5 +15,7 @@ export function readPalette(el: Element): Palette {
     fills, peers: Array.from({ length: 8 }, (_, i) => v(`--peer-${i}`)),
     // No hair colour in this theme: the grid falls back to the muted ink.
     ...(hair ? { hair } : {}),
+    // No soft shade in this theme: stickies and shapes in hand are drawn flat.
+    ...(shadow ? { shadow } : {}),
   };
 }

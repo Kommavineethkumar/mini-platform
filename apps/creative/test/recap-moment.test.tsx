@@ -114,7 +114,8 @@ describe("the recap rows and counts", () => {
   it("staggers at most six rows and keeps each final count as the text from the first frame", async () => {
     await open("rows");
     await act(() => { toggle()?.click(); });
-    const rows = [...root.querySelectorAll<HTMLElement>(".recap-lanes li, .recap-top li")];
+    // The top cards come first, then each lane's group.
+    const rows = [...root.querySelectorAll<HTMLElement>(".recap-top li, .recap-group")];
     expect(rows).toHaveLength(5);
     expect(rows.map((r) => r.style.getPropertyValue("--i"))).toEqual(["0", "1", "2", "3", "4"]);
     expect(RECAP_STAGGER_ROWS).toBe(6);

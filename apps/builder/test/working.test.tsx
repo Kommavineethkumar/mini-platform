@@ -246,7 +246,10 @@ describe("Working screen", () => {
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model: flaky }) }), root); });
     await askFromStart("A tally counter");
     await until(() => button("Try again") !== undefined, "Try again");
-    expect(root.textContent).toContain("That change didn't go through.");
+    // With no app yet, the stage says so and holds the one Try again; the banner is for a change to an app that exists.
+    expect(root.textContent).toContain("Builder couldn't make your app");
+    expect(root.textContent).toContain("The provider is down.");
+    expect(root.textContent).not.toContain("That change didn't go through.");
     await act(async () => { button("Try again")?.click(); });
     await until(() => srcdoc().includes("<h1>Tally</h1>"), "the app");
     expect(button("Try again")).toBeUndefined();

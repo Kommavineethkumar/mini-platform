@@ -93,7 +93,7 @@ describe("Reader chrome in and out of Mini's shell", () => {
     await act(async () => { render(<Empty recent={[doc]} notice="" onPick={vi.fn()} onOpen={vi.fn()} />, host); });
     const row = host.querySelector<HTMLButtonElement>(".recent button");
     expect(row?.getAttribute("title")).toBe("papers/ring.pdf");
-    expect(row?.querySelector(".rm")?.textContent).toBe("page 3 of 12");
+    expect(row?.querySelector(".rm")?.textContent).toBe("Page 3 of 12");
     expect(row?.textContent).not.toContain("%");
     expect(row?.textContent).not.toContain("papers/");
   });
