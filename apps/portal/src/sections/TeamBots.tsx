@@ -132,9 +132,14 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
         </span>}
         <Pill icon={bot.workspaceId ? "layers" : "org"}>{scope}</Pill>
       </div>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} class="muted" style={{ all: "unset", cursor: "pointer", fontSize: textPx(12.5), lineHeight: 1.45, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: open ? 100 : 3, overflow: "hidden", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} title={open ? "Show less" : "Show all instructions"}>
-        <span class="sr-only" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Instructions: </span>{bot.instructions}
-      </button>
+      <Button size="sm" kind="ghost" style={{ alignSelf: "flex-start" }} expanded={open}
+        label={`${open ? "Hide details for" : "Show details for"} ${bot.name}`} onClick={() => setOpen(!open)}>
+        {open ? "Hide details" : "Show details"}
+      </Button>
+      <div class="muted" style={{ fontSize: textPx(12.5), lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+        ...(open ? {} : { display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 3, overflow: "hidden" }) }}>
+        <span class="sr-only">Instructions: </span>{bot.instructions}
+      </div>
       {bot.allowedActions.length > 0 && (
         <div class="portal-chips" aria-label="Allowed actions">
           {(open ? bot.allowedActions : bot.allowedActions.slice(0, MAX_CHIPS)).map((a) => <span key={a} class="portal-chip">{a}</span>)}
