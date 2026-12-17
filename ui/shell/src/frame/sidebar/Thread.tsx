@@ -50,6 +50,7 @@ import { newlySunk } from "../../state/gravitySank";
 import { PileThumbs, pileDrop, TIDY_LABEL } from "./Stacks";
 import { GroupMenuHost } from "./GroupMenu";
 import { openTidy } from "./tidyApply";
+import { TidyOffer } from "./TidyOffer";
 import { TidyReview } from "./TidyReview";
 import { ClosedRow, ClosedToday, reopenClosedRows } from "./ClosedTabs";
 
@@ -624,6 +625,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     const open = isOpen("thread:loose", active);
     return (
       <div class="th-tray">
+        <TidyOffer loose={loose} piles={piles} />
         <div class="sb-loose">
           <span class="sb-fstack">{loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
           <button type="button" class="t" aria-expanded={open} onClick={() => flip("thread:loose", active)}>{loose.length} loose {loose.length === 1 ? "tab" : "tabs"}</button>

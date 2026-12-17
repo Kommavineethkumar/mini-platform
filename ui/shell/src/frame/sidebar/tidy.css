@@ -23,3 +23,13 @@
 .tidy-review :is(.tidy-go, .rm-ghost):focus-visible { outline: none; box-shadow: inset 0 0 0 var(--bw-md) var(--sb-label); }
 .tidy-review .rm-ghost { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); }
 .tidy-review .rm-ghost:hover:not(:disabled) { background: var(--sb-fill); color: var(--sb-label); }
+
+/* The quiet offer above the loose tabs (TidyOffer.tsx): one calm line in the sidebar's own tokens, no animation. */
+.tidy-offer { margin: var(--sp-05) var(--sp-2) 0; padding: 0; list-style: none; }
+.tidy-offer > li { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: 0 0 0 var(--sp-2); color: var(--sb-label3); font-size: var(--fs-meta); }
+.tidy-offer .words { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sb-label2); }
+.tidy-offer button { flex: none; display: inline-flex; align-items: center; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: inherit; }
+.tidy-offer button:hover { background: var(--sb-fill); color: var(--sb-label); }
+.tidy-offer button:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+/* Forced colours drop shadows, so the ring becomes a real outline there. */
+@media (forced-colors: active) { .tidy-offer button:focus-visible { outline: var(--bw-md) solid Highlight; outline-offset: calc(-1 * var(--bw-md)); } }
