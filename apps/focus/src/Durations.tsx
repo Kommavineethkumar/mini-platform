@@ -24,7 +24,7 @@ export function Durations(props: { presets: readonly Preset[]; index: number; di
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const { shown, rest } = visibleDurations(presets, index);
   return <div class="durations" role="group" aria-label="Duration">
-    {shown.map(({ p, i }) => <button key={i} type="button" class="duration" disabled={disabled} aria-pressed={i === index} title={p.title} onClick={() => onChoose(p)}>
+    {shown.map(({ p, i }) => <button key={i} type="button" class="duration" disabled={disabled} aria-pressed={i === index} aria-label={`${p.minutes}m, ${p.title}`} title={p.title} onClick={() => onChoose(p)}>
       <span class="num">{p.minutes}m</span>
     </button>)}
     {rest.length > 0 && <IconButton icon="more" label="More durations" haspopup="menu" expanded={!!at} disabled={disabled}

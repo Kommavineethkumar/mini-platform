@@ -846,3 +846,28 @@ describe("whenShort", () => {
     expect(time.textContent).toBe(whenShort("2026-12-12T10:30:00Z"));
   });
 });
+
+it("identifies two same-duration presets by name without starting a Focus timer", async () => {
+  hostInShell(false);
+  mocks.presets = [
+    { title: "Deep work", minutes: 25 },
+    { title: "Code review", minutes: 25 },
+    { title: "Quiet reading", minutes: 50 },
+  ];
+  await mount();
+  const chips = [...host.querySelectorAll<HTMLButtonElement>("button.duration")];
+  expect(chips.map(chip => chip.textContent?.trim())).toEqual(["25m", "25m", "50m"]);
+  expect(chips.map(chip => chip.getAttribute("aria-label"))).toEqual(["25m, Deep work", "25m, Code review", "50m, Quiet reading"]);
+  expect(chips.map(chip => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
+  const before = [...mocks.inputs];
+  const next = need(chips[1], "Code review preset");
+  next.focus();
+  await act(() => next.click());
+  expect(document.activeElement).toBe(next);
+  expect(chips.map(chip => chip.getAttribute("aria-pressed"))).toEqual(["false", "true", "false"]);
+  expect(host.querySelector(".dial-caption")?.textContent).toBe("Code review");
+  expect(host.querySelector(".cta")?.textContent).toContain("Start 25m focus");
+  expect(mocks.inputs).toEqual(before);
+  expect(mocks.did).toEqual([]);
+  expect(mocks.openView).not.toHaveBeenCalled();
+});
