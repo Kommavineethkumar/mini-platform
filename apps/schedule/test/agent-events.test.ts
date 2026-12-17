@@ -1,6 +1,6 @@
 // What Chat is told about the schedule: the shaping of events into one plain answer. Pure: no screen, no Mini.
 import { describe, expect, it } from "vitest";
-import { listEvents, PRIVATE_TITLE, UNTRUSTED_NOTICE } from "../src/agentEvents";
+import { listEvents, PRIVATE_TITLE, UNTRUSTED_NOTICE, type AgentEvent } from "../src/agentEvents";
 import type { Person, ScheduleEvent, Stored } from "../src/model";
 
 const at = (day: number, hour: number, minute = 0, month = 1) => new Date(2024, month, day, hour, minute).getTime();
@@ -12,6 +12,9 @@ const NOW = at(5, 9, 30);
 const event = (o: Partial<ScheduleEvent> = {}): ScheduleEvent => ({ title: "Standup", kind: "meeting", start: at(5, 10), end: at(5, 10, 30), host: rico, attendees: [sam], ...o });
 const team = (id: string, o: Partial<ScheduleEvent> = {}): Stored => ({ id, value: event(o), private: false, readOnly: false });
 const mine = (id: string, o: Partial<ScheduleEvent> = {}): Stored => ({ id, value: event({ attendees: [], ...o }), private: true, readOnly: false });
+/** Control characters and the characters that change reading direction. */
+const hasHidden = (s: string | undefined): boolean => [...(s ?? "")].some((c) => { const n = c.codePointAt(0) ?? 0; return n < 32 || (n >= 0x202a && n <= 0x202e) || (n >= 0x2066 && n <= 0x2069); });
+const first = (events: AgentEvent[]): AgentEvent => events[0] as AgentEvent;
 const list = (stored: Stored[], input: unknown = {}, opts: { includePrivate?: boolean; incomplete?: boolean } = {}) =>
   listEvents(stored, input, NOW, { includePrivate: opts.includePrivate ?? false, incomplete: opts.incomplete ?? false });
 
@@ -84,7 +87,7 @@ describe("listEvents", () => {
     const out = list([mine("m", { title: "Therapy", notes: "Room 4" })], {}, { includePrivate: true });
     expect(out.private).toBe(true);
     expect(out.events[0]).toMatchObject({ id: "m", title: "Therapy", notes: "Room 4", host: "Rico" });
-    expect(out.events[0]!.busy).toBeUndefined();
+    expect(first(out.events).busy).toBeUndefined();
     // Nothing private came back, so nothing to keep out of shared places.
     expect(list([team("t")], {}, { includePrivate: true }).private).toBeUndefined();
     expect(list([], {}, { includePrivate: true }).private).toBeUndefined();
@@ -103,13 +106,12 @@ describe("listEvents", () => {
       title: `Lunch\u202e\nwith\u0007 ${"x".repeat(200)}`, notes: `a\u2066b${"n".repeat(1500)}`,
       host: { id: "h", name: `Ann\u202eo${"y".repeat(100)}` }, attendees: [{ id: "z", name: "\u0007" }, sam],
     })]);
-    const e = out.events[0]!;
-    expect(e.title).not.toMatch(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/);
-    expect(e.title!.length).toBe(120);
-    expect(e.title!.startsWith("Lunch with")).toBe(true);
-    expect(e.notes!.length).toBe(1000);
-    expect(e.notes).not.toMatch(/\u2066/);
-    expect(e.host!.length).toBe(64);
+    const e = first(out.events);
+    expect(hasHidden(e.title) || hasHidden(e.notes) || hasHidden(e.host)).toBe(false);
+    expect(e.title?.length).toBe(120);
+    expect(e.title?.startsWith("Lunch with")).toBe(true);
+    expect(e.notes?.length).toBe(1000);
+    expect(e.host?.length).toBe(64);
     expect(e.people).toEqual(["Sam"]);
   });
 

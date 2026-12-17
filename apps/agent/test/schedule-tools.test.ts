@@ -14,7 +14,8 @@ const manifest = JSON.parse(readFileSync(new URL("../../schedule/manifest.json",
 const LIST = "schedule.events.list.v1";
 const CREATE = "schedule.event.create.v1";
 const fromManifest = (id: string): ActionInfo => {
-  const a = manifest.actions.find((x) => x.id === id)!;
+  const a = manifest.actions.find((x) => x.id === id);
+  if (!a) throw new Error(`${id} is not in the manifest`);
   return { id, appId: "dev.mini.schedule", appName: "Schedule", title: a.title, description: a.description, input: a.input, sideEffect: a.sideEffect, handler: a.handler } as ActionInfo;
 };
 const ids = (list: ActionInfo[]) => list.map((a) => a.id);
