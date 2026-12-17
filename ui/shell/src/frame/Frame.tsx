@@ -145,6 +145,8 @@ function runShellKey(k: ShellKey) {
   else if (k === "Mod+,") settingsKey(); // Settings, or with labs.point the part under the pointer (layoutEdit/pointGesture.ts)
   else if (k === "Mod+/") shortcutsOpen.value = !shortcutsOpen.value;
   else if (k === "Mod+\\") toggleSidebar();
+  else if (k === "Mod+;") runCommandSoon("toggleToolsPanel");
+  else if (k === "Mod+Shift+;") runCommandSoon("toggleSidePanels");
 }
 /** A reserved combo pressed outside the shell's own document is the shell's to run: not while the layout editor is on (its keys
  *  come first in the shell too), and not when the person moved its action to another key (Settings › Shortcuts). */
@@ -269,12 +271,6 @@ function useGlobalKeys() {
       if (e.code === "Backslash" && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && (e.shiftKey !== e.altKey) && !e.repeat && !e.isComposing && !e.defaultPrevented) {
         e.preventDefault(); e.stopPropagation();
         if (e.shiftKey) runCommandSoon("focusMode"); else { runCommandSoon("peekSidebar"); fastUse("sidebar"); }
-        return;
-      }
-      // The side panel (⌘⌥B) and hiding both side panels (⌘⌥.): by code, as Alt changes what the keys type. Not AltGr, which types.
-      if ((e.code === "KeyB" || e.code === "Period") && e.altKey && !e.shiftKey && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.repeat && !e.isComposing && !e.defaultPrevented && !e.getModifierState?.("AltGraph")) {
-        e.preventDefault(); e.stopPropagation();
-        runCommandSoon(e.code === "KeyB" ? "toggleToolsPanel" : "toggleSidePanels");
         return;
       }
       // Pane arrangement by keyboard (collaborative-sdk-and-accessibility.md § 6.2): Ctrl+Alt on every platform. AltGr
