@@ -59,7 +59,7 @@ describe("the rows", () => {
   beforeEach(() => {
     acts = {
       dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-      setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), mindKey: vi.fn(() => false),
+      setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), mindKey: vi.fn(() => false),
     };
     const store = new Layout();
     store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })], [N, rect({ kind: "sticky", y: 300 })]]) as Doc);

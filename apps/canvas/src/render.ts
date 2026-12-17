@@ -63,6 +63,8 @@ export interface Scene {
   sprout?: { buttons: readonly SproutButton[]; hot: Dir | null; ghost: SproutGhost | null };
   /** Turn (Labs, turn.ts): the corner whose turning zone the pointer is in, and the way out from the shape there. */
   turnHint?: { at: { x: number; y: number }; out: { x: number; y: number } };
+  /** Borrow a look (Labs): the bounds of the shape lending its look, ringed with a dashed accent line. */
+  lender?: Rect;
   /** The lit grid (Labs): lights that brighten the grid's dots around your pointer and each collaborator's selection. */
   lanterns?: readonly Lantern[];
   /** Side dots (Labs): the dots a line in hand can land on, `on` easing from 0 to 1 as a taken one grows in. */
@@ -563,6 +565,22 @@ function drawTurnHint(g: CanvasRenderingContext2D, hint: NonNullable<Scene["turn
   g.restore();
 }
 
+/** In screen pixels: how far the lender's ring stands off its shape, and the dash. */
+const LENDER_GAP = 4;
+const LENDER_DASH = 4;
+
+/** A dashed accent ring a little outside the shape lending its look: this is where the look comes from. */
+function drawLender(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, dpr: number) {
+  const k = 1 / zoom, gap = LENDER_GAP * k;
+  g.save();
+  g.lineWidth = 1.5 * hairline(1, zoom, dpr); g.strokeStyle = pal.accent; g.setLineDash([LENDER_DASH * k, LENDER_DASH * k]);
+  g.beginPath();
+  const x = r.x - gap, y = r.y - gap, w = r.w + gap * 2, h = r.h + gap * 2;
+  if (typeof g.roundRect === "function") g.roundRect(x, y, w, h, 4 * k); else g.rect(x, y, w, h);
+  g.stroke();
+  g.restore();
+}
+
 /** How far inside its top-left corner a placeholder's label starts. */
 const PLACEHOLDER_PAD = 6;
 /** How long a placeholder's label may be before it is cut. */
@@ -1029,6 +1047,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   }
   if (scene.sprout) drawSprout(g, scene.sprout, pal, zoom, dpr);
   if (scene.turnHint) drawTurnHint(g, scene.turnHint, pal, zoom, dpr);
+  if (scene.lender) drawLender(g, scene.lender, pal, zoom, dpr);
   if (scene.draft) {
     g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
     path(g, scene.draft.kind, scene.draft.rect);

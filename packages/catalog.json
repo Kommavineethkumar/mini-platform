@@ -9477,6 +9477,13 @@
           "default": false
         },
         {
+          "key": "labsBorrow",
+          "type": "boolean",
+          "title": "Labs: Borrow a look",
+          "description": "With shapes selected, hold Alt (Option on a Mac) and point at another shape: the selection shows wearing that shape's look, and the shape lending it is ringed. Click to keep the look, or let go of Alt to leave things as they were. A box lends its fill and outline, a line its colour, route, arrowheads and dashes; between a box and a line only the colour carries. Copy look and Paste look in the command menu (Mod+Alt+C, Mod+Alt+V) carry a look to shapes far apart. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTurn",
           "type": "boolean",
           "title": "Labs: Turn by a corner",
