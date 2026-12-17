@@ -15,6 +15,7 @@ import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
 import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
 import { PaneTouchMenuItem, paneTouchMenuRows } from "./PaneTouch";
 import { MENU_BUDGET, MORE_LABEL, folds } from "./menuFold";
+import { canOpenAsApp, openAsApp } from "../state/fledge";
 
 export const MENU_W = 252;
 
@@ -39,9 +40,11 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const toDock = item.slot !== "dock" && slots.includes("dock");
   const span = item.slot === "dock" && cols.length > 1;
   const toSide = item.slot !== "sidebar-panel" && slots.includes("sidebar-panel");
+  // Fledge (Labs, desktop app only): Open as an app, right after Open in new window, counted with the rows that always show.
+  const asApp = canOpenAsApp(item);
   // The rows that place the view, Open in new window and the two ways to close it always show (at most 9, so More… still fits
   // the budget); Move left and Move right, the rest of a split's fine moves, may wait behind More… with the less-used rows.
-  const core = [slots.includes("full-page"), true, toPane, toDock, span, toSide, true, true, isApp].filter(Boolean).length;
+  const core = [slots.includes("full-page"), true, toPane, toDock, span, toSide, true, asApp, true, isApp].filter(Boolean).length;
   const rest = (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + 1;
   const [more, setMore] = useState(false);
   const folded = !more && folds(core, rest);
@@ -66,6 +69,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
       )}
       {toSide && <MenuItem icon="sidepanel" disabled={!!why(toSideAct)} sub={why(toSideAct)} onClick={run(() => moveItem(item.id, toSideAct.target))}>Show in sidebar panel</MenuItem>}
       <MenuItem icon="popout" onClick={run(() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params }))}>Open in new window</MenuItem>
+      {asApp && <MenuItem icon="box" onClick={run(() => { void openAsApp(item); })}>Open as an app</MenuItem>}
       {folded ? <MenuItem icon="more" onClick={() => setMore(true)}>{MORE_LABEL}</MenuItem> : (
         <>
           <span ref={mark} hidden />

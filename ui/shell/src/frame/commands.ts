@@ -51,6 +51,7 @@ import { api, explain } from "../api/client";
 import { refusalWords } from "../state/refusalWords";
 import { framesOf, handleCentrally, post, type FrameCtx } from "./bridge";
 import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from "../state/store";
+import { canOpenAsApp, openAsApp } from "../state/fledge";
 import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
 import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, openRecipeSave, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { toggleRuntimeSidebar } from "../state/sidebar";
@@ -191,6 +192,8 @@ export const COMMANDS: Record<string, () => void> = {
   "layoutColumns.2": () => setMode(2),
   "layoutColumns.3": () => setMode(3),
   detachPane: () => { const f = focused.value; if (f) tearOff([f.id]); },
+  // Fledge (Labs): the focused pane leaves Mini as an app of its own (state/fledge.ts). The same as View options › Open as an app.
+  openAsApp: () => { const f = focused.value; if (f && !isRuntimeWindow && canOpenAsApp(f)) void openAsApp(f); },
   layoutLab: () => openCore("layout-lab"),
   // Single-surface layout modes (X8): `layout.shell`, `layout.browser`, `layout.harness`, `layout.ide`, `layout.terminal`.
   ...Object.fromEntries(LAYOUT_MODES.map((m) => [modeCommand(m.id), () => setLayoutMode(m.id)])),
@@ -291,6 +294,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "openWindows", title: "Windows & runtimes…", sub: "Switch, merge or detach windows", keywords: ["windows", "runtime", "switcher", "merge", "attach"], icon: "columns", available: () => true, shortcut: "Mod+Shift+M" },
   { name: "closeWindow", title: "Close window", sub: "Close or hide this window", keywords: ["close", "hide", "main", "runtime", "window"], icon: "x", available: () => true, shortcut: "Mod+Shift+W" },
   { name: "detachPane", title: "Detach focused pane to new window", sub: "Its own window and runtime", keywords: ["detach", "tear off", "pop out", "new window"], icon: "window", available: () => !!focused.value && !(isRuntimeWindow && layout.value.items.length <= 1) },
+  { name: "openAsApp", title: "Open focused pane as an app", sub: "Its own window and its own icon in the Dock, taskbar or app launcher", keywords: ["fledge", "open as an app", "own app", "standalone app", "dock icon", "taskbar", "launcher"], icon: "box", available: () => !isRuntimeWindow && !!focused.value && canOpenAsApp(focused.value) },
   { name: "editShortcuts", title: "Change keyboard shortcuts…", sub: "Settings › Shortcuts: find an action and record its key", keywords: ["shortcuts", "keys", "keyboard", "hotkey", "chord", "bind", "rebind", "record", "hyper", "caps lock"], icon: "keyboard", available: () => true },
   { name: "layoutLab", title: "Layout & Runtime Lab", sub: "Try magnetic layout and runtimes", keywords: ["layout", "lab", "magnet", "runtime", "tour"], icon: "columns", available: () => true },
   ...LAYOUT_MODES.map((m) => ({

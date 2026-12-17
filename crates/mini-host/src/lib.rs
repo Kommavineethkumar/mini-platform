@@ -51,6 +51,7 @@ pub mod logfile;
 mod logs_api;
 pub mod mcp_client;
 pub mod metrics;
+pub mod own_apps; // Labs "Fledge": a Mini app opened as an app of its own, with its own launcher (docs/design/fledge.md)
 pub mod os; // the operating system as a value, so product code branches at run time instead of with `#[cfg]`
 mod acp_registration;
 mod agent_failure; // why a local agent failed, read from what it says
@@ -581,10 +582,15 @@ impl Host {
         }
         let background = background::Background::new(state.clone(), self.services.clone());
         let delivery = delivery::Delivery::new(state.clone(), background.clone());
+        // Fledge (own_apps.rs): the satellites' beats live as long as the host; launchers made by an older Mini are made
+        // again off the start path.
+        let own_apps = own_apps::OwnApps::detect();
+        own_apps::spawn_refresh(state.clone(), own_apps.clone());
         let (stop_tx, mut stop_rx) = watch::channel(false);
         let app = app
             .merge(background::router(state.clone(), background.clone()))
             .merge(links::router(state.clone(), background.clone()))
+            .merge(own_apps::router(state.clone(), background.clone(), own_apps.clone()))
             .merge(delivery::router(state.clone(), delivery.clone()))
             // The events socket (`ws::events`) counts a client's stream as a remote reader of notifications.
             .layer(axum::Extension(delivery.clone()))

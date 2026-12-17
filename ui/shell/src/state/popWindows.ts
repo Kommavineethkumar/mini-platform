@@ -52,7 +52,7 @@ export type WindowMode =
   | { kind: "palette" }
   | { kind: "menubar" }
   | { kind: "island" }
-  | { kind: "runtime"; seed?: { appId: string; viewId: string }; runtimeId?: string };
+  | { kind: "runtime"; seed?: { appId: string; viewId: string }; runtimeId?: string; /** Fledge (Labs): a satellite's one app, alone in its own window (`&standalone=1`, docs/design/fledge.md). */ standalone?: true };
 export function parseWindowMode(search: string): WindowMode {
   let q: URLSearchParams;
   try { q = new URLSearchParams(search); } catch { return { kind: "main" }; }
@@ -65,7 +65,7 @@ export function parseWindowMode(search: string): WindowMode {
   if (p) {
     let appId = "", viewId = "";
     try { [appId = "", viewId = ""] = p.split("/").map(decodeURIComponent); } catch { /* a broken escape: not a seed */ }
-    if (appId && viewId) return { kind: "runtime", seed: { appId, viewId }, ...(runtimeId ? { runtimeId } : {}) };
+    if (appId && viewId) return { kind: "runtime", seed: { appId, viewId }, ...(runtimeId ? { runtimeId } : {}), ...(q.get("standalone") === "1" ? { standalone: true as const } : {}) };
   }
   return runtimeId ? { kind: "runtime", runtimeId } : { kind: "main" };
 }

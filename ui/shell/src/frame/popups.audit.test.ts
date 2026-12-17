@@ -59,6 +59,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/firstHint.css": { holder: "frame/FirstHint.tsx", matches: /occlude\("first-hint"\)/ }, // a first-run hint (flow ONB-22), only while no free side was left and it covers a page
   "frame/pastedPerform.css": { holder: "frame/PastedPerform.tsx", matches: /useOverlayHold\("pasted-perform"\)/ }, // the hand on its way to a pasted line's button (labs.copycall)
   "frame/native.css": { why: "the occlusion pictures themselves" },
+  "frame/fledge.css": { why: "Fledge's lift-and-drop (labs.fledge): the app's icon flying from its pane to the Dock for under a second; it takes no pointer, and over a native page it may sit under it" },
   "frame/frameOpensOverlay.css": { why: "the ?perf=1 app-open table, a corner diagnostic: holding occlusion would swap the native pages being timed for pictures and skew the numbers, so over a native page it may sit under it" },
   "frame/approvalCard.css": { why: "the layer that \"See what Stain kept\" draws its sheet and confirm in, over the review dialog (pages/settings/StainKept.tsx): it draws nothing and takes no pointer itself; the kit Sheet and Dialog in it hold occlusion, as the review dialog under it does all along" },
   "frame/circleIt.css": { holder: "frame/CircleIt.tsx", matches: /useOverlayHold\("circleit", /, }, // Circle it's prompt while it asks (labs.circleit); the pen trace takes no pointer events and may sit under a native page

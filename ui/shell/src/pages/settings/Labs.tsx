@@ -15,6 +15,7 @@ import type { PageProps } from "../common/shell";
 import { saveSetting } from "./core";
 import { SeamsThisSession } from "./LabSeams";
 import { CablesNow } from "./LabCables";
+import { FledgeApps } from "./LabFledge";
 import { StainHealth } from "./LabStain";
 import { StainKeptOpener } from "./StainKept";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
@@ -164,6 +165,7 @@ export function Labs(props: PageProps) {
         {lab.id === "stain" && on && <StainKeptOpener />}
         {lab.id === "seams" && on && <SeamsThisSession />}
         {lab.id === "cables" && on && <CablesNow />}
+        {lab.id === "fledge" && on && <FledgeApps toast={props.toast} />}
       </Fragment>
     );
   };

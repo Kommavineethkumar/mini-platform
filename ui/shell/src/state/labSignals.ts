@@ -177,3 +177,5 @@ export const labMolt = signal(false);
 export const labUnfold = signal(false);
 /** Tilt (labs.tilt): pinned tiles in the launcher lean toward the pointer with a soft glare and spring back (frame/launcher/tilt.ts). */
 export const labTilt = signal(false);
+/** Fledge (labs.fledge): a pane's menu has Open as an app, which gives the app its own window and its own icon in the Dock, taskbar or launcher (state/fledge.ts; docs/design/fledge.md). Desktop app only. */
+export const labFledge = signal(false);

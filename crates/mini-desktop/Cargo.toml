@@ -94,6 +94,8 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSDragging",
   "NSDraggingItem",
   "NSDraggingSession",
+  # Fledge: the error alert of a standalone app that could not open
+  "NSAlert",
 ] }
 # Liquid Glass: the wallpaper layer, actionless panel moves, the reflection overlays (rim, sheen) and shadows, and the
 # wallpaper bloom filter. Already in Cargo.lock through objc2-app-kit; Zlib OR Apache-2.0 OR MIT.
@@ -141,6 +143,11 @@ windows = { version = "0.62", features = [
   "Data_Xml_Dom",
   "Foundation",
   "Win32_UI_WindowsAndMessaging",
+  # Fledge: a standalone app's Start menu shortcut carries its AppUserModelID (IShellLinkW + IPropertyStore)
+  "Win32_UI_Shell_PropertiesSystem",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  "Win32_Storage_EnhancedStorage",
 ] }
 webview2-com = "0.39"
 window-vibrancy = "0.8"

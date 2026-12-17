@@ -39,6 +39,7 @@ pub mod ops;
 pub mod picker;
 pub mod quit_prompt;
 pub mod registry;
+pub mod satellite; // Fledge: one Mini app in a process of its own (docs/design/fledge.md)
 pub mod scripts;
 pub mod shortcuts;
 pub mod sysapps;
