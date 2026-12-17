@@ -92,7 +92,7 @@ export function tileStatus(t: TouchTile, mode: MapMode): string {
   if (t.perUse) parts.push("Asks you each time.");
   if (t.autoGranted) parts.push("Automatic.");
   if (t.reason) parts.push(`Why: ${t.reason.replace(/[.\s]+$/, "")}.`);
-  if (mode === "installed" && t.state === "lit") parts.push("Press to revoke.");
+  if (mode === "installed" && t.state === "lit") parts.push(t.autoGranted ? "It can’t be revoked here." : "Press to revoke.");
   if (mode === "across" && t.state === "lit") parts.push("Press to see which apps can reach it.");
   return parts.join(" ");
 }

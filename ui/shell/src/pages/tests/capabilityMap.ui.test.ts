@@ -141,6 +141,32 @@ describe("an installed app's map", () => {
     expect(tile("storage.kv").getAttribute("data-state")).toBe("lit");
     expect(tile("storage.kv").tagName).toBe("DIV");
     expect(tile("host.pty").tagName).toBe("BUTTON");
+    expect(tile("storage.kv").textContent).not.toContain("Press to revoke.");
+    expect(tile("host.pty").textContent).toContain("Press to revoke.");
+    expect(root.querySelector(".cmap-foot")?.textContent).toContain("Press a lit area that isn’t marked Automatic to revoke it.");
+    expect(onRevoke).not.toHaveBeenCalled();
+  });
+  it("explains why an automatic-only installed map has nothing to revoke here", () => {
+    const onRevoke = vi.fn();
+    const lines = heldLines([{ id: "storage.kv" }, { id: "shell.sidebar" }], []);
+    mount({ lines, onRevoke });
+    for (const id of ["storage.kv", "shell.sidebar"]) {
+      const area = tile(id);
+      expect(area.tagName).toBe("DIV");
+      expect(area.querySelector(".sr-only")?.textContent).toContain("It can’t be revoked here.");
+      expect(area.textContent).not.toContain("Press to revoke.");
+    }
+    expect(root.querySelector(".cmap-foot")?.textContent).toContain("The lit areas are automatic and can’t be revoked here.");
+    expect(onRevoke).not.toHaveBeenCalled();
+  });
+  it("keeps automatic areas inspectable on the across-apps map", () => {
+    const onPick = vi.fn();
+    mount({ lines: [{ id: "storage.kv", on: true, autoGranted: true }], onPick, holders: { "storage.kv": ["Notes"] } });
+    const area = tile("storage.kv");
+    expect(area.tagName).toBe("BUTTON");
+    expect(area.textContent).toContain("Press to see which apps can reach it.");
+    expect(area.textContent).not.toContain("It can’t be revoked here.");
+    expect(onPick).not.toHaveBeenCalled();
   });
   it("revokes every held grant for the capability and leaves denials", () => {
     expect(grantsToRevoke(grants as never, "host.pty").map((g: { id: string }) => g.id)).toEqual(["g1", "g2"]);

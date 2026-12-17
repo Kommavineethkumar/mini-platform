@@ -85,6 +85,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const mode: MapMode = props.onPick ? "across" : props.onRevoke ? "installed" : "review";
   const [uid] = useState(() => `cmap${++seq}`);
   const anyLit = tiles.some((t) => t.state === "lit");
+  const anyRevocable = mode === "installed" && tiles.some((t) => t.state === "lit" && !t.autoGranted);
   // Across your apps: an area no app reaches now that was taken back from one can still be picked, to list what each heard.
   const takenOf = (t: TouchTile): string | undefined =>
     mode === "across" || (mode === "installed" && t.state !== "lit") ? props.taken?.[t.id] : undefined;
@@ -160,7 +161,8 @@ export function CapabilityMap(props: CapabilityMapProps) {
         {mode === "across"
           ? (anyLit ? "Nothing else is lit: no app can reach anything else. Press a lit area to see which apps can reach it." : "Nothing is lit: no app reaches anything outside itself.")
           : anyLit ? "Nothing else is lit: it cannot reach anything else." : "Nothing is lit: it reaches nothing outside itself."}
-        {mode === "installed" && anyLit && " Press a lit area to revoke it."}
+        {anyRevocable && " Press a lit area that isn’t marked Automatic to revoke it."}
+        {mode === "installed" && anyLit && !anyRevocable && " The lit areas are automatic and can’t be revoked here."}
         {anyTakenDim && " Press an area that was taken back to see what each app heard."}
         {mode === "installed" && props.recent?.some((r) => r.onUndo && !tiles.some((t) => t.id === r.id && t.state === "lit")) && " Press a revoked area again to put it back."}
       </div>
