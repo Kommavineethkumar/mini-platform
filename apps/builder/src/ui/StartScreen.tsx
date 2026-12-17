@@ -184,6 +184,22 @@ export function orderApps(apps: readonly ProjectInfo[], order: AppsOrder): Proje
     : [...apps].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+/** A name cut into plain and matched parts, so the words a search found can be marked; one plain part when nothing matched. */
+export function highlightParts(name: string, query: string): { text: string; hit: boolean }[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [{ text: name, hit: false }];
+  const lower = name.toLowerCase();
+  const hit = new Array<boolean>(name.length).fill(false);
+  for (const w of words) for (let i = lower.indexOf(w); i !== -1; i = lower.indexOf(w, i + 1)) hit.fill(true, i, i + w.length);
+  const parts: { text: string; hit: boolean }[] = [];
+  for (let i = 0; i < name.length; i++) {
+    const last = parts[parts.length - 1];
+    if (last && last.hit === hit[i]) last.text += name[i];
+    else parts.push({ text: name[i]!, hit: hit[i]! });
+  }
+  return parts.length ? parts : [{ text: name, hit: false }];
+}
+
 /** Whether a key press happened in a place that takes typing, where "/" is a character and not a shortcut. */
 const typingIn = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -245,7 +261,9 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDele
           <span class="bd-app-mark" aria-hidden="true">{appName(a).charAt(0).toUpperCase()}</span>
           <span class="bd-app-text">
             <span class="bd-app-title">
-              <span class="bd-app-name ell">{label ?? appName(a)}</span>
+              <span class="bd-app-name ell">{label ?? (query.trim()
+                ? highlightParts(appName(a), query).map((p, i) => p.hit ? <mark key={i} class="bd-app-hit">{p.text}</mark> : p.text)
+                : appName(a))}</span>
               {isNewApp(a) && <span class="bd-app-new">New</span>}
             </span>
             <span class="bd-app-when muted small">{editedAgo(a.updatedAt)}</span>

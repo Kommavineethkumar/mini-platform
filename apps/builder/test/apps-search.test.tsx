@@ -130,3 +130,16 @@ describe("Your apps count", () => {
     expect(root.querySelector(".bd-apps-count")?.textContent).toBe("2 of 4");
   });
 });
+
+describe("Search marks", () => {
+  it("marks the words a search found in each name", async () => {
+    const { highlightParts } = await import("../src/ui/StartScreen");
+    expect(highlightParts("Habit tracker", "hab")).toEqual([{ text: "Hab", hit: true }, { text: "it tracker", hit: false }]);
+    expect(highlightParts("Habit tracker", "")).toEqual([{ text: "Habit tracker", hit: false }]);
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
+    const field = search()!;
+    await act(async () => { field.value = "box"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([...root.querySelectorAll("mark.bd-app-hit")].map((m) => m.textContent)).toEqual(["box"]);
+    expect(names()).toEqual(["Recipe box"]);
+  });
+});
