@@ -75,6 +75,52 @@ it.each(["More menu", "keyboard", "hosted toolbar"] as const)("counts rapid page
   }
 });
 
+it("reaches the compact Zoom controls with menu arrows without changing the current tab", async () => {
+  const { closeTab, openTab } = await import("../tabActions");
+  const { zoomTab } = await import("../siteZoom");
+  const url = "https://menu-zoom-keys.invalid/page";
+  let id = "";
+  await act(async () => { id = await openTab(url); });
+  const current = () => must(tabs.peek().tabs.find(t => t.id === id));
+  const press = (key: string) => act(() => {
+    must(document.activeElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  const activate = (label: string) => act(() => {
+    const row = must(document.activeElement as HTMLButtonElement | null);
+    expect(row.getAttribute("role")).toBe("menuitem");
+    expect(row.getAttribute("aria-label")).toBe(label);
+    expect(row.disabled).toBe(false);
+    row.click();
+  });
+  const menu = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="More"]');
+  try {
+    await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
+    const downloads = must([...must(menu()).querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find(row => row.textContent?.trim().startsWith("Downloads")));
+    downloads.focus();
+    press("ArrowDown"); activate("Zoom out");
+    expect(current().zoom).toBe(0.9);
+    press("ArrowDown"); activate("Reset zoom");
+    expect(current().zoom).toBe(1);
+    press("ArrowDown"); activate("Zoom in");
+    expect(current().zoom).toBe(1.1);
+
+    await act(async () => { await zoomTab(id, 3); });
+    activate("Zoom in");
+    expect(current().zoom).toBe(3);
+    await act(async () => { await zoomTab(id, 0.3); });
+    press("ArrowUp"); press("ArrowUp"); activate("Zoom out");
+    expect(current().zoom).toBe(0.3);
+    press("ArrowDown"); activate("Reset zoom");
+    expect(current().zoom).toBe(1);
+    expect(tabs.peek().activeId).toBe(id);
+    expect(current().url).toBe(url);
+    expect(menu()).not.toBeNull();
+  } finally {
+    await act(async () => { await zoomTab(id, 1); await closeTab(id); });
+  }
+});
+
 const openSystemItem = () => must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
   .find(action => action.textContent?.trim() === "Open in system browser"));
 // Opens More and its "More…" fold, so every row is in reach.

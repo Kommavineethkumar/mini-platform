@@ -1611,12 +1611,13 @@ export function Main() {
           <MenuItem icon="download" onClick={() => { setMenu(null); runCommand("browser.downloads"); }}>{busy ? `Downloads, ${busy} in progress` : "Downloads"}</MenuItem>
           <MenuSep />
           {web && (
-            <div class="row" style={{ justifyContent: "space-between" }}>
+            // biome-ignore lint/a11y/useSemanticElements: A fieldset changes the menu’s Tab-to-leave behavior into form navigation.
+            <div class="row" role="group" aria-label="Zoom" style={{ justifyContent: "space-between" }}>
               <span style={{ display: "flex", color: "var(--muted)" }}><Icon name="search" size={14} /></span>
-              <span class="t">Zoom</span>
-              <IconButton icon="minus" label="Zoom out" onClick={() => changePageZoom("out")} />
-              <button type="button" class="num" aria-label="Reset zoom" onClick={() => changePageZoom("reset")} style={{ border: 0, background: "transparent", minWidth: 42, minHeight: 24, fontSize: "var(--fs-sm)" }}>{Math.round(zoomed * 100)}%</button>
-              <IconButton icon="plus" label="Zoom in" onClick={() => changePageZoom("in")} />
+              <span class="t" aria-hidden="true">Zoom</span>
+              <button type="button" role="menuitem" class="ib mini-ib" aria-label="Zoom out" title="Zoom out" onClick={() => changePageZoom("out")}><Icon name="minus" size={16} /></button>
+              <button type="button" role="menuitem" class="num" aria-label="Reset zoom" onClick={() => changePageZoom("reset")} style={{ border: 0, background: "transparent", minWidth: 42, minHeight: 24, fontSize: "var(--fs-sm)" }}>{Math.round(zoomed * 100)}%</button>
+              <button type="button" role="menuitem" class="ib mini-ib" aria-label="Zoom in" title="Zoom in" onClick={() => changePageZoom("in")}><Icon name="plus" size={16} /></button>
             </div>
           )}
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
