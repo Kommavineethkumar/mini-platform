@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon } from "@mini/kit";
 import * as api from "../portal";
-import { sizeWords, versionChanges, type ChangeKind, type VersionChanges } from "../listingChanges";
+import { sizeWords, versionChanges, type ChangeKind, type ChangeRow, type VersionChanges } from "../listingChanges";
 import type { Listing, ScanFinding } from "../types";
 import { useTouch } from "../touch";
 import { ListingTouch } from "./ListingTouch";
@@ -50,6 +50,18 @@ export function CapabilitiesCard({ listing }: { listing: Pick<Listing, "capabili
 
 const CHANGE_WORD: Record<ChangeKind, string> = { added: "Added", removed: "Removed", changed: "Changed" };
 
+function ChangesTable({ rows, label }: { rows: readonly ChangeRow[]; label?: string }) {
+  return (
+    <table class="pt-changes" aria-label={label}>
+      <thead><tr><th scope="col" class="pt-changes-h">What</th><th scope="col" class="pt-changes-h">Change</th></tr></thead>
+      <tbody>{rows.map((r, i) => (
+        <tr key={i} data-kind={r.kind}><td class="pt-changes-c mono">{r.what}</td><td class={`pt-changes-c${r.kind === "added" ? " pt-changes-added" : ""}`}>{CHANGE_WORD[r.kind]}: {r.detail}</td></tr>
+      ))}</tbody>
+    </table>
+  );
+}
+
+
 /**
  * BLD-15: what changed since the version before, from the two manifests the portal keeps (permissions, actions, widgets, views)
  * and the size. The portal keeps no files, so there is no line diff of the code.
@@ -91,14 +103,14 @@ function ListingVersionChanges({ listing, load = api.packageVersions }: ChangesC
         : !state.from ? <div class="muted pt-facts-small">No earlier version of this app is visible to you here, so everything it asks for is new.</div>
         : (
           <>
-            {state.rows.length === 0 ? <div class="pt-facts-small">It declares the same permissions, actions, widgets and views.</div> : (
-              <table class="pt-changes">
-                <thead><tr><th scope="col" class="pt-changes-h">What</th><th scope="col" class="pt-changes-h">Change</th></tr></thead>
-                <tbody>{state.rows.map((r, i) => (
-                  <tr key={i} data-kind={r.kind}><td class="pt-changes-c mono">{r.what}</td><td class={`pt-changes-c${r.kind === "added" ? " pt-changes-added" : ""}`}>{CHANGE_WORD[r.kind]}: {r.detail}</td></tr>
-                ))}</tbody>
-              </table>
-            )}
+            {state.rows.length === 0 ? <div class="pt-facts-small">It declares the same permissions, actions, widgets and views.</div> : <ChangesTable rows={state.rows} />}
+            {state.connections === "unverified" ? <div class="muted pt-facts-small">App connection changes could not be verified from both manifests.</div> :
+              state.connections && <>
+                <div class="cap">Declared app connections</div>
+                <ChangesTable rows={state.connections} label="Declared app connections" />
+                <div class="muted pt-facts-small">These are manifest declarations, not a permission or a check that a connection works.</div>
+              </>
+            }
             {state.sizeDelta !== null && <div class="muted pt-facts-small">Package {sizeWords(state.sizeDelta)} since {state.from}.</div>}
             <div class="muted pt-facts-small">Read from the two manifests. The portal keeps no source files, so code changes are not listed.</div>
           </>

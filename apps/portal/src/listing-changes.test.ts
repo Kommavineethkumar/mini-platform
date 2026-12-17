@@ -8,6 +8,8 @@ import { compareVersions, manifestChanges, ownSubmissionNote, previousVersion, s
 import type { PackageVersion } from "./types";
 
 const v = (version: string, manifest: unknown, size = 1000): PackageVersion => ({ version, manifest, sha256: "x", size });
+const reviewManifest = (version: string, connections: Record<string, unknown> = {}) =>
+  ({ schema: "mini.app/v1", id: "fixture.review", version, name: "Review", publisher: { id: "fixture", name: "Fixture" }, ...connections });
 
 describe("versions", () => {
   it("orders versions part by part, a pre-release before its release", () => {
@@ -56,6 +58,35 @@ describe("versionChanges", () => {
     expect(sizeWords(2048)).toBe("+2.0 KB");
   });
 
+  it("distinguishes an absent declaration in a complete manifest from a missing, mismatched or legacy manifest", () => {
+    const before = v("1.0.0", reviewManifest("1.0.0", { provides: [{ id: "review.notes", version: "1.0.0" }] }));
+    const listing = { packageId: "fixture.review", version: "2.0.0", capabilities: [{ id: "notify" }] };
+    const known = versionChanges(listing, [before, v("2.0.0", reviewManifest("2.0.0"))]);
+    expect(known.connections).toEqual([{ what: "review.notes", kind: "removed", detail: "Offered version: 1.0.0" }]);
+
+    for (const m of [
+      null, {}, { capabilities: [] }, reviewManifest("wrong"),
+      reviewManifest("2.0.0", { id: "fixture.other" }), reviewManifest("2.0.0", { provides: null }),
+    ]) {
+      expect(versionChanges(listing, [before, v("2.0.0", m)]).connections).toBe("unverified");
+    }
+    const missing = versionChanges(listing, [before]);
+    expect(missing.connections).toBe("unverified");
+    expect(missing.rows).toEqual([{ what: "notify", kind: "added", detail: "New permission" }]);
+  });
+
+  it("defaults omitted optional to true and ignores feature order but not actual feature changes", () => {
+    const row = (version: string, features: string[], optional?: boolean) => v(version, reviewManifest(version, {
+      consumes: [{ id: "voice.session", range: "^1.0.0", features, ...(optional === undefined ? {} : { optional }) }],
+    }));
+    const listing = { packageId: "fixture.review", version: "2.0.0" };
+    const before = row("1.0.0", ["level", "history"]);
+    expect(versionChanges(listing, [before, row("2.0.0", ["history", "level"], true)]).connections).toBeUndefined();
+    expect(versionChanges(listing, [before, row("2.0.0", ["controls", "history"], true)]).connections).toEqual([
+      { what: "voice.session", kind: "changed", detail: "Used features added: controls; Used features removed: level" },
+    ]);
+  });
+
   it("has nothing to compare for a first version", () => {
     expect(versionChanges({ version: "0.1.0" }, [v("0.1.0", {})])).toEqual({ from: null, rows: [], sizeDelta: null });
   });
@@ -101,6 +132,50 @@ it("recovers a temporarily unreadable manifest comparison in the current listing
     expect(load).toHaveBeenCalledTimes(2);
   } finally {
     release(versions);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("shows a listing's declared connection changes without implying availability", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const listing = { packageId: "fixture.review", version: "2.0.0", capabilities: [], size: 2000 };
+  const version = (version: string, connections: Record<string, unknown>) =>
+    v(version, reviewManifest(version, connections));
+  const load = vi.fn(async () => [
+    version("1.0.0", { provides: [{ id: "review.notes", version: "1.0.0" }], consumes: [{ id: "voice.session", range: "^1.0.0", optional: true }] }),
+    version("2.0.0", { provides: [{ id: "review.notes", version: "1.1.0" }], consumes: [{ id: "voice.session", range: "^2.0.0", optional: false }] }),
+  ]);
+  try {
+    await act(() => render(h(ChangesCard, { listing, load }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Changes from 1.0.0"));
+    expect(root.textContent).toContain("Declared app connections");
+    expect(root.textContent).toContain("review.notes");
+    expect(root.textContent).toContain("Offered version: 1.0.0 → 1.1.0");
+    expect(root.textContent).toContain("voice.session");
+    expect(root.textContent).toContain("Used range: ^1.0.0 → ^2.0.0");
+    expect(root.textContent).toContain("Optional → required");
+    expect(root.textContent).toContain("not a permission or a check that a connection works");
+    expect(load.mock.calls).toEqual([[listing.packageId]]);
+    expect(root.querySelector("button")).toBeNull();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("marks missing current manifest data unverified without presenting an app connection as removed", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const listing = { packageId: "fixture.review", version: "2.0.0", capabilities: [{ id: "notify" }], size: 2000 };
+  const load = vi.fn(async () => [v("1.0.0", reviewManifest("1.0.0", { consumes: [{ id: "voice.session", range: "^1.0.0" }] }))]);
+  try {
+    await act(() => render(h(ChangesCard, { listing, load }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("App connection changes could not be verified from both manifests."));
+    expect(root.textContent).toContain("notify");
+    expect(root.textContent).not.toContain("voice.session");
+    expect(root.querySelector('[aria-label="Declared app connections"]')).toBeNull();
+    expect(load.mock.calls).toEqual([[listing.packageId]]);
+  } finally {
     await act(() => render(null, root));
     root.remove();
   }
