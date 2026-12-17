@@ -813,7 +813,8 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
         {held && !cardBelow && <span class="step-held">{AGENT_STATE_WORD.waiting}</span>}
         {/* Failure and denial are said in a word, not only in colour. */}
         {!compact && (step.status === "error" || step.status === "denied") && <span class="step-state">{step.status === "error" ? "Failed" : "Denied"}</span>}
-        <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : step.action}</span>
+        {/* A tool's id is not a label: the title says what it did, and the opened step holds the id to copy. */}
+        {(compact || fanout || step.virtual) && <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : ""}</span>}
         {hasDetail && <span class="step-chev" aria-hidden="true"><Icon name={open ? "down" : "right"} size={10} /></span>}
       </button>
       {/* Closed, a failed step still says why, in two lines at most (the stylesheet clamps it). */}
@@ -834,7 +835,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
           <OutputNote step={step} shown={shownChars(step, family)} c={c} masked={masked} />
           {/* Copy as call (labs): the `mini call` line of the action this step called, placeholders only */}
           <StepCallLine step={step} actions={c?.state.actions} />
-          {/* The action's id, which the row no longer shows in the chat. */}
+          {/* The action's id, which the row never shows. */}
           {step.action && <div class="step-id">{step.action}</div>}
           </>}
         </div>

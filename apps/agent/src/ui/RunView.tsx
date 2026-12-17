@@ -46,7 +46,7 @@ export function actionName(a: { id: string; title?: string }): string {
   const t = (a.title ?? "").trim();
   return t && t !== a.id ? t : a.id.replace(/\.v\d+$/, "");
 }
-function traceActionName(c: Controller, id: string): string {
+export function traceActionName(c: Pick<Controller, "state">, id: string): string {
   const a = c.state.actions.find((x) => x.id === id);
   return a ? actionName(a) : id.replace(/\.v\d+$/, "");
 }
