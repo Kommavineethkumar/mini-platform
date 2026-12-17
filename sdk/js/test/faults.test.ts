@@ -41,6 +41,17 @@ describe("installFaultReporter", () => {
     expect(posts).toEqual([{ type: "app.error", payload: { kind: "error", blank: false, message: "x is not a function" } }]);
   });
 
+  it("does not report the browser's resize-observer notice: nothing broke, and an app that lays out in a narrow window raises it", () => {
+    start();
+    present(handlers.get("error"))({ message: "ResizeObserver loop completed with undelivered notifications." });
+    present(handlers.get("error"))({ message: "ResizeObserver loop limit exceeded" });
+    vi.advanceTimersByTime(1000);
+    expect(posts).toEqual([]);
+    present(handlers.get("error"))({ error: new TypeError("x is not a function") });
+    vi.advanceTimersByTime(300);
+    expect(posts).toHaveLength(1);
+  });
+
   it("says the page is blank when the error emptied it", () => {
     start();
     present(handlers.get("unhandledrejection"))({ reason: new Error("render failed") });

@@ -24,6 +24,10 @@ export function isBlankPage(doc: Document): boolean {
   return !body.querySelector(MEDIA);
 }
 
+// The browser's note that a resize observer's callback changed layout it had already measured. It carries no error object, breaks
+// nothing and is raised by ordinary responsive layouts (a narrow window), so it is not a fault of the page.
+const BENIGN = /^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/;
+
 const describe = (v: unknown): string => {
   const m = v instanceof Error ? v.message : typeof v === "string" ? v : typeof (v as { message?: unknown } | null)?.message === "string" ? (v as { message: string }).message : "";
   return m.replace(/\s+/g, " ").trim().slice(0, MESSAGE_MAX);
@@ -39,6 +43,7 @@ export function installFaultReporter(t: FaultTransport, doc: Document): () => vo
   const report = (kind: "error" | "rejection", what: unknown) => {
     if (sent + timers.size >= MAX_REPORTS) return;
     const message = describe(what);
+    if (BENIGN.test(message)) return;
     if (seen.has(`${kind}:${message}`)) return;
     seen.add(`${kind}:${message}`);
     const timer = setTimeout(() => {
