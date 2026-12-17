@@ -256,6 +256,34 @@ describe("naming a stack", () => {
     expect(document.activeElement).toBe(card("Hack week"));
   });
 
+  it.each(["composition", "legacy", "handled", "repeat"])("keeps the stack name draft on %s Escape", async kind => {
+    const room = await open({ labsStacks: true }, [link("c2", "c1"), naming("c1", "Team time")]);
+    await click(named("More for Hack week"));
+    await click(row("Rename the stack"));
+    const name = field();
+    if (!name) throw new Error("Missing stack name field");
+    const draft = "A new 私のテーマ";
+    await type(draft);
+    name.setSelectionRange(2, 6);
+    const key = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: kind === "composition", repeat: kind === "repeat" });
+    if (kind === "legacy") Object.defineProperty(key, "keyCode", { value: 229 });
+    if (kind === "handled") key.preventDefault();
+    await act(() => { name.dispatchEvent(key); });
+    expect(field()).toBe(name);
+    expect(document.activeElement).toBe(name);
+    expect(name.value).toBe(draft);
+    expect([name.selectionStart, name.selectionEnd]).toEqual([2, 6]);
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+
+    await act(() => { name.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(field()).toBeNull();
+    expect(document.activeElement).toBe(card("Hack week"));
+    expect(card("Hack week")?.querySelector(".stack-name")?.textContent).toBe("Team time");
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+  });
+
   it("lists the stacks under Themes in the recap, and copies them, with the votes left out while hidden", async () => {
     const writeText = vi.fn(async (_t: string) => {});
     const had = Object.getOwnPropertyDescriptor(navigator, "clipboard");

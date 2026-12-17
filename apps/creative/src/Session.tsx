@@ -452,7 +452,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     el.current?.focus();
   };
   const onNameKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat) return;
     e.preventDefault();
     e.stopPropagation();
     setNaming(null);
