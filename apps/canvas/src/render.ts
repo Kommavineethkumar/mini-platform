@@ -8,13 +8,15 @@ import { kindName } from "./kinds";
 import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
 import { PORT_DOT, PORT_DOT_ON, type PortMark } from "./ports";
 import { TALLY_BAR, TALLY_GAP, TALLY_SIZE, type ShownTally } from "./tallies";
+import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
+import type { Dir } from "./connectorOps";
 import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
 import type { Handle, Viewport } from "./tools";
-import { isTranslation, multiply, type Mat, type Pt } from "./transform";
+import { boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
 
 export interface Palette {
   ground: string; ink: string; muted: string; accent: string; sel: string; font: string;
@@ -57,6 +59,8 @@ export interface Scene {
   loops?: ReadonlySet<ShapeId>;
   /** Frame tallies (Labs): what each frame holds, drawn after its name (tallies.ts). */
   tallies?: ReadonlyMap<ShapeId, ShownTally>;
+  /** Sprout (Labs): the "+" buttons round the one selected shape, the one under the pointer, and what it would add (sprout.ts). */
+  sprout?: { buttons: readonly SproutButton[]; hot: Dir | null; ghost: SproutGhost | null };
   /** The lit grid (Labs): lights that brighten the grid's dots around your pointer and each collaborator's selection. */
   lanterns?: readonly Lantern[];
   /** Side dots (Labs): the dots a line in hand can land on, `on` easing from 0 to 1 as a taken one grows in. */
@@ -493,6 +497,44 @@ function drawGap(g: CanvasRenderingContext2D, l: Guide, pal: Palette, zoom: numb
   g.fillStyle = pal.ground; g.textAlign = "center"; g.textBaseline = "middle";
   g.fillText(text, cx, cy);
   g.textAlign = "start";
+}
+
+/**
+ * Sprout (Labs): a small round "+" outside each side of the one selected shape, in the accent colour. The one under the
+ * pointer fills in, and the shape it would add is drawn faintly where it would go, dashed, with a dashed line to it.
+ */
+function drawSprout(g: CanvasRenderingContext2D, sp: NonNullable<Scene["sprout"]>, pal: Palette, zoom: number, dpr: number) {
+  const k = 1 / zoom, line = hairline(1, zoom, dpr);
+  g.save();
+  if (sp.ghost && sp.hot) {
+    const { shape, m } = sp.ghost, b = boxBounds(m, shape.w, shape.h), from = sp.buttons.find((x) => x.dir === sp.hot)?.at;
+    g.globalAlpha = 0.55;
+    g.setLineDash([4 * k, 4 * k]);
+    g.lineWidth = line; g.strokeStyle = pal.accent;
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    path(g, shape.kind, { x: 0, y: 0, w: shape.w, h: shape.h });
+    g.restore();
+    g.stroke();
+    if (from) {
+      const to = sp.hot === "up" ? { x: b.x + b.w / 2, y: b.y + b.h } : sp.hot === "down" ? { x: b.x + b.w / 2, y: b.y }
+        : sp.hot === "left" ? { x: b.x + b.w, y: b.y + b.h / 2 } : { x: b.x, y: b.y + b.h / 2 };
+      g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(to.x, to.y); g.stroke();
+    }
+    g.setLineDash([]);
+    g.globalAlpha = 1;
+  }
+  for (const btn of sp.buttons) {
+    const hot = btn.dir === sp.hot, r = (hot ? SPROUT_R + 2 : SPROUT_R) * k, arm = r * 0.5;
+    g.beginPath(); g.arc(btn.at.x, btn.at.y, r, 0, Math.PI * 2);
+    g.fillStyle = hot ? pal.accent : pal.ground; g.fill();
+    g.lineWidth = line; g.strokeStyle = pal.accent; g.stroke();
+    g.beginPath();
+    g.moveTo(btn.at.x - arm, btn.at.y); g.lineTo(btn.at.x + arm, btn.at.y);
+    g.moveTo(btn.at.x, btn.at.y - arm); g.lineTo(btn.at.x, btn.at.y + arm);
+    g.lineWidth = 1.5 * line; g.strokeStyle = hot ? pal.ground : pal.accent; g.stroke();
+  }
+  g.restore();
 }
 
 /** How far inside its top-left corner a placeholder's label starts. */
@@ -959,6 +1001,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     for (const l of scene.guides) if (l.gap !== undefined) drawGap(g, l, pal, zoom, dpr);
     g.restore();
   }
+  if (scene.sprout) drawSprout(g, scene.sprout, pal, zoom, dpr);
   if (scene.draft) {
     g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
     path(g, scene.draft.kind, scene.draft.rect);

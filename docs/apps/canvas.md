@@ -939,6 +939,17 @@ When it is on, a shape you move among others in a row or a column also snaps to 
 - A neighbour's edge or centre that is nearer still wins, and holding the keys that turn snapping off or to the grid turns this off too.
 - It works when the shapes you move are in one frame, or all on the board itself.
 
+## Sprout
+
+Sprout is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Sprout`; the Canvas also lists it under its own settings as `Labs: Sprout`.
+
+When it is on and one shape is selected, a small round `+` sits just outside the middle of each of its sides, beyond the resize handles. It is quick-add (`Alt+Arrow`, above) for the pointer, so a flow can be drawn one click at a time.
+
+- Point at a `+` and it fills with the accent colour, and a dashed outline shows where the new shape would land, with a dashed line to it.
+- Click it to add a copy of the shape there, joined by a connector, exactly as `Alt+Arrow` would. The new shape is selected, so you can type into it or click its next `+`.
+- The buttons show with the select tool only, not for a frame, a connector or two or more shapes, not on a board you can only read, and not when you are zoomed out below 30%.
+- A finger or a pen reaches a `+` from a little further away.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.
