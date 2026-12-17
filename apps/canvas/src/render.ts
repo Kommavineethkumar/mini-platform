@@ -5,6 +5,7 @@ import { arrowhead, type ConnectorPath } from "./connector";
 import { FLOW_HUSH } from "./flow";
 import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
+import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
 import { PORT_DOT, PORT_DOT_ON, type PortMark } from "./ports";
 import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
@@ -51,6 +52,8 @@ export interface Scene {
   guides?: readonly Guide[];
   /** Paint the dot grid behind the shapes. Only the live board asks for it: pictures and exports are drawn without. */
   grid?: boolean;
+  /** Loops (Labs): the connectors that go back to an earlier step, drawn quieter and dashed with a turning-arrow mark. */
+  loops?: ReadonlySet<ShapeId>;
   /** The lit grid (Labs): lights that brighten the grid's dots around your pointer and each collaborator's selection. */
   lanterns?: readonly Lantern[];
   /** Side dots (Labs): the dots a line in hand can land on, `on` easing from 0 to 1 as a taken one grows in. */
@@ -256,6 +259,37 @@ function trace(g: CanvasRenderingContext2D, pts: readonly { x: number; y: number
   for (const [i, p] of pts.entries()) { if (i) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); }
 }
 
+/** A path with its corners softened to arcs of at most `r`, each no wider than half of either side it joins. */
+function traceRound(g: CanvasRenderingContext2D, pts: readonly Pt[], r: number) {
+  const first = pts[0];
+  if (!first) return;
+  g.moveTo(first.x, first.y);
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i], prev = pts[i - 1], next = pts[i + 1];
+    if (!p || !prev) continue;
+    if (!next) { g.lineTo(p.x, p.y); continue; }
+    const k = Math.min(r, Math.hypot(p.x - prev.x, p.y - prev.y) / 2, Math.hypot(next.x - p.x, next.y - p.y) / 2);
+    if (k > 0) g.arcTo(p.x, p.y, next.x, next.y, k); else g.lineTo(p.x, p.y);
+  }
+}
+
+/** The small turning arrow that marks a line going back (Loops, Labs), on a patch of ground at the line's middle. */
+function drawLoopMark(g: CanvasRenderingContext2D, at: Pt, colour: string, pal: Palette, zoom: number) {
+  const r = LOOP_MARK / zoom, a0 = Math.PI * 0.3, a1 = Math.PI * 1.85;
+  g.fillStyle = pal.ground;
+  g.beginPath(); g.arc(at.x, at.y, r + 3 / zoom, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = colour; g.lineWidth = 1.5 / zoom;
+  g.beginPath(); g.arc(at.x, at.y, r, a0, a1); g.stroke();
+  // The arrowhead at the arc's end, pointing on round the circle.
+  const tip = { x: at.x + r * Math.cos(a1), y: at.y + r * Math.sin(a1) }, along = { x: -Math.sin(a1), y: Math.cos(a1) }, s = 3.2 / zoom;
+  g.fillStyle = colour;
+  g.beginPath();
+  g.moveTo(tip.x + along.x * s, tip.y + along.y * s);
+  g.lineTo(tip.x - along.x * s * 0.4 + Math.cos(a1) * s, tip.y - along.y * s * 0.4 + Math.sin(a1) * s);
+  g.lineTo(tip.x - along.x * s * 0.4 - Math.cos(a1) * s, tip.y - along.y * s * 0.4 - Math.sin(a1) * s);
+  g.closePath(); g.fill();
+}
+
 /** How many plain widths a connector's line is drawn at: a thick one is twice a plain one. */
 export const lineWeight = (line: Connector["line"]): number => (line === "thick" ? 2 : 1);
 /** A dashed connector's dash and gap, in line widths, on the canvas and in an exported SVG alike. */
@@ -277,7 +311,7 @@ function cachedTextWidth(g: CanvasRenderingContext2D, text: string): number {
 }
 
 /** A connector along its line: the stroke, an arrowhead at each end that has one, and its label on a patch of ground at the middle. */
-function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean) {
+function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean, loop = false) {
   const { stroke } = pal.fills[c.stroke], pts = line.points, width = Math.max(1.5, 1 / zoom) * lineWeight(c.line);
   const lowDetail = zoom < 0.2;
   if (lowDetail) {
@@ -289,12 +323,15 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
     return;
   }
   g.save();
+  // Loops (Labs): a line that goes back is quieter, dashed and soft-cornered, so the forward path reads first.
+  if (loop) g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * LOOP_ALPHA;
   g.strokeStyle = stroke; g.fillStyle = stroke; g.lineWidth = width; g.lineJoin = "round"; g.lineCap = "round";
   g.beginPath();
-  trace(g, pts);
-  if (c.line === "dashed") g.setLineDash(LINE_DASH.map((n) => n * width));
+  if (loop) traceRound(g, pts, LOOP_ROUND / zoom); else trace(g, pts);
+  const dashed = c.line === "dashed" || loop;
+  if (dashed) g.setLineDash(LINE_DASH.map((n) => n * width));
   g.stroke();
-  if (c.line === "dashed") g.setLineDash([]);
+  if (dashed) g.setLineDash([]);
   for (const end of ["from", "to"] as const) {
     const barbs = c[`${end}Head`] === "arrow" ? arrowhead(pts, end) : null, tip: Pt | undefined = end === "to" ? pts[pts.length - 1] : pts[0];
     if (!barbs || !tip) continue;
@@ -306,7 +343,7 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
     g.fillStyle = pal.ground; g.fillRect(line.mid.x - w / 2, line.mid.y - h / 2, w, h);
     g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
     g.fillText(c.text, line.mid.x, line.mid.y);
-  }
+  } else if (loop && !editing) drawLoopMark(g, line.mid, stroke, pal, zoom);
   g.restore();
 }
 
@@ -759,7 +796,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   const hushAlpha = 1 - (1 - FLOW_HUSH) * (scene.flow?.hush ?? 0);
   const resting = !!scene.depth && !!pal.shadow && zoom >= DEPTH_MIN_ZOOM && list.length <= DEPTH_MAX_SHAPES;
   const paintOne = (id: ShapeId, p: Placed | undefined, s: Shape, dim: number): void => {
-    if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing); return; }
+    if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing, !!scene.loops?.has(id)); return; }
     const at = p ? p.m : layout.transform(id)!;
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); return; }
     const held = lifted?.get(id), up = held ?? (resting && s.kind === "sticky" ? 0 : -1), m = leaning(at, s, held, scene.sway);

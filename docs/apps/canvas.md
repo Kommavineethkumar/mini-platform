@@ -905,6 +905,17 @@ When it is on, drawing a line, or dragging one end of a line, shows a small dot 
 - The start of the line shows its taken dot too, so you can see both ends at once.
 - Dots are hidden when the board is zoomed far out, where a side is too small to aim at. They are never printed or exported.
 
+## Loops
+
+Loops is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Loops`; the Canvas also lists it under its own settings as `Labs: Loops`.
+
+When it is on, a line in a diagram that goes back to an earlier step is drawn differently from the lines that move forward. Think of "needs changes" going back to "draft", or "try again" going back to the start. It is dashed, a little quieter, has soft corners, and carries a small turning arrow at its middle. The forward path reads first, and every way back is easy to find.
+
+- Only lines with one arrowhead count. A line with no arrow, or an arrow at each end, says nothing about which way the work goes.
+- Canvas reads the diagram the way a person would: from where it starts (the shape no arrow leads into, top left first), along the arrows. A line that leads back to a shape already on that path is the one that goes back. Everyone on the board sees the same lines marked.
+- It changes only how the line is drawn. Nothing is written to the board, and it is never printed or exported.
+- A line with a label keeps its label in place of the turning arrow.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.
