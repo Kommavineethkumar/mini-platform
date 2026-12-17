@@ -23,14 +23,31 @@ last chip is where you are and is not a button.
 - **Creative.** The "Start a session about this" sheet shows the path in place of its "From Canvas" line. Once started, the
   session shows the path under its title, also after Creative is closed and opened again (today's origin note lasts only while
   Creative stays open).
-- **Builder.** Start's note shows the path in place of "From Canvas: <name>". After Make it, the new app keeps the path and
-  shows it as one line under the app's name on the working screen, so coming back to the app from a later stop shows where it
-  has been.
+- **Builder.** Start's note shows the path in place of "From Canvas: <name>". After Make it, the new app keeps the path, so
+  coming back to the app from a later stop shows where it has been. On the working screen everything Trail knows about the app
+  is **one calm strip** under its name (`ui/AroundThisApp.tsx`):
+
+      [Creative · Spring launch] › [Canvas · Launch board] › Builder · Tally        4 notes · Older version on the board · Update
+
+  The path is on the left. On the right is at most one thing to do, by priority: when the board or the review session shows an
+  older version of the app, "Older version on the board" (or "in the review session", or both) and **Update**; else, when notes
+  came back, "4 notes" and **Read**, which opens the list; else nothing. The other item stays a plain count ("4 notes" still opens
+  the list, as a quiet word, never a second action). What a press did ("Marked done." with Undo, "Updated: board 3 new; session
+  told.", or which place could not be reached) is said in the strip's one polite live region, in the same line, never as a row of
+  its own. On a narrow window the strip wraps to two lines at most, the path first. Nothing shows while there is nothing to say.
 
 A chip whose name is the same as the one before it says only its app ("Creative · Spring launch › Canvas"), so a board
 named after its session does not read twice. A long path stays on one line and starts scrolled to its newest stops; Left,
 Right, Home and End move between the chips. The chips arrive a beat apart, left to right, like a path being walked; with
 reduced motion (Settings, else the system) they simply appear, and a hidden frame never animates.
+
+**One calm line (polish).** The three things Builder learned to say (the path, the notes that came back, an older version
+somewhere) were first three quiet lines stacked under the app's name, each with its own type, spacing, motion and wording. They
+are now one strip with one look: every word in the Trail chips' meta size and muted colour, the kit's spacing, a faint dot
+between items, the accent only on the one action (the kit's link button), and one motion: the chips and the notes' app marks
+arrive a beat apart, everything else simply fades; with reduced motion or in a hidden frame nothing moves. The marks this lane
+put in the other apps use the same words: "Changed in Builder · <app>" on a board's comment (already so) and on a session's card,
+and the "From Builder" foot of Builder's card in a review session, which now carries Builder's icon like a chip.
 
 ## The payload
 
@@ -103,15 +120,15 @@ the room itself). `sdk/js/src/workHere.ts` holds the parsers, the provider helpe
 Part of the same lab, with no switch of its own. Work that left Builder comes back with what people said about it. A person
 sends an app from Builder to Canvas ("Send to…", Put on a board: a frame for its headings, buttons and fields) or to Creative
 (Get feedback in a session: a Review session). People comment on those frames, or add cards to the session. Back in Builder, on
-that app's working screen, one quiet line under the trail says what came back: "4 notes came back: 3 from the board, 1 from the
-review session". Pressing it opens a short list. Each note shows its words, where it came from (a chip, "Canvas · Launch
+that app's working screen, the strip under its name says what came back: "4 notes" (read out as "4 notes came back: 3 from the
+board, 1 from the review session") with **Read**. Pressing it opens a short list. Each note shows its words, where it came from (a chip, "Canvas · Launch
 tracker" or "Creative · Review: Launch tracker", that opens it there through the re-checked way back) and, for the board, the
 part it is on (the sticky's or frame's words, "On Sign up"). Each note has one primary action, **Change this**, which puts a
 plain change request in the chat box ("On “Sign up”: make it say Join free") and waits: the model runs only when the person
 sends it. **Done** ticks a note off for this app on this device, so it does not come back; **Not now** sets it aside until
 Builder is opened again. A thread resolved on the board does not come back either. New notes step in a beat apart, the way
 people arrive through a Doorway; with reduced motion, or in a hidden frame, they simply appear. Escape closes the list and gives
-the line the focus back; after Done or Not now the next note keeps the focus.
+Read (or the count) the focus back; after Done or Not now the next note keeps the focus.
 
 **How it asks.** A frame link, `work.feedback` v1, relayed by the shell, with one id per provider as for `work.here`: Canvas
 serves `work.feedback.canvas`, Creative `work.feedback.creative`; Builder consumes both (`optional`). The one call is `notes`
@@ -153,7 +170,7 @@ not a resolution: the thread stays open until the people who wrote it resolve it
 card is on screen, it fades in once; with reduced motion (the Settings choice, else the system's), or in a hidden frame, it
 simply appears.
 
-Back in Builder, Done leaves a short line in place of the note, "Marked done.", with **Undo** for five seconds (longer while the
+Back in Builder, Done leaves a few words in the strip's live region, "Marked done.", with **Undo** for five seconds (longer while the
 pointer or the focus is on it). Once the app says it marked the note, the line adds "Canvas will show it was changed." (or
 Creative). Undo brings the note back, takes it off this device's Done list and takes the mark off where it was written. A note
 that already carries the mark, from this device or another, counts as done and is not shown.
@@ -177,10 +194,11 @@ that already carries the mark, from this device or another, counts as done and i
 
 An app put on a board or into a review session keeps changing in Builder, while the board and the session still show it as it was
 sent: people comment on parts that are gone and never see new ones. So when what Builder would send now (the app's name and the
-words of its headings, buttons and fields) differs from what a place was sent last time, its working screen shows one quiet line
-under the feedback line, naming only the places that are behind: "The board shows an older version.", "The review session shows
-an older version." or "The board and the review session show an older version.", with one button, **Update** (read out as
-"Update the board", "Update the review session" or "Update the board and the review session"). Nothing shows when the app was
+words of its headings, buttons and fields) differs from what a place was sent last time, the strip under the app's name names only
+the places that are behind: "Older version on the board", "Older version in the review session" or "Older version on the board
+and in the review session" (the full sentence, "The board shows an older version.", is its tooltip), with one button, **Update**
+(read out as "Update the board", "Update the review session" or "Update the board and the review session"). It is the strip's one
+action whenever it shows; notes that came back then wait as a plain count. Nothing shows when the app was
 never sent to either, when neither is behind, or with the lab off.
 
 One press brings every place that is behind up to date, side by side. On the board, Update works in place, as one change:
@@ -212,11 +230,12 @@ In the review session nobody's card is touched. The session hears what changed a
   ended is refused, and nothing changes in it. A session started before this milestone (so with nothing kept about what it was
   shown) is told quietly the first time: Creative keeps the outline and adds no card, and the next change is the first it tells.
 
-Back in Builder the line says what happened for five seconds and goes: "Updated: board 3 new, 1 not in the app now; session
+Back in Builder the strip's live region says what happened for five seconds and goes: "Updated: board 3 new, 1 not in the app now; session
 told." for both, "Board updated: 3 new, 1 not in the app now." or "Review session told: 2 new." for one. When a place could not
 be reached it says which in plain words, after what did go: "Canvas isn't open. Open it and try again.", "Creative isn't open.
 Open it and try again.", or that Canvas or Creative would not change it (a view-only board or session, the board's history,
-presenting, an ended session). The line stays for the place that did not go, and the next press asks only that place.
+presenting, an ended session). Those words stay, with Update, for the place that did not go, and the next press asks only that
+place.
 
 - **How it asks.** `work.feedback` 1.2 has a third call, `update`, on both `work.feedback.canvas` and `work.feedback.creative`,
   with exactly `{ project, outline }` where the outline is `{ title, groups: [{ title, items }] }`: words only, the title at most
@@ -256,6 +275,7 @@ presenting, an ended session). The line stays for the place that did not go, and
 `ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`; `apps/canvas/src/trail.ts`,
 `apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; `sdk/js/src/workHere.ts` (the `work.here` link);
 `sdk/js/src/workFeedback.ts` (the `work.feedback` link), `apps/canvas/src/feedbackLink.ts`, `apps/creative/src/feedbackLink.ts`,
+`apps/builder/src/ui/AroundThisApp.tsx` (the one strip under the app's name, which draws all of Builder's Trail lines);
 `apps/builder/src/core/feedback.ts` and `ui/FeedbackHome.tsx` (Feedback comes home, and Closing the loop with
 `apps/canvas/src/ChangedMark.tsx` and `apps/creative/src/ChangedMark.tsx`); `apps/canvas/src/boardInStep.ts`,
 `apps/creative/src/sessionInStep.ts`, `apps/builder/src/core/inStep.ts` and `ui/BoardInStep.tsx` (Keeping the board and session
@@ -266,6 +286,7 @@ entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/la
 for Feedback comes home `sdk/js/test/workFeedback.test.ts`, `apps/canvas/test/feedbackLink.test.tsx`,
 `apps/creative/test/feedbackLink.test.tsx`, `apps/builder/test/feedback.test.tsx` and `ui/shell/src/state/workFeedbackMixed.test.ts`;
 for Keeping the board and session in step `apps/canvas/test/boardInStep.test.tsx`, `apps/creative/test/sessionInStep.test.tsx`,
-`apps/creative/test/session-told.test.tsx` and `apps/builder/test/inStep.test.tsx`.
+`apps/creative/test/session-told.test.tsx` and `apps/builder/test/inStep.test.tsx`; for the one strip
+`apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

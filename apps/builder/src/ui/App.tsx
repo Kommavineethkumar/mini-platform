@@ -43,8 +43,9 @@ import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
-import { FeedbackHome, useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
-import { BoardInStep, useBoardInStep } from "./BoardInStep";
+import { useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
+import { useBoardInStep } from "./BoardInStep";
+import { AroundThisApp } from "./AroundThisApp";
 import { outlineNow } from "../core/inStep";
 import { changeRequest, type HomeNote } from "../core/feedback";
 import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
@@ -1171,15 +1172,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { update(d); save(); }}
             install={host.install} installed={host.installed} share={host.share} onFix={send}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
-        {/* Trail (Labs, core/trail.ts): the path this app's work came by, one quiet line under the header. */}
-        {keptTrail.length > 0 && <div class="bd-trail-line">{trailView(keptTrail, activeTitle, shownHere)}</div>}
-        {/* Feedback comes home (Labs, Trail): what came back from the board or the review session, one quiet line. */}
-        <FeedbackHome notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
+        {/* Trail (Labs): one calm strip under the app's name: where its work has been, and at most one thing to do about it
+            (an older version on the board or in the review session, else notes that came back). ui/AroundThisApp.tsx. */}
+        {trailLab && <AroundThisApp narrow={narrow} path={keptTrail.length > 0 ? trailView(keptTrail, activeTitle, shownHere) : null}
+          notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
           after={feedbackHome.after} onUndo={feedbackHome.undo} onHold={feedbackHome.hold}
           onChange={(n) => setFillAsk((f) => ({ ask: changeRequest(n), key: (f?.key ?? 0) + 1 }))}
-          {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})} />
-        {/* Keeping the board and session in step (Labs, Trail): the board or review session shows an older version; one line, one button. */}
-        {trailLab && <BoardInStep behind={boardInStep.behind} to={boardInStep.to} said={boardInStep.said} busy={boardInStep.busy} onUpdate={() => { void boardInStep.update(); }} />}
+          {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})}
+          inStep={{ behind: boardInStep.behind, to: boardInStep.to, said: boardInStep.said, busy: boardInStep.busy, onUpdate: () => { void boardInStep.update(); } }} />}
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."

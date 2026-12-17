@@ -113,6 +113,8 @@ it("an app card says it is from Builder, arrives as New and fades in; with reduc
     await act(() => room.change());
     const added = card("What changed in Tally");
     expect(added?.querySelector(".by")?.textContent).toBe("From Builder");
+    // One calm line: it names its app the way a Trail chip does, with Builder's icon.
+    expect(added?.querySelector(".by.from-app svg")).toBeTruthy();
     expect(added?.querySelector(".new-mark")?.getAttribute("title")).toBe("Just added by Builder");
     expect(added?.classList.contains("arrived")).toBe(true);
     expect(added?.classList.contains("told")).toBe(!reduced);

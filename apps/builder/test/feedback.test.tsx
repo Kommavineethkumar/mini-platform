@@ -107,7 +107,11 @@ afterEach(() => { render(null, root); root.remove(); document.documentElement.re
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 const button = (name: string, within: ParentNode = root) =>
   [...within.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+// One calm line (ui/AroundThisApp.tsx): the notes are a count and, when nothing is to update, Read, in the strip under the name.
 const line = () => root.querySelector<HTMLButtonElement>(".bd-feedback-line");
+const strip = () => root.querySelector<HTMLElement>("section.bd-around");
+/** The count's words, with the whole sentence a screen reader hears. */
+const said = () => strip()?.querySelector(".bd-around-count")?.textContent ?? "";
 
 type Answer = (project: string, app: "canvas" | "creative", id: string, done: boolean) => Promise<boolean>;
 function fakeHost(settings: Record<string, unknown> = { labsTrail: true }, answer: WorkFeedbackBack = BACK, kept: unknown = undefined, answered?: Answer) {
@@ -140,7 +144,11 @@ describe("Feedback comes home on the working screen (Labs, Trail)", () => {
     const f = fakeHost();
     await mount(f);
     expect(f.asked).toEqual([PROJECT]);
-    expect(line()?.textContent).toContain("3 notes came back: 2 from the board, 1 from the review session");
+    expect(said()).toContain("3 notes came back: 2 from the board, 1 from the review session");
+    // Nothing to update, so Read is the strip's one action, described by the count.
+    expect(line()?.textContent).toBe("Read");
+    expect(line()?.getAttribute("aria-describedby")).toBe("bd-around-notes");
+    expect(strip()?.querySelectorAll(".bd-around-act")).toHaveLength(1);
     expect(line()?.getAttribute("aria-expanded")).toBe("false");
     const list = await openList();
     expect(line()?.getAttribute("aria-expanded")).toBe("true");
@@ -173,17 +181,17 @@ describe("Feedback comes home on the working screen (Labs, Trail)", () => {
     await act(async () => { button("Done", list?.querySelector("li") ?? root)?.click(); });
     await settle();
     expect(f.stored.at(-1)).toEqual({ v: 1, projects: [{ project: PROJECT, notes: ["canvas:n1"] }] });
-    expect(line()?.textContent).toContain("2 notes came back: 1 from the board, 1 from the review session");
+    expect(said()).toContain("2 notes came back: 1 from the board, 1 from the review session");
     list = root.querySelector("#bd-feedback-list");
     await act(async () => { button("Not now", list?.querySelector("li") ?? root)?.click(); });
     await settle();
-    expect(line()?.textContent).toContain("1 note came back from the board");
+    expect(said()).toContain("1 note came back from the board");
     expect(f.stored).toHaveLength(1);
     // Opened again later, the note ticked off stays away; the one set aside is back.
     render(null, root);
     const g = fakeHost(undefined, BACK, f.stored.at(-1));
     await mount(g);
-    expect(line()?.textContent).toContain("2 notes came back: 1 from the board, 1 from the review session");
+    expect(said()).toContain("2 notes came back: 1 from the board, 1 from the review session");
   });
 
   it("the chip opens where the note was written, through the re-checked way back", async () => {
@@ -240,7 +248,10 @@ describe("Feedback comes home on the working screen (Labs, Trail)", () => {
   it("nothing came back, or no provider: nothing is shown", async () => {
     const f = fakeHost(undefined, { canvas: null, creative: null });
     await mount(f);
-    expect(root.querySelector(".bd-feedback")).toBeNull();
+    expect(line()).toBeNull();
+    // The strip keeps only its empty live region, and takes no room.
+    expect(strip()?.hasAttribute("data-empty")).toBe(true);
+    expect(strip()?.textContent).toBe("");
   });
 
   it("with the lab off, asks nothing and shows nothing", async () => {
@@ -248,12 +259,13 @@ describe("Feedback comes home on the working screen (Labs, Trail)", () => {
     await mount(f);
     expect(f.source).not.toHaveBeenCalled();
     expect(f.asked).toEqual([]);
-    expect(root.querySelector(".bd-feedback")).toBeNull();
+    expect(strip()).toBeNull();
   });
 });
 
 describe("Closing the loop on the working screen (Labs, Trail)", () => {
-  const leftLine = () => root.querySelector<HTMLElement>(".bd-feedback-after");
+  // What a press said: the strip's one live region.
+  const leftLine = () => root.querySelector<HTMLElement>(".bd-around-said");
 
   it("Done tells the app the note came from; once it marked it, the line says so, and Undo takes the mark back", async () => {
     const answered = vi.fn<Answer>(async () => true);
@@ -271,7 +283,7 @@ describe("Closing the loop on the working screen (Labs, Trail)", () => {
     expect(answered).toHaveBeenLastCalledWith(PROJECT, "canvas", "n1", false);
     expect(f.stored.at(-1)).toEqual({ v: 1, projects: [{ project: PROJECT, notes: [] }] });
     expect(leftLine()?.textContent).toBe("");
-    expect(line()?.textContent).toContain("3 notes came back");
+    expect(said()).toContain("3 notes came back");
     // The note is back in the list, and has the focus.
     expect(document.activeElement).toBe(button("Change this", root.querySelector('[data-note="canvas:n1"]') ?? root));
   });
@@ -287,7 +299,7 @@ describe("Closing the loop on the working screen (Labs, Trail)", () => {
       expect(f.stored.at(-1)).toEqual({ v: 1, projects: [{ project: PROJECT, notes: ["canvas:n1"] }] });
       expect(leftLine()?.textContent).toBe("Marked done.Undo");
       expect(root.querySelector('[role="alert"]')).toBeNull();
-      expect(line()?.textContent).toContain("2 notes came back");
+      expect(said()).toContain("2 notes came back");
     }
   });
 
@@ -306,13 +318,13 @@ describe("Closing the loop on the working screen (Labs, Trail)", () => {
   it("a note marked changed on another device is not shown here", async () => {
     const back: WorkFeedbackBack = { canvas: { notes: [{ id: "n1", text: "A", at: 2, answered: true }, { id: "n2", text: "B", at: 1 }], place: BOARD }, creative: null };
     await mount(fakeHost(undefined, back));
-    expect(line()?.textContent).toContain("1 note came back from the board");
+    expect(said()).toContain("1 note came back from the board");
   });
 
   it("with the lab off, there is nothing to mark and nothing is said", async () => {
     const answered = vi.fn<Answer>(async () => true);
     await mount(fakeHost({}, BACK, undefined, answered));
-    expect(root.querySelector(".bd-feedback")).toBeNull();
+    expect(strip()).toBeNull();
     expect(answered).not.toHaveBeenCalled();
   });
 });

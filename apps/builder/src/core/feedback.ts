@@ -69,6 +69,10 @@ export function homeNotes(back: Partial<WorkFeedbackBack>, hidden: ReadonlySet<s
 }
 
 const notes = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
+/** The count the strip under the app's name shows (ui/AroundThisApp.tsx): "4 notes", "1 note". */
+export const noteCount = (list: readonly unknown[]): string => notes(list.length);
+/** The strip's action when notes are what waits: it opens the list. */
+export const READ_WORDS = "Read";
 
 /** "4 notes came back: 3 from the board, 1 from the review session", or "1 note came back from the board". */
 export function feedbackLine(list: readonly Pick<HomeNote, "from">[]): string {

@@ -613,7 +613,10 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         {stackMore > 1 && <span class="stack-edge second" aria-hidden="true" />}
       </>}
       <div class="card-foot">
-        <span class="by">{card.by ? card.by.name : `From ${writerOf(card)}`}</span>
+        {/* Keeping the session in step (Trail, Labs): Builder's own card names its app the way a Trail chip does. */}
+        {card.fromApp
+          ? <span class="by from-app"><Icon name={TRAIL_APP_ICON.builder} size={12} /><span class="ell">{`From ${writerOf(card)}`}</span></span>
+          : <span class="by">{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
         {stackOver && <span class="stack-here"><Icon name="layers" size={12} />Stack here</span>}
         {onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
           : tagLeaving && <span class="on-screen leaving" aria-hidden="true"><Icon name="eye" size={12} />On screen</span>}
