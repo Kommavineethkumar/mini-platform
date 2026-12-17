@@ -46,7 +46,9 @@ function Peers({ v }: { v: OrgFederation }) {
   return (
     <Section title="Saved federation peers" sub="Saved policy, not delivery status">
       {(rows.length > 5 || query) && <SearchBox placeholder="Find saved peer" value={query} onInput={setQuery} />}
-      {rows.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No peers yet. Add a portal or organisation to Allow and save.</div>
+      {rows.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
+        No peers yet. {v.canEdit ? "Add a portal or organisation to Allow and save." : "An owner or admin can add one."}
+      </div>
         : !visible.length ? <p class="muted" role="status">No matches in this saved allow list.</p> : (
         <Table label="Federation peers" rows={visible.map((r) => ({ ...r, key: r.entry }))} columns={[
           { key: "peer", title: "Peer", render: (r) => <span class="mono">{r.peer}</span> },

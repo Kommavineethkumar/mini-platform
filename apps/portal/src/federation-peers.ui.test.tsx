@@ -138,3 +138,19 @@ it.each([false, true])("finds only matching saved federation allow entries witho
   expect(world.reads).toEqual([["acct", "GET", "/orgs/org/federation", undefined]]);
   expect(world.writes).toEqual([]);
 });
+
+it.each([false, true])("shows the empty saved-peer next step only to someone who can take it (editor: %s)", async canEdit => {
+  world.canEdit = canEdit;
+  world.allow = [];
+  world.deny = [];
+  setAccount("acct");
+  await act(() => render(<FederationSettings />, root));
+  await vi.waitFor(() => expect(root.textContent).toContain("No peers yet."));
+  expect(root.textContent).toContain(canEdit ? "Add a portal or organisation to Allow and save." : "An owner or admin can add one.");
+  if (!canEdit) expect(root.textContent).not.toContain("Allow and save.");
+  expect(root.querySelectorAll("textarea")).toHaveLength(canEdit ? 2 : 0);
+  expect(table()).toBeNull();
+  expect(root.textContent).toContain("Saved policy, not delivery status");
+  expect(world.reads).toEqual([["acct", "GET", "/orgs/org/federation", undefined]]);
+  expect(world.writes).toEqual([]);
+});
