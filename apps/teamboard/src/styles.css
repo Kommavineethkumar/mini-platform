@@ -257,6 +257,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 @media (hover: none) { .tb-find-key { display: none; } }
 .tb-find input[type="search"]::-webkit-search-cancel-button { display: none; }
 .tb-count { font-size: var(--fs-sm); white-space: nowrap; }
+.tb-nomatch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .tb-sync { display: inline-flex; align-items: center; padding: 0 var(--sp-1); min-height: var(--icon-hit); }
 
 /* visible to screen readers only */

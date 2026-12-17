@@ -693,6 +693,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const filtering = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!effMs;
   // filters and grouping that are on (the search is not counted: it has its own box); the Filters row opens itself while any is on
   const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (effMs ? 1 : 0) + (groupDef ? 1 : 0);
+  /** Clears the search and every filter (grouping stays: it hides nothing). */
+  const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); setMsFilter(""); };
   const filtersShown = filtersOpen || activeCount > 0;
   const msTitles = useMemo(() => new Map(milestones.map((m) => [m.id, m.title])), [milestones]);
   const timelineMs = effMs === "none" ? [] : msSel ? [msSel] : milestones;
@@ -1477,6 +1479,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
           }} />
       )}
 
+      {/* Nothing matches: say so once, above the columns, with the one step that brings the tasks back. */}
+      {view === "board" && filtering && !searchPending && shown.length === 0 && tasks.length > 0 && (
+        <div class="tb-nomatch">
+          <span>{query.trim() ? `No tasks match “${query.trim()}”${activeCount > (groupDef ? 1 : 0) ? " with these filters" : ""}.` : "No tasks match these filters."}</span>
+          <Button size="sm" kind="ghost" onClick={showAllTasks}>Show all tasks</Button>
+        </div>
+      )}
       {view === "board" && (
         <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           {columns.map((c) => (

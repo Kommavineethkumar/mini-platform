@@ -66,3 +66,18 @@ it("shows no Add task to someone who can only view the board", async () => {
   await mount([task("a", "todo")], false);
   expect(root.querySelector(".col-add")).toBeNull();
 });
+
+it("says once when nothing matches the search, with one step to show every task again", async () => {
+  await mount([task("a", "todo"), task("b", "doing")]);
+  const search = root.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]');
+  if (!search) throw new Error("Missing search field");
+  expect(root.querySelector(".tb-nomatch")).toBeNull();
+  await act(async () => { search.value = "zebra"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  await vi.waitFor(() => expect(root.querySelector(".tb-nomatch")?.textContent).toContain("No tasks match \u201czebra\u201d."));
+  const showAll = [...root.querySelectorAll<HTMLButtonElement>(".tb-nomatch button")].find((b) => b.textContent?.trim() === "Show all tasks");
+  if (!showAll) throw new Error("Missing Show all tasks");
+  await act(async () => showAll.click());
+  await vi.waitFor(() => expect(root.querySelectorAll("[data-task]")).toHaveLength(2));
+  expect(search.value).toBe("");
+  expect(root.querySelector(".tb-nomatch")).toBeNull();
+});
