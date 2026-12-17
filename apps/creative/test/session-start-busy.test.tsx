@@ -135,5 +135,5 @@ it("lists Copy summary first in the header's More, the card order last", async (
   const more = [...root.querySelectorAll<HTMLElement>("header.bar button")].find((b) => b.getAttribute("aria-label") === "More");
   await act(() => { more!.click(); });
   const rows = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((i) => i.textContent?.trim());
-  expect(rows).toEqual(["Copy summary", "Show people", "Oldest first", "Most votes first"]);
+  expect(rows).toEqual(["Copy summary", "Show people", "Voting", "Keyboard shortcuts?", "Oldest first", "Most votes first"]);
 });

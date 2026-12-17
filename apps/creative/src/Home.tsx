@@ -1,9 +1,11 @@
 // The sessions of this workspace or project, and the form that starts a new one.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { useFlipSettled } from "./flipSettled";
+import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
+import { HOME_SHORTCUTS, KEYS } from "./shortcuts";
 import { explain, ME, type Room } from "./rooms";
 import { fadeOutRow } from "./slide";
 import { UndoNotice, useUndo } from "./undo";
@@ -229,7 +231,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
   useEffect(() => {
     if (!searchable) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return;
+      if (e.key !== KEYS.find || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || typingIn(e.target)) return;
       if (document.querySelector('[role="menu"], [role="dialog"]')) return;
       const input = searchInput();
       if (!input) return;
@@ -239,6 +241,10 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [searchable]);
+  // `?` outside a field, or the keyboard button in the header, lists the keys of this screen.
+  const [keysOpen, setKeysOpen] = useState(false);
+  const openKeys = useCallback(() => setKeysOpen(true), []);
+  useHelpKey(openKeys);
   // A personal workspace is named by its id, which says nothing to the person reading it.
   const place = !room ? "" : room.scope.kind === "personal" ? "on this device" : `in ${room.scope.label.project ?? room.scope.label.workspace}`;
 
@@ -383,7 +389,9 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
         </div>
         <span class="grow" />
         {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
+        <IconButton icon="keyboard" label={SHORTCUTS_TITLE} haspopup="dialog" onClick={openKeys} />
       </header>
+      {keysOpen && <KeyboardSheet groups={HOME_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
 
       {/* One message at a time, the most pressing first. */}
       {error ? <ErrorNote error={error} />
@@ -395,12 +403,13 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
       {room && (rs.readOnly ? (
         <p class="hint">You can join the sessions here. Your role cannot start one.</p>
       ) : (
-        <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(title.trim(), kind, true); }}>
-          {/* The placeholder suggests a title for the chosen kind, as a start card would give it. */}
+        <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(title.trim() || defaultTitle(kind, Date.now()), kind, true); }}>
+          {/* The placeholder suggests a title for the chosen kind; Open session with the field empty uses it, as a start
+              card does. */}
           <Field label="New session" value={title} onInput={(v) => { setTitle(v.slice(0, LIMITS.title)); setFailed(false); }} placeholder={defaultTitle(kind, now)}
             invalid={failed} describedBy={failedId} />
           {/* While it starts, the button says so with a spinner in the icon's place; both words share one slot, so its width holds. */}
-          <Button kind="primary" type="submit" class="start-go" busy={busy} disabled={busy || title.trim() === ""}>
+          <Button kind="primary" type="submit" class="start-go" busy={busy} disabled={busy}>
             <span class="start-go-icon" aria-hidden="true">{busy ? <Spinner size={14} color="currentColor" /> : <Icon name="plus" size={14} />}</span>
             <span class="start-go-words" data-alt={busy ? "Open session" : "Starting…"}><span>{busy ? "Starting…" : "Open session"}</span></span>
           </Button>

@@ -31,7 +31,8 @@ try {
   await check("starts with no sessions and opens one", async () => {
     await frame.getByText("No sessions yet").waitFor();
     await snap(page, "creative-home-empty-light");
-    assert.equal(await frame.getByRole("button", { name: "Open session" }).isDisabled(), true);
+    // An empty title is allowed: the session opens under its default title.
+    assert.equal(await frame.getByRole("button", { name: "Open session" }).isDisabled(), false);
     await frame.getByLabel("New session").fill("Offsite ideas");
     await frame.getByRole("button", { name: "Open session" }).click();
     await frame.getByRole("heading", { name: "Offsite ideas" }).waitFor();
