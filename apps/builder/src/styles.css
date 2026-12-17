@@ -178,6 +178,22 @@ button.bd-work-name:hover { background: var(--hover); }
 .bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0 0 var(--sp-2); padding-left: var(--sp-4); list-style: disc; }
 .bd-stage[data-pointing] .bd-stage-view { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
 .bd-point-hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+/* Before and now (Labs): the earlier version over the live app, cut at a line; the overlay matches the frame's place per size. */
+.bd-stage-view { position: relative; }
+.bd-compare { position: absolute; inset: 0; display: flex; justify-content: center; }
+.bd-stage-view.phone .bd-compare, .bd-stage-view.tablet .bd-compare { inset: var(--sp-4); }
+.bd-compare-box { position: relative; width: 100%; height: 100%; }
+.bd-stage-view.phone .bd-compare-box { max-width: 390px; }
+.bd-stage-view.tablet .bd-compare-box { max-width: 768px; }
+.bd-compare-before { position: absolute; inset: 0; height: 100%; pointer-events: none; }
+.bd-compare-surface { position: absolute; inset: 0; cursor: ew-resize; touch-action: none; }
+.bd-compare-line { position: absolute; top: 0; bottom: 0; width: var(--sp-4); margin-left: calc(var(--sp-4) / -2); cursor: ew-resize; touch-action: none; }
+.bd-compare-line::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--accent); }
+.bd-compare-line:focus-visible { outline: none; }
+.bd-compare-line:focus-visible::before { width: var(--sp-1); margin-left: calc(var(--sp-05) * -1); }
+.bd-compare-tags { position: absolute; left: var(--sp-2); right: var(--sp-2); bottom: var(--sp-2); display: flex; justify-content: space-between; gap: var(--sp-2); pointer-events: none; }
+.bd-compare-tag { pointer-events: auto; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--sp-05) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.bd-compare-tag:hover { background: var(--fill); }
 .bd-narrow.bd-working { height: auto; min-height: 100vh; }
 .bd-narrow .bd-work { display: flex; flex-direction: column; }
 .bd-narrow .bd-work-stage { order: -1; padding: var(--sp-2); }

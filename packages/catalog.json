@@ -8813,6 +8813,13 @@
           "title": "Labs: Point at your app",
           "description": "Press Point above your app's preview, then click any part of it (a button, a list, a heading) to talk about just that part. Shift adds up to three; each gets a number, a plain name and a few one-press changes, and the parts you pointed at glow once the new version shows. Clicks while pointing never press your app's buttons. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsCompare",
+          "type": "boolean",
+          "title": "Labs: Before and now",
+          "description": "Press Compare above your app's preview to lay the version before your last change over the app as it is now, split by a line you drag or move with the arrow keys: left of the line is before, right of it is now. Neither copy takes clicks while you compare. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -9361,6 +9368,13 @@
           "type": "boolean",
           "title": "Labs: Describe a diagram",
           "description": "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it for you to preview and insert. Your description and the selected shapes' labels are sent to that model. Off by default.",
+          "default": false
+        },
+        {
+          "key": "labsDroplet",
+          "type": "boolean",
+          "title": "Labs: Liquid selection bar",
+          "description": "The bar above a selection becomes liquid glass: it arrives as a drop that names what you picked, splits into its colour, the commands you use most for it, More and Done, and a drop swells into a menu when pressed. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -10621,6 +10635,20 @@
           "type": "boolean",
           "title": "Labs: Show people arriving and leaving",
           "description": "People joining and leaving a session move like people: newcomers step in a beat apart with a ring in their colour, someone who leaves stays a moment before the list closes up, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
+          "default": false
+        },
+        {
+          "key": "labsLightUp",
+          "type": "boolean",
+          "title": "Labs: Cards light up with votes",
+          "description": "Cards glow in the session's colour as they gather votes, brightest for the most-voted card, with the faces of the people who voted on the card's edge. A vote that lands flicks the card once. Dim cards without votes, in the session's More menu, lets the lit ones stand out on your screen. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCatchUp",
+          "type": "boolean",
+          "title": "Labs: Catch up on a session",
+          "description": "Opening a session you have been in before says in one line what other people added since you were last here, and from whom: new cards are marked New, cards with new votes say how many, and Show me walks you through them one at a time. Votes are left out while they are hidden. When you were last here is kept on this device only. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
