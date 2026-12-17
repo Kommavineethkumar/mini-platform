@@ -4,6 +4,7 @@ import { dispatch, refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
 import { STORE_PREFIX, validKey } from "./core/identity";
 import { ownerOf } from "./core/ownership";
+import { outsideTabOf } from "./core/outsideTab";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { beginTransition, hostKv, storedOwners, type AtomicKv } from "./handoffClaim";
 import { elementView, validSelector } from "./elementView";
@@ -18,7 +19,8 @@ import { APP_ID } from "./widgets";
  * hand-offs with an id are skipped when this view's ledger (`appliedHandoffs`) has it.
  * `resume`: an earlier document of this view already applied these params.
  */
-export interface HandoffMeta { resume?: boolean; id?: string; redelivered?: boolean }
+/** `say`: how the Browser tells the person why a hand-off was not applied (main.tsx passes its quiet toast). */
+export interface HandoffMeta { resume?: boolean; id?: string; redelivered?: boolean; say?: (text: string) => void }
 
 /**
  * Initial and warm deliveries use the same path, including adoption of live pages. The promise settles once the
@@ -116,8 +118,16 @@ async function applyFresh(url: string, opts: HandoffMeta) {
   if (!pages.value[mine.id]?.wvId) await takePageCommitted(mine.id);
 }
 
-async function applyViewParams(params: Record<string, unknown>, opts: HandoffMeta) {
+async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta) {
   await refreshTabs();
+  let params = given;
+  // A link from outside Mini names one tab (`tab`, core/outsideTab.ts). A refusal is an answer, not a failure: it is said once and
+  // the hand-off counts as done, so the shell does not hand the same link over again. Otherwise the plain `{ tabId }` below.
+  const link = outsideTabOf(given, tabs.value.tabs);
+  if (link) {
+    if (!link.ok) { if (!opts.resume) opts.say?.(link.note); return; }
+    params = link.params;
+  }
   if (typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url) && validSelector(params.popElement)) {
     return applyElementPop(params.url, params.popElement, opts);
   }

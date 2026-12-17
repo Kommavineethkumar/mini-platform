@@ -104,9 +104,9 @@ describe("the views a link from outside Mini may open", () => {
     .map((file) => JSON.parse(readFileSync(file, "utf8")) as { id: string; name: string; views?: { id: string; outsideLinks?: unknown }[]; entry?: { ui?: string } });
   const canvas = manifests.find((m) => m.id === LINK_APP);
 
-  it("are the reviewed ones and no others: the Canvas board", () => {
+  it("are the reviewed ones and no others: the Canvas board and the Browser's tabs", () => {
     const opted = manifests.flatMap((m) => (m.views ?? []).filter((v) => v.outsideLinks !== undefined).map((v) => `${m.id}/${v.id}=${String(v.outsideLinks)}`));
-    expect(opted).toEqual([`${LINK_APP}/${LINK_VIEW}=true`]);
+    expect(opted).toEqual(["dev.mini.browser/main=true", `${LINK_APP}/${LINK_VIEW}=true`]);
   });
 
   it("each have a list of link params in the shell, so nothing unlisted reaches them", () => {

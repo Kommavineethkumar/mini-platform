@@ -17,6 +17,7 @@
   "views": [
     {
       "id": "main",
+      "outsideLinks": true,
       "title": "Browser",
       "slots": [
         "full-page",

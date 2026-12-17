@@ -83,7 +83,7 @@ async function start() {
       const note = seamTabNote(params, tabs.value.tabs, (id) => { const o = ownerOf(owners.value, id, Date.now()); return !!o && o !== me && !pages.value[id]?.wvId; });
       if (note) { quietToast(note); return; }
     }
-    const shown = handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered }).catch((e) => { quietToast((e as Error).message); throw e; });
+    const shown = handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered, say: quietToast }).catch((e) => { quietToast((e as Error).message); throw e; });
     // Living seams: once the tab is shown, a hand-back that names a passage (seamPassage.ts) finds it in the page. Not waited
     // on, so the hand-off is answered as soon as the tab is up; not again for a hand-off a pop-out passes on.
     if (passageParams(params) && !h.redelivered && !h.resume) {

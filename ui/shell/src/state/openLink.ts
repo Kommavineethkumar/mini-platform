@@ -42,7 +42,9 @@ const CANVAS_SHAPE = "[a-z0-9]{1,16}:\\d{1,9}";
  * apps/canvas/src/links.ts): `go` is up to LINK_MAX_TARGETS shape ids, `board` a copy board on this device, `ws` and
  * `prj` the workspace and project the link was copied in. The right home for this list is the app's own manifest; the
  * contract has no field for it yet, so it lives here and an app is added on purpose. openLink.canvas.test.ts fails
- * when this copy and the Canvas's list differ in a name or a pattern.
+ * when this copy and the Canvas's list differ in a name or a pattern. Browser (`TAB_LINK_PARAM`,
+ * apps/browser/src/core/outsideTab.ts): `tab` is the id of one open tab to bring forward; the Browser applies its own
+ * rule to it again (openLink.test.ts fails when the two differ).
  */
 export const LINK_PARAMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
   "dev.mini.canvas": {
@@ -50,6 +52,9 @@ export const LINK_PARAMS: Readonly<Record<string, Readonly<Record<string, RegExp
     board: /^[A-Za-z0-9._-]{1,64}$/,
     ws: /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,95}$/,
     prj: /^[A-Za-z0-9][A-Za-z0-9_./-]{0,63}$/,
+  },
+  "dev.mini.browser": {
+    tab: /^[A-Za-z0-9_-]{1,64}$/,
   },
 };
 
