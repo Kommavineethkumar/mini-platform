@@ -1,0 +1,85 @@
+# Trail
+
+Labs, off by default, one switch per app: Canvas `labsTrail` ("Where work has been"), Creative `labsTrail` ("Where work has
+been in Creative"), Builder `labsTrail` ("Where work has been in Builder"), all in Settings › Labs. It rides on the hand-offs
+in [cross-app-flow.md](cross-app-flow.md) ("Canvas, Creative and Builder"); it adds no new menu item and no new format.
+
+## The idea
+
+A reference keeps its source. Work in Mini moves: a Creative session becomes a board, part of that board becomes an app, the
+app goes back to Creative for feedback. Each hand-off already knows the one stop before it ("From Canvas: Launch board", with
+Open in Canvas). Trail lets the work remember every stop, so at each one a quiet line shows the whole path:
+
+    [Creative · Spring launch] › [Canvas · Launch board] › Builder · Launch tracker
+
+Each earlier chip opens the work there again, through that app's own way back, checked again by the app that shows it. The
+last chip is where you are and is not a button.
+
+## What a person sees
+
+- **Canvas.** The notice after something lands on a board shows the path in place of "From Creative: <title>", with the count
+  under it and Undo beside it. The sender's own chip is the way back, so the separate "Open in Creative" goes. A first hop (no
+  stop before the sender) keeps today's notice.
+- **Creative.** The "Start a session about this" sheet shows the path in place of its "From Canvas" line. Once started, the
+  session shows the path under its title, also after Creative is closed and opened again (today's origin note lasts only while
+  Creative stays open).
+- **Builder.** Start's note shows the path in place of "From Canvas: <name>". After Make it, the new app keeps the path and
+  shows it as one line under the app's name on the working screen, so coming back to the app from a later stop shows where it
+  has been.
+
+A chip whose name is the same as the one before it says only its app ("Creative · Spring launch › Canvas"), so a board
+named after its session does not read twice. A long path stays on one line and starts scrolled to its newest stops; Left,
+Right, Home and End move between the chips. The chips arrive a beat apart, left to right, like a path being walked; with
+reduced motion (Settings, else the system) they simply appear, and a hidden frame never animates.
+
+## The payload
+
+An optional `trail` as the hand-off's last key: the stops before the sender, oldest first, at most six (the oldest dropped).
+Each stop is exactly `{ from, title, at, back? }`: the app (`canvas`, `creative` or `builder`), the name the work had there
+(cut to the hand-offs' 120-character title limit), when it left (ms), and the view params that open it there again. The
+sender itself is never in `trail`; it is the hand-off's own `from`, `title` and `back`.
+
+The receiver reads it strictly (`readTrail` in `ui/kit/src/trailModel.ts`, with each app's own `checkBack`): anything but a
+list is no trail, unknown keys are dropped, a bad stop is left out, and a stop whose `back` the receiver would not open is
+left out whole, because a chip that opens somewhere other than where its app said is worse than no chip. A bad trail never
+refuses the hand-off itself. Each app checks a `back` with the rule it already uses for that app: a Canvas link (`go`, maybe
+`board`, as `links.ts` takes it), a Creative session (an id, a title and a kind, as `parseParams` opens it), a Builder app
+(`projectParam`).
+
+Nothing about people travels: no names, ids, votes, cards or code. Only each stop's app, name, time and way back.
+
+## Keeping it
+
+The receiver adds the sender as the last stop and keeps that path on this device with what it made, in its own `mini.kv`, the
+newest 40:
+
+- Canvas: `mini.canvas.trails.v1`, by board and hand-off, with the ids of the top-level shapes the arrival put down. A later
+  "Make an app from this" or "Start a session about this" whose selection is (or sits inside) one of those shapes carries the
+  newest such path on.
+- Creative: `mini.creative.trails.v1`, by the session started from the hand-off.
+- Builder: `mini.builder.trails.v1`, by the app Make it made. The path waits with the prompt until Make it; a prompt that is
+  never made keeps nothing.
+
+The path is per person and per device on purpose: a session is shared, but where one person's work came from is theirs.
+
+## Off
+
+An app whose lab is off reads no `trail` (a hand-off with one works exactly as today), keeps nothing and sends no `trail`.
+Turning a lab off hides the line at once; turning it on again shows what was kept.
+
+## Choices
+
+- **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
+  optional field on the hand-offs that already exist, so the three apps keep one way to send work and one way back.
+- **Chips, not a sentence.** A path is read left to right and each step is a place to go; a chip is the smallest thing that is
+  both a name and a button.
+- **Re-checked at every stop.** Each app trusts only its own rules for a way back, the same as for today's single `back`.
+
+## Files
+
+`ui/kit/src/trail.tsx` (the component), `trailModel.ts` (the pure part), `trail.css`; `apps/canvas/src/trail.ts`,
+`apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; the Labs entries `trailcanvas`, `trailcreative`, `trailbuilder`
+in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`, `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`,
+`apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`, `apps/builder/test/trail.test.tsx`.
+
+Not seen running in a live Mini yet: the tests drive each app with a faked host.

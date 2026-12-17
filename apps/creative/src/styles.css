@@ -762,6 +762,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Where a session started from another app came from, beside its kind; the way back is a quiet button. */
 .creative-app .heading .origin { color: var(--muted); }
 .creative-app .heading .origin-back { margin-left: var(--sp-1); }
+/* Trail (Labs, trail.ts): the path the work came by, one quiet line under the session's title, and the same on the start sheet. */
+.creative-app .heading .session-trail { min-width: 0; max-width: 100%; }
+.creative-offer .offer-trail { display: block; min-width: 0; }
 
 /* Light up (Labs, lightUp.ts). Cards glow with their votes in the session's own kind colour, so the light follows the
    theme; four steps against the board's most-voted card, which is always fully lit. The count stays in words beside

@@ -56,7 +56,7 @@ const SESSION = /^[a-z0-9][a-z0-9._-]{0,60}$/;
 const KINDS = ["meeting", "brainstorm", "build", "review"];
 const PROJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 
-function readBack(from: AppKey, v: unknown): Back | undefined {
+export function readBack(from: AppKey, v: unknown): Back | undefined {
   const b = rec(v);
   if (!b) return undefined;
   if (from === "creative" && typeof b.session === "string" && SESSION.test(b.session) && typeof b.title === "string" && typeof b.kind === "string" && KINDS.includes(b.kind)) {

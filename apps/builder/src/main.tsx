@@ -1,9 +1,10 @@
-import { inShell } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
+import { inShell, type TrailEntry } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
 import { h, render } from "preact";
 import { mini } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
 import { HANDOFF_SEEN_KEY } from "./core/handoff";
+import { TRAIL_BOOK_KEY } from "./core/trail";
 import { connect } from "./core/connect";
 import { Store, type KvLike } from "./core/persist";
 import { App, paneFrom, type Host } from "./ui/App";
@@ -143,6 +144,8 @@ async function boot() {
       // Hand-offs (core/handoff.ts): view params now and later, the ids already offered, and the installed apps.
       onViewParams: (f: (params: unknown) => void | Promise<void>) => mini.onViewParams((params) => f(params)),
       handoffsSeen: { get: () => mini.kv.get(HANDOFF_SEEN_KEY), set: (ids: string[]) => mini.kv.set(HANDOFF_SEEN_KEY, ids) },
+      // Trail (Labs, core/trail.ts): the path each app made from a hand-off came by, kept on this device.
+      trails: { get: () => mini.kv.get(TRAIL_BOOK_KEY), set: (book: TrailEntry[]) => mini.kv.set(TRAIL_BOOK_KEY, book) },
       request: (method: string, path: string) => mini.request(method, path),
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
       install: (name: string, base64: string) => { parent.postMessage({ type: "mini.builder.install", name, base64 }, "*"); },
