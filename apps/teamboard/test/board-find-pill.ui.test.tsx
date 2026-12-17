@@ -81,3 +81,8 @@ it("says once when nothing matches the search, with one step to show every task 
   expect(search.value).toBe("");
   expect(root.querySelector(".tb-nomatch")).toBeNull();
 });
+
+it("says how many tasks are done in the header, counting the last column as done", async () => {
+  await mount([task("a", "todo"), task("b", "doing"), task("c", "doing")]);
+  expect(root.querySelector(".tb-head-done")?.textContent).toBe("2 of 3 done");
+});
