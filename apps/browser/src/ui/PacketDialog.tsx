@@ -806,7 +806,9 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
           </div>
         ))}
       </fieldset>
-      {picked.length > PACKET_MAX_ENTRIES && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>Only the first {PACKET_MAX_ENTRIES} pages go in a packet.</div>}
+      {plan?.excluded.some(page => page.reason === "over-limit") && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>
+        Only the first {PACKET_MAX_ENTRIES} eligible pages go in this packet. The review below shows what was left out.
+      </div>}
       {plan ? (
         <section aria-label="What will be sent" style={{ fontSize: "var(--fs-sm)", lineHeight: 1.45 }}>
           {plan.confirm.slice(0, -1).map((l, i) => <div key={i} style={{ paddingTop: "var(--sp-05)" }}>{l}</div>)}

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
-import type { ResearchPacket } from "../core/share";
+import { PACKET_MAX_ENTRIES, type ResearchPacket } from "../core/share";
 import type { PacketRevisionLink } from "../packetRevisionLink";
 
 let versioned = false;
@@ -260,6 +260,37 @@ it.each(["header Close", "Cancel", "Escape"] as const)("keeps exact packet text 
   expect(request.mock.calls).toHaveLength(before);
   expect(posts()).toEqual([]);
   expect(stored.size).toBe(0);
+});
+
+it.each([false, true])("warns about the packet limit only when eligible pages exceed it (%s)", async (overLimit) => {
+  const prior = tabs.value;
+  const pageRows = Array.from({ length: PACKET_MAX_ENTRIES + Number(overLimit) }, (_, i) => ({
+    id: `p${i + 1}`, title: `Fixture reference ${i + 1}`, url: `https://fixture.invalid/reference/${i + 1}`, private: false,
+  }));
+  const first = need(pageRows[0], "first reference");
+  try {
+    await act(() => { tabs.value = { tabs: [
+      first, { ...first, id: "duplicate", title: "Duplicate reference" },
+      { id: "built-in", title: "Built-in history", url: "mini://history", private: false },
+      ...pageRows.slice(1),
+    ] }; });
+    await openDialog(false);
+    const choices = document.querySelectorAll<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]');
+    expect(choices.length).toBeGreaterThan(PACKET_MAX_ENTRIES);
+    for (const box of choices) await act(() => { box.click(); });
+    expect(preview()?.querySelectorAll("li")).toHaveLength(PACKET_MAX_ENTRIES);
+    expect(preview()?.querySelector("li:last-child")?.textContent).toContain(`Fixture reference ${PACKET_MAX_ENTRIES}`);
+    expect(preview()?.textContent).toContain("Duplicate reference (already in the packet)");
+    const notices = [...document.querySelectorAll('[role="status"]')].map(node => node.textContent ?? "").filter(text => text.includes("Only the first"));
+    if (overLimit) {
+      expect(notices).toEqual([`Only the first ${PACKET_MAX_ENTRIES} eligible pages go in this packet. The review below shows what was left out.`]);
+      expect(preview()?.textContent).toContain(`Fixture reference ${PACKET_MAX_ENTRIES + 1} (more than ${PACKET_MAX_ENTRIES} pages)`);
+    } else expect(notices).toEqual([]);
+    expect(posts()).toEqual([]);
+    expect(stored.size).toBe(0);
+  } finally {
+    await act(() => { render(null, root); tabs.value = prior; });
+  }
 });
 
 it("keeps the last checked state when a Browser packet page is toggled twice before repaint", async () => {
