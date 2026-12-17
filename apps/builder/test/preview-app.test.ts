@@ -175,7 +175,7 @@ describe("the preview frame per mode", () => {
 
   it("adds allow-modals only for an html app", () => {
     expect(previewSandbox(visual)).toBe("allow-scripts");
-    expect(previewSandbox(html)).toBe("allow-scripts allow-modals");
+    expect(previewSandbox(html)).toBe("allow-scripts allow-modals allow-downloads");
   });
 
   it("offers one View tab for an html app and the usual tabs otherwise", () => {

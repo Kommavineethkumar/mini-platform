@@ -19,6 +19,8 @@
 // `bootRuntime` is serialised with `toString()` (as package.ts does with installedRuntime), so it
 // must not reference anything outside its own body: constants come in through `config`.
 
+import { type AppSurfaces, surfaceBootSource } from "./surfaces";
+
 /** The kv key prefix the shim keeps localStorage under, so it never collides with other keys. */
 export const KV_PREFIX = "ls:";
 /** Most keys the preload reads; the host clamps `getPrefix` to this. */
@@ -56,9 +58,10 @@ interface BootConfig {
 }
 
 /** The source the generated page runs before the model's script. */
-export function appBootSource(): string {
+export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders">): string {
   const config: BootConfig = { prefix: KV_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX };
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});`;
+  // An app that uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`.
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});${surfaceBootSource(surfaces)}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
@@ -279,11 +282,31 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     const mini = Object.freeze(
       notify && h ? { notify: (text: unknown) => h.cap("notify", "toast", { text: String(text) }).then(() => undefined) } : {},
     );
+    // What a plug adds to `mini` (surfaces.ts: `inbox`). The built-in members above win over a plug's.
+    let given: unknown = mini;
+    if (plugs.length > 0) {
+      const extra: Record<string, unknown> = {};
+      for (const plug of plugs) {
+        try {
+          Object.assign(extra, plug(h, shim, (err) => report(describe(err), lineOf(err))));
+        } catch {
+          // A plug that fails adds nothing; the app still runs.
+        }
+      }
+      given = Object.freeze({ ...extra, ...mini });
+    }
     try {
-      await fn(shim, session, mini);
+      await fn(shim, session, given);
     } catch (err) {
       report(describe(err), lineOf(err));
     }
+  };
+
+  // Extensions to `mini`, registered before the app's script runs and called once, when it starts.
+  type Plug = (host: unknown, local: unknown, fail: (err: unknown) => void) => Record<string, unknown>;
+  const plugs: Plug[] = [];
+  const plug = (fn: Plug) => {
+    if (typeof fn === "function") plugs.push(fn);
   };
 
   const onHide = () => void flush();
@@ -293,7 +316,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   });
 
   Object.defineProperty(win, "__mb", {
-    value: Object.freeze({ kv, memory, start, flush: () => flush(), errors }),
+    value: Object.freeze({ kv, memory, start, flush: () => flush(), errors, plug }),
     configurable: false,
     writable: false,
   });

@@ -62,3 +62,40 @@ fn the_all_surfaces_variants_carry_each_surface_they_promise() {
     assert!(watch.topbar.is_some());
     assert_eq!(get("triage/all-surfaces").skills.as_deref(), Some("skills/"));
 }
+
+/// An app Builder writes from a sentence (an "html app") gains a worker, a widget, an "Add to" action and a background block
+/// only when its page uses the conventions of `apps/builder/src/core/app/surfaces.ts`. The fixture is written by
+/// `apps/builder/test/app-surfaces.test.ts`.
+#[test]
+fn the_manifests_of_described_apps_are_valid_with_and_without_their_surfaces() {
+    let golden = read("apps/builder/test/fixtures/app-manifests.golden.json");
+    let cases = golden.as_object().unwrap();
+    assert_eq!(cases.len(), 5);
+    for (name, raw) in cases {
+        let m: Manifest = serde_json::from_value(raw.clone()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        m.validate().unwrap_or_else(|e| panic!("{name}: {}", e.message));
+        assert!(!namespace::manifest_claims(&m), "{name}: a generated app must not claim dev.mini.*");
+        // nothing was dropped on the way in: every field the generator writes is a field the contract knows
+        let back = serde_json::to_value(&m).unwrap();
+        for (k, _) in raw.as_object().unwrap() {
+            assert!(back.get(k).is_some(), "{name}: `{k}` is not part of the contract");
+        }
+        for (i, w) in raw["widgets"].as_array().into_iter().flatten().enumerate() {
+            for (k, _) in w.as_object().unwrap() {
+                assert!(back["widgets"][i].get(k).is_some(), "{name}: widgets[{i}].{k} is not part of the contract");
+            }
+        }
+        if let Some(b) = raw.get("background") {
+            for (k, _) in b.as_object().unwrap() {
+                assert!(back["background"].get(k).is_some(), "{name}: background.{k} is not part of the contract");
+            }
+        }
+    }
+    let plain: Manifest = serde_json::from_value(golden["app/plain"].clone()).unwrap();
+    assert!(plain.entry.worker.is_none() && plain.actions.is_empty() && plain.widgets.is_empty() && plain.background.is_none());
+    let all: Manifest = serde_json::from_value(golden["app/all"].clone()).unwrap();
+    assert_eq!((all.actions.len(), all.widgets.len()), (3, 1));
+    assert_eq!(all.background.as_ref().map(|b| b.triggers.len()), Some(2));
+    // A package from outside Mini starts with its background work off, and the install review says so.
+    assert!(all.background_review_lines(false).iter().any(|l| l.contains("Settings, Running")));
+}

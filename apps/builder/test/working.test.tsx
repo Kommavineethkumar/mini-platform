@@ -111,7 +111,7 @@ describe("Working screen", () => {
     expect(smoke.mock.calls[0][0]).toContain("<h1>Tally</h1>");
     expect(root.querySelector('[role="log"]')?.textContent).toContain("Made a tally.");
     expect(root.querySelector(".bd-work-name")?.textContent).toBe("Tally");
-    expect(frame()?.getAttribute("sandbox")).toBe("allow-scripts allow-modals");
+    expect(frame()?.getAttribute("sandbox")).toBe("allow-scripts allow-modals allow-downloads");
     // The composer is back to Send once the turn is done, and the old studio is not shown.
     expect(button("Send")).toBeTruthy();
     expect(root.querySelector(".bd-side")).toBeNull();
