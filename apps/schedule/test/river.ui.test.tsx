@@ -1001,6 +1001,60 @@ describe("buoys, the river across and the next two islands", () => {
     expect(mock.cap.mock.calls.filter(([, action]) => action === "set")).toEqual([]);
   });
 
+  it.each(["island", "view tab", "search", "newer focus", "workspace", "unfocused pane"] as const)(
+    "keeps focus owned by the current Schedule controls when River is turned off live (%s)",
+    async origin => {
+      restoreWidth = frameWidth(400);
+      await act(async () => render(<App />, root));
+      await vi.waitFor(() => expect(button("River")).toBeTruthy());
+      await act(() => need(button("River"), "River tab").click());
+      const island = need(root.querySelector<HTMLButtonElement>(".river-islands .river-isle"), "today's first island");
+      const riverTab = need(button("River"), "River tab");
+      const search = need(root.querySelector<HTMLInputElement>('input[aria-label="Search events"]'), "search field");
+      const before = origin === "view tab" ? riverTab : origin === "search" ? search : island;
+      before.focus();
+      expect(document.activeElement).toBe(before);
+      const focusState = origin === "unfocused pane" ? vi.spyOn(document, "hasFocus").mockReturnValue(false) : undefined;
+      try {
+        await act(() => {
+          mock.settings = { labsRiver: false };
+          need(mock.onSettings, "live settings listener")(mock.settings);
+          if (origin === "newer focus") search.focus();
+          if (origin === "workspace") {
+            mock.workspace = "team:replacement";
+            need(mock.onScope, "scope listener")({ key: "replacement", kind: "workspace" });
+          }
+        });
+        await vi.waitFor(() => expect(button("Day")?.getAttribute("aria-selected")).toBe("true"));
+        const selected = need(button("Day"), "fallback Day tab");
+        expect(riverTab.isConnected).toBe(false);
+        expect(island.isConnected).toBe(false);
+        const expected = origin === "search" || origin === "newer focus" ? search
+          : origin === "workspace" || origin === "unfocused pane" ? document.body : selected;
+        expect(document.activeElement).toBe(expected);
+      } finally {
+        focusState?.mockRestore();
+      }
+    },
+  );
+
+  it("does not leave or refocus River when live settings turn it off and on before painting", async () => {
+    restoreWidth = frameWidth(400);
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("River")).toBeTruthy());
+    await act(() => need(button("River"), "River tab").click());
+    const island = need(root.querySelector<HTMLButtonElement>(".river-islands .river-isle"), "today's first island");
+    island.focus();
+    const settings = need(mock.onSettings, "live settings listener");
+    await act(() => {
+      settings({ labsRiver: false });
+      settings({ labsRiver: true });
+    });
+    expect(button("River")?.getAttribute("aria-selected")).toBe("true");
+    expect(island.isConnected).toBe(true);
+    expect(document.activeElement).toBe(island);
+  });
+
   it("in a narrow pane, shows just now and the next two islands first, runs down whatever was chosen, and plans from the whole day", async () => {
     mock.cap.mockImplementation(async (...args: unknown[]) => ((args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {}));
     restoreWidth = frameWidth(400);

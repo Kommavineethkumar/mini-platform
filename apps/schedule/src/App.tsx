@@ -188,6 +188,8 @@ export function App() {
     focusBannerMore.current = false;
     document.querySelector<HTMLElement>(".schedule-app .notice .banner-more")?.focus();
   }, [bannerPick]);
+  const scheduleMain = useRef<HTMLElement>(null);
+  const closingRiverFocus = useRef<{ control: Element; generation: number }>();
   const searchRegion = useRef<HTMLDivElement>(null);
   const focusAgendaSearch = useRef(false);
   useLayoutEffect(() => {
@@ -213,6 +215,19 @@ export function App() {
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const riverRef = useRef(river);
+  useLayoutEffect(() => {
+    // The fallback effect still has to replace the River with Day.
+    if (!river && view === "river") return;
+    const previous = closingRiverFocus.current;
+    closingRiverFocus.current = undefined;
+    if (river || view !== "day" || !previous || previous.generation !== openGen.current ||
+      roomContext.current !== scheduleContext() || previous.control.isConnected) return;
+    const doc = previous.control.ownerDocument;
+    // The live setting removed the focused River control. Leave any newer focus alone.
+    if (doc.hasFocus() && (doc.activeElement === doc.body || doc.activeElement === doc.documentElement || doc.activeElement === previous.control)) {
+      scheduleMain.current?.querySelector<HTMLButtonElement>('[role="tablist"][aria-label="View"] [aria-selected="true"]')?.focus();
+    }
+  }, [river, view]);
   // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
   const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
   const riverLayoutChosen = useRef(false);
@@ -350,7 +365,16 @@ export function App() {
     try {
       return mini.on("settings", (s) => {
         const enabled = riverLab(s);
+        if (enabled) closingRiverFocus.current = undefined;
         if (riverRef.current && !enabled) {
+          const main = scheduleMain.current;
+          const doc = main?.ownerDocument;
+          const control = doc?.activeElement;
+          const riverView = main?.querySelector(".river-view");
+          const selected = main?.querySelector('[role="tablist"][aria-label="View"] [aria-selected="true"]');
+          if (doc?.hasFocus() && control && riverView && (riverView.contains(control) || selected === control)) {
+            closingRiverFocus.current = { control, generation: openGen.current };
+          }
           // A pending save may finish after River is turned back on. Retire its receipt, not the block.
           planAttempt.current++;
           setPlanned(null);
@@ -361,6 +385,7 @@ export function App() {
       });
     } catch { return undefined; }
   }, []);
+
   useEffect(() => { if (!river) setView((v) => (v === "river" ? "day" : v)); }, [river]);
 
   // Meeting reminders (opt-in): the `meetingReminders` setting, followed live. The worker arms or removes its one-minute
@@ -1037,7 +1062,7 @@ export function App() {
   const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming");
 
   return (
-    <main class="schedule-app">
+    <main class="schedule-app" ref={scheduleMain}>
       <header class="bar">
         <div class="group">
           <IconButton icon="left" label={`Previous ${period}`} onClick={() => stepBy(-1)} />
