@@ -719,12 +719,24 @@ function Thread({ id, summary, msgs, me, receiptTarget, contextOwner, names, lea
   );
 }
 
+const preciseMessageTime = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "long" });
+
+/** Keep the log compact, but let people distinguish the original dates of old messages. */
+function MessageTime({ at }: { at: number }) {
+  const date = new Date(at);
+  if (!Number.isFinite(date.getTime())) return <span class="muted">Time unavailable</span>;
+  const precise = preciseMessageTime.format(date);
+  return <time class="num muted" dateTime={date.toISOString()} title={precise}>
+    <span aria-hidden="true">{when(at)}</span><span class="sr-only">{precise}</span>
+  </time>;
+}
+
 function Row({ m, conversationId, me, names, kind, failed, highlight, onDm }: { m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean; onDm: (a: Address) => void }) {
   // The portal's own line ("not delivered"): never shown as something a person wrote.
   if (m.notice) {
     return (
       <li class="msg-notice" role="note" data-id={m.id} tabIndex={-1}>
-        <Icon name="server" size={12} /> <b>Portal</b> <span>{noticeText(m.notice)}</span> <time class="num muted">{when(m.at)}</time>
+        <Icon name="server" size={12} /> <b>Portal</b> <span>{noticeText(m.notice)}</span> <MessageTime at={m.at} />
       </li>
     );
   }
@@ -740,7 +752,7 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm }: { 
         {!m.pending && m.via && <span class="msg-via">via {m.via}</span>}
         {m.pending
           ? <span class="msg-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
-          : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
+          : <MessageTime at={m.at} />}
       </div>
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
       <Body text={m.body} names={names} me={me} onDm={onDm} />

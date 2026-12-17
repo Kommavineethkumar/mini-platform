@@ -743,6 +743,30 @@ describe("a thread", () => {
     }
   });
 
+  it("keeps archived message and Portal notice dates precise without inventing a date for pending or invalid ones", async () => {
+    const a = Date.UTC(2024, 0, 5, 13, 5), b = Date.UTC(2025, 0, 5, 13, 5);
+    world.convs[2].head = 4;
+    world.convs[2].mine[0].readSeq = 4;
+    world.messages.c3 = [
+      stored("c3", 1, { at: a }), stored("c3", 2, { at: b }),
+      { ...world.messages.c3[2], at: b + 60_000 },
+      stored("c3", 4, { at: 8_640_000_000_000_001 }),
+    ];
+    world.pending.c3 = [{ pending: true, clientId: "queued", conversation: "c3", from: me, body: "Unsent", at: b }];
+    await mount();
+    await open(/^Mail: Launch notes/);
+    const stamps = [...root.querySelectorAll<HTMLTimeElement>(".msg-log time")];
+    expect(stamps.map(t => t.dateTime)).toEqual([new Date(a).toISOString(), new Date(b).toISOString(), new Date(b + 60_000).toISOString()]);
+    const short = (t: HTMLTimeElement) => t.querySelector('[aria-hidden="true"]')?.textContent;
+    expect(short(must(stamps[0]))).toBe(short(must(stamps[1])));
+    expect(stamps.map(t => t.querySelector(".sr-only")?.textContent)).toEqual(stamps.map(t => t.title));
+    expect(stamps[0]?.title).toContain("2024");
+    expect(stamps[1]?.title).toContain("2025");
+    expect(root.querySelector(".msg-log [data-id='c3-m4']")?.textContent).toContain("Time unavailable");
+    expect(root.querySelector(".msg-log [data-pending] time")).toBeNull();
+    expect(world.calls.filter(([k]) => k === "send" || k === "mail.send" || k === "create" || k === "markRead")).toEqual([]);
+  });
+
   it("shows the portal's notice as its own line, never as a person, and a remote sender's host", async () => {
     await mount();
     await open(/^Mail: Launch notes/);
