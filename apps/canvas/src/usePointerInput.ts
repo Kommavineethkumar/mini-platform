@@ -140,6 +140,8 @@ export interface PointerApi {
   refreshHover(): void;
   /** The presentation I am running, or `null` once it ends. */
   present(state: PresentState | null): void;
+  /** Cursor chat (Labs): the words beside my pointer; null takes them down. */
+  say(words: { text: string; done: boolean } | null): void;
   onPointerDown(e: PointerEvent): void;
   onPointerMove(e: PointerEvent): void;
   onPointerUp(e: PointerEvent): void;
@@ -173,7 +175,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     room: null, last: 0, timer: null, pending: null,
   });
   // Presence replaces `live` whole, so a drag in flight and a running presentation are always sent together.
-  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null }>({ drag: null, present: null });
+  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null; say: { text: string; done: boolean } | null }>({ drag: null, present: null, say: null });
   const liveThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null }>({
     room: null, last: 0, timer: null,
   });
@@ -187,7 +189,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       cancelLive();
       live.room = room;
       live.last = 0;
-      liveParts.current = { drag: null, present: null };
+      liveParts.current = { drag: null, present: null, say: null };
     }
     return room;
   };
@@ -204,6 +206,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (liveThrottle.current.timer === null) {
       liveThrottle.current.timer = setTimeout(() => { liveThrottle.current.timer = null; sendLiveNow(room); }, CURSOR_THROTTLE_MS - elapsed);
     }
+  };
+  /** Cursor chat (Labs): the words beside my pointer, sent as typed (a few times a second) and at once when let go or taken down. */
+  const say = (words: { text: string; done: boolean } | null) => {
+    const room = bindLive();
+    liveParts.current.say = words;
+    if (words && !words.done) sendLiveThrottled(room); else sendLiveNow(room);
   };
   const present = (state: PresentState | null) => {
     const room = bindLive();
@@ -710,5 +718,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); }
   };
 
-  return { dispatch, finishText, keepRemovedText, local, sendCursor, refreshHover, present, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { dispatch, finishText, keepRemovedText, local, sendCursor, refreshHover, present, say, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }

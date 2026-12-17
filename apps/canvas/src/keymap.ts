@@ -27,6 +27,8 @@ export interface KeyActs {
   duplicateSelection(): void;
   /** Borrow a look (Labs): copy the selection's look or paste the copied one; false when the switch is off. */
   borrowKey?(what: "copy" | "paste"): boolean;
+  /** Cursor chat (Labs): open the bubble beside the pointer; false when the switch is off. */
+  sayKey?(): boolean;
   /** The mind map's own keys: true when it took this one. */
   mindKey(e: KeyboardEvent): boolean;
 }
@@ -73,6 +75,8 @@ export function useBoardKeys(host: KeyHost): void {
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(drawnOrder(store.current.doc, store.current.tree)); return; }
       const writes = !roomRef.current?.readOnly;
+      // Cursor chat (Labs): ' (a speech mark; / is the command menu) on the board opens a bubble beside the pointer.
+      if (e.key === "'" && !mod && !e.altKey && onStage && a.sayKey?.()) { e.preventDefault(); return; }
       // Mod+Alt+C and Mod+Alt+V: by the key's place, since Option on a Mac types another letter.
       if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && a.borrowKey?.(e.code === "KeyC" ? "copy" : "paste")) { e.preventDefault(); return; }
       if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }

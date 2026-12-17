@@ -1,0 +1,105 @@
+// Cursor chat (Labs, cursorSay.ts): the bubble you type beside your own pointer, and the ones others on the board are
+// typing beside theirs. Both live in the stage, over the board, and take no pointer: the board stays in reach under them.
+import type { JSX } from "preact";
+import { useEffect, useImperativeHandle, useRef, useState } from "preact/hooks";
+import type { CollabPeer } from "@mini/types";
+import { SAY_FADE_MS, SAY_LINGER_MS, SAY_MAX, cleanSay, liveSay } from "./cursorSay";
+
+type Pt = { x: number; y: number };
+
+/** In screen pixels: where a bubble sits from the tip of its pointer, below and right of the name tag. */
+export const SAY_OFFSET: Pt = { x: 14, y: 34 };
+
+/** One peer's bubble, at their pointer's place on the stage (`x`, `y`); nothing when they are not saying anything. */
+export function PeerSay({ peer, x, y }: { peer: Pick<CollabPeer, "live" | "hue" | "id"> & { session?: string }; x: number; y: number }): JSX.Element | null {
+  const say = liveSay(peer);
+  if (!say) return null;
+  // Keyed on `done`, so letting go starts the linger and fade afresh.
+  return (
+    <span key={`${peer.session ?? peer.id}:${say.done ? "done" : "typing"}`} class="say-bubble" data-peer-hue={peer.hue % 8} data-done={say.done ? "" : undefined}
+      aria-hidden="true" style={{ transform: `translate(${x + SAY_OFFSET.x}px, ${y + SAY_OFFSET.y}px)`, ...(say.done ? { animationDelay: `${SAY_LINGER_MS}ms`, animationDuration: `${SAY_FADE_MS}ms` } : {}) }}>
+      {say.text}
+    </span>
+  );
+}
+
+/** What the board asks of the composer: open it at the pointer. False when it cannot open (no board, the switch off). */
+export interface SayHandle { open(): boolean }
+
+export interface SayComposerProps {
+  handle: { current: SayHandle | null };
+  canvasRef: { readonly current: HTMLCanvasElement | null };
+  /** My hue, so my bubble wears the colour others see it in. */
+  hue: number;
+  /** The words so far, `done` once let go; null takes the bubble down. */
+  send(say: { text: string; done: boolean } | null): void;
+  /** Mod+Enter: keep the words as a sticky note at this point on the stage. False when the board cannot be changed. */
+  keep(text: string, at: Pt): boolean;
+}
+
+/** Your own bubble: a one-line field that rides beside your pointer while you type, then lingers and fades once sent. */
+export function SayComposer({ handle, canvasRef, hue, send, keep }: SayComposerProps): JSX.Element | null {
+  const [say, setSay] = useState<{ text: string; done: boolean } | null>(null);
+  const [at, setAt] = useState<Pt | null>(null);
+  const pointer = useRef<Pt | null>(null), shown = useRef(false), typing = useRef(false), linger = useRef<ReturnType<typeof setTimeout> | null>(null);
+  shown.current = say !== null;
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  const stopLinger = () => { if (linger.current !== null) { clearTimeout(linger.current); linger.current = null; } };
+  const close = () => { typing.current = false; stopLinger(); setSay(null); sendRef.current(null); };
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const move = (e: PointerEvent) => {
+      const b = el.getBoundingClientRect(), p = { x: e.clientX - b.left, y: e.clientY - b.top };
+      pointer.current = p;
+      if (shown.current) setAt(p);
+    };
+    el.addEventListener("pointermove", move);
+    return () => el.removeEventListener("pointermove", move);
+  }, [canvasRef.current]);
+  useEffect(() => () => { stopLinger(); sendRef.current(null); }, []);
+  useImperativeHandle(handle, () => ({
+    open() {
+      const el = canvasRef.current;
+      if (!el) return false;
+      stopLinger();
+      setAt(pointer.current ?? { x: el.clientWidth / 2, y: el.clientHeight / 2 });
+      setSay({ text: "", done: false });
+      typing.current = true;
+      return true;
+    },
+  }), []);
+  if (!say || !at) return null;
+  const style = { transform: `translate(${at.x + SAY_OFFSET.x}px, ${at.y + SAY_OFFSET.y}px)` };
+  if (say.done) {
+    return <span key="done" class="say-bubble" data-peer-hue={hue % 8} data-done="" aria-hidden="true" style={{ ...style, animationDelay: `${SAY_LINGER_MS}ms`, animationDuration: `${SAY_FADE_MS}ms` }}>{say.text}</span>;
+  }
+  const letGo = () => {
+    const text = say.text.trim();
+    if (!text) { close(); return; }
+    typing.current = false;
+    setSay({ text, done: true });
+    sendRef.current({ text, done: true });
+    stopLinger();
+    linger.current = setTimeout(() => { linger.current = null; setSay(null); sendRef.current(null); }, SAY_LINGER_MS + SAY_FADE_MS);
+    canvasRef.current?.focus();
+  };
+  return (
+    <input key="typing" class="say-bubble say-input" data-peer-hue={hue % 8} style={style} aria-label="Say something to everyone on this board" placeholder="Say something…"
+      maxLength={SAY_MAX} value={say.text} autoComplete="off" spellcheck={false} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
+      onInput={(e) => { const text = cleanSay(e.currentTarget.value); setSay({ text, done: false }); sendRef.current(text.trim() ? { text, done: false } : null); }}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        // Leave Escape and Enter to the IME while it is composing.
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === "Escape") { e.preventDefault(); close(); canvasRef.current?.focus(); return; }
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        const text = say.text.trim();
+        if ((e.metaKey || e.ctrlKey) && text && keep(text, at)) { close(); canvasRef.current?.focus(); return; }
+        letGo();
+      }}
+      onBlur={() => { if (typing.current) close(); }} />
+  );
+}

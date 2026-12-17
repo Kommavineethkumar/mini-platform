@@ -58,10 +58,11 @@ describe("Settings › Window › Start in the launcher strip (SHL-25)", () => {
     const about = must(row().querySelector<HTMLButtonElement>('[aria-label="About Start with the sidebar only"]'), "the row's help button");
     await act(async () => { about.click(); });
     expect(about.getAttribute("aria-expanded")).toBe("true");
-    expect(row().nextElementSibling?.getAttribute("role")).toBe("note");
-    expect(row().nextElementSibling?.textContent).toContain("Only the sidebar shows");
+    // A floating tip beside the title, not a block of help text under the row.
+    const tip = must(row().querySelector('[role="tooltip"]'), "the row's tip");
+    expect(tip.textContent).toContain("Only the sidebar shows");
     // Simple first: a raw setting key is never shown to people.
-    expect(row().nextElementSibling?.textContent).not.toContain("shell.startInStrip");
+    expect(tip.textContent).not.toContain("shell.startInStrip");
   });
 
   it("reads the setting stored flat or nested", async () => {

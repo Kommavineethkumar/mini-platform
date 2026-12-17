@@ -4,10 +4,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { api } from "../../api/client";
+import { api, HostError } from "../../api/client";
 import { LABS, BUILDER_APP, CANVAS_APP, CREATIVE_APP, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
 import { apps, boot } from "../../state/store";
+import { recentUpdates, refreshUpdates, startUpdate, updateOffers } from "../../state/updates";
 import { Labs, labGroups, labRowId } from "./Labs";
+
+// The update flow itself (review dialog, probation, molt) has its own tests; here it only has to land or not.
+vi.mock("../../state/updates", async (real) => ({
+  ...(await real<typeof import("../../state/updates")>()),
+  refreshUpdates: vi.fn(async () => {}),
+  startUpdate: vi.fn(async () => "updated" as const),
+}));
 
 let root: HTMLElement;
 let core: Record<string, unknown>;
@@ -74,7 +82,7 @@ describe("Settings › Labs", () => {
     const about = row("pond").querySelector<HTMLButtonElement>(`[aria-label="About ${pond.name}"]`) as HTMLButtonElement;
     act(() => about.click());
     expect(about.getAttribute("aria-expanded")).toBe("true");
-    expect(root.querySelector('[role="note"]')?.textContent).toBe(pond.sentence);
+    expect(root.querySelector('[role="tooltip"]')?.textContent).toBe(pond.sentence);
   });
 
   it("shows default-on labs on and the rest off when nothing has been saved, with one read per source", async () => {
@@ -218,6 +226,60 @@ describe("Settings › Labs", () => {
     await press("copilot");
     expect(root.querySelector('[role="alert"]')).toBeNull();
     expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("offers the app's update right on the row when the installed copy is too old for the lab, then turns the lab on", async () => {
+    const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
+    const save = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(tooOld);
+    updateOffers.value = { [TERMINAL_APP]: { appId: TERMINAL_APP, name: "Terminal", from: "1.0.0", to: "1.1.0", added: [], policy: "click", locked: false } };
+    vi.mocked(startUpdate).mockImplementationOnce(async () => {
+      recentUpdates.value = { ...recentUpdates.value, [TERMINAL_APP]: { to: "1.1.0", at: Date.now() + 1 } as never };
+      return "updated";
+    });
+    try {
+      await mount();
+      await press("copilot");
+      expect(refreshUpdates).toHaveBeenCalled();
+      // Not an error: the row says what is needed and offers the fix there.
+      expect(row("copilot").querySelector('[role="alert"]')).toBeNull();
+      const note = must(row("copilot").querySelector('[role="status"]'), "the update note");
+      expect(note.textContent).toContain("This needs Terminal 1.1.0. You have 1.0.0.");
+      const button = must([...note.querySelectorAll("button")].find((b) => b.textContent === "Update Terminal"), "the update button");
+      act(() => button.click());
+      await settle();
+      expect(startUpdate).toHaveBeenCalledWith(TERMINAL_APP, updateOffers.value[TERMINAL_APP]);
+      expect(save).toHaveBeenLastCalledWith(TERMINAL_APP, { labsCopilot: true });
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
+      expect(row("copilot").querySelector('[role="status"]')).toBeNull();
+    } finally {
+      updateOffers.value = {};
+      recentUpdates.value = {};
+    }
+  });
+
+  it("waits for the update version requested by this row before enabling the lab", async () => {
+    const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
+    const save = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(tooOld);
+    updateOffers.value = { [TERMINAL_APP]: { appId: TERMINAL_APP, name: "Terminal", from: "1.0.0", to: "1.2.0", added: [], policy: "click", locked: false } };
+    vi.mocked(startUpdate).mockResolvedValueOnce("review");
+    try {
+      await mount();
+      await press("copilot");
+      const button = must(row("copilot").querySelector<HTMLButtonElement>(".lab-update button"), "the update button");
+      act(() => button.click());
+      await settle();
+      act(() => { recentUpdates.value = { [TERMINAL_APP]: { to: "1.1.0", at: Date.now() } }; });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("false");
+      act(() => { recentUpdates.value = { [TERMINAL_APP]: { to: "1.2.0", at: Date.now() } }; });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
+    } finally {
+      updateOffers.value = {};
+      recentUpdates.value = {};
+    }
   });
 
   it("keeps the pressed switch enabled while it saves, so keyboard focus stays on it, and ignores a repeat on the same switch", async () => {

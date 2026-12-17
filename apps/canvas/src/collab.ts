@@ -142,10 +142,14 @@ export function livePresent(peer: Pick<CollabPeer, "live">): PresentState | null
  * This person's `live`. Presence replaces it whole (`setPresence({ live })`), so everything it carries is sent
  * together: an in-flight drag and a running presentation. Null when there is neither, which withdraws it.
  */
-export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined }): Record<string, unknown> | null {
-  const { drag, present } = parts;
-  if (!drag && !present) return null;
-  return { ...(drag ? { drag } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}) };
+export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined }): Record<string, unknown> | null {
+  const { drag, present, say } = parts;
+  if (!drag && !present && !say) return null;
+  return {
+    ...(drag ? { drag } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}),
+    // Cursor chat (Labs, cursorSay.ts): the words beside this person's pointer.
+    ...(say ? { say: { text: say.text, done: say.done } } : {}),
+  };
 }
 
 /**

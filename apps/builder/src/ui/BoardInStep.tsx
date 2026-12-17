@@ -2,7 +2,7 @@
 // line on its working screen, "The board shows an older version. Update the board". Update asks Canvas to bring that board up to
 // date in place; the line then says what changed there ("Board updated: 3 new, 1 not in the app now.") for a few seconds and
 // goes. When Canvas is not open, or would not, the line says so in plain words and the button stays for another try.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { WorkBoardUpdate, WorkOutline } from "@mini/sdk";
 import {
@@ -25,26 +25,32 @@ export type Said = { text: string; ok: boolean; at: number };
 export function useBoardInStep(project: string | null | undefined, on: boolean, now: WorkOutline | null, host: BoardInStepHost | undefined) {
   const [book, setBook] = useState<BoardsBook>([]);
   const [said, setSaid] = useState<Said | null>(null);
-  const [busy, setBusy] = useState(false);
-  const bookRef = useRef(book);
-  bookRef.current = book;
+  const active = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const live = on && !!host?.boards;
-
-  useEffect(() => {
-    if (!live || !host?.boards) return;
-    let alive = true;
-    host.boards.get().then((stored) => { if (alive) setBook(readBoards(stored)); }, () => {});
-    return () => { alive = false; };
-  }, [live, host]);
+  // The device book belongs to all projects. Never write a partial book before its first read.
+  const tail = useRef<Promise<BoardsBook | null>>(Promise.resolve(null));
+  const follow = useCallback((task: Promise<BoardsBook | null>) => {
+    tail.current = task;
+    void task.then((next) => { if (next && tail.current === task) setBook(next); });
+  }, []);
+  useLayoutEffect(() => {
+    const storage = host?.boards;
+    if (!live || !storage) return;
+    follow(tail.current.then(() => storage.get()).then(readBoards).catch(() => null));
+    return () => { tail.current = tail.current.then(() => null); };
+  }, [live, host, follow]);
   // A project switch retires the line, not a confirmed update for the original project.
   // Leaving Trail retires both the line and the device record handoff.
   const session = useRef(0);
   const visit = useRef(0);
-  useLayoutEffect(() => () => { session.current++; }, [live, host]);
+  useLayoutEffect(() => {
+    setPending((p) => (p.size ? new Set() : p));
+    return () => { session.current++; active.current.clear(); };
+  }, [live, host]);
   useLayoutEffect(() => {
     visit.current++;
     setSaid(null);
-    setBusy(false);
   }, [project, live, host]);
   // "Board updated" leaves on its own after a few seconds.
   useEffect(() => {
@@ -53,26 +59,39 @@ export function useBoardInStep(project: string | null | undefined, on: boolean, 
     return () => clearTimeout(timer);
   }, [said]);
 
-  const keep = (next: BoardsBook) => { setBook(next); bookRef.current = next; void host?.boards?.set(storedBoards(next)).catch(() => {}); };
+  const keep = (projectId: string, outline: WorkOutline) => {
+    setBook((prev) => keepSent(prev, projectId, outline));
+    const storage = host?.boards;
+    if (!storage) return;
+    follow(tail.current.then(async (prev) => {
+      if (!prev) return null; // An unreadable book is not empty: preserve existing storage.
+      const next = keepSent(prev, projectId, outline);
+      await storage.set(storedBoards(next)).catch(() => {});
+      return next;
+    }));
+  };
   const behind = live && !!project && boardBehind(sentFor(book, project), now);
   return {
     behind,
     said: live && project ? said : null,
-    busy,
-    sent: (p: string | null | undefined, outline: WorkOutline) => { if (live && p) keep(keepSent(bookRef.current, p, outline)); },
+    busy: !!project && pending.has(project),
+    sent: (p: string | null | undefined, outline: WorkOutline) => { if (live && p) keep(p, outline); },
     update: async () => {
-      if (!behind || busy || !project || !now || !host) return;
+      if (!behind || !project || active.current.has(project) || !now || !host) return;
       const source = host.source();
       if (!source?.update) { setSaid({ text: ABSENT_WORDS, ok: false, at: Date.now() }); return; }
       const started = session.current;
       const requested = visit.current;
-      setBusy(true);
+      // Keep an in-flight update busy if you leave and return to this project; other projects can proceed.
+      active.current.add(project);
+      setPending(new Set(active.current));
       let out: WorkBoardUpdate = { state: "absent" };
       try { out = await source.update(project, now); } catch { /* said below */ } finally { source.rest(); }
       if (started !== session.current) return;
-      if (out.state === "updated") keep(keepSent(bookRef.current, project, now));
+      active.current.delete(project);
+      setPending(new Set(active.current));
+      if (out.state === "updated") keep(project, now);
       if (requested !== visit.current) return;
-      setBusy(false);
       if (out.state === "updated") {
         setSaid({ text: updatedWords(out.added, out.gone), ok: true, at: Date.now() });
       } else setSaid({ text: out.state === "refused" ? REFUSED_WORDS : ABSENT_WORDS, ok: false, at: Date.now() });
