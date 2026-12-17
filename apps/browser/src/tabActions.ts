@@ -2,11 +2,12 @@
 import { signal } from "@preact/signals";
 import { CLOSED_CAP, closedEntry, closedGroups, closedIds, closedToday, isTabId, keptClosedIds, popClosed, pushClosed, pushClosedBatch, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
-import { findTab, groupTail, type TabAction } from "./core/tabs";
+import { findTab, groupTail, tabName, type TabAction } from "./core/tabs";
+import { uniqueGroupName } from "./core/groupName";
 import { cleanZoom } from "./core/siteZoom";
 import type { OpenedBy } from "./core/kinOpened";
 import { KV, type Tab } from "./core/types";
-import { INTERNAL_SCHEME, isInternal } from "./core/url";
+import { INTERNAL_SCHEME, isInternal, isWebUrl } from "./core/url";
 import { copyText } from "./clipboard";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { readBeforeClose } from "./lookAgain";
@@ -21,7 +22,7 @@ import { storedOwners } from "./handoffClaim";
 import { occlude } from "./shell";
 import { useEffect } from "preact/hooks";
 import { profileField } from "./core/identity";
-import { bookmarkUrlKey } from "./core/bookmarks";
+import { OPEN_ALL_CAP, bookmarkUrlKey } from "./core/bookmarks";
 import { newTabIdentity } from "./profileState";
 
 /**
@@ -359,6 +360,33 @@ export async function openImportedTabs(candidates: readonly { url: string; title
   await dispatch({ type: "openMany", items, activateLast: false });
   const wanted = new Set(items.map((i) => i.id));
   return { ids: tabs.value.tabs.filter((t) => wanted.has(t.id) && t.openedAt === now).map((t) => t.id) };
+}
+
+/**
+ * Open a saved folder's pages as one new group named after the folder: one write, in order, asleep (nothing loads until a
+ * tab is visited), at the end of the strip, the current tab left in front. The pages open in the profile of the tab the
+ * Bookmarks page is shown in (`viewerId`), else the one new tabs use. Only web addresses count, each page once, at most
+ * `OPEN_ALL_CAP`; fewer than two pages is not a group, so nothing is written. A taken name becomes "Trip 2"; the name used is returned.
+ */
+export async function openFolderAsGroup(opts: { name: string; urls: readonly string[]; viewerId?: string }): Promise<{ opened: number; name: string }> {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const url of opts.urls) {
+    if (!isWebUrl(url) || seen.has(bookmarkUrlKey(url))) continue;
+    seen.add(bookmarkUrlKey(url));
+    urls.push(url);
+    if (urls.length === OPEN_ALL_CAP) break;
+  }
+  if (urls.length < 2) return { opened: 0, name: "" };
+  const viewer = opts.viewerId ? findTab(tabs.peek().tabs, opts.viewerId) : undefined;
+  const profile = viewer && !viewer.private && !viewer.agent ? viewer.profile : profileField(newTabIdentity.value);
+  const groupId = uid("g");
+  const name = uniqueGroupName(tabName(opts.name), tabs.peek().groups.map((g) => g.name));
+  const now = Date.now();
+  const items = urls.map((url) => ({ id: uid("t"), url, group: groupId, sleeping: true, now, ...(profile ? { profile } : {}) }));
+  await dispatch({ type: "createGroup", id: groupId, name }, { type: "openMany", items, activateLast: false });
+  const wanted = new Set(items.map((i) => i.id));
+  return { opened: tabs.value.tabs.filter((t) => wanted.has(t.id) && t.group === groupId).length, name };
 }
 
 /** Undo for `openImportedTabs`: imported tabs may be pinned, so the pinned rule of the other batch closers does not apply. */

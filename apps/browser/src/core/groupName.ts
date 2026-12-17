@@ -89,6 +89,11 @@ function unique(base: string, taken: ReadonlySet<string>): string {
   return first;
 }
 
+/** A name the person chose for a new group (a saved folder's name): `base` when free, else `base 2`, `base 3` …; a blank one is "Group". */
+export function uniqueGroupName(base: string, existing: readonly string[]): string {
+  return unique(base.trim() || "Group", new Set(existing.map(norm)));
+}
+
 /** The name `current` already is for `base` (the base itself or with a number after it), so a name that is still right is kept. */
 const stillFits = (current: string, base: string) => {
   const c = norm(current), b = norm(clip(base, MAX_GROUP_NAME).trimEnd());

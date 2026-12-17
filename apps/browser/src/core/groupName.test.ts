@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { suggestGroupName } from "./groupName";
+import { MAX_GROUP_NAME, suggestGroupName, uniqueGroupName } from "./groupName";
 
 const web = (url: string) => ({ url, private: false, agent: false });
 
@@ -141,5 +141,30 @@ describe("suggestGroupNameFor", () => {
     const second = suggestGroupNameFor([t("http://localhost/a"), t("http://localhost/b")], [name], "");
     expect(lone.test(second)).toBe(false);
     expect(second.length).toBeLessThanOrEqual(40);
+  });
+});
+
+describe("uniqueGroupName", () => {
+  it("keeps the name when no other group has it", () => {
+    expect(uniqueGroupName("Trip", ["Work"])).toBe("Trip");
+  });
+
+  it("adds the next free number when the name is taken, ignoring case", () => {
+    expect(uniqueGroupName("Trip", ["trip"])).toBe("Trip 2");
+    expect(uniqueGroupName("Trip", ["Trip", "Trip 2"])).toBe("Trip 3");
+  });
+
+  it("calls a blank name Group", () => {
+    expect(uniqueGroupName("  ", [])).toBe("Group");
+    expect(uniqueGroupName("", ["Group"])).toBe("Group 2");
+  });
+
+  it("keeps a long name inside the limit when a number is added", () => {
+    const long = "x".repeat(60);
+    const first = uniqueGroupName(long, []);
+    expect(first).toHaveLength(MAX_GROUP_NAME);
+    const second = uniqueGroupName(long, [first]);
+    expect(second.length).toBeLessThanOrEqual(MAX_GROUP_NAME);
+    expect(second.endsWith(" 2")).toBe(true);
   });
 });
