@@ -8,7 +8,7 @@ import { APP_NAME, type SessionArrival } from "./handoff";
 
 export const OFFER_TITLE = "Start a session about this";
 /** The icon each app is shown with wherever Canvas, Creative and Builder hand work to each other. */
-export const APP_ICON = { canvas: "lay1", creative: "users", builder: "puzzle" } as const;
+export const APP_ICON = { canvas: "note", creative: "users", builder: "puzzle" } as const;
 
 export interface StartOfferProps {
   offer: SessionArrival;

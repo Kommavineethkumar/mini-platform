@@ -594,12 +594,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // What applies to the selection: Delete, Arrange and Copy link, together. On a wide pane they sit in the toolbar after
   // Undo and Redo; on a narrow one they float at the foot of the board, so the toolbar keeps one row and does not jump.
   const selActions = selection.length > 0 && !nav.presenting ? (
-    <span class={narrow ? "sel-group sel-float" : "group sel-group"}>
+    // A fieldset, so the buttons are one named group ("Selection") for a screen reader, as the sticky's surface strip is.
+    <fieldset class={narrow ? "sel-group sel-float" : "group sel-group"} aria-label="Selection">
       {hasSel && <IconButton icon="trash" label="Delete" shortcut="Delete" onClick={removeSelection} />}
       {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} onOrder={reorderSelection} onTidy={tidy} />}
       {narrow && canComment && focus && <IconButton icon="note" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
       <IconButton icon="link" label={focus ? "Copy link to this frame" : "Copy link to selection"} onClick={() => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection"))} />
-    </span>
+    </fieldset>
   ) : null;
   // The toolbar readout marks a zoom under way (zoomReadout.ts); it is the one place the zoom is shown.
   const zoomStirring = useZoomStirring(vp.zoom);
@@ -777,7 +778,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               recents={nav.recents} run={nav.runCommand} clear={() => setSelection([])} focusBoard={() => canvasRef.current?.focus({ preventScroll: true })} />
           ) : (
             <ColourBar doc={store.current.doc} bounds={(id) => store.current.bounds(id)} selection={selection} vp={vp} stageRef={stageRef}
-              off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)} />
+              off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)}
+              near={(r) => store.current.seen(r)} />
           )}
           {narrow && !editing && selActions}
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}

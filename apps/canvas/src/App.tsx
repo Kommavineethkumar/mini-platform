@@ -66,7 +66,7 @@ import { useNavigation } from "./navigation";
 import { useBoardHistory } from "./useBoardHistory";
 import { DELETE_NOTICE_MS, deletedText } from "./deleteNotice";
 import {
-  APP_NAME, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalCount, arrivalOps, arrivalRefusal, arrivalSize, handoffId, readBoardArrival, readSeen,
+  APP_NAME, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, readBoardArrival, readSeen,
   selectionOutline, sendTo, sourceLine, toBuilder, toCreative, type AppKey, type Back, type CanvasBack,
 } from "./handoff";
 import { boundsOfAll } from "./fit";
@@ -957,7 +957,7 @@ export function App() {
     const s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
     if (w && hh) easeTo(fitViewport(placed.bounds, { width: w, height: hh, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
     const text = `From ${APP_NAME[h.from]}: ${h.title}`;
-    const sub = `${arrivalCount(placed.frames, placed.notes)} are on the board.`;
+    const sub = arrivalSentence(placed.frames, placed.notes);
     setDeleted(null);
     setLanded({ text, sub, from: h.from, ...(h.back ? { back: h.back } : {}), at: Date.now() });
     say(`${text}. ${sub}`);

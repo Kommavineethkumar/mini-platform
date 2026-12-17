@@ -184,9 +184,12 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
         <Segmented label="Data" value={data} onChange={onData}
           items={[{ value: "empty", label: "Empty" }, { value: "sample", label: "With sample data" }]} />
         <span class="grow" />
-        <span class="bd-stage-size muted small num" aria-live="polite">{STAGE_SIZE[width]}</span>
-        <Segmented label="Device size" value={width} onChange={onWidth}
-          items={[{ value: "phone", label: "Phone" }, { value: "tablet", label: "Tablet" }, { value: "wide", label: "Wide" }]} />
+        {/* The size label and the switch it describes stay on one row; on a narrow pane the label steps aside (styles.css). */}
+        <span class="bd-stage-device">
+          <span class="bd-stage-size muted small num" aria-live="polite">{STAGE_SIZE[width]}</span>
+          <Segmented label="Device size" value={width} onChange={onWidth}
+            items={[{ value: "phone", label: "Phone" }, { value: "tablet", label: "Tablet" }, { value: "wide", label: "Wide" }]} />
+        </span>
         <IconButton icon="refresh" label="Reload the app" onClick={p.reload} />
       </div>
       {busy}

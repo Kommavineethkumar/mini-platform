@@ -115,14 +115,15 @@ describe("Put on a board, arriving in Canvas", () => {
     await mount();
     await viewParams(sending());
     const all = shapes();
-    expect(all.length).toBe(1 + 3 + 2 + 3);
+    // What was there, the title, the line under it (where it came from and what it is), a frame per lane and a note per card.
+    expect(all.length).toBe(1 + 2 + 2 + 3);
     const frames = all.filter((s) => s.kind === "frame");
     expect(frames.map((f) => f.text)).toEqual(["Ideas", "Decided"]);
     expect(all.filter((s) => s.kind === "sticky").map((s) => s.text)).toEqual(["Idea: Walk and talk\n\n2 votes", "Question: Lunch?", "Action: Book the room"]);
     expect(all.filter((s) => s.kind === "text").map((s) => s.text)[0]).toBe("Offsite ideas");
     const placed = all.filter((s) => s.parent.id === "root" && s.kind !== "rect");
     expect(placed.every((s) => s.x >= 100 + 300 + ARRIVAL_SPACE)).toBe(true);
-    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 9 shapes, 5 selected");
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 8 shapes, 4 selected");
     const notice = must(host.querySelector(".toast-wrap:not([data-leaving]) .handoff-notice"), "notice");
     expect(notice.getAttribute("role")).toBe("status");
     expect(notice.textContent).toContain("From Creative: Offsite ideas");
@@ -152,12 +153,12 @@ describe("Put on a board, arriving in Canvas", () => {
     await mount();
     await viewParams(sending());
     await viewParams(sending());
-    expect(shapes().length).toBe(9);
+    expect(shapes().length).toBe(8);
     render(null, host);
     mocks.params = sending();
     await act(async () => { render(<App />, host); });
     await tick(80);
-    expect(shapes().length).toBe(9);
+    expect(shapes().length).toBe(8);
   });
 
   it("lands what the Canvas was opened with", async () => {
@@ -203,8 +204,8 @@ describe("Put on a board, arriving in Canvas", () => {
     expect(Object.keys(toCreative.params)).toEqual(["handoff"]);
     expect(Object.keys(toCreative.params.handoff)).toEqual(["v", "id", "at", "from", "title", "kind", "cards", "back"]);
     expect(toCreative.params.handoff).toMatchObject({ v: 1, from: "canvas", title: "Offsite ideas", kind: "brainstorm" });
-    expect(toCreative.params.handoff.cards).toEqual(expect.arrayContaining(["Idea: Walk and talk 2 votes", "Question: Lunch?", "Action: Book the room"]));
-    expect(toCreative.params.handoff.cards).not.toContain("Offsite ideas");
+    // The ideas only: no vote count, and none of the heading (its title, where it came from, what it was).
+    expect([...(toCreative.params.handoff.cards as string[])].sort()).toEqual(["Action: Book the room", "Idea: Walk and talk", "Question: Lunch?"]);
     expect(Object.keys(toCreative.params.handoff.back as object)).toEqual(["go"]);
     await pick("Make an app from this");
     const toBuilder = mocks.openView.mock.calls.at(-1)?.[0] as { app: string; params: { handoff: Record<string, unknown> } };

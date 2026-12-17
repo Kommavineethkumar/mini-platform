@@ -5,13 +5,15 @@ import { describe, expect, it, vi } from "vitest";
 import { Layout } from "../src/spatial";
 import type { BoxShape as Shape, Doc, ShapeId } from "../src/model";
 import {
-  addSeen, APPS_PATH, ARRIVAL_SPACE, arrivalCount, arrivalOps, arrivalRefusal, arrivalSize, BOARD_LIMITS, builderPrefill, HANDOFF_MAX_AGE_MS, HANDOFF_SEEN_MAX,
-  handoffId, readBoardArrival, readSeen, selectionOutline, sendTo, sourceLine, toBuilder, toCreative, type BoardArrival,
+  addSeen, APPS_PATH, ARRIVAL_SPACE, arrivalCount, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, BOARD_LIMITS, builderPrefill, HANDOFF_MAX_AGE_MS, HANDOFF_SEEN_MAX,
+  handoffId, readBoardArrival, readSeen, selectionOutline, sendTo, sourceLine, toBuilder, toCreative, type BoardArrival, withoutVotes,
 } from "../src/handoff";
 
 const NOW = Date.UTC(2026, 11, 16, 10);
 const shape = (o: Partial<Shape>): Shape => ({ kind: "sticky", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 200, h: 140, rot: 0, fill: "accent", stroke: "accent", ...o });
 const sent = (h: Record<string, unknown>) => ({ handoff: { v: 1, id: "abc12345def", at: NOW - 1000, from: "creative", title: "Offsite ideas", groups: [{ title: "Ideas", items: ["Idea: Walk", "Idea: Lunch"] }], ...h } });
+
+const arrived = (r: ReturnType<typeof readBoardArrival>): BoardArrival => { if (!r?.ok) throw new Error("refused"); return r.value; };
 
 describe("Put on a board, as Canvas reads it", () => {
   it("leaves view params with no hand-off to the rest of Canvas", () => {
@@ -85,6 +87,10 @@ describe("Put on a board, as Canvas reads it", () => {
     expect(arrivalCount(1, 1)).toBe("1 frame and 1 sticky note");
     expect(arrivalCount(3, 12)).toBe("3 frames and 12 sticky notes");
     expect(arrivalCount(2, 0)).toBe("2 frames");
+    expect(arrivalCount(0, 0)).toBe("");
+    expect(arrivalSentence(2, 3)).toBe("2 frames and 3 sticky notes are on the board.");
+    expect(arrivalSentence(1, 0)).toBe("1 frame is on the board.");
+    expect(arrivalSentence(0, 0)).toBe("Its title is on the board. Nothing else was sent.");
     expect(sourceLine("creative", NOW, "en-GB")).toBe("From Creative · 16 December 2026");
   });
 });
@@ -97,19 +103,43 @@ describe("Put on a board, as it lands", () => {
     return arrivalOps(h, { doc, tree: new Layout(doc).tree, beside, anchor: { x: 0, y: 0 }, nextId: () => `zz:${++n}` as ShapeId, source: "From Creative · 16 December 2026" });
   };
 
-  it("adds a title, where it came from, what it is, a frame per group named for it and a sticky per item inside", () => {
+  it("adds a title, a line with where it came from and what it is, a frame per group with items, and a sticky per item inside", () => {
     const out = run(new Map(), null);
     expect(arrivalSize(h)).toBe(out.ops.length);
     const made = out.ops.map((o) => (o.op === "create" ? o.shape : null)) as Shape[];
+    // The "Decided" lane had no cards: it is left out rather than drawn as an empty frame.
     expect(made.map((s) => [s.kind, s.text])).toEqual([
-      ["frame", "Ideas"], ["frame", "Decided"], ["text", "Offsite ideas"], ["text", "From Creative · 16 December 2026"], ["text", "Brainstorm"],
+      ["frame", "Ideas"], ["text", "Offsite ideas"], ["text", "From Creative · 16 December 2026\nBrainstorm"],
       ["sticky", "Idea: Walk"], ["sticky", "Idea: Lunch"],
     ]);
     const head = out.ops[0];
     const frame = head?.op === "create" ? head.id : "";
     expect(made.filter((s) => s.kind === "sticky").every((s) => s.parent.id === frame)).toBe(true);
-    expect(out.top.length).toBe(5);
-    expect([out.frames, out.notes]).toEqual([2, 2]);
+    expect(out.top.length).toBe(3);
+    expect([out.frames, out.notes]).toEqual([1, 2]);
+  });
+
+  it("lays the heading out as a heading: the title alone on top, the line under it, then room before the frames' names", () => {
+    const out = run(new Map(), null);
+    const made = out.ops.map((o) => (o.op === "create" ? o.shape : null)) as Shape[];
+    const [title, meta] = made.filter((s) => s.kind === "text");
+    const frame = made.find((s) => s.kind === "frame");
+    if (!title || !meta || !frame) throw new Error("missing shapes");
+    // No two boxes overlap, and each text box is as tall as its lines (16 units at 1.3, and 8 under the last).
+    expect(meta.y).toBeGreaterThanOrEqual(title.y + title.h);
+    expect(title.h).toBe(Math.ceil(16 * 1.3) + 8);
+    expect(meta.h).toBe(Math.ceil(2 * 16 * 1.3) + 8);
+    // A frame's name is drawn 16 units above it (FRAME_LABEL): the heading ends well clear of that.
+    expect(frame.y - (meta.y + meta.h)).toBeGreaterThanOrEqual(32);
+    expect(out.bounds.h).toBe(frame.y + frame.h - title.y);
+  });
+
+  it("puts down only the heading when no group has an item, and says so", () => {
+    const empty = value(readBoardArrival(sent({ groups: [{ title: "Ideas", items: [] }] }), NOW));
+    const out = arrivalOps(empty, { doc: new Map(), tree: new Layout(new Map()).tree, beside: null, anchor: { x: 0, y: 0 }, nextId: (() => { let n = 0; return () => `zz:${++n}` as ShapeId; })(), source: "From Creative · 16 December 2026" });
+    expect(out.ops.map((o) => (o.op === "create" ? o.shape.kind : ""))).toEqual(["text", "text"]);
+    expect(arrivalSize(empty)).toBe(2);
+    expect(arrivalSentence(out.frames, out.notes)).toBe("Its title is on the board. Nothing else was sent.");
   });
 
   it("goes to the right of everything on the board, top-aligned, never on top of it", () => {
@@ -165,6 +195,37 @@ describe("Make an app from this and Start a session about this, as Canvas sends 
     const l = new Layout(more);
     expect(selectionOutline({ doc: more, tree: l.tree, bounds: (id) => l.bounds(id) }, ["t:1", "t:2", "t:3", "f:1"] as ShapeId[], () => "Frame 1"))
       .toEqual({ title: "Team trip", items: ["From Creative, said Sam", "Pick dates and places", "Share the plan", "Budget"] });
+  });
+
+  it("carries the ideas only from a board that arrived from Creative: no heading, origin or about lines, no vote counts", () => {
+    // As Creative's "Put on a board" lays it down, then selected whole (Select all): the heading block and the lanes.
+    const h2 = arrived(readBoardArrival(sent({ about: "Brainstorm · 3 cards · 1 vote", groups: [{ title: "Ideas", items: ["Lunch at the market\n\n1 vote", "Walk and talk on Friday", "Idea: A quiz night\n\n12 votes"] }] }), NOW));
+    let n = 0;
+    const out = arrivalOps(h2, { doc: new Map(), tree: new Layout(new Map()).tree, beside: null, anchor: { x: 0, y: 0 }, nextId: () => `zz:${++n}` as ShapeId, source: sourceLine("creative", NOW, "en-GB") });
+    const doc: Doc = new Map(out.ops.flatMap((o) => (o.op === "create" ? [[o.id, o.shape as Shape] as const] : [])));
+    const l = new Layout(doc);
+    const o = selectionOutline({ doc, tree: l.tree, bounds: (id) => l.bounds(id) }, out.top, () => "Frame 1");
+    expect(o).toEqual({ title: "Offsite ideas", items: ["Lunch at the market", "Walk and talk on Friday", "Idea: A quiz night"] });
+    if (!o) throw new Error("no outline");
+    expect(builderPrefill(o)).toBe('Make an app for "Offsite ideas". It should cover:\n- Lunch at the market\n- Walk and talk on Friday\n- Idea: A quiz night');
+    expect(toCreative(o, "abc12345def", NOW, null).handoff.cards).toEqual(["Lunch at the market", "Walk and talk on Friday", "Idea: A quiz night"]);
+  });
+
+  it("also leaves out the about line of a board that arrived before it shared the origin line's box", () => {
+    const more: Doc = new Map([...doc,
+      ["t:1" as ShapeId, shape({ kind: "text", x: 0, y: -160, w: 480, h: 48, text: "Team trip" })],
+      ["t:2" as ShapeId, shape({ kind: "text", x: 0, y: -112, w: 480, h: 28, text: sourceLine("creative", NOW, "en-GB") })],
+      ["t:3" as ShapeId, shape({ kind: "text", x: 0, y: -76, w: 480, h: 32, text: "Brainstorm · 3 cards · 1 vote" })]]);
+    const l = new Layout(more);
+    expect(selectionOutline({ doc: more, tree: l.tree, bounds: (id) => l.bounds(id) }, ["t:1", "t:2", "t:3", "f:1"] as ShapeId[], () => "Frame 1"))
+      .toEqual({ title: "Team trip", items: ["Pick dates and places", "Share the plan", "Budget"] });
+  });
+
+  it("takes a vote count off a note's last line only, and only when there are words besides it", () => {
+    expect(withoutVotes("Lunch at the market\n\n1 vote")).toBe("Lunch at the market");
+    expect(withoutVotes("Walk\n12 votes")).toBe("Walk");
+    expect(withoutVotes("3 votes")).toBe("3 votes");
+    expect(withoutVotes("We need 2 votes to pass")).toBe("We need 2 votes to pass");
   });
 
   it("sends Builder exactly a title, the prompt and a link back, and nothing else of the board", () => {

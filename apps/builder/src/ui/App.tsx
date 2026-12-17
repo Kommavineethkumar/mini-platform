@@ -791,7 +791,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       <div class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
         <StartScreen key={arrival?.id ?? "start"} initial={arrival?.prefill ?? host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} model={modelStatus}
           origin={arrival && !arrival.quiet ? {
-            text: `From ${APP_NAME[arrival.from]}: ${arrival.title}`, icon: arrival.from === "canvas" ? "lay1" : "users",
+            text: `From ${APP_NAME[arrival.from]}: ${arrival.title}`, icon: arrival.from === "canvas" ? "note" : "users",
             ...(arrival.back && view ? { back: `Open in ${APP_NAME[arrival.back.app]}`, onBack: () => { const b = arrival.back; if (b) void openBack(b); } } : {}),
             // The words stay in the box; only the note goes.
             onDismiss: () => setArrival((a) => a && { ...a, quiet: true }),

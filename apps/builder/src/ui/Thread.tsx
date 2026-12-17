@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Icon, IconButton, TextArea } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
-import { FOLLOW_UPS } from "../core/examples";
+import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
 import type { Turn } from "../core/types";
 import type { BuildStep } from "./BuildProgress";
 import { useEnterSend } from "./useEnterSend";
@@ -132,8 +132,10 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
 
   const lastIndex = turns.length - 1;
   const last = turns[lastIndex];
-  // Follow-ups only after a change that worked and is the one on show, and only while the box is empty.
-  const offer = !running && last !== undefined && head === lastIndex && last.status === "done" && !text.trim() ? suggestions : [];
+  // Follow-ups only after a change that worked and is the one on show, and only while the box is empty; never one the person
+  // has already asked for here.
+  const offer = !running && last !== undefined && head === lastIndex && last.status === "done" && !text.trim()
+    ? freshFollowUps(suggestions, turns.map((t) => splitPointed(t.ask).said)) : [];
   const fill = (ask: string) => {
     setText(ask);
     boxRef.current?.querySelector("textarea")?.focus();

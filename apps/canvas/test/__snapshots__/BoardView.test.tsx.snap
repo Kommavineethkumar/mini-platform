@@ -76,7 +76,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </svg>
 </button>
 </span>
-<span class="group sel-group">
+<fieldset class="group sel-group" aria-label="Selection">
 <button type="button" class="ib mini-ib" aria-label="Delete" title="Delete (Del)">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M10 11v6">
@@ -117,7 +117,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </path>
 </svg>
 </button>
-</span>
+</fieldset>
 <span class="group">
 <button type="button" class="btn ghost sm zoom-btn" aria-label="Zoom, now 100%" title="Zoom" aria-expanded="false" aria-haspopup="menu">
 <span class="num zoom-readout">100%</span>

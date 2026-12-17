@@ -11,7 +11,7 @@ import { ZOOM_EASE_MS } from "./motion";
 import { onGlide } from "./glideSignal";
 import { FRAME_LABEL } from "./textLayout";
 import { rememberStickyColour } from "./stickyColour";
-import { BAR_FILLS, BAR_SIZE, BAR_TOUCH_SIZE, colourOps, colourable, currentColour, fingerSized, placeBar, screenBounds, type BarFill } from "./recolour";
+import { BAR_FILLS, BAR_SIZE, BAR_TOUCH_SIZE, colourOps, colourable, currentColour, fingerSized, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
 
 /** How long after the last wheel tick the bar waits before it comes back. */
 const WHEEL_REST_MS = 250;
@@ -29,6 +29,8 @@ export interface ColourBarProps {
   commit(ops: DocOp[]): boolean;
   /** Says what happened to screen readers. */
   say?(text: string): void;
+  /** The shapes whose boxes may meet a board rect (the board's spatial index), so the bar can keep clear of them. */
+  near?(r: Rect): readonly ShapeId[];
 }
 
 /** True while the board is moving under the bar: a press on the canvas until it lifts, a wheel, a zoom that eases, a glide. */
@@ -72,17 +74,40 @@ export function useBoardMoving(stageRef: RefObject<HTMLDivElement>, vp: Viewport
   return pressed || settling;
 }
 
+/**
+ * Whether a place for the bar (stage pixels) leaves the shapes beside the selection uncovered: no shape that is not
+ * selected meets it, leaving out a frame the selection sits in (the bar is over its empty inside, not its content).
+ */
+function clearOf(p: ColourBarProps, picked: readonly Rect[]): (r: ScreenRect) => boolean {
+  const mine = new Set(p.selection);
+  const within = (o: Rect) => picked.every((r) => r.x >= o.x && r.y >= o.y && r.x + r.w <= o.x + o.w && r.y + r.h <= o.y + o.h);
+  return (r) => {
+    const z = p.vp.zoom || 1;
+    const b: Rect = { x: p.vp.x + r.x / z, y: p.vp.y + r.y / z, w: r.w / z, h: r.h / z };
+    for (const id of p.near?.(b) ?? []) {
+      if (mine.has(id)) continue;
+      const o = p.bounds(id);
+      if (!o || o.x > b.x + b.w || o.x + o.w < b.x || o.y > b.y + b.h || o.y + o.h < b.y) continue;
+      if (p.doc.get(id)?.kind === "frame" && within(o)) continue;
+      return false;
+    }
+    return true;
+  };
+}
+
 export function ColourBar(p: ColourBarProps) {
   const moving = useBoardMoving(p.stageRef, p.vp);
   const ids = p.selection.filter((id) => colourable(p.doc.get(id)));
   if (p.off || moving || !ids.length) return null;
-  const box = screenBounds(ids.map((id) => p.bounds(id)).filter((r): r is Rect => !!r), p.vp);
+  // The bar sits off the whole selection, not only the shapes it colours: a text shape selected with them stays in sight.
+  const rects = p.selection.map((id) => p.bounds(id)).filter((r): r is Rect => !!r);
+  const box = screenBounds(rects, p.vp);
   // A frame's title sits just above it (the same size at any zoom): the bar keeps clear of it rather than covering it.
-  const title = ids.some((id) => p.doc.get(id)?.kind === "frame") ? FRAME_LABEL.size + 2 * FRAME_LABEL.gap : 0;
+  const title = p.selection.some((id) => p.doc.get(id)?.kind === "frame") ? FRAME_LABEL.size + 2 * FRAME_LABEL.gap : 0;
   const sel = box && title ? { ...box, y: box.y - title, h: box.h + title } : box;
   const stage = p.stageRef.current;
   if (!sel || !stage) return null;
-  const at = placeBar(sel, fingerSized() ? BAR_TOUCH_SIZE : BAR_SIZE, { w: stage.clientWidth, h: stage.clientHeight });
+  const at = placeBar(sel, fingerSized() ? BAR_TOUCH_SIZE : BAR_SIZE, { w: stage.clientWidth, h: stage.clientHeight }, p.near && clearOf(p, rects));
   const now = currentColour(p.doc, ids);
   const pick = (fill: BarFill) => {
     // The next sticky placed takes this colour too, so a run of stickies looks alike.

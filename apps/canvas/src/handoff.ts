@@ -8,7 +8,7 @@ import { between } from "./fractional";
 import { DEFAULT_FILL } from "./kinds";
 import { edgePos, isBox, type BoxShape, type Doc, type DocOp, type ParentId, type Rect, type ShapeId, type Tree } from "./model";
 import { quoteStickyHeight } from "./seams";
-import { TEXT_SIZE } from "./textLayout";
+import { LINE, TEXT_SIZE, wrapLines } from "./textLayout";
 
 export const HANDOFF_KEY = "handoff";
 export const HANDOFF_V = 1;
@@ -137,38 +137,49 @@ export interface ArrivalResult {
 }
 
 const NOTE_W = 200;
+/** The heading: its narrowest width, the widest the line under the title gets, the space under the title, and the space
+ * between the heading and the frames (a frame's name sits FRAME_LABEL.size + FRAME_LABEL.gap above it). */
+const HEAD_MIN_W = 480;
+const META_MAX_W = 640;
+const TITLE_GAP = 8;
+const HEAD_GAP = 48;
 const NOTE_MIN = 120;
 const GAP = 24;
 const FRAME_GAP = 40;
 /** How far to the right of what is on the board the arrival starts. */
 export const ARRIVAL_SPACE = 160;
 
-/** How many shapes an arrival adds, for the board's limit. */
+/** The groups an arrival puts down: a lane with no cards adds nothing, so it is left out rather than drawn as an empty frame. */
+const filled = (h: BoardArrival) => h.groups.filter((g) => g.items.length > 0);
+
+/** How many shapes an arrival adds, for the board's limit: the title, the line under it, a frame per filled group and its notes. */
 export function arrivalSize(h: BoardArrival): number {
-  return 1 + 1 + (h.about ? 1 : 0) + h.groups.length + h.groups.reduce((n, g) => n + g.items.length, 0);
+  const groups = filled(h);
+  return 1 + 1 + groups.length + groups.reduce((n, g) => n + g.items.length, 0);
+}
+
+/** How tall a text shape must be to hold `text` at `w` wide (the board's one text size; textFit.ts leaves 8 under the last line). */
+function textHeight(text: string, w: number): number {
+  const rows = wrapLines(text, w, (s) => s.length * TEXT_SIZE * 0.55).length;
+  return Math.ceil(rows * TEXT_SIZE * LINE) + 8;
 }
 
 /**
- * The create ops that put an arrival on the board: the title, a line saying where it came from (and what it is, when the
- * sender said), then one frame per group side by side, named for the group, with a sticky note for each item inside it
- * (two columns past six). It goes to the right of everything on the board, top-aligned with it, so it never covers a shape;
- * on an empty board it is centred on `anchor`. One list of ops, so it is one step of the board's Undo.
+ * The create ops that put an arrival on the board: the title on a line of its own, then one text shape under it saying
+ * where it came from (and, on the next line, what it is, when the sender said), then one frame per group that has items,
+ * side by side, named for the group, with a sticky note for each item inside it (two columns past six). The board draws
+ * all text at one size (textLayout.ts), so the title reads as a heading by standing alone with room around it; each text
+ * box is as tall as its words, so none overlaps the next. It goes to the right of everything on the board, top-aligned
+ * with it, so it never covers a shape; on an empty board it is centred on `anchor`. One list of ops, so it is one step of
+ * the board's Undo.
  */
 export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
   type Part = { kind: "text" | "frame" | "sticky"; x: number; y: number; w: number; h: number; text: string; in?: number };
   const parts: Part[] = [];
-  const titleH = 48, srcH = 28;
-  parts.push({ kind: "text", x: 0, y: 0, w: 0, h: titleH, text: h.title });
-  parts.push({ kind: "text", x: 0, y: titleH, w: 0, h: srcH, text: t.source });
-  let y = titleH + srcH + 8;
-  if (h.about) {
-    const ah = Math.max(32, quoteStickyHeight(h.about, 480, 32, TEXT_SIZE));
-    parts.push({ kind: "text", x: 0, y, w: 480, h: ah, text: h.about });
-    y += ah + 8;
-  }
-  y += 16;
+  const groups = filled(h);
+  // The frames first, to know how wide the heading may be; the heading is laid out above them once that is known.
   let x = 0, notes = 0, tallest = 0;
-  for (const g of h.groups) {
+  for (const g of groups) {
     const cols = g.items.length > 6 ? 2 : 1;
     const heights = g.items.map((i) => quoteStickyHeight(i, NOTE_W, NOTE_MIN, TEXT_SIZE));
     const rows: number[] = [];
@@ -176,7 +187,7 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
     const fw = cols * NOTE_W + (cols + 1) * GAP;
     const fh = Math.max(NOTE_MIN + 2 * GAP, rows.reduce((n, r) => n + r + GAP, GAP) + GAP);
     const frame = parts.length;
-    parts.push({ kind: "frame", x, y, w: fw, h: fh, text: g.title });
+    parts.push({ kind: "frame", x, y: 0, w: fw, h: fh, text: g.title });
     let ry = GAP + 8;
     rows.forEach((rh, r) => {
       for (let c = 0; c < cols; c++) {
@@ -190,9 +201,16 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
     x += fw + FRAME_GAP;
     tallest = Math.max(tallest, fh);
   }
-  const width = Math.max(480, x - FRAME_GAP);
-  for (const p of parts.slice(0, 2)) p.w = width;
-  const height = y + tallest;
+  const width = Math.max(HEAD_MIN_W, x - FRAME_GAP);
+  const metaW = Math.min(width, META_MAX_W);
+  const meta = h.about ? `${t.source}\n${h.about}` : t.source;
+  const titleH = textHeight(h.title, width), metaH = textHeight(meta, metaW);
+  // The heading goes above the frames; their names are drawn just above each frame, so HEAD_GAP keeps clear of those.
+  const headH = titleH + TITLE_GAP + metaH + (groups.length ? HEAD_GAP : 0);
+  for (const p of parts) if (p.in === undefined) p.y += headH;
+  parts.unshift({ kind: "text", x: 0, y: 0, w: width, h: titleH, text: h.title }, { kind: "text", x: 0, y: titleH + TITLE_GAP, w: metaW, h: metaH, text: meta });
+  for (const p of parts) if (p.in !== undefined) p.in += 2;
+  const height = groups.length ? headH + tallest : titleH + TITLE_GAP + metaH;
   const origin = t.beside
     ? { x: Math.round(t.beside.x + t.beside.w + ARRIVAL_SPACE), y: Math.round(t.beside.y) }
     : { x: Math.round(t.anchor.x - width / 2), y: Math.round(t.anchor.y - height / 2) };
@@ -223,7 +241,7 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
     ops.push({ op: "create", id, shape });
     if (!inside) top.push(id);
   }
-  return { ops, top, bounds: { x: origin.x, y: origin.y, w: width, h: height }, frames: h.groups.length, notes };
+  return { ops, top, bounds: { x: origin.x, y: origin.y, w: width, h: height }, frames: groups.length, notes };
 }
 
 /** Why a board cannot take an arrival now, in words, or null when it can. */
@@ -238,16 +256,34 @@ export function arrivalRefusal(s: ArrivalBoardState, from: AppKey): string | nul
   return null;
 }
 
-/** "3 frames and 12 sticky notes", in plain words. */
+/** "3 frames and 12 sticky notes", in plain words: only what there is. */
 export function arrivalCount(frames: number, notes: number): string {
-  const f = frames === 1 ? "1 frame" : `${frames} frames`;
-  const n = notes === 0 ? "" : notes === 1 ? " and 1 sticky note" : ` and ${notes} sticky notes`;
-  return `${f}${n}`;
+  const f = frames === 0 ? "" : frames === 1 ? "1 frame" : `${frames} frames`;
+  const n = notes === 0 ? "" : notes === 1 ? "1 sticky note" : `${notes} sticky notes`;
+  return f && n ? `${f} and ${n}` : f || n;
 }
 
-/** The line under the title on the board: "From Creative · 16 December 2026". */
+/** The notice's second line: what was actually added. A hand-off with no items adds its title and nothing else. */
+export function arrivalSentence(frames: number, notes: number): string {
+  const what = arrivalCount(frames, notes);
+  if (!what) return "Its title is on the board. Nothing else was sent.";
+  return `${what} ${frames + notes === 1 ? "is" : "are"} on the board.`;
+}
+
 /** Matches the line `sourceLine` writes, whatever the date's language. */
 const SOURCE_LINE = /^From (Creative|Builder) · /;
+/** How far below the end of a "From Creative" line a separate "what it was" box may start (boards put down before it
+ * shared that line's box), in board units. */
+const ABOUT_REACH = 8;
+/** The vote count Creative puts on the last line of a note ("1 vote", "12 votes"): a tally, not part of the idea. */
+const VOTES_LINE = /\n\s*\d+ votes?\s*$/;
+/** A note's words without the vote count on its last line, when there are words besides it. */
+export const withoutVotes = (text: string): string => {
+  const rest = text.replace(VOTES_LINE, "");
+  return rest.trim() ? rest : text;
+};
+
+/** The line under the title on the board: "From Creative · 16 December 2026". */
 
 export function sourceLine(from: AppKey, at: number, locale?: string): string {
   let day: string;
@@ -290,11 +326,16 @@ export function selectionOutline(src: OutlineSource, selection: readonly ShapeId
     picked.add(id);
   };
   for (const id of selection) walk(id);
-  const placed = [...picked].flatMap((id) => {
+  const all = [...picked].flatMap((id) => {
     const s = src.doc.get(id), b = src.bounds(id);
-    const text = isBox(s) && typeof s.text === "string" ? line(s.text) : "";
-    return text && b && isBox(s) ? [{ text, x: b.x, y: b.y, kind: s.kind }] : [];
+    const text = isBox(s) && typeof s.text === "string" ? line(s.kind === "sticky" ? withoutVotes(s.text) : s.text) : "";
+    return text && b && isBox(s) ? [{ text, x: b.x, y: b.y, h: b.h, kind: s.kind }] : [];
   });
+  // A board that arrived from another app carries a "From Creative · <day>" line (with what it was, "Brainstorm · 3 cards",
+  // on the line under it, or, on a board that arrived before that, in a text box just below): it says where the shapes
+  // came from, not what to make.
+  const origins = all.filter((p) => p.kind === "text" && SOURCE_LINE.test(p.text));
+  const placed = all.filter((p) => p.kind !== "text" || !origins.some((o) => o === p || (p.x === o.x && p.y >= o.y + o.h && p.y <= o.y + o.h + ABOUT_REACH)));
   // Rows within half a sticky of each other read as one row.
   placed.sort((a, b) => (Math.abs(a.y - b.y) < 40 ? a.x - b.x : a.y - b.y));
   if (!placed.length && !frames.length) return null;
@@ -303,9 +344,7 @@ export function selectionOutline(src: OutlineSource, selection: readonly ShapeId
   let title = "Ideas from the board";
   if (only) title = line((src.doc.get(only) as BoxShape | undefined)?.text ?? "") || frameName(only);
   else if (head?.kind === "text") { placed.shift(); title = head.text; }
-  // A board that arrived from another app carries a "From Creative · <day>" line; it says where the shapes came from, not what to make.
-  const items = placed.filter((p) => !(p.kind === "text" && SOURCE_LINE.test(p.text)));
-  return { title: cut(title, SEND_LIMITS.title), items: items.map((p) => cut(p.text, SEND_LIMITS.line)) };
+  return { title: cut(title, SEND_LIMITS.title), items: placed.map((p) => cut(p.text, SEND_LIMITS.line)) };
 }
 
 /** The sentence and outline Builder's prompt box is filled with. It says what to make; the person reads it and presses Make it. */

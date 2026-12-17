@@ -18,7 +18,7 @@ vi.mock("@mini/sdk", async (original) => ({
     onViewParams: (fn: (p: unknown) => unknown) => { fx.params = fn; return () => { fx.params = null; }; },
     activeInterval: () => () => {},
     settings: {}, on: () => () => {},
-    request: async () => fx.apps,
+    request: async () => { if (fx.apps instanceof Error) throw fx.apps; return fx.apps; },
     kv: { get: async (k: string) => fx.kv.get(k), set: async (k: string, v: unknown) => { fx.kv.set(k, v); } },
     ui: { setTitle: () => {}, openView: (o: unknown) => fx.openView(o) },
   },
@@ -138,6 +138,18 @@ describe("from a session", () => {
   });
 });
 
+describe("when the apps list cannot be read", () => {
+  it("opens the other app anyway and claims nothing in its own line: the shell says so if the open is refused", async () => {
+    fx.apps = new Error("Forbidden");
+    await openSession();
+    await openMore();
+    await act(async () => { item("Put on a board")?.click(); });
+    await flush();
+    expect(sent()?.app).toBe("dev.mini.canvas");
+    expect(root.querySelector(".creative-notice")).toBeNull();
+  });
+});
+
 describe("into Creative", () => {
   const arrival = (o: Record<string, unknown> = {}) => ({
     handoff: { v: 1, id: "abc12345def", at: Date.now(), from: "canvas", title: "Trip planner", kind: "brainstorm", cards: ["Pick dates", "Budget", "Share the plan"], back: { go: "f1:2" }, ...o },
@@ -191,6 +203,22 @@ describe("into Creative", () => {
     expect(dialog()).toBeNull();
     expect(sessions.update).not.toHaveBeenCalled();
     expect(fx.kv.get("mini.creative.handoffs.v1")).toEqual(["abc12345def"]);
+  });
+
+  it("offers it over the list, not over the session that is open, and Cancel goes back to that session as it was", async () => {
+    const { sessions } = await mount();
+    await send({ session: "s-offsite", title: "Offsite ideas", kind: "brainstorm" });
+    expect(root.querySelector("main.session")).not.toBeNull();
+    await send(arrival());
+    expect(dialog()).not.toBeNull();
+    // Home is under the sheet; the open session is not, and nothing was written to it or to the list.
+    expect(root.querySelector("main.session")).toBeNull();
+    expect(sessions.update.mock.calls.filter((c) => c[0] !== "s-offsite")).toEqual([]);
+    await act(async () => { button("Cancel", dialog())?.click(); });
+    await flush();
+    expect(dialog()).toBeNull();
+    expect(root.querySelector("main.session")).not.toBeNull();
+    expect(root.querySelector("main.session h1, main.session .title")?.textContent ?? root.querySelector("header.bar")?.textContent).toContain("Offsite ideas");
   });
 
   it("starts a Review session from Builder with no cards, and says why a send it cannot read was not offered", async () => {

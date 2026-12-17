@@ -262,6 +262,10 @@ describe("keyboard shortcuts and the stage", () => {
     await until(() => root.querySelector(".bd-stage-view") !== null, "the stage");
     const tab = (n: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === n);
     expect(root.querySelector(".bd-stage-size")?.textContent).toBe("Full width");
+    // The label and the switch it names are one unit, so a narrow bar never puts them on different rows.
+    const device = root.querySelector(".bd-stage-device");
+    expect(device?.querySelector(".bd-stage-size")).toBeTruthy();
+    expect(device?.querySelector('[role="tablist"]')).toBeTruthy();
     await act(async () => { tab("Tablet")?.click(); });
     expect(root.querySelector(".bd-stage-view")?.classList.contains("tablet")).toBe(true);
     expect(root.querySelector(".bd-stage-size")?.textContent).toBe("768 px wide");

@@ -206,3 +206,8 @@ voice.e2e.mjs
 # Mini's real shell page. 15 of 15 checks, twice in a row against a debug binary built from the same tree. It takes
 # about a minute and a half: the history checks wait for the board to go quiet before the first moment is recorded.
 canvas-features.e2e.mjs
+
+# Added 2026-12-17: hand-offs between Creative, Canvas and Builder in Mini's real shell with all three apps open (Put on a board,
+# Make an app from this, Start a session about this, Get feedback in a session, and each way back), with Builder's model stubbed
+# in the page. 10 of 10 checks, three runs in a row against a debug binary built from the same tree. About a minute.
+handoffs.e2e.mjs

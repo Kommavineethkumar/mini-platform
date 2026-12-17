@@ -42,6 +42,11 @@ function show(over: Partial<ThreadProps> = {}) {
 }
 
 describe("Thread", () => {
+  it("does not offer a follow-up the person has already asked for in this thread", () => {
+    show({ turns: [turn("a", { ask: "Make it look friendlier" }), turn("b", { ask: "add a search box." })], head: 1, suggestions: ["Make it look friendlier", "Add a search box", "Make the buttons bigger"] });
+    expect(texts(".bd-turn-next button")).toEqual(["Make the buttons bigger"]);
+  });
+
   it("is a polite live log", () => {
     show({ turns: [turn("a")], head: 0 });
     const log = root.querySelector('[role="log"]');

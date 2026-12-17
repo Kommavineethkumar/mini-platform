@@ -331,15 +331,20 @@ same words and icons those apps use ([cross-app flow](../design/cross-app-flow.m
   command menu then). They send a name and the words of the selected shapes, and of what the selected frames hold, in reading
   order, top to bottom then left to right, with a link back to the selection. The name is the frame's name when one frame is
   selected, else the first selected text shape when it comes first (as the title of a board put down from another app does),
-  else "Ideas from the board". A `From Creative · <day>` or `From Builder · <day>` line is left out. Builder opens
+  else "Ideas from the board". The heading of a board put down from another app (the `From Creative · <day>` or
+  `From Builder · <day>` line and what it was, such as `Brainstorm · 3 cards · 1 vote`) is left out, and so is a vote count
+  on a note's last line (`1 vote`): only the ideas go. Builder opens
   with them in its prompt box and Creative offers a new Brainstorm with them as starting cards; neither makes anything until the
   person presses the button there. A selection with no words says `Select a frame or shapes with words on them, then try
   again.`; an app that is not installed or is turned off is said in words.
 - `Put on a board` in Creative (a session's lanes and cards) or Builder (an app's name, first ask, headings, buttons and fields)
-  opens the Canvas and puts it on the open board as one step of Undo: a title, a line `From Creative · 16 December 2026`, a line
-  saying what it is, and a frame per lane or group side by side with a sticky note per item inside (two columns past six). It
-  goes to the right of everything on the board, never on top of it (centred in the view on an empty board), is selected, and
-  the view eases to fit it. A notice says `From Creative: <title>` and `2 frames and 9 sticky notes are on the board.` with
+  opens the Canvas and puts it on the open board as one step of Undo: a heading (the title on a line of its own, then one text
+  box with `From Creative · 16 December 2026` and, under it, what it is), and a frame per lane or group that has items, side by
+  side, with a sticky note per item inside (two columns past six). A lane with no cards is left out rather than put down as an
+  empty frame. The board draws all text at one size, so the title reads as a heading by standing alone, with room under it and
+  more before the frames. It goes to the right of everything on the board, never on top of it (centred in the view on an empty
+  board), is selected, and the view eases to fit it. A notice says `From Creative: <title>` and what was added
+  (`2 frames and 9 sticky notes are on the board.`; `Its title is on the board. Nothing else was sent.` when no lane had cards) with
   `Undo`, `Open in Creative` (the session it came from) and Dismiss; the next change to the board takes it away.
 - A view-only board, a board showing its history, a presentation or a board without room says so in words and adds nothing.
   What another app sent more than 10 minutes ago, or cannot be read, is said and not added. The same send is put down once on

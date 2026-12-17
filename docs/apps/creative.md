@@ -99,9 +99,12 @@ One press hands a session's work to another app, with the same words and icons C
 - `Make an app from this` (`More`, the recap's foot, and each card's own `More`) opens Builder's Start screen with the prompt
   box filled in: for the session, a sentence and the cards as an outline, the lanes that say what to build first (Decided, To
   build, To change, Actions); for a card, its words. Builder makes nothing until the person presses `Make it` there.
-- When Canvas or Builder is not installed or is turned off, the session says so in its message line, with what to do.
+- When Canvas or Builder is not installed or is turned off, the session says so in its message line, with what to do. Where
+  Creative may not read the list of installed apps, it opens the other app anyway and its own line says nothing: the shell
+  says so if the open is refused.
 - `Start a session about this` (Canvas, with a frame or shapes selected) and `Get feedback in a session` (Builder) open the
-  `Start a session about this` sheet here: `From Canvas: <name>` with `Open in Canvas`, the title, the kind (Brainstorm unless
+  `Start a session about this` sheet here, over the list of sessions (a session that was open stays as it is, listed there, and
+  comes back on `Cancel`): `From Canvas: <name>` with `Open in Canvas`, the title, the kind (Brainstorm unless
   the other app chose, Review from Builder) and the starting cards, each ticked so any can be left out. Nothing is added until
   `Start session`; `Cancel` changes nothing. Started, the kept cards go into the first lane as the person's own (`3 cards from
   Canvas added to Ideas.`), and the header says `From Canvas: <name>` with the way back for as long as Creative stays open.

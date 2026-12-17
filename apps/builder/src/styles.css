@@ -89,7 +89,8 @@
 .bd-app-rename { flex: 1; min-width: 0; margin: var(--sp-1); }
 /* Thread (build plan §2): the chat beside the app. The log scrolls; the composer stays at the bottom. */
 .bd-thread { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.bd-thread-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); }
+/* The chat's side padding matches the stage beside it (.bd-work-stage), so the two columns line up. */
+.bd-thread-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); }
 .bd-turn { display: flex; flex-direction: column; gap: var(--sp-1); }
 .bd-turn p { margin: 0; }
 .bd-turn-ask { align-self: flex-end; max-width: 85%; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-in); background: var(--fill); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -106,7 +107,7 @@
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .bd-turn-next { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 /* The box grows with what is typed (field-sizing), up to a third of the window; then it scrolls. */
-.bd-thread-composer { display: flex; align-items: flex-end; gap: var(--sp-15); padding: var(--sp-2); border-top: 1px solid var(--hair); }
+.bd-thread-composer { display: flex; align-items: flex-end; gap: var(--sp-15); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); }
 .bd-thread-composer > :first-child { flex: 1; min-width: 0; }
 .bd-thread-composer textarea { field-sizing: content; max-height: 33vh; resize: none; }
 .bd-thread-send { flex: none; }
@@ -150,7 +151,10 @@ button.bd-work-name:hover { background: var(--hover); }
 .bd-stage-view.phone .bd-stage-frame, .bd-stage-view.tablet .bd-stage-frame { border: 1px solid var(--hair); border-radius: var(--r-lg); }
 .bd-stage-view.phone .bd-stage-frame { max-width: 390px; }
 .bd-stage-view.tablet .bd-stage-frame { max-width: 768px; }
+.bd-stage-device { display: inline-flex; align-items: center; gap: var(--sp-2); flex-wrap: nowrap; min-width: 0; }
 .bd-stage-size { white-space: nowrap; }
+/* About a phone's width: the switch says the size already, and the label would push it onto a row of its own. */
+@media (max-width: 480px) { .bd-stage-size { display: none; } }
 .bd-stage-busy { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-in); background: var(--wash); color: var(--ink); font-size: var(--fs-sm); }
 /* The stage before there is an app: the checklist card over a still outline of one. Nothing here moves; the kit's skeleton
    shimmer is the only motion, and it stops under reduced motion. */
@@ -199,6 +203,7 @@ button.bd-work-name:hover { background: var(--hover); }
 .bd-narrow .bd-work-stage { order: -1; padding: var(--sp-2); }
 .bd-narrow .bd-work > .bd-thread { flex: 1; }
 .bd-narrow .bd-thread-composer { position: sticky; bottom: 0; background: var(--ground); }
+.bd-narrow .bd-thread-log, .bd-narrow .bd-thread-composer { padding-inline: var(--sp-2); }
 .bd-eye { font-size: var(--fs-meta); letter-spacing: var(--track-body); text-transform: uppercase; color: var(--muted); margin-bottom: var(--sp-1); }
 .bd-title { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .bd-act { display: flex; gap: var(--sp-2); }
