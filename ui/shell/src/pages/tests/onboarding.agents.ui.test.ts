@@ -269,6 +269,23 @@ describe("model and done screens", () => {
     expect(need(document.querySelector<HTMLDetailsElement>('details[data-onb-more="model"]'), "the More options fold").open).toBe(true);
   });
 
+  it.each([
+    ["discovery", "Mini couldn’t finish checking for models. Add one below, or skip for now."],
+    ["detection", "Mini couldn’t finish checking for models. Add one below, or skip for now."],
+    ["partial", "Some checks couldn’t finish. Showing what Mini found so far."],
+  ])("distinguishes failed %s from a completed empty model check", async (kind, message) => {
+    const m = host({ discovery: kind === "partial" ? ollama : nothing });
+    if (kind === "discovery") m.discover.mockRejectedValue(new Error("Hidden fixture error"));
+    else m.detected.mockRejectedValue(new Error("Hidden fixture error"));
+    await act(() => { render(h(ModelStep, ctx()), root); });
+    await settle();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain(message);
+    expect(text()).not.toContain("Nothing found on this computer");
+    expect(text()).not.toContain("Hidden fixture error");
+    expect(Boolean(root.querySelector('[data-detect="rt:ollama"]'))).toBe(kind === "partial");
+    expect(m.auto).not.toHaveBeenCalled();
+  });
+
   it("the done screen names the connected tool instead of saying no model is connected", async () => {
     host({ detected: view(agent()) });
     await act(() => { render(h(Done, { ...ctx(), express: true }), root); });

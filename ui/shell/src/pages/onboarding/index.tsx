@@ -784,9 +784,11 @@ export function ModelStep(c: Ctx) {
   };
   const finish = async () => { const ok = await act.run(() => saveSetting("agent.mode", mode)); if (ok !== undefined) c.next(); };
   const modeInfo = AGENT_MODES.find((m) => m.value === mode);
+  const checkIncomplete = found.error !== undefined || det.error !== undefined;
   const status = (found.loading && !d) || (det.loading && !det.data) ? "Looking for models on this computer…"
     : pendingAgents(det.data).length ? `Checking ${agentSummary(pendingAgents(det.data))}…`
     : pendingEnvKeys(det.data).length && !count ? "Checking the API keys in your environment…"
+    : checkIncomplete ? (count ? "Some checks couldn’t finish. Showing what Mini found so far." : "Mini couldn’t finish checking for models. Add one below, or skip for now.")
     : count ? foundSummary(foundNames)
     : "Nothing found on this computer. Add a key below, or skip for now.";
   // Setting a model up by hand and the agent's room wait under More options. The fold opens itself (it never closes itself)
