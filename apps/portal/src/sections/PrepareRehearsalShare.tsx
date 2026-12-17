@@ -58,6 +58,7 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
   const [reviewer, setReviewer] = useState("");
   const [choices, setChoices] = useState<RehearsalReviewers>();
   const [preview, setPreview] = useState<RehearsalPreview>();
+  const [readingFile, setReadingFile] = useState(false);
   const [fileError, setFileError] = useState("");
   const [audienceError, setAudienceError] = useState("");
   const [previewError, setPreviewError] = useState("");
@@ -118,14 +119,17 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
   const read = async (file?: File) => {
     if (!current() || !validScope || mutation.current) return;
     const seq = ++fileEpoch.current;
-    clearPreview(); setComparison(undefined); setFileError("");
+    clearPreview(); setComparison(undefined); setFileError(""); setReadingFile(false);
     if (!file) return;
     if (file.size > maxRehearsalBytes) { setFileError("Choose a rehearsal file smaller than 32 KB."); return; }
+    setReadingFile(true);
     try {
       const result = rehearsalReviewProjection(parseRehearsal(await file.text()));
       if (current() && seq === fileEpoch.current) setComparison(result);
     } catch (e) {
       if (current() && seq === fileEpoch.current) setFileError(toPortalError(e).message);
+    } finally {
+      if (current() && seq === fileEpoch.current) setReadingFile(false);
     }
   };
   const load = async (selectedTeam: string, after?: string) => {
@@ -311,8 +315,10 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
     {!validScope ? <p>The service listing changed. Reopen the current listing.</p> : !pending && !published && <>
       <p>Opening a file stays on this device. Preview sends only the synthetic comparison to Portal to check, and does not share it with a teammate.</p>
       <div style={{ display: "grid", gap: "var(--sp-2)" }}>
-        <FilePicker label="Rehearsal JSON file" disabled={shareBusy} accept=".json,application/json" onFiles={fs => void read(fs[0])} />
-        {comparison && <p role="status">Offline rehearsal loaded. Nothing shared.</p>}
+        <FilePicker label="Rehearsal JSON file" hint="Up to 32 KB." disabled={shareBusy} accept=".json,application/json"
+          emptyText={readingFile ? "Reading file on this device…" : fileError ? "File not loaded"
+            : comparison ? "Offline rehearsal loaded. Nothing shared." : undefined}
+          onFiles={fs => void read(fs[0])} />
         {fileError && <p role="alert">{fileError}</p>}
         {followUp ? <p>Same receiving team and reviewer: {followUp.receiver.name} · {followUp.reviewer.name}.</p> : <>
         <label>Receiving team <select disabled={shareBusy} value={team} onChange={e => void load(e.currentTarget.value)}>

@@ -235,6 +235,63 @@ const loadFile = async (contents: string) => {
   await act(async () => { input.dispatchEvent(new Event("change", { bubbles:true })); });
 };
 
+it.each(["late failure", "late success", "retired view"] as const)(
+  "shows local file progress for only the current rehearsal selection (%s)", async mode => {
+    const team = {id:"support", name:"Support"};
+    const service = ownerService("owner", "eng", [team]);
+    const contents = JSON.stringify({
+      kind: "mini.agent.shadow-rehearsal.v1", fixtureDigest: "a".repeat(64),
+      names: { current: "standard", candidate: "codex-wire" },
+      configs: { current: agentRehearsalConfig("standard"), candidate: agentRehearsalConfig("codex-wire") },
+      rows: suite.map(row => ({ id:row.id, team:row.team })),
+    });
+    const mutations = fx.kv.compareExchange.mock.calls.length;
+    let resolve!: (value: string) => void;
+    let reject!: (error: Error) => void;
+    const earlier = new Promise<string>((ok, fail) => { resolve = ok; reject = fail; });
+    const pick = async (name: string, read: () => Promise<string>) => {
+      const picker = need(root.querySelector<HTMLInputElement>('input[type=file]'), "local file picker");
+      const file = new File([contents], name, { type:"application/json" });
+      Object.defineProperty(file, "text", { value: read });
+      Object.defineProperty(picker, "files", { configurable:true, value:[file] });
+      await act(() => { picker.dispatchEvent(new Event("change", { bubbles:true })); });
+    };
+    const caption = () => root.querySelector(".mini-file-n")?.textContent;
+    await showPrepare("author", "owner", "eng", service, [team]);
+    expect(caption()).toBe("No file chosen");
+    await pick("private-first-comparison.json", () => earlier);
+    expect.soft(caption()).toBe("Reading file on this device…");
+    expect(text()).not.toContain("private-first-comparison.json");
+    expect(fx.request).not.toHaveBeenCalled();
+
+    if (mode === "late failure") {
+      let currentRead!: (value: string) => void;
+      const second = new Promise<string>(ok => { currentRead = ok; });
+      await pick("private-second-comparison.json", () => second);
+      expect.soft(caption()).toBe("Reading file on this device…");
+      await act(async () => { reject(new Error("Old local read failed")); await earlier.catch(() => {}); });
+      expect.soft(caption()).toBe("Reading file on this device…");
+      expect(text()).not.toContain("Old local read failed");
+      await act(async () => { currentRead(contents); await second; });
+      expect(caption()).toBe("Offline rehearsal loaded. Nothing shared.");
+    } else if (mode === "late success") {
+      await pick("private-invalid-comparison.json", () => Promise.resolve("not json"));
+      expect.soft(caption()).toBe("File not loaded");
+      await act(async () => { resolve(contents); await earlier; });
+      expect(caption()).toBe("File not loaded");
+      expect(text()).not.toContain("Offline rehearsal loaded. Nothing shared.");
+    } else {
+      await showPrepare("other", "another-owner", "another-team", ownerService("another-owner", "another-team", [team]), [team]);
+      await act(async () => { resolve(contents); await earlier; });
+      expect(caption()).toBe("No file chosen");
+      expect(text()).not.toContain("Offline rehearsal loaded. Nothing shared.");
+    }
+    expect(text()).not.toContain("private-second-comparison.json");
+    expect(fx.request).not.toHaveBeenCalled();
+    expect(fx.kv.compareExchange.mock.calls).toHaveLength(mutations);
+  },
+);
+
 it("never replaces the selected team's reviewers with a delayed earlier team response", async () => {
   const teams = [{id:"first",name:"First team"},{id:"second",name:"Second team"}];
   const service = ownerService("owner", "eng", teams);
