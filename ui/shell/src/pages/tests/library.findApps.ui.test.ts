@@ -1,0 +1,62 @@
+// @vitest-environment happy-dom
+// Finding an app in Library › Apps: "/" jumps to the pill search from anywhere on the page, the × or Esc clears it.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { LibraryPage } from "../library";
+import type { RichEntry } from "../library/logic";
+import { api } from "../../api/client";
+
+const entry = (name: string, o: Partial<RichEntry> = {}): RichEntry => ({
+  packageId: `dev.test.${name.toLowerCase().replace(/\W+/g, "")}`, version: "1.0.0", name, publisher: "Test", description: `${name} does one thing`, category: "productivity",
+  scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o,
+} as RichEntry);
+const ENTRIES = [entry("Notes"), entry("Calendar"), entry("Timer"), entry("Weather")];
+
+let root: HTMLElement;
+beforeEach(() => {
+  vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
+  root = document.createElement("div"); document.body.append(root);
+  localStorage.clear();
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+const show = async () => {
+  vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: ENTRIES, uncheckedUpdates: [] } as never);
+  await act(async () => render(h(LibraryPage, { params: { tab: "apps" }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root));
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+};
+const search = () => root.querySelector<HTMLInputElement>(".lib-search input")!;
+const type = (v: string) => act(() => { const i = search(); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); });
+const names = () => [...root.querySelectorAll(".lib-open-t")].map((n) => n.textContent);
+const key = (el: EventTarget, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+
+describe("the pill search", () => {
+  it("jumps to the search box on /, but not while typing elsewhere", async () => {
+    await show();
+    expect(root.querySelector(".lib-search-key")?.textContent).toBe("/");
+    key(document.body, "/");
+    expect(document.activeElement).toBe(search());
+    const other = document.createElement("input"); document.body.append(other); other.focus();
+    key(other, "/");
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+
+  it("clears with the × and with Esc, keeping focus in the box", async () => {
+    await show();
+    type("tim");
+    expect(names()).toEqual(["Timer"]);
+    const x = root.querySelector<HTMLButtonElement>('button[aria-label="Clear search"]')!;
+    expect(x).not.toBeNull();
+    act(() => { x.click(); });
+    expect(search().value).toBe("");
+    expect(names()).toHaveLength(4);
+    expect(document.activeElement).toBe(search());
+    type("wea");
+    expect(names()).toEqual(["Weather"]);
+    key(search(), "Escape");
+    expect(search().value).toBe("");
+    expect(root.querySelector('button[aria-label="Clear search"]')).toBeNull();
+  });
+});

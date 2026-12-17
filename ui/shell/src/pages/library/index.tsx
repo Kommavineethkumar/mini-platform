@@ -210,6 +210,22 @@ export function LibraryPage(props: PageProps) {
   const [streetMode, setStreetModeState] = useState<StreetMode>(readStreetView);
   const setStreetMode = (v: StreetMode) => { setStreetModeState(v); saveStreetView(v); };
   const panel = useRef<HTMLDivElement>(null);
+  const searchBox = useRef<HTMLDivElement>(null);
+  // "/" moves to the search box, unless the person is already typing somewhere or a dialog is open.
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "/" || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      const t = ev.target as HTMLElement | null;
+      if (t && (t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='dialog']"))) return;
+      const input = searchBox.current?.querySelector("input");
+      if (!input) return;
+      ev.preventDefault();
+      input.focus();
+      input.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   useSettleSm(panel, tab === "apps" ? `apps|${streetMode}` : tab);
   // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
   // Library › Installed reads them too, for each row's "Opened N× in the last 7 days" (LIB-11).
@@ -417,7 +433,12 @@ export function LibraryPage(props: PageProps) {
           {/* Everywhere and Global are always there; the select is a choice only once an organisation adds its own row (or one was chosen). */}
           {tab !== "installed" && (scopeOptions.length > 2 || scope !== "all") && <Select width={190} ariaLabel="Library scope" value={scope} onChange={setScope}
             options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organization unavailable" }] : scopeOptions} />}
-          <Field width={240} icon="search" value={query} onInput={setQuery} placeholder="Search library" />
+          {/* A pill search: "/" jumps to it from anywhere on the page, Esc or the × clears it (the box keeps focus). */}
+          <div ref={searchBox} class="lib-search" onKeyDown={(ev) => { if (ev.key === "Escape" && query) { ev.preventDefault(); ev.stopPropagation(); setQuery(""); } }}>
+            <Field width={240} icon="search" value={query} onInput={setQuery} placeholder="Search library" ariaLabel="Search library"
+              trailing={query ? <button type="button" class="lib-search-x" aria-label="Clear search" title="Clear search (Esc)" onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}><Icon name="x" size={13} /></button>
+                : <kbd class="lib-search-key" aria-hidden="true" title="Press / to search">/</kbd>} />
+          </div>
           <LibraryMenu installFile={() => setFileDlg(true)} publish={() => setPublishDlg(true)} sources={() => setSourcesDlg(true)}
             listings={() => setListings({})} developer={() => props.navigate("settings", { section: "developer" })} />
         </div>
