@@ -146,6 +146,16 @@ How the rules above apply:
 | consumer on an older host (no `actions` narrowing) | the narrowing key is ignored and `actions.invoke` is unnarrowed; everything else works |
 | host older than `actions.invoke/list` | no catalogue: no providers, Notes shows its own sections only |
 
+## `work.here`: a frame link for who is working somewhere now
+
+Status: v1, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Who is there now"; the
+shapes and parsers are `@mini/sdk` `workHere.ts`. Unlike `kept.items` it is a frame link on purpose: who is in a room is known
+only to a frame that has the room open, and nobody should be put in a room just to be asked. Canvas provides
+`work.here.canvas`, Creative `work.here.creative` (one id per provider, because the broker binds a consumer to one provider per
+link); Canvas, Creative and Builder consume both, `optional`. One call, `here` with `{ back }`; the answer is `{ count, hues, at }`,
+at most three presence colours and never a name or id. No provider, `down`, an error or a timeout all read as nobody.
+`ui/shell/src/state/workHereMixed.test.ts` runs the real broker with the real provider helper and parser.
+
 ## Adding an integration
 
 1. Write the interface down: state shape (snapshot, small), calls, signal if any, features. Put the pure parsing in `@mini/sdk` so provider, consumer and tests import one copy.

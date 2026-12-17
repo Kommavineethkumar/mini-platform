@@ -67,6 +67,37 @@ The path is per person and per device on purpose: a session is shared, but where
 An app whose lab is off reads no `trail` (a hand-off with one works exactly as today), keeps nothing and sends no `trail`.
 Turning a lab off hides the line at once; turning it on again shows what was kept.
 
+## Who is there now
+
+Part of the same lab, with no switch of its own. When an earlier stop is a place where other people are working right now, a
+Creative session someone is in or the board someone has open in Canvas, its chip shows them: a small dot per person in their
+presence colour and shape (at most three, then "+N"), and its words say it plainly, "2 people are in this session now" or
+"1 person is on this board now", as the chip's tooltip and accessible name. Pressing it opens the stop through its way back as
+before; with people there it reads "Join them in Creative: Spring launch". When people arrive where nobody was, the dots step
+in a beat apart, like Doorway's arrivals; when the last one leaves they fade. With reduced motion, or in a hidden frame, they
+simply appear and go.
+
+**How it asks.** A frame link (docs/INTEGRATION.md), `work.here` v1, relayed by the shell. The shell binds a consumer to one
+provider per link id, so each app that can answer has its own id with the same shape: Canvas serves `work.here.canvas`,
+Creative serves `work.here.creative`; Canvas, Creative and Builder consume both (Builder keeps no room, so it only asks). The
+one call is `here` with `{ back }`, the stop's way back as Trail keeps it; the provider reads it again by its own rule (Canvas
+links, Creative sessions) and answers `{ count, hues, at }` for the people other than the person asking, one per person
+however many windows they have, from the presence its frame already holds (`freshPresence`, so the same freshness rules as
+the room itself). `sdk/js/src/workHere.ts` holds the parsers, the provider helper and the consumer source;
+`useTrailHere` in `ui/kit/src/trail.tsx` asks.
+
+- **Only what is already open.** Canvas answers for the shared board when that is what it has open; Creative for the
+  sessions it has open. Neither opens a room just to look, because joining a room puts the person in it. A copy board lives
+  on one device, so nobody else is ever on it. Anything else is answered with nothing.
+- **Gently.** A trail asks only while it is mounted and its frame is on screen: at once, every 20 s (the presence heartbeat)
+  and when the window gets focus. Hidden, it asks nothing and closes its links. Each ask waits at most 2.5 s; no provider, an
+  error or a timeout reads as nobody, without a word on screen.
+- **Lab off.** An app whose `labsTrail` is off neither serves the link nor asks.
+- **Nothing else leaves.** A count and at most three colours. No names, ids, sessions, cursors, selections or votes, the same
+  rule as the hand-offs, and nothing is stored: each answer is drawn and dropped.
+- **No new permission.** A link needs no capability; the manifests declare it under `provides` and `consumes`
+  (`optional`), as every link must. The Agent gains nothing.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -77,9 +108,10 @@ Turning a lab off hides the line at once; turning it on again shows what was kep
 
 ## Files
 
-`ui/kit/src/trail.tsx` (the component), `trailModel.ts` (the pure part), `trail.css`; `apps/canvas/src/trail.ts`,
-`apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; the Labs entries `trailcanvas`, `trailcreative`, `trailbuilder`
-in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`, `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`,
-`apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`, `apps/builder/test/trail.test.tsx`.
+`ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`; `apps/canvas/src/trail.ts`,
+`apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; `sdk/js/src/workHere.ts` (the `work.here` link); the Labs
+entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
+`apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
+`apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker).
 
-Not seen running in a live Mini yet: the tests drive each app with a faked host.
+Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

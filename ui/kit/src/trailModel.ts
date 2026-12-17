@@ -113,3 +113,42 @@ export function keepTrail(book: readonly TrailEntry[], entry: TrailEntry): Trail
 
 /** The trail kept for this key, or an empty one. */
 export const trailFor = (book: readonly TrailEntry[], key: string | null | undefined): TrailStop[] => (key ? book.find((e) => e.key === key)?.trail ?? [] : []);
+
+// ------------------------------------------------------------------ who is there now (live Trail)
+
+/**
+ * Who is working at a stop right now, other than you: how many, and the presence hues (0-7) of at most three of them. Only a
+ * count and colours, never names or ids: the hand-offs' privacy rule holds (docs/design/trail.md, "Who is there now").
+ */
+export interface TrailHere { count: number; hues: readonly number[] }
+export const TRAIL_HERE_DOTS = 3;
+
+/** Where a stop's people are, in words that finish "2 people are …". */
+export const TRAIL_HERE_WHERE: Readonly<Record<TrailApp, string>> = { canvas: "on this board", creative: "in this session", builder: "in this app" };
+
+/** The words for a stop's people: "1 person is in this session now", "3 people are on this board now". Empty for nobody. */
+export function trailHereText(count: number, where = "there"): string {
+  if (!Number.isFinite(count) || count < 1) return "";
+  const n = Math.floor(count);
+  return n === 1 ? `1 person is ${where} now` : `${n} people are ${where} now`;
+}
+
+/** The dots a stop shows: at most TRAIL_HERE_DOTS hues, each 0-7, and how many more there are ("+N"). */
+export function trailHereDots(here: TrailHere | null | undefined): { hues: number[]; more: number } {
+  if (!here || !Number.isFinite(here.count) || here.count < 1) return { hues: [], more: 0 };
+  const count = Math.floor(here.count);
+  const hues = here.hues.filter((h) => Number.isInteger(h) && h >= 0 && h <= 7).slice(0, Math.min(TRAIL_HERE_DOTS, count));
+  // A provider that sent fewer hues than people still shows a dot per person, up to three, in the neutral hue.
+  while (hues.length < Math.min(TRAIL_HERE_DOTS, count)) hues.push(-1);
+  return { hues, more: count - hues.length };
+}
+
+/** Whether two answers would draw the same. */
+export const sameHere = (a: TrailHere | null | undefined, b: TrailHere | null | undefined): boolean =>
+  (a?.count ?? 0) === (b?.count ?? 0) && (a?.hues ?? []).join() === (b?.hues ?? []).join();
+
+/** One stop's key for asking about it: its app and its way back. Null when it has no way back (nobody can be asked). */
+export function trailStopKey(stop: Pick<TrailStop, "from" | "back">): string | null {
+  if (!stop.back) return null;
+  try { return `${stop.from}|${JSON.stringify(stop.back)}`; } catch { return null; }
+}

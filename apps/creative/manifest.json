@@ -97,5 +97,23 @@
     "desktop",
     "server"
   ],
-  "minHost": "0.1.0"
+  "minHost": "0.1.0",
+  "provides": [
+    {
+      "id": "work.here.creative",
+      "version": "1.0.0"
+    }
+  ],
+  "consumes": [
+    {
+      "id": "work.here.canvas",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "work.here.creative",
+      "range": "^1.0.0",
+      "optional": true
+    }
+  ]
 }

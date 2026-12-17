@@ -3,8 +3,8 @@ import type { DocOp } from "./model";
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabConflictError, mini, type Kv, type MiniCollab, type MiniMessages, type UiHandlerCtx } from "@mini/sdk";
-import { doorwayLab, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, useCollabRoom, useDoorway, withTrail, type TrailStop } from "@mini/kit";
+import { CollabConflictError, mini, serveWorkHere, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type UiHandlerCtx } from "@mini/sdk";
+import { doorwayLab, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useCollabRoom, useDoorway, useTrailHere, withTrail, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
 import type { WorkshopEntry } from "./workshop";
@@ -76,10 +76,12 @@ import {
 } from "./handoff";
 import { boundsOfAll } from "./fit";
 import { linkParams } from "./links";
-import { boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
+import { boardHere, boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
 
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
+const linkApi = (): MiniLink | undefined => { try { return (mini as { link?: MiniLink }).link; } catch { return undefined; } };
+const activeApi = () => { try { return (mini as { onActive?: (cb: (active: boolean) => void) => () => void }).onActive; } catch { return undefined; } };
 /** Chat needs a Mini with `mini.messages` (and the app's `collab.messages` grant, which the host checks). */
 const messagesApi = (): MiniMessages | undefined => { try { return (mini as { messages?: MiniMessages }).messages; } catch { return undefined; } };
 /** Drafts wait in `mini.kv`; publishing goes through `mini.portal` (the app's `portal.api` grant, which the host checks). */
@@ -294,6 +296,18 @@ export function App() {
     setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast,
     retirePresentation: () => retirePresentation.current(), invalidate: () => invalidate(),
   });
+  // Trail (Labs): who is working on a stop right now (`work.here`, docs/design/trail.md "Who is there now"). With the lab on,
+  // Canvas answers for the board it has open, from the presence it already holds; and the trail it shows asks Canvas and
+  // Creative about its earlier stops while it is on screen. Off, it answers nothing and asks nothing.
+  const hereOpen = useRef<{ board: string | null | undefined }>({ board: roomBoard });
+  hereOpen.current.board = roomBoard;
+  useEffect(() => {
+    const link = linkApi();
+    if (!trailOn || !link) return;
+    const served = serveWorkHere(link, "canvas", (back) => boardHere(back, { room: roomRef.current, board: hereOpen.current.board }, Date.now()));
+    return () => served.close();
+  }, [trailOn]);
+  const hereSource = useMemo(() => { const link = linkApi(); return trailOn && link ? workHereSource(link) : null; }, [trailOn]);
   const canvasRect = useRef<DOMRect | null>(null);
 
   const readOnly = !room || rs.readOnly;
@@ -992,6 +1006,7 @@ export function App() {
     setLanded({ text, sub, from: h.from, ...(h.back ? { back: h.back } : {}), at: Date.now(), ...(trail && trail.length > 1 ? { trail, title: h.title } : {}) });
     say(`${text}. ${sub}`);
   };
+  const landedHere = useTrailHere(trailOn ? landed?.trail : null, hereSource, { onActive: activeApi() });
   const undoArrival = () => { setLanded(null); travel("undo"); };
   /** Open the app a hand-off came from, where it came from (only the view params the sender gave for that). */
   const openBack = async (back: Back) => {
@@ -1257,7 +1272,7 @@ export function App() {
         text: landed.text, sub: landed.sub, icon: landed.from === "creative" ? "users" : "puzzle",
         // With a trail the sender's own chip is the way back, so the notice keeps one button for it.
         back: landed.back && !(trailOn && landed.trail) ? `Open in ${APP_NAME[landed.back.app]}` : undefined,
-        trail: trailOn && landed.trail && <Trail stops={landed.trail.map((s) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, ...(s.back ? { onOpen: () => void openStop(s) } : {}) }))}
+        trail: trailOn && landed.trail && <Trail stops={landed.trail.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(landedHere[i] ? { here: landedHere[i] } : {}), ...(s.back ? { onOpen: () => void openStop(s) } : {}) }))}
           here={{ app: "Canvas", icon: TRAIL_APP_ICON.canvas, title: landed.title ?? landed.text }} />,
       }}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { const b = landed?.back; if (b) void openBack(b); }}
