@@ -279,7 +279,7 @@ export function panesCustomsNote(stop: Pick<CustomsStop, "room" | "roomName" | "
  * actions belong here: left out, a run walled from a Room could read or write the storage of the site a tab in another Room is on.
  */
 export const LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set([
-  "browser.navigate.v1", "browser.search.v1", "browser.read.v1", "browser.page.compare.v1", "browser.click.v1", "browser.type.v1",
+  "browser.navigate.v1", "browser.search.v1", "browser.read.v1", "browser.page.transcript.v1", "browser.page.compare.v1", "browser.click.v1", "browser.type.v1",
   "browser.screenshot.v1", "browser.check_url.v1", "browser.snapshot.v1", "browser.fill.v1", "browser.press.v1",
   "browser.select.v1", "browser.hover.v1", "browser.scroll.v1", "browser.wait_for.v1", "browser.console.v1",
   "browser.network.v1", "browser.fill_form.v1",
