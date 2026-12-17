@@ -484,7 +484,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** integrator (open-items pass after wave 3; checker note on `browser.tabs.export.v1`).
 - **Why:** The command bar keeps what an action answered as a one-line summary (`answerOf`, `ANSWER_MAX` 600 characters, at most `ANSWER_LINES` 8 lines) and `answerCopy` copies that kept text. For a tab export the person asked for the whole markdown, so Copy gives them a cut-down version.
 - **Needs:** Shell frame (`ui/shell/src/frame/palette/barAnswers.ts`): when the action's output carries a `markdown` string (as `browser.tabs.export.v1` does), keep it whole for Copy only, apart from the card-number and secret checks `answerOf` already makes, and leave the shown summary as it is. Add a test beside the existing `barAnswers` tests.
-- **Status:** open
+- **Status:** done (no code needed: the bar never keeps an answer from a Browser app, `UNKEPT_ANSWER_APPS` in `barAnswers.ts`, so a tab export has no kept summary for Copy to cut down; `barAnswers.test.ts` pins that)
 
 ## first-week-steps-SP1 — the "Show tips" line in Settings › General should also name the command bar's first-week suggestions
 
@@ -519,7 +519,6 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** browser-app (branch `browser/presenting-indicator`).
 - **Why:** A Browser tab whose page shares the screen (a live `getDisplayMedia` video track) now publishes `state.sharing: true` on its sidebar entry, so the tab strip, the sidebar rows and the rail can show one clear mark. The host (`crates/mini-host/src/sidebar.rs`) already keeps the flag and the engine sends a `sharing` page event beside `audible`. The shared contract does not know the flag yet, so a locked or redacted entry would still drop it and the types would not list it.
 - **Needs:** Integrator: (1) `sharing?: boolean` in `state` in `sdk/types/sidebar.ts`, `docs/CONTRACT.md` § 3.1 (the `state?` line near 521) and `developer/sdk-reference.md` (near 507); (2) `sharing` added to the kept flags next to `audible` in `crates/mini-contract/src/sidebar_privacy.rs` (line 91) and `sdk/types/sidebarPrivacy.ts` (line 49), and a case in `sdk/js/contract/sidebar-privacy.cases.json` (the three change together; a locked private tab keeps `sharing` and nothing else new); (3) one bullet in `docs/CONTRACT.md` § 3.1.1: the `webview.event` kind `sharing { sharing: bool }`, latest wins, sent by the Chromium engine only when the state changes. Until then a locked row loses the mark, which is the safe direction.
-- **Status:** open
 - **Status:** done (wave 7 open-items pass; commit e5b1aa1c7)
 ## closed-window-and-split-context-DOCS — the Agent's chips from the split carry a note id and `updatedAt`
 
