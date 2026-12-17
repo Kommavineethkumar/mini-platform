@@ -41,7 +41,7 @@ export interface NoteListProps {
   railOn?: boolean;
 }
 
-/** Inside the header of the notes: search, my sort (in a room) and New note. */
+/** Inside the header of the notes: search, the sort (my own in a room) and New note. */
 export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOnly, startNew }: NoteListProps) {
   return (
     <>
@@ -49,7 +49,8 @@ export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOn
       {/* "/" anywhere outside a text box jumps here (App.tsx); the keycap says so while the box is empty. */}
       <Field value={query} onInput={setQuery} placeholder="Search notes" icon="search" trailing={query ? undefined : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
     </div>
-    {room && <IconButton icon="filter" label={sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title"} onClick={() => void toggleSort()} />}
+    {/* Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
+    <IconButton key="sort" icon="filter" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />
     <IconButton icon={readOnly ? "lock" : "plus"} label="New note" title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly} />
     </>
   );

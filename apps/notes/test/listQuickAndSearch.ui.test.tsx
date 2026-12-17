@@ -17,6 +17,7 @@ vi.mock("@mini/sdk", () => ({
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: {}, slot: "pane" },
     on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
+    updateSettings: vi.fn(async function (this: { settings: Record<string, unknown> }, patch: Record<string, unknown>) { Object.assign(this.settings, patch); return this.settings; }),
   },
 }));
 import { mini } from "@mini/sdk";
@@ -70,5 +71,22 @@ describe("quick filters", () => {
       expect(on?.textContent).toBe("Open tasks1");
       expect([...host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Shop"]);
     } finally { (mini.view as { params: unknown }).params = {}; }
+  });
+
+  it("sorts the list by title and back from the sort button", async () => {
+    apiMocks.list.mockResolvedValue([
+      { id: "n_z", text: "Zebra\nbody", title: "Zebra", pinned: false, createdAt: 1, updatedAt: 10 },
+      { id: "n_a", text: "Apple\nbody", title: "Apple", pinned: false, createdAt: 1, updatedAt: 9 },
+    ]);
+    try {
+      await act(async () => { render(<App />, host); }); await tick();
+      const titles = () => [...host.querySelectorAll(".item .title")].map((t) => t.textContent);
+      expect(titles()).toEqual(["Zebra", "Apple"]);
+      await act(async () => { host.querySelector<HTMLButtonElement>('.list-head button[aria-label="Sort by title"]')!.click(); }); await tick();
+      expect(mini.updateSettings).toHaveBeenCalledWith({ sort: "title" });
+      expect(titles()).toEqual(["Apple", "Zebra"]);
+      await act(async () => { host.querySelector<HTMLButtonElement>('.list-head button[aria-label="Sort by most recent"]')!.click(); }); await tick();
+      expect(titles()).toEqual(["Zebra", "Apple"]);
+    } finally { delete (mini.settings as Record<string, unknown>).sort; }
   });
 });
