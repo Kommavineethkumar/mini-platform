@@ -1142,3 +1142,13 @@ describe("topSites", () => {
     expect(countWords(1)).toBe("1 highlight");
   });
 });
+
+describe("readingNoteTitle", () => {
+  it("names the chosen site in the note title, with the search words when there are any", async () => {
+    const { readingNoteTitle } = await import("./highlightSites");
+    expect(readingNoteTitle("", "example.com")).toBe("Highlights from example.com");
+    expect(readingNoteTitle(" rust ", "example.com")).toBe("Highlights from example.com: rust");
+    expect(readingNoteTitle("rust")).toBe("Highlights: rust");
+    expect(readingNoteTitle("  ")).toBe("Highlights from my reading");
+  });
+});
