@@ -34,6 +34,7 @@ import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
 import { helperBorderWords, helperCarry, helperStops } from "./customs-helpers";
+import { memoryEnabled } from "./memory/switch";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, webHostsSeen, customsAsk, customsNote, isHallway, roomFields, roomOfContext, runDream, screen, stopKey, type CustomsStop, type MemoryContext } from "./memory";
 import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistory } from "./customs-results";
 import { UNKNOWN_ROOM, isNotesAction, notesCallStop, notesCustomsNote, readNotesRooms, recordNoteWrite, wallNotesOutput } from "./customs-notes";
@@ -1267,7 +1268,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // The memory store is bound to the view's workspace. A pinned chat elsewhere must
   // neither read that store nor record a task or expose its memory actions.
   const sameWorkspace = reviewScope.workspace === opts.context?.workspace;
-  const memoryOn = sameWorkspace && opts.memory !== false && !isSub && !conv.memoryOff;
+  // The person's "remember in this workspace / project" switches are read from the workspace's store at the start of the run; a read that fails counts as off.
+  const memoryOn = sameWorkspace && opts.memory !== false && !isSub && !conv.memoryOff && (await memoryEnabled(p.store, { project: reviewScope.project }));
   const allowedActions = intersectActions(actions, scopeAllowed(conv, opts), opts.allowedActions);
   // Earlier chats are the person's own: an unattended bot or mail chat does not get to read them, and neither does a run with memory off.
   const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, allowedActions };

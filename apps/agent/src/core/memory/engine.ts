@@ -12,6 +12,7 @@
 // written through kv, so the sealing of kv values (data protection DP3) covers it without a change here.
 import type { KvStore } from "../types";
 import { KEY } from "./keys";
+import { memoryEnabled } from "./switch";
 import { dropParts, rollDigests, shadowed } from "./digest";
 import { vetDream, type Dropped } from "./dream";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
@@ -494,10 +495,20 @@ export class MemoryEngine {
   }
 
   /**
+   * The "remember here" switch (workspace and project), read from the workspace's own store every time so the engine
+   * obeys it for every caller: the loop, bots, channel runs, other apps and imports. A read that fails counts as off.
+   * The person's own edits and forgetting never ask.
+   */
+  async off(ctx: MemoryContext): Promise<boolean> {
+    return !(await memoryEnabled(this.kv, { project: ctx.project }));
+  }
+
+  /**
    * What a run's prompt is built from, in one read: the active notes, the ones `query` recalls (ranked, at most
    * `limit`), and the written one-pagers when `pages` asks for them.
    */
   async select(query: string, ctx: MemoryContext, o: { limit?: number; pages?: boolean } = {}): Promise<{ items: MemoryItem[]; hits: Hit[]; pages: ScopedPage[] }> {
+    if (await this.off(ctx)) return { items: [], hits: [], pages: [] };
     const view = await this.view(ctx);
     const items = this.itemsOf(view, ctx);
     return { items, hits: this.rank(query, items, {}, recallLimit(o.limit)), pages: o.pages === false ? [] : this.pagesOf(view) };
@@ -549,6 +560,7 @@ export class MemoryEngine {
 
   /** Ranked recall: BM25 on the words, nudged by recency, importance and how specific the scope is. */
   async recall(query: string, ctx: MemoryContext, o: RecallOptions = {}): Promise<Hit[]> {
+    if (await this.off(ctx)) return [];
     const pool = (await this.items(ctx, { all: o.includeDormant })).filter((i) => (i.status === "active" || (o.includeDormant && i.status === "dormant")) && this.usable(i));
     return this.rank(query, pool, o, recallLimit(o.limit));
   }
@@ -802,6 +814,7 @@ export class MemoryEngine {
 
   /** Save one item through every safeguard. Never throws for a refusal; read `status`. */
   async save(req: SaveRequest, ctx: MemoryContext, who: Who): Promise<SaveResult> {
+    if (who.author !== "person" && (await this.off(ctx))) return { status: "refused", code: "off", reason: "Memory is off here, so nothing was saved." };
     await this.migrate();
     return this.serial(async () => {
       const cfg = this.cfg;
@@ -1269,9 +1282,10 @@ export class MemoryEngine {
    * no wording and are applied either way; nothing is retired. Every change carries `run`, so `undoRun` takes back the pass.
    */
   async dreamApply(plan: DreamPlan, ctx: MemoryContext, o: { run: string; shown?: string[]; mode?: "apply" | "propose" }): Promise<DreamResult> {
+    const res: DreamResult = { run: o.run, applied: [], proposed: [], dropped: [], pages: [] };
+    if (await this.off(ctx)) return res;
     await this.migrate();
     const mode = o.mode ?? "apply";
-    const res: DreamResult = { run: o.run, applied: [], proposed: [], dropped: [], pages: [] };
     const later: Extract<DreamOp, { op: "generalise" }>[] = [];
     const pool = new Map<string, MemoryItem>();
 

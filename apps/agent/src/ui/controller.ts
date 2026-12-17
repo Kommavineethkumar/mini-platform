@@ -58,6 +58,7 @@ import { noteCustomsLab } from "../core/customs-lab";
 import { PASTE_MIN_WORDS, PasteProbe, matchSources, pasteCrossingWithPanes, turnSources, type PaneAnswer, type PasteCrossing, type PasteMatches } from "../core/customs-paste";
 import { notePanes } from "../core/customs-panes";
 import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
+import { readMemorySwitch, setMemorySwitch } from "../core/memory/switch";
 import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
 import { copyText, setStainClipSource } from "./copy";
@@ -480,6 +481,7 @@ export class Controller {
   private readonly health: HealthActions;
   private disposed = false;
   private memoryRead?: symbol;
+  private switching = false;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private pollDelay = LIVE_POLL_MS;
   private wakeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -3186,9 +3188,10 @@ export class Controller {
       const list: ProjectChoice[] = (r?.workspaces ?? [])
         .filter((w) => Array.isArray(w.projects) && w.projects.length > 0)
         .map((w) => ({ workspace: w.id, workspaceName: w.name, org: w.org, projects: w.projects! }));
-      this.set({ contexts: list });
+      const here = (r?.workspaces ?? []).find((w) => w.id === this.mini.context?.workspace);
+      this.set({ contexts: list, contextCounts: { workspaces: r?.workspaces?.length ?? 0, projects: here?.projects?.length ?? 0 } });
     } catch {
-      this.set({ contexts: null });
+      this.set({ contexts: null, contextCounts: undefined });
     }
   }
 
@@ -4488,6 +4491,8 @@ export class Controller {
   async openMemory(focus?: string) {
     const id = keptMemoryParam({ memory: focus });
     this.set({ memory: { ...this.state.memory, open: true, loading: true, readFailed: undefined, error: undefined, notice: undefined, focus: id } });
+    // The "remember here" rows show only where there is a choice, so the sheet needs to know how many workspaces and projects there are.
+    if (!this.state.contextCounts) void this.loadContexts();
     await this.loadMemory();
   }
 
@@ -4504,9 +4509,29 @@ export class Controller {
     this.set({ memory: { ...this.state.memory, open: false, focus: undefined } });
   }
 
+  /**
+   * Turn "remember here" on or off for this workspace or for the open chat's project. The row flips at once; if the host
+   * does not take the change the row goes back and the sheet says so. Notes already kept are never touched.
+   */
+  async setMemoryHere(scope: "workspace" | "project", on: boolean) {
+    const before = this.state.memory.here;
+    const ctx = this.memoryContext();
+    if (!before || this.switching || (scope === "project" && !ctx.project)) return;
+    this.switching = true;
+    this.set({ memory: { ...this.state.memory, here: { ...before, [scope]: on }, error: undefined, notice: undefined } });
+    try {
+      await setMemorySwitch(this.platform.store, scope, on, ctx);
+      await this.loadMemory();
+    } catch {
+      this.set({ memory: { ...this.state.memory, here: before, error: "Could not change this. Try again." } });
+    } finally {
+      this.switching = false;
+    }
+  }
+
   async retryMemoryRead() {
     const memory = this.state.memory;
-    if (!memory.open || !memory.readFailed || memory.loading) return;
+    if (!memory.open || !(memory.readFailed || memory.hereFailed) || memory.loading) return;
     this.set({ memory: { ...memory, loading: true } });
     await this.loadMemory();
   }
@@ -4531,9 +4556,13 @@ export class Controller {
       ]),
     };
     try {
-      const { items: mine, others, files, commits } = await this.memory.sheet(ctx, { names });
+      // Both reads start together. A switch that cannot be read is not a failed sheet: it counts as off.
+      const sheetRead = this.memory.sheet(ctx, { names });
+      sheetRead.catch(() => undefined);
+      const here = await (async () => readMemorySwitch(this.platform.store, ctx))().catch(() => undefined);
+      const { items: mine, others, files, commits } = await sheetRead;
       if (!isCurrent()) return;
-      this.set({ memory: { ...this.state.memory, loading: false, readFailed: undefined, items: [...mine, ...others], files, commits, personWide: this.memory.hasPerson, ctx, error: undefined } });
+      this.set({ memory: { ...this.state.memory, loading: false, readFailed: undefined, items: [...mine, ...others], files, commits, personWide: this.memory.hasPerson, ctx, here, hereFailed: here ? undefined : true, error: undefined } });
     } catch (e) {
       if (!isCurrent()) return;
       const memory = this.state.memory;
@@ -4574,6 +4603,7 @@ export class Controller {
     const cfg = readSettings(this.mini.settings);
     const say = (error: string | undefined, notice?: string) => this.set({ memory: { ...this.state.memory, tidying: false, error, notice, undo: undefined } });
     if (!cfg.memory) return say("Memory is off in the Agent's settings.");
+    if (this.state.memory.here ? !(this.state.memory.here.workspace && this.state.memory.here.project) : this.state.memory.hereFailed) return say("Memory is off here, so nothing is tidied.");
     if (cfg.memoryConfig.dream === "off") return say("Tidying is off in the Agent's settings.");
     if (this.state.modelsError || !this.state.model) return say(this.unavailableModelMessage());
     // The chat's provider; `memoryDreamModel`, when set, replaces the model inside the pass.
@@ -4584,6 +4614,7 @@ export class Controller {
     await this.loadMemory();
     if (out.error) return say(`The tidy pass did not finish: ${out.error}`);
     if (out.skipped === "busy") return say(undefined, "A tidy pass is already running.");
+    if (out.skipped === "off") return say("Memory is off here, so nothing is tidied.");
     if (out.skipped || !out.result) return say(undefined, "Nothing to tidy yet.");
     const { applied, proposed, pages } = out.result;
     const parts = [

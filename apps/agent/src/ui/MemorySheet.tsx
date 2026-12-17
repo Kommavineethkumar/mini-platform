@@ -7,7 +7,7 @@
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole, and the tidy setting itself (Apply, Propose or Off, flow AGT-28), which writes the same
 // `memoryDream` setting as the Agent's settings page.
-import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, ago, textPx } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, Toggle, ago, textPx } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { roomWords } from "../core/memory/rooms";
 import { broughtWords } from "../core/memory/customs";
@@ -377,8 +377,12 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const off = !cfg.memory;
   const dream = tidyChoice ?? cfg.memoryConfig.dream;
   const often = cfg.memoryConfig.dreamEveryHours === 24 ? "about once a day" : `at most every ${plural(cfg.memoryConfig.dreamEveryHours, "hour")}`;
+  const here = m.here;
+  const offHere = !!here && !(here.workspace && here.project);
   const tidy = off
     ? { can: false, line: "Memory is off, so nothing is tidied." }
+    : offHere || m.hereFailed
+      ? { can: false, line: "Memory is off here, so nothing is tidied." }
     : dream === "off"
       ? { can: false, line: "Tidying is off in the Agent's settings." }
       : dream === "propose"
@@ -467,6 +471,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       {m.readFailed && <Banner tone="warn" role="alert" action={<Button size="sm" disabled={m.loading} onClick={() => void c.retryMemoryRead()}>Retry memory</Button>}>
         Could not load memory.
       </Banner>}
+      {available && <HereSwitch c={c} s={s} />}
       {m.error && <ErrorNote error={m.error} />}
       {exportError && <ErrorNote error={exportError} />}
       {available && m.notice && (
@@ -481,11 +486,13 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <Notebook c={c} s={s} hold={cfg.memoryConfig.hold === true} />
       ) : tab === "items" || tab === "notebook" ? (
         <>
-          <Field label="Add something" value={note} onInput={value => { noteText.current = value; noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint={addHint} />
-          <div style={{ display: "flex", gap: "var(--sp-2)" }}>
-            <Select<MemoryType> value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
-            <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
-          </div>
+          {!offHere && !m.hereFailed && (<>
+            <Field label="Add something" value={note} onInput={value => { noteText.current = value; noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint={addHint} />
+            <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+              <Select<MemoryType> value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
+              <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
+            </div>
+          </>)}
           {live.length > 0 && (
             <fieldset aria-label="Show items" class="mem-kinds">
               {KINDS.map((k) => {
@@ -521,5 +528,43 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <Button size="sm" kind="ghost" disabled={exporting || !available} onClick={() => void exportFile("json")}>JSON</Button>
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * "Remember here": whether the agent reads and saves memory in this workspace, and in the open chat's project. A row shows
+ * only where there is a real choice (more than one workspace, or more than one project in this one), and a switch that is
+ * already off always shows so it can be turned back on. Turning one off keeps every note.
+ */
+function HereSwitch({ c, s }: { c: Controller; s: UiState }) {
+  const m = s.memory;
+  const counts = s.contextCounts;
+  const here = m.here;
+  if (!here && !m.hereFailed) return null;
+  if (!here) {
+    return (
+      <Banner tone="warn" role="alert" action={<Button size="sm" disabled={m.loading} onClick={() => void c.retryMemoryRead()}>Retry</Button>}>
+        Could not check whether the agent remembers here, so it does not.
+      </Banner>
+    );
+  }
+  const project = m.ctx.project;
+  const showWorkspace = (counts?.workspaces ?? 0) > 1 || !here.workspace;
+  const showProject = !!project && ((counts?.projects ?? 0) > 1 || !here.project);
+  if (!showWorkspace && !showProject) return null;
+  const rows: { scope: "workspace" | "project"; label: string; on: boolean; title?: string }[] = [
+    ...(showWorkspace ? [{ scope: "workspace" as const, label: "Remember in this workspace", on: here.workspace, title: m.ctx.workspaceName }] : []),
+    ...(showProject ? [{ scope: "project" as const, label: "Remember in this project", on: here.project, title: m.ctx.projectName }] : []),
+  ];
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+      {rows.map((r) => (
+        <div key={r.scope} title={r.title} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          <span style={{ flex: 1, minWidth: 0 }}>{r.label}</span>
+          <Toggle on={r.on} label={r.label} onChange={(on) => void c.setMemoryHere(r.scope, on)} />
+        </div>
+      ))}
+      {(!here.workspace || !here.project) && <div class="muted" style={{ fontSize: textPx(12.5) }}>Memory is off here. The agent does not read or save anything. Your notes are kept.</div>}
+    </div>
   );
 }

@@ -175,7 +175,7 @@ export interface SaveResult {
   conflicts?: MemoryItem[];
   /** The id of the change, for an Undo chip. */
   undo?: string;
-  code?: "credential" | "sensitive" | "injection" | "limit" | "invalid" | "unavailable" | "declined";
+  code?: "credential" | "sensitive" | "injection" | "limit" | "invalid" | "unavailable" | "declined" | "off";
   reason?: string;
 }
 
