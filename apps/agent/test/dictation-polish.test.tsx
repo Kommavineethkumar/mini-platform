@@ -307,6 +307,17 @@ describe("the chord", () => {
     off();
   });
 
+  it("asks once when the key is held down", () => {
+    win.webkitSpeechRecognition = FakeRecognition;
+    field();
+    const { set, send, off } = wire({ lookDictation: "on" });
+    send();
+    const held = send({ repeat: true });
+    expect(held.defaultPrevented).toBe(true);
+    expect(set).toHaveBeenCalledTimes(1);
+    off();
+  });
+
   it("passes the key through untouched when it is not offered", () => {
     const cases: [string, () => void][] = [
       ["no speech recognition on the device", () => { delete win.webkitSpeechRecognition; field(); }],

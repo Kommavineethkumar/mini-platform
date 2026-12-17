@@ -40,6 +40,8 @@ export function installShortcuts(c: Controller, target: Pick<Document, "addEvent
     if (what === "review" && !c.waitingRequest()) return;
     if (what === "worktree" && !c.mini.git) return;
     if (what === "dictate" && !dictationWanted(c)) return;
+    // Holding the key down must not start and stop the microphone over and over.
+    if (what === "dictate" && e.repeat) { e.preventDefault(); return; }
     e.preventDefault();
     if (what === "palette") c.togglePalette();
     else if (what === "shortcuts") c.toggleShortcuts();
