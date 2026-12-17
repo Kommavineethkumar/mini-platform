@@ -49,6 +49,8 @@ import { BROWSER_APP } from "../state/layoutEditSites";
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { isTeamFrameReader } from "../state/teamFrameRoute";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
+import { moltHeld } from "../state/molt";
+import { notePaneVersion } from "../state/moltShell";
 import { appReloads, wireAppReloads } from "../state/appReloads";
 import { readSettings, takePrefetchedSettings } from "./settingsPush";
 import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state/labSignals";
@@ -190,8 +192,10 @@ export function AppFrame(props: AppFrameProps) {
   const binding = useRef<{ app: ShellApp; context: Context | undefined }>();
   const mounted = layered ? mountedFrames.value.get(item.id) : undefined;
   const isParked = layered && mounted?.kind === "parked";
-  // Keep a parked document's original { app, context } binding even while another workspace is active.
-  if (!binding.current || !isParked) {
+  // Keep a parked document's original { app, context } binding even while another workspace is active. Molt (labs.molt):
+  // an app being updated keeps its running document too, until the veil over it is shut.
+  const held = binding.current?.app.id === app.id && moltHeld.value.has(app.id);
+  if (!binding.current || (!isParked && !held)) {
     binding.current = { app, context: contextOverride ?? activeContext.value };
   }
   if (!binding.current || isTeamFrameReader(app.id, item.viewId)) return null;
@@ -208,6 +212,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   const [retried, setAttempt] = useState(0);
   const attempt = retried + (appReloads.value[app.id] ?? 0);
   useEffect(() => { wireAppReloads(); }, []);
+  // Molt (labs.molt): a version that changed under this pane without a molt (updated elsewhere) opens out of the veil.
+  useEffect(() => { notePaneVersion(item.id, app.id, `${app.version}~${app.sha256 ?? ""}`); }, []);
   // The app's page threw after it loaded (`app.error`, sent by the SDK runtime). While it still shows something it gets a quiet
   // notice over the page, which stays; a page left blank gets the error state. Dismissing the notice silences the page until it is reloaded.
   const [fault, setFault] = useState<{ blank: boolean; message: string; again?: boolean } | null>(null);

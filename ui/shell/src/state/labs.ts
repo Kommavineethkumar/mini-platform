@@ -4,11 +4,11 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labLibRollBack, labTypedFields } from "./labSignals";
+import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labLibRollBack, labTypedFields, labMolt } from "./labSignals";
 import { api } from "../api/client";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "lightup" | "catchup" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "lightup" | "catchup" | "reactions" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "molt";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -373,6 +373,14 @@ export const LABS: readonly Lab[] = [
     where: "Canvas, select a shape that has arrows",
     switch: { kind: "app", app: CANVAS_APP, key: "labsFlow" },
   },
+  // The board's dot grid wakes where people work: around your pointer, and around each collaborator (Dribbble, infinite canvases).
+  {
+    id: "lantern",
+    name: "Lit grid",
+    sentence: "The board's dots brighten softly around your pointer, and in each collaborator's colour around where they are pointing or what they have selected, so you can see where everyone is working.",
+    where: "Canvas, the board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsLantern" },
+  },
   // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
   {
     id: "porthole",
@@ -567,6 +575,37 @@ export const LABS: readonly Lab[] = [
     sentence: "Opening a Creative session you have been in before says in one line what other people added since you were last here, and from whom, marks those cards, and walks you through them one at a time with Show me.",
     where: "Creative, the top of a session's board",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsCatchUp" },
+  },
+  // Creative: Card reactions (reactions.ts in the Creative app), from a marked.dev reference of reaction pills.
+  {
+    id: "reactions",
+    name: "Card reactions",
+    sentence: "Each Creative card can take a quick reaction, apart from the votes: the same five marks as a live session's reactions, counted on small pills that say who reacted. While the votes are hidden, so are other people's reactions.",
+    where: "Creative, under each card's text",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsReactions" },
+  },
+  // Not from the hub's ranking: a browser's hovering "+ Add" pill whose new panes pour out of it (Dia's Splits). One menu
+  // in the kit (pour.tsx), built on the shared springs; one switch per app, as each app reads its own.
+  {
+    id: "pour",
+    name: "Pour in from the top",
+    sentence: "A small Add pill rests at the top of the board and wakes as you near it. Its sheet holds the shapes you add most; a new shape pours out of the pill into the middle of the view, and shapes dragged onto the pill are kept in its pocket to pour back later.",
+    where: "Canvas, the top of the board (or Alt+A)",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsPour" },
+  },
+  {
+    id: "pourcreative",
+    name: "Pour in from the top in Creative",
+    sentence: "A small Add pill rests at the top of a session's board. Pick a lane and its Add box pours out of the pill, ready to type; cards dragged onto the pill are kept in its pocket to pour back as new cards.",
+    where: "Creative, the top of a session's board (or Alt+A)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsPour" },
+  },
+  {
+    id: "pourbuilder",
+    name: "Pour in from the top in Builder",
+    sentence: "A small Add pill rests at the top of the visual studio. Its sheet holds the blocks for what you are making; a new block pours out of the pill onto the artboard, and blocks dragged onto the pill are kept in its pocket to pour back later.",
+    where: "Builder, the top of the visual studio (or Alt+A)",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsPour" },
   },
   // Start hub: Fifteen seconds (start.html#fifteen), built on setup's Quick start, Rooms and Seasons.
   {
@@ -1183,6 +1222,24 @@ export const LABS: readonly Lab[] = [
     where: "Builder: \"Compare\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsCompare" },
   },
+  // Edit text in place (docs/design/builder-words.md): click any text in your Builder app and type over it; the page changes
+  // with no AI run, saved as its own step. Off: no Edit text button and no editor in the preview (apps/builder/src/core/words.ts).
+  {
+    id: "words",
+    name: "Edit text in place",
+    sentence: "In Builder, click any text in your app and type over it. It changes at once, with no wait for the AI, and Undo still works.",
+    where: "Builder: \"Edit text\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsWords" },
+  },
+  // Quick style (docs/design/builder-look.md): try another accent colour or typeface on your Builder app, shown live, kept as one
+  // step with no AI run. Off: no Style button and nothing in the preview to show a style with (apps/builder/src/core/look.ts).
+  {
+    id: "look",
+    name: "Quick style",
+    sentence: "In Builder, try another accent colour or typeface on your app and see it at once. Keep it, and it is saved as a step you can undo.",
+    where: "Builder: \"Style\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsLook" },
+  },
   // Live board (docs/superpowers/specs/2026-12-11-live-board-design.md): while the Agent works on a task it draws the
   // task's flow on a Canvas board, in a pane beside the chat, and takes edits made there as steering. Off: no board is
   // drawn and the Agent's view shows none of its controls (apps/agent/src/core/liveboard/, src/ui/BoardStrip.tsx).
@@ -1239,6 +1296,15 @@ export const LABS: readonly Lab[] = [
     where: "Library › an app › Settings",
     switch: { kind: "core", key: "labs.typedfields" },
   },
+  // Not from the hub's ranking: a post of a desktop app swapping in its new version mid-reply under a shader, with the
+  // agents still running. Here an open app's new version takes its panes' place without a blank pane (state/molt.ts).
+  {
+    id: "molt",
+    name: "Molt",
+    sentence: "When an app you have open gets a new version, it changes in place: its panes are told to save, a ripple runs out from where you pressed, and the new version opens under it where the old one was, while your other panes keep running. A short note in the pane says what changed. A rebuilt app you are making, and Mini's own Install and restart, change the same way.",
+    where: "Updating an app you have open (its update icon, or Library); Install and restart in Settings › About",
+    switch: { kind: "core", key: "labs.molt" },
+  },
   // Flow SET-39: "This site does not allow embedding" (settings.html#flow=SET-39; SHELL-IDEAS-BUILT.md). Lives in the Browser,
   // so it is the Browser's own setting (apps/browser core/frameRefused.ts, frameRefused.ts, ui/FrameRefusedNote.tsx). Off by
   // default: a refusal can only be seen where the browser Mini is shown in leaves a readable blank frame (WebKit, Firefox);
@@ -1289,9 +1355,9 @@ export function labWaitsOn(lab: Lab, on: Partial<Record<LabId, boolean>> | undef
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labLibRollBack, labTypedFields };
+export { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labLibRollBack, labTypedFields, labMolt };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers, chromeond: labChromeOnDemand, remotehand: labRemoteHand, circleit: labCircleIt, baton: labBaton, desktab: labDeskTab, commons: labCommons, pointertail: labPointerTail, cuesheet: labCueSheet, drift: labDrift, attention: labAttention, islandcc: labIslandControls, runcard: labRunCard, street: labStreet, phoneshell: labPhoneShell, libblocked: labLibBlocked, addonperf: labAddonPerf, enginesites: labEngineSites, closedtabs: labClosedTabs, librollback: labLibRollBack, typedfields: labTypedFields };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers, chromeond: labChromeOnDemand, remotehand: labRemoteHand, circleit: labCircleIt, baton: labBaton, desktab: labDeskTab, commons: labCommons, pointertail: labPointerTail, cuesheet: labCueSheet, drift: labDrift, attention: labAttention, islandcc: labIslandControls, runcard: labRunCard, street: labStreet, phoneshell: labPhoneShell, libblocked: labLibBlocked, addonperf: labAddonPerf, enginesites: labEngineSites, closedtabs: labClosedTabs, librollback: labLibRollBack, typedfields: labTypedFields, molt: labMolt };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

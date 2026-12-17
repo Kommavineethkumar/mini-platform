@@ -879,6 +879,19 @@ While the dots run, everything off the path steps back to a fainter shade, so th
 - With reduced motion, the dots stand still, half way along each line, every number shows at once and nothing fades.
 - It changes nothing on the board and nothing is saved; printing and exports do not show it.
 
+## Lit grid
+
+Lit grid is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Lit grid`; the Canvas also lists it under its own settings as `Labs: Lit grid`.
+
+When it is on, the board's dots brighten and grow a little around your mouse or pen, in the theme's accent colour. The light follows with a short lag and dims about a second and a half after you stop moving. While you drag a shape it reaches further, so you see the dots the shape can settle on. The finer in-between dots wake under it too, even when the board is zoomed out to its wider grid.
+
+Each collaborator gets a quieter light in their own colour: around their pointer while it is on the board, otherwise around what they have selected. On a wide board this shows where everyone is busy without looking for their cursors.
+
+- It lights only the grid, so it shows on empty board and never over a shape.
+- It is never printed or exported, and it goes with the grid when you zoom far out.
+- A finger has no pointer to follow, so on a touch screen only collaborators' lights show.
+- With reduced motion the light jumps to the pointer instead of following, and comes and goes at once.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

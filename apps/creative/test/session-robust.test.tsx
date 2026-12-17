@@ -176,7 +176,8 @@ it("keeps the draft to copy when someone else deletes the card being edited", as
   rows.splice(0, 1);
   await act(() => room.changed());
   await flush();
-  expect(root.querySelector(".card-edit")).toBeNull();
+  // The card's fading picture (cardLeave.ts) is not a card, so look only at real ones.
+  expect(root.querySelector(".card[data-card] .card-edit")).toBeNull();
   expect(root.textContent).toContain(EDIT_GONE);
   expect(root.querySelector<HTMLInputElement>('input[aria-label="Card draft"]')?.value).toBe("Hack week, but in May");
 });

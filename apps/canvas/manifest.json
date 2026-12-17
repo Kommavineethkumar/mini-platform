@@ -129,6 +129,20 @@
       "default": false
     },
     {
+      "key": "labsPour",
+      "type": "boolean",
+      "title": "Labs: Pour in from the top",
+      "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of shapes to add, and the new shape pours out of the pill into the middle of the view. Drag shapes onto the pill to keep a copy in its pocket, and pour the copy back out later. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLantern",
+      "type": "boolean",
+      "title": "Labs: Lit grid",
+      "description": "The board's dots brighten softly around your pointer, and in each collaborator's colour around where they are pointing or what they have selected, so you can see where everyone is working. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsFlow",
       "type": "boolean",
       "title": "Labs: Follow the flow",

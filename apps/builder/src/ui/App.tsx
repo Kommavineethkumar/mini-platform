@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, ListRow, Segmented, Skeleton, Spinner } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, ListRow, pourLab, Segmented, Skeleton, Spinner } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -26,11 +26,13 @@ import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
 import { pinNext, pointOn, pointedPaths, withPointed, type Pointed } from "../core/point";
 import { beforeOf, compareOn } from "../core/compare";
+import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
+import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { StartScreen, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
-import { canGoTo, canRedo, canUndo, goTo, redo, undo, withApp } from "../core/app/history";
+import { canGoTo, canRedo, canUndo, commit, goTo, redo, undo, withApp } from "../core/app/history";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
 import { Header, type MoreTarget } from "./Header";
@@ -268,18 +270,28 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [pointing, setPointing] = useState(false);
   // Labs: Before and now. Off unless the Builder setting `labsCompare` is on.
   const [compareLab, setCompareLab] = useState(() => { try { return compareOn(host.settings?.()); } catch { return false; } });
+  // Labs: Change the words. Off unless the Builder setting `labsWords` is on.
+  const [wordsLab, setWordsLab] = useState(() => { try { return wordsOn(host.settings?.()); } catch { return false; } });
+  const [editingWords, setEditingWords] = useState(false);
+  // Labs: Quick style. Off unless the Builder setting `labsLook` is on.
+  const [lookLab, setLookLab] = useState(() => { try { return lookOn(host.settings?.()); } catch { return false; } });
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
   const [glow, setGlow] = useState<{ key: number; paths: string[] } | undefined>(undefined);
+  // Labs: Pour in from the top. Off unless the Builder setting `labsPour` is on.
+  const [pourOn, setPourOn] = useState(() => { try { return pourLab(host.settings?.()); } catch { return false; } });
   // One listener for Builder's Labs switches (Set up by talking, First look, From sentence to app, Rapid): a host may keep only the last one it was given.
   useEffect(() => { host.onSettings?.((s) => {
     const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true);
+    setPourOn(pourLab(s));
     const said = sentenceAppOn(s); setSentenceLab(said); if (!said) { setSentencing(false); setPublished(""); }
     const rapid = rapidOn(s); setRapidLab(rapid); if (!rapid) { setRapiding(false); setPicked(""); }
     const point = pointOn(s); setPointLab(point); if (!point) { setPointing(false); setPins([]); }
     setCompareLab(compareOn(s));
     const fan = fanOutOn(s); setFanOutLab(fan); if (!fan) { setFanning(false); setFanSaid(""); }
+    const words = wordsOn(s); setWordsLab(words); if (!words) setEditingWords(false);
+    setLookLab(lookOn(s));
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
   useEffect(() => { if (fanOutLab && fanStart) setFanning(true); }, [fanOutLab]);
@@ -289,13 +301,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setFanStart((prev) => (prev && JSON.stringify(prev.start) === JSON.stringify(start) ? prev : { n: (prev?.n ?? 0) + 1, start }));
     setFanSaid(""); setTalking(false); setSentencing(false); setRapiding(false); setFanning(true);
   }); }, []);
-  // Esc stops pointing from anywhere in Builder (inside the app the frame says so itself).
+  // Esc stops pointing or editing text from anywhere in Builder (inside the app the frame says so itself).
   useEffect(() => {
-    if (!pointing) return;
-    const off = (e: KeyboardEvent) => { if (e.key === "Escape") setPointing(false); };
+    if (!pointing && !editingWords) return;
+    const off = (e: KeyboardEvent) => { if (e.key === "Escape") { setPointing(false); setEditingWords(false); } };
     window.addEventListener("keydown", off);
     return () => window.removeEventListener("keydown", off);
-  }, [pointing]);
+  }, [pointing, editingWords]);
 
   // What it can touch (core/accessTaken.ts): the workspace folder the person took back on Mini's map. While it is taken Ship
   // offers only the download and says why, and a write under way stops at the next file. Put back (or found allowed again when
@@ -615,6 +627,38 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const send = (ask: string) => { void runAsk(ask, currentDraft.current ?? draft); };
   // The chat's own sends carry what is pinned on the stage (Point at your app); a fix or a retry is sent as it was.
   const sendPointed = (ask: string) => send(withPointed(ask, pointLab ? pinsRef.current : []));
+  // Change the words: typed-over text is changed in the page itself and saved as its own step, with no model run. When the words
+  // are not written once in the page (the script makes them, or they repeat), the model gets the change with the place clicked.
+  // Quick style: a kept accent or typeface is written into the page's own style as one step, with no model run. When the page
+  // keeps its colours or type some other way, the model gets the same change spelled out.
+  const lookApp = async (look: Look) => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current) return;
+    const got = applyLook(base.app.html, look);
+    if (!("html" in got)) { send(lookModelAsk(look)); return; }
+    try {
+      const app = await commit(base.app, { html: got.html, ask: lookAsk(look), say: LOOK_SAY, status: "done" });
+      if ((currentDraft.current ?? draft) !== base) return;
+      setProblem(undefined);
+      update(withApp(base, app));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const retextApp = async (r: Retext) => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current) return;
+    const got = retext(base.app.html, r.before, r.after);
+    if (!("html" in got)) { send(withPointed(retextAsk(r), [retextPointed(r)])); return; }
+    try {
+      const app = await commit(base.app, { html: got.html, ask: retextAsk(r), say: RETEXT_SAY, status: "done" });
+      if ((currentDraft.current ?? draft) !== base) return;
+      setProblem(undefined);
+      update(withApp(base, app));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    }
+  };
   const stop = () => {
     const ctl = runCtl.current;
     runCtl.current = null;
@@ -858,6 +902,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 ? <previewMod.AppStage draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
                     onWidth={setStageWidth} sample={sample}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
+                    {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
+                    {...(lookLab ? { look: { onKeep: (l: Look) => { void lookApp(l); }, busy: Boolean(running) } } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
                     busy={running && !running.approval ? <StageBusy step={running.step} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
@@ -986,7 +1032,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             </p>
           )}
 
-          {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions} onPreview={() => setPane("code")} />}
+          {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions} onPreview={() => setPane("code")} pour={pourOn} />}
 
           {pane === "workshop" && hasWorkshop && (
             workshopMod && workshopStore
