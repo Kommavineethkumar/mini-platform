@@ -11,8 +11,23 @@ import type { AppDraft, Draft, TurnStatus } from "../types";
 import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
 import { type AppHeader, type AppPermission, parseReply } from "./format";
-import { commit, withApp } from "./history";
+import { commit, MAX_PLAN_CHARS, withApp } from "./history";
+import { patternText, pickPatterns } from "./patterns";
 import { deriveCaps } from "./permissions";
+import {
+  CHANGE_PLAN_MAX_TOKENS,
+  changePlanMessages,
+  cleanChangePlan,
+  clip,
+  doneWhen,
+  isLargeChange,
+  planQuestion,
+  REVIEW_MAX_TOKENS,
+  reviewHolds,
+  reviewMessages,
+  storedBrief,
+} from "./plan";
+import { splitPointed } from "../point";
 import {
   BRIEF_MAX_TOKENS,
   briefMessages,
@@ -21,6 +36,7 @@ import {
   editMessages,
   isSmallMemory,
   maxTokens,
+  PLANNING_THINKING,
   type PromptMessage,
   REQUEST_OPTIONS,
   type Repair,
@@ -28,15 +44,16 @@ import {
   repairMessages,
   SMALL_MEMORY_NOTE,
   SMALL_MEMORY_SOURCE_BYTES,
+  type Thinking,
 } from "./prompt";
 import { sanitize } from "./sanitize";
 
-/** Options for one model request. `temperature` and `thinking` are `REQUEST_OPTIONS`. */
+/** Options for one model request. `temperature` is `REQUEST_OPTIONS`; `thinking` is on for planning turns only. */
 export interface ModelOptions {
   maxTokens: number;
   signal: AbortSignal;
   temperature: number;
-  thinking: "off";
+  thinking: Thinking;
 }
 
 /** Streams one reply. Wraps `mini.model.complete` in the app; a fake in tests. */
@@ -71,6 +88,28 @@ export interface TurnRequest {
    * and never for a small-memory model. A plan that fails or says nothing is skipped; the build goes on without it.
    */
   plan?: boolean;
+  /**
+   * With `plan`: the planner may answer a new app's request with one question in place of a plan, when the request cannot
+   * be built sensibly without it. Nothing is written then; the result carries `question` and hands the ask back. Never
+   * for a small-memory model. Absent: the planner decides everything itself.
+   */
+  clarify?: boolean;
+  /**
+   * The question the planner asked last time. `ask` is then the person's first words with their answer under them
+   * (`withAnswer` in plan.ts), and the planner may not ask again, whatever `clarify` says.
+   */
+  answered?: string;
+  /**
+   * Check against the plan: once the app passes the checks and the smoke run, one more model turn reads it against the
+   * plan's DONE WHEN list and may fix what is missing. The fix is kept only when it applies cleanly and the app still
+   * passes; otherwise the app stays as it was. Skipped with no plan, for a small-memory model, and for a file too large
+   * to send inside the token budget.
+   */
+  review?: boolean;
+  /** Examples by use case: add the one or two structural patterns that fit the request (patterns.ts) to a new app's prompt. */
+  patterns?: boolean;
+  /** Called once with the plan this turn was made from (the brief, or a large change's plan), as soon as it is known. */
+  onPlan?: (plan: string) => void;
 }
 
 export interface TurnResult {
@@ -84,6 +123,8 @@ export interface TurnResult {
   problems: RepairProblem[];
   /** Plain notes for the person (the small-memory note, what the sanitiser changed). */
   notes: string[];
+  /** The planner's one question, when it asked in place of planning (`clarify`). Nothing was committed; `ask` is handed back. */
+  question?: string;
 }
 
 /** The host refused the model call: no grant, not declared, or an organisation rule. */
@@ -102,6 +143,9 @@ export const ACCESS_CODES: ReadonlySet<string> = new Set(["capability_not_grante
 export const PROGRESS = {
   reading: "Reading your request…",
   planning: "Reading your request and planning the app…",
+  planningChange: "Reading your request and planning the change…",
+  reviewing: "Checking the app against the plan…",
+  reviewFix: "Fixing what the plan asked for…",
   writing: "Writing the app…",
   editMiss: "Fixing an edit that didn't fit…",
   done: "Done",
@@ -159,10 +203,28 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     }
 
     const current = app?.html ?? "";
-    const brief = !app && request.plan && !isSmallMemory(request.contextWindow) ? await planBrief(request) : undefined;
+    const small = isSmallMemory(request.contextWindow);
+    const planning = Boolean(request.plan) && !small;
+    // The plan the app is built from (a new app) or already has (a change), and the plan of this change when it is large.
+    let brief: string | undefined;
+    let changePlan: string | undefined;
+    if (!app && planning) {
+      const planned = await planBrief(request);
+      if (planned.question) return { ...unchanged("stopped"), question: planned.question };
+      brief = planned.brief;
+    } else if (app && !small) {
+      brief = storedBrief(app);
+      if (planning && brief && isLargeChange(splitPointed(ask).said)) changePlan = await planChange(request, brief);
+    }
+    /** What this turn keeps as its plan: the brief of a new app, or the plan of a large change. */
+    const plan = app ? changePlan : brief;
+    if (plan) request.onPlan?.(plan);
     let sent = app
-      ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes)
-      : createMessages(ask, request.appNotes, brief);
+      ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes, {
+          ...(brief ? { brief } : {}),
+          ...(changePlan ? { change: changePlan } : {}),
+        })
+      : createMessages(ask, request.appNotes, brief, request.patterns && !small ? pickPatterns(ask, brief).map(patternText) : undefined);
     let reply = await stream(request, sent, current, true);
     let fixes = 0;
 
@@ -191,6 +253,16 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       problems = await findProblems(request, candidate);
     }
 
+    // Check against the plan: one bounded turn, only for an app that already works. What it changes is kept only when it
+    // applies cleanly and the app still passes.
+    if (request.review && plan && !small && problems.length === 0) {
+      const better = await reviewAgainstPlan(request, candidate, plan, notes);
+      if (better) {
+        candidate = better;
+        fixes += 1;
+      }
+    }
+
     // Capabilities come from the code, never from the model's header.
     const prev = app?.header.permissions ?? [];
     const caps = deriveCaps(candidate.html, [ask], prev);
@@ -209,6 +281,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
         fixes,
         added: caps.added,
         reply,
+        ...(plan ? { plan } : {}),
       });
     } catch (e) {
       return unchanged("failed", [...problems, { code: "html.size", message: (e as Error).message }]);
@@ -222,14 +295,65 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
 }
 
 /**
- * The planning turn (plan first): the request worked out into a build brief. A stop or a refusal from the host ends the
- * turn as it would on any request; any other failure, or a reply with no plan in it, gives undefined and the app is
- * written from the request alone.
+ * The planning turn (plan first): the request worked out into a build brief, or, when the request allows it, the one
+ * question the planner needs answered first. A stop or a refusal from the host ends the turn as it would on any request;
+ * any other failure, or a reply with no plan in it, gives neither and the app is written from the request alone.
  */
-async function planBrief(request: TurnRequest): Promise<string | undefined> {
+async function planBrief(request: TurnRequest): Promise<{ brief?: string; question?: string }> {
   request.emit(PROGRESS.planning);
+  // One question at most, ever: an ask that already carries an answer may not be met with another.
+  const mayAsk = Boolean(request.clarify) && !request.answered;
   try {
-    return cleanBrief(await stream(request, briefMessages(request.ask, request.appNotes), "", false, BRIEF_MAX_TOKENS)) ?? undefined;
+    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) });
+    const reply = await stream(request, messages, "", false, BRIEF_MAX_TOKENS, PLANNING_THINKING);
+    const question = mayAsk ? planQuestion(reply) : null;
+    if (question) return { question };
+    const brief = cleanBrief(reply);
+    return brief ? { brief: clip(brief, MAX_PLAN_CHARS) } : {};
+  } catch (e) {
+    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
+    return {};
+  }
+}
+
+/**
+ * The planning turn before a large change: a short plan that fits the change into the app's brief. Bounded and skippable
+ * like `planBrief`: a failure or an empty reply gives undefined, and the change is made from the person's words alone.
+ */
+async function planChange(request: TurnRequest, brief: string): Promise<string | undefined> {
+  request.emit(PROGRESS.planningChange);
+  try {
+    const reply = await stream(request, changePlanMessages(brief, request.ask, request.appNotes), "", false, CHANGE_PLAN_MAX_TOKENS, PLANNING_THINKING);
+    return cleanChangePlan(reply) ?? undefined;
+  } catch (e) {
+    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
+    return undefined;
+  }
+}
+
+/**
+ * The review turn: the plan's DONE WHEN statements and the file, answered with "all hold" or with edit blocks. Gives the
+ * fixed candidate only when the edits apply cleanly and the result still passes the checks and the smoke run; anything
+ * else (nothing to check, a file too large for the budget, a failed request, edits that miss, a fix that breaks the app)
+ * gives undefined and the app stays as it was.
+ */
+async function reviewAgainstPlan(request: TurnRequest, candidate: Candidate, plan: string, notes: string[]): Promise<Candidate | undefined> {
+  const messages = reviewMessages(doneWhen(plan), candidate.html);
+  if (!messages) return undefined;
+  request.emit(PROGRESS.reviewing);
+  try {
+    const reply = await stream(request, messages, candidate.html, false, REVIEW_MAX_TOKENS);
+    if (reviewHolds(reply)) return undefined;
+    const parsed = parseReply(reply);
+    if (parsed.kind !== "edits") return undefined;
+    const edited = applyEdits(candidate.html, parsed.blocks);
+    if (!edited.ok) return undefined;
+    request.emit(PROGRESS.reviewFix);
+    const found: string[] = [];
+    const fixed = clean({ ...candidate, html: edited.html }, found);
+    if (fixed.html === candidate.html || (await findProblems(request, fixed)).length > 0) return undefined;
+    for (const note of found) if (!notes.includes(note)) notes.push(note);
+    return fixed;
   } catch (e) {
     if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
     return undefined;
@@ -237,13 +361,20 @@ async function planBrief(request: TurnRequest): Promise<string | undefined> {
 }
 
 /** Stream one reply, emitting progress on the person's own turn. Model errors are thrown. */
-async function stream(request: TurnRequest, messages: PromptMessage[], source: string, progress: boolean, limit = maxTokens(source)): Promise<string> {
+async function stream(
+  request: TurnRequest,
+  messages: PromptMessage[],
+  source: string,
+  progress: boolean,
+  limit = maxTokens(source),
+  thinking: Thinking = REQUEST_OPTIONS.thinking,
+): Promise<string> {
   const { signal } = request;
   check(signal);
   let text = "";
   let shown = 0;
   try {
-    for await (const chunk of request.model(messages, { ...REQUEST_OPTIONS, maxTokens: limit, signal })) {
+    for await (const chunk of request.model(messages, { ...REQUEST_OPTIONS, thinking, maxTokens: limit, signal })) {
       check(signal);
       if (chunk.type === "error") throw modelError(chunk.error?.code, chunk.error?.message ?? chunk.message);
       if (chunk.type !== "text") continue;

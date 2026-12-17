@@ -118,6 +118,15 @@
 .bd-turn[aria-current="step"] > .muted.small { color: var(--ink); }
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .bd-turn-next { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* Plan first: the plan a turn was made from, closed until asked for. One quiet line; it opens in place. */
+.bd-turn-plan { font-size: var(--fs-sm); color: var(--muted); }
+.bd-turn-plan > summary { width: fit-content; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); font-size: var(--fs-meta); cursor: pointer; }
+.bd-turn-plan > summary:hover { background: var(--hover); color: var(--ink); }
+.bd-turn-plan > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
+.bd-turn-plan-body { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-15); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); color: var(--ink); }
+.bd-turn-plan-body p, .bd-turn-plan-body ul { margin: 0; }
+.bd-turn-plan-body ul { padding-left: var(--sp-4); }
+.bd-turn-plan-h { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 /* Ideas from your app (Labs): why the idea in the box was offered, until its words are changed. */
 .bd-idea-why { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; padding: var(--sp-15) var(--sp-3) 0; color: var(--muted); font-size: var(--fs-meta); }
 .bd-idea-why > svg { flex: none; margin-top: var(--sp-05); color: var(--accent); }

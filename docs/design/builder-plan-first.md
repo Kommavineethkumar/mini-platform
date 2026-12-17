@@ -17,23 +17,94 @@ not there (internet, accounts, files, AI calls, background work) and the usual s
 The person sees "Reading your request and planning the app…" during the turn. The thread keeps their own words as the
 ask, never the brief.
 
+## The plan stays with the app
+
+The brief is stored on the first turn of the app (`Turn.plan`), so it is saved with the draft and read back safely
+(text only, capped). `storedBrief` reads the plan as it stands at the turn on show: the first brief, then the plan of
+each large change made since. Undo and redo move that turn, so the plan moves with them. Every later change is sent
+the stored brief under the person's first request, so edits stay true to the plan. A draft with no brief (made before
+this, by a small-memory model, or when planning failed) is changed exactly as before.
+
+## Seeing the plan
+
+A turn that has a plan shows one quiet line under it, "See the plan", closed until the person opens it. It lists only
+the parts a person can judge, under everyday headings: the app, who it is for, what you can do, what is done a
+different way, how to tell it works. The parts written for the builder (data keys, rules, permission names) are not
+shown, and key and permission names are taken out of the lines that are (`planForPeople`). It is not an approval
+step: the app is made straight away and the next message corrects anything that is off.
+
+## One question, when it truly matters
+
+The planner is told that guessing a sensible default is preferred. Only when a request could mean two quite different
+apps may it answer with one line, `@@ASK <question>`, in place of a brief (`clarify` on the request). Nothing is
+written then: the turn ends with `question` on the result and the ask handed back. The chat shows the question; what
+the person sends next is the answer, sent as their first words with the answer under them (`withAnswer`), with
+`answered` set. "Choose for me" sends the first words again with no question allowed. A request that carries an
+answer, or does not set `clarify`, may not be met with a question: the planner is told so, and a question that comes
+anyway is not a plan, so the app is written from the request alone. There is never a second question, and a
+small-memory model is never asked to plan, so it never asks.
+
+## Checking the app against the plan
+
+Every plan ends with DONE WHEN statements. Once the app passes the checks and the smoke run, one review turn
+(`review` on the request) gives the model those statements and the file, and it answers with `@@OK` or with edit
+blocks. The edits are kept only when they apply cleanly and the result still passes the checks and the smoke run;
+anything else leaves the app as it was. A large change is checked against its own change plan. The review is skipped
+with no plan, for a small-memory model, when the app already has problems, and when the file is too large for the
+prompt to hold the budget. The person sees "Checking the app against the plan…" (the "Try it out" step).
+
+## Planning a large change
+
+A change that reads like a new feature (`isLargeChange`: it says to build something and names a thing an app has,
+such as a view, a chart or a filter, or it is long; renames, colours, sizes, wording and fixes are small) gets a
+short planning turn when the app has a stored brief. The planner is given that brief and returns a change plan
+(CHANGE / DATA / DOES / DONE WHEN, under 150 words), which is sent under the change and kept on the turn, so it is
+part of the stored brief from then on. Small changes, and apps with no stored brief, skip it.
+
+## Examples by use case
+
+`patterns.ts` holds six short, original sketches (tracker or list, board, calculator or converter, timer, form and
+log, dashboard with a hand-drawn chart): the data shape, the render function and the event wiring, not an app.
+`pickPatterns` chooses the one or two that fit the request and the brief, and `createMessages` adds them after the
+brief (`patterns` on the request). They are not sent to a small-memory model or with a change.
+
+## Thinking
+
+The host takes `thinking: "off" | "on" | "hard"` (CONTRACT § 3). Planning turns (the brief and a change plan) send
+`"on"`; writing, repairing and reviewing stay `"off"`. The host sends reasoning as its own chunks, which the engine
+does not read; reasoning that a model writes into its text between think tags is stripped (`stripThinking`).
+
 ## Budget
 
-The whole first build prompt (system prompt, request, brief) stays inside `BUILD_PROMPT_TOKEN_BUDGET`, 16,000 tokens.
-Both models are told the number. The planning reply is capped at `BRIEF_MAX_TOKENS`, and `fitBrief` cuts a brief at a
-line end when the prompt would go over.
+The whole first build prompt (system prompt, request, brief, patterns) stays inside `BUILD_PROMPT_TOKEN_BUDGET`,
+16,000 tokens. Every model that takes a turn is told the number. The planning reply is capped at `BRIEF_MAX_TOKENS`,
+and `fitBrief` cuts a brief at a line end when the prompt would go over. Patterns are added only while they fit, so
+they are dropped before any of the brief is cut.
+
+The same budget holds for what the plan adds elsewhere. On a change, the change plan is fitted first and the stored
+brief takes what room is left after the file; a file that fills the budget gets neither (the edit request itself is
+what it always was). The change-planning prompt trims the brief it is given, and the review is skipped when the file
+would not fit.
+
+Every extra turn is bounded (one each, with its own reply cap) and can fail safely: the build goes on with what it
+had. A Stop or a refusal from the host ends the turn as on any request.
 
 ## When it is skipped
 
-- A change to an app that exists: the current file is the context.
+- A small change to an app that exists: the current file and the stored brief are the context.
 - A small-memory model (context window under 16,384 tokens): one request is all it can hold.
 - The plan fails or says nothing useful: the app is written from the request alone. A Stop or a refusal from the host
   ends the turn as on any request.
 
 ## Code
 
-- `apps/builder/src/core/app/prompt.ts`: `briefSystemPrompt`, `briefMessages`, `cleanBrief`, `fitBrief`, and the
-  `brief` argument of `createMessages`.
-- `apps/builder/src/core/app/engine.ts`: `plan` on `TurnRequest`, `planBrief`.
-- `apps/builder/src/ui/App.tsx`: turns `plan` on.
-- `apps/builder/test/app-brief.test.ts`.
+- `apps/builder/src/core/app/prompt.ts`: `briefSystemPrompt`, `briefMessages`, `cleanBrief`, `stripThinking`,
+  `fitBrief`, the `brief` and `patterns` arguments of `createMessages`, the `plan` argument of `editMessages`.
+- `apps/builder/src/core/app/plan.ts`: `storedBrief`, `isLargeChange`, `changePlanMessages`, `reviewMessages`,
+  `planQuestion`. `planread.ts`: `planForPeople`, `doneWhen`, `withAnswer` (no imports, so the chat can load it alone).
+- `apps/builder/src/core/app/patterns.ts`: `PATTERNS`, `pickPatterns`.
+- `apps/builder/src/core/app/engine.ts`: `plan`, `clarify`, `answered`, `review`, `patterns` and `onPlan` on
+  `TurnRequest`; `question` on `TurnResult`; `planBrief`, `planChange`, `reviewAgainstPlan`.
+- `apps/builder/src/core/app/history.ts`: `plan` on a turn, capped when stored and when revived.
+- `apps/builder/src/ui/App.tsx` turns them on; `ui/Thread.tsx` shows "See the plan" and the question.
+- `apps/builder/test/app-brief.test.ts`, `test/app-plan.test.ts`, `test/plan-thread.test.tsx`.

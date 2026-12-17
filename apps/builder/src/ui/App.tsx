@@ -48,6 +48,7 @@ import { BoardInStep, useBoardInStep } from "./BoardInStep";
 import { outlineNow } from "../core/inStep";
 import { changeRequest, type HomeNote } from "../core/feedback";
 import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
+import { withAnswer } from "../core/app/planread";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
 import { Header, type MoreTarget } from "./Header";
@@ -230,6 +231,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [running, setRunning] = useState<ThreadRun | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [unsent, setUnsent] = useState<{ ask: string; message: string } | null>(null);
+  // Plan first: the one question Builder asked in place of making the app. The next thing sent answers it.
+  const [planAsk, setPlanAsk] = useState<{ ask: string; question: string; project?: string } | null>(null);
   const runCtl = useRef<AbortController | null>(null);
   const answer = useRef<((ok: boolean) => void) | null>(null);
   const [stageData, setStageData] = useState<StageData>("empty");
@@ -614,7 +617,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
 
   // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
   // was stopped or another one started meanwhile.
-  const runAsk = async (ask: string, base: Draft, ctl = new AbortController()) => {
+  const runAsk = async (ask: string, base: Draft, ctl = new AbortController(), answered?: { question?: string }) => {
     const model = host.model;
     if (!model) return;
     if (runCtl.current !== ctl) runCtl.current?.abort();
@@ -622,6 +625,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const live = () => runCtl.current === ctl;
     setRunning({ ask });
     setUnsent(null);
+    setPlanAsk(null);
     outcome.current = null;
     declined.current = false;
     const engine = await loadEngine();
@@ -635,6 +639,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         model: model.complete,
         // Plan first: a new app is written from a full brief the model works out from the person's sentence.
         plan: true,
+        // One question when the request cannot be built sensibly without it; never a second one once it is answered or skipped.
+        clarify: !answered,
+        ...(answered?.question ? { answered: answered.question } : {}),
+        // The finished app is read once against the plan's "done when" list, and built from the patterns that fit its kind.
+        review: true,
+        patterns: true,
+        onPlan: (plan) => { if (live()) setRunning((r) => r && { ...r, plan }); },
         signal: ctl.signal,
         emit: (line) => {
           if (!live()) return;
@@ -654,7 +665,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           const settle = (ok: boolean) => {
             answer.current = null;
             ctl.signal.removeEventListener("abort", refuse);
-            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}) });
+            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.plan ? { plan: r.plan } : {}) });
             resolve(ok);
           };
           const refuse = () => settle(false);
@@ -665,7 +676,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),
       });
       if (!live()) return;
-      if (result.committed) {
+      if (result.question) {
+        setPlanAsk({ ask, question: result.question, ...(base.projectId ? { project: base.projectId } : {}) });
+        outcome.current = "unsent";
+      } else if (result.committed) {
         // What was pointed at is done with: the pins come off and the places glow once the new version shows.
         const lit = pointedPaths(ask);
         if (lit.length > 0) {
@@ -728,7 +742,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setUnsent({ ask, message: e instanceof Error ? e.message : String(e) });
     }
   };
-  const send = (ask: string) => { void runAsk(ask, currentDraft.current ?? draft); };
+  const send = (ask: string) => {
+    // Plan first: with a question waiting, what is sent is its answer. It goes with the first words, and no second question may come.
+    const waiting = planAsk;
+    const now = currentDraft.current ?? draft;
+    if (waiting && !now.app && waiting.project === now.projectId) { void runAsk(withAnswer(waiting.ask, ask), currentDraft.current ?? draft, undefined, { question: waiting.question }); return; }
+    void runAsk(ask, currentDraft.current ?? draft);
+  };
   // The chat's own sends carry what is pinned on the stage (Point at your app); a fix or a retry is sent as it was.
   const sendPointed = (ask: string) => send(withPointed(ask, pointLab ? pinsRef.current : []));
   // Line up changes (Labs): when a change is over and was kept, the first one in line starts by itself; anything else holds
@@ -1191,6 +1211,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ) : null}
         <div class="bd-work">
           <Thread turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
+            {...(planAsk && !draft.app && planAsk.project === draft.projectId
+              ? { question: { ask: planAsk.ask, question: planAsk.question, onSkip: () => { void runAsk(planAsk.ask, currentDraft.current ?? draft, undefined, {}); } } }
+              : {})}
             onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}

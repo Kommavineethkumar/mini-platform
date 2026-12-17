@@ -1,0 +1,186 @@
+// What the engine does with a plan once there is one (plan first, docs/design/builder-plan-first.md): keep it with the app,
+// show it to the person in plain words, plan a large change against it, and check the finished app against its DONE WHEN
+// list. The meta-prompt that writes the first plan is in prompt.ts; everything here reads or extends that plan.
+// Pure: no DOM, no Preact.
+import { notesText } from "../appnotes";
+import { MAX_CHANGE_PLAN_CHARS } from "./history";
+import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer } from "./planread";
+import { BUILD_PROMPT_TOKEN_BUDGET, estimateTokens, fitBrief, type PromptMessage, stripThinking } from "./prompt";
+
+export { clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer };
+
+/** The most tokens a change-planning reply may take: a few lines, never the app. */
+export const CHANGE_PLAN_MAX_TOKENS = 1200;
+/** The most tokens the review reply may take: one line, or a few edit blocks. */
+export const REVIEW_MAX_TOKENS = 4000;
+/** A change plan shorter than this says nothing the change did not. */
+const CHANGE_PLAN_MIN_CHARS = 40;
+/** The most later changes folded into the brief that is sent; older ones are already in the file. */
+const MAX_FOLDED_CHANGES = 6;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The plan kept with the app
+
+/** The parts of an app's history the stored plan is read from. */
+export interface PlanHistory {
+  turns: readonly { ask: string; plan?: string }[];
+  head: number;
+}
+
+/**
+ * The plan of the app as it stands at `head`: the first turn's brief, then the plan of each large change made since,
+ * oldest first. Undo moves `head` back, so an undone change's plan drops out by itself. Undefined when the app was made
+ * without a plan (an old draft, a small-memory model, a plan that failed).
+ */
+export function storedBrief(app: PlanHistory | undefined): string | undefined {
+  const brief = app?.turns[0]?.plan?.trim();
+  if (!app || !brief) return undefined;
+  const changes = app.turns
+    .slice(1, app.head + 1)
+    .filter((turn) => turn.plan?.trim())
+    .slice(-MAX_FOLDED_CHANGES)
+    .map((turn) => foldedChange(turn.ask, turn.plan ?? ""));
+  return [brief, ...changes].join("\n\n");
+}
+
+/** The brief with one more change folded in, as `storedBrief` will give it once the turn is kept. */
+export function foldChange(brief: string, ask: string, changePlan: string): string {
+  return `${brief}\n\n${foldedChange(ask, changePlan)}`;
+}
+
+function foldedChange(ask: string, plan: string): string {
+  return `${CHANGE_MARK} (the person asked: ${clip(ask.replace(/\s+/g, " ").trim(), 200)})\n${plan.trim()}`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// One question, when it truly matters
+
+const ASK_LINE = /^\s*@@ASK[ \t]+(.+)$/m;
+
+/**
+ * The single question a planning reply asks in place of a plan, or null when it is a plan (or anything else). Only a reply
+ * that starts with the marked line counts, so a plan that merely mentions a question is still a plan.
+ */
+export function planQuestion(reply: string): string | null {
+  const text = stripThinking(reply).trim();
+  if (!text.startsWith("@@ASK")) return null;
+  const question = ASK_LINE.exec(text)?.[1]?.replace(/\s+/g, " ").trim() ?? "";
+  return question.length >= 8 ? clip(question, 240) : null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Planning a large change
+
+const SMALL_CHANGE = /^\s*(?:please\s+)?(?:rename|recolou?r|reword|rephrase|fix|undo|revert|remove|delete|hide|move|swap|align|centre|center|resize|shrink|enlarge|tidy|polish|make\s+(?:it|the|this|that|them)\b)/i;
+const LOOKS = /\b(?:fonts?|bigger|smaller|larger|wider|narrower|taller|shorter|bold|italic|padding|margin|spacing|rounded|radius|shadow|darker|lighter|brighter|typo|spelling|wording)\b/i;
+const BUILDS = /\b(?:add|adds|adding|new|create|build|include|introduce|support|let\s+(?:me|us|people)|allow|able\s+to|so\s+(?:that\s+)?i\s+can|i\s+want\s+to|track|keep\s+track|record|remember|calculate|sum|total|filter|sort|search|group|remind|export|import|undo|history|archive|repeat|recurring|schedule)\b/i;
+const THINGS = /\b(?:view|views|page|pages|screen|screens|tab|tabs|section|sections|mode|chart|graph|report|summary|dashboard|calendar|categor(?:y|ies)|tags?|filters?|search|totals?|stats|statistics|streaks?|goals?|budgets?|reminders?|timer|form|list|board|column|columns|settings|history|notes?|due\s+dates?|priorit(?:y|ies)|subtasks?)\b/i;
+/** A change this long describes something to work out, whatever its words. */
+const LONG_CHANGE_CHARS = 160;
+/** A change this short is a tweak, whatever its words. */
+const SHORT_CHANGE_CHARS = 12;
+
+/**
+ * Whether a change reads like a new feature, worth a short plan before it is made: it says to build something (add, new,
+ * track, let me…) and names a thing an app has (a view, a page, a chart, a filter…), or it is long. Renames, colours,
+ * sizes, wording and fixes are small, and so is anything a few words long. A heuristic: a wrong guess costs one short
+ * turn, or skips one.
+ */
+export function isLargeChange(ask: string): boolean {
+  const text = ask.replace(/\s+/g, " ").trim();
+  if (text.length < SHORT_CHANGE_CHARS) return false;
+  if (text.length >= LONG_CHANGE_CHARS) return true;
+  if (SMALL_CHANGE.test(text) || LOOKS.test(text)) return false;
+  return BUILDS.test(text) && THINGS.test(text);
+}
+
+const CHANGE_SYSTEM_PROMPT = `You are a senior product planner for Builder, the no-code app maker inside Mini, a desktop app platform. An app already exists and was built from the plan below. The person now asks for a change that adds something new. A second model will edit the app's single HTML file. It cannot ask questions and it changes only what its prompt spells out. Your job is to write a short change plan for it.
+
+HOW TO WORK (think it through silently; write only the change plan)
+1. Keep what the person said, exactly: every name, field, number and word. Answer in the language the person wrote in.
+2. Fit the change into the app that exists: reuse its data, its saved keys and its screen. Say what is added and what changes; everything else stays as it is.
+3. Fill in what they left out: fields and defaults, where the new control goes, what happens with empty input, zero, duplicates and deleting, and what data saved before the change looks like afterwards (old entries must keep working).
+4. Stay inside what Mini gives an app: one offline HTML file, localStorage under "app:" keys, mini.notify(text) while the app is open, inline SVG or canvas for charts. No internet, accounts, files, AI calls or work while the app is closed; swap in the closest thing the app can do and say so.
+5. Keep it small. The file must stay under 16 KB, so plan the one change asked for, done fully. Choose sensible defaults yourself; never leave a question open.
+
+TOKEN BUDGET
+The editor's whole prompt (its instructions, the current file, the plan and your change plan) must fit in ${BUILD_PROMPT_TOKEN_BUDGET} tokens. Keep the change plan under 150 words; anything longer is cut from the end.
+
+OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). CHANGE, DOES and DONE WHEN are shown to the person, so write them in everyday words with no key names or code.
+CHANGE: <what is added or changed, one sentence>
+DATA: <new or changed fields with type and default, and the "app:" key; "No change" when there is none>
+DOES: <what the person does and exactly what happens, with the edge cases>
+DONE WHEN: <1-3 plain statements that must be true after the change, which someone could check by clicking>`;
+
+export function changeSystemPrompt(): string {
+  return CHANGE_SYSTEM_PROMPT;
+}
+
+/** The planning turn before a large change: the plan the app was built from, then the change the person asked for. */
+export function changePlanMessages(brief: string, change: string, notes?: readonly string[]): PromptMessage[] {
+  const asked = `The change the person asked for:\n${change}${notesText(notes)}\n\nWrite the change plan.`;
+  const intro = "The plan the app was built from:";
+  const fitted = fitBrief(brief, estimateTokens(CHANGE_SYSTEM_PROMPT) + estimateTokens(intro) + estimateTokens(asked) + CHANGE_PLAN_MAX_TOKENS);
+  return [
+    { role: "system", content: CHANGE_SYSTEM_PROMPT },
+    { role: "user", content: fitted ? `${intro}\n${fitted}\n\n${asked}` : asked },
+  ];
+}
+
+/** A change-planning reply as a plan the editor can read, or null when it holds none (it is an app, edits, or too short). */
+export function cleanChangePlan(reply: string): string | null {
+  let text = stripThinking(reply)
+    .replace(/^\s*```[a-z]*\s*\n?/i, "")
+    .replace(/\n?```\s*$/, "");
+  const app = text.search(/@@APP|@@SAY|@@ASK|<!doctype|<html[\s>]|<<<<<<< SEARCH/i);
+  if (app >= 0) text = text.slice(0, app);
+  text = clip(text.trim(), MAX_CHANGE_PLAN_CHARS);
+  return text.length >= CHANGE_PLAN_MIN_CHARS ? text : null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Checking the app against its plan
+
+/** The one line a review answers with when every statement holds. */
+export const REVIEW_OK = "@@OK";
+
+const REVIEW_SYSTEM_PROMPT = `You are a careful reviewer for Builder, the no-code app maker inside Mini. You are given a list of statements that must be true of an app, and the app's single HTML file. Read the code and decide, for each statement, whether a person clicking through the app would find it true.
+
+REPLY WITH EXACTLY ONE OF THESE
+- When every statement holds, one line and nothing else: ${REVIEW_OK}
+- When something is missing or wrong, edit blocks that fix it and nothing else, in exactly this format:
+<<<<<<< SEARCH
+(exact lines copied from the file)
+=======
+(replacement lines)
+>>>>>>> REPLACE
+
+RULES
+- Fix only what a statement needs. Do not restyle, rename, reorder or add anything that is not asked for. When in doubt, the statement holds.
+- SEARCH text must match the file character for character and be unique in it; keep each block small; use several blocks. Do not rewrite the whole file. Do not write a header.
+- Keep the app's rules: everything inline, no external requests, data in localStorage under "app:" keys inside try/catch, events attached in the script, every function called, colours only through the CSS variables, the file under 16 KB.
+- This whole prompt is kept inside a ${BUILD_PROMPT_TOKEN_BUDGET}-token budget, and your reply must be short: at most a few small edit blocks.`;
+
+export function reviewSystemPrompt(): string {
+  return REVIEW_SYSTEM_PROMPT;
+}
+
+/**
+ * The review turn: the DONE WHEN statements and the current file. Null when there is nothing to check, or when the file is
+ * too large for the prompt to hold its token budget (the review is then skipped; the checks and the smoke run have passed).
+ */
+export function reviewMessages(statements: readonly string[], html: string): PromptMessage[] | null {
+  if (statements.length === 0) return null;
+  const user = `These must be true of the app:\n${statements.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nThe app's file:\n${html}\n\nReply with ${REVIEW_OK}, or with edit blocks that fix what is missing.`;
+  if (estimateTokens(REVIEW_SYSTEM_PROMPT) + estimateTokens(user) > BUILD_PROMPT_TOKEN_BUDGET) return null;
+  return [
+    { role: "system", content: REVIEW_SYSTEM_PROMPT },
+    { role: "user", content: user },
+  ];
+}
+
+/** Whether a review reply says everything holds (and offers no edits). */
+export function reviewHolds(reply: string): boolean {
+  const text = stripThinking(reply);
+  return !text.includes("<<<<<<< SEARCH") && /^\s*@@OK\b/m.test(text);
+}

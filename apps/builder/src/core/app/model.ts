@@ -37,7 +37,7 @@ export interface SdkModel {
 }
 
 /** `ModelRequest` plus the options the host takes (CONTRACT § 3) that the SDK type does not list yet. */
-type HostRequest = ModelRequest & { temperature: number; thinking: "off" };
+type HostRequest = ModelRequest & { temperature: number; thinking: "off" | "on" };
 
 export function hostModel(sdk: SdkModel): HostModel {
   return {
