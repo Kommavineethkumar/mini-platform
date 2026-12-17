@@ -168,8 +168,8 @@ it("rechecks only the sources picked when Ask the Agent is clicked before repain
     await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
     await act(async () => button("Search").click());
     await waitForResultCheckbox(root);
-    const first = root.querySelector<HTMLInputElement>('[aria-label=\'Send "Old pick" to the Agent\']');
-    const second = root.querySelector<HTMLInputElement>('[aria-label=\'Send "New pick" to the Agent\']');
+    const first = root.querySelector<HTMLInputElement>('[aria-label=\'Pick "Old pick" for the Agent\']');
+    const second = root.querySelector<HTMLInputElement>('[aria-label=\'Pick "New pick" for the Agent\']');
     if (!first || !second) throw new Error("Missing result picks");
     await act(() => first.click());
     const ask = button("Ask the Agent with 1");

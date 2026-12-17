@@ -279,7 +279,7 @@ it.each(["network_error", "not_found", "query_changed"])("retains only verified 
     await act(() => render(<ProjectSearch projectId={projectId} projectName="Pilot" />, root));
     const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]'), "input");
     const button = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Search"), "button");
-    const pick = (title: string) => root.querySelector<HTMLInputElement>(`input[aria-label='Send "${title}" to the Agent']`);
+    const pick = (title: string) => root.querySelector<HTMLInputElement>(`input[aria-label='Pick "${title}" for the Agent']`);
     const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => { type("brief"); button.click(); });
     await vi.waitFor(() => expect(pick(kept.title)).not.toBeNull());
@@ -296,6 +296,41 @@ it.each(["network_error", "not_found", "query_changed"])("retains only verified 
     expect(pick(retired.title)).toBeNull();
     expect(search.mock.calls.map(([project, query]) => [project, query])).toEqual([[projectId, "brief"], [projectId, "brief"],
       [projectId, scenario === "query_changed" ? "another brief" : "brief"]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    search.mockReset();
+  }
+});
+
+it("describes the exact kind and revision of a same-titled local pick before any Agent action", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
+  const same = { projectId: "p1", title: "Launch plan" };
+  const view = normSearch({ project, query: "", results: [
+    { ...same, source: "task", id: "task-plan" },
+    { ...same, source: "packet", id: "old-plan", revision: 1, supersededBy: "new-plan", createdBy: { id: "u1", name: "Amy" } },
+    { ...same, source: "packet", id: "new-plan", revision: 2, createdBy: { id: "u2", name: "Bea" } },
+  ] }, "p1");
+  search.mockReset().mockResolvedValueOnce(view);
+  request.mockClear();
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    const button = must([...root.querySelectorAll("button")].find(b => b.textContent === "Search"), "Search");
+    await act(() => button.click());
+    await vi.waitFor(() => expect(root.querySelectorAll('input[type="checkbox"]')).toHaveLength(3));
+    const picks = [...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(picks.map(p => p.getAttribute("aria-label"))).toEqual(Array.from({ length: 3 }, () => 'Pick "Launch plan" for the Agent'));
+    const references = picks.map(p => must(p.getAttribute("aria-describedby"), "exact result description id"));
+    expect(new Set(references).size).toBe(3);
+    expect(references.map(id => root.ownerDocument.getElementById(id)?.textContent)).toEqual([
+      "Task", "Research packet. Historical. Revision 1. Shared by Amy", "Research packet. Current. Revision 2. Shared by Bea",
+    ]);
+    await act(() => { must(picks[1], "historical result").click(); });
+    expect(picks.map(p => p.checked)).toEqual([false, true, false]);
+    expect(root.textContent).toContain("Ask the Agent with 1");
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(request).not.toHaveBeenCalled();
   } finally {
     await act(() => render(null, root));
     root.remove();

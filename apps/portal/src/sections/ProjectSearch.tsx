@@ -2,7 +2,7 @@
 // published notes and research packets (PORTAL_API § Search this project). Every result says where it came from and
 // whether it is historical; opening one or sending picked ones to the Agent rechecks them first, so nothing revoked,
 // hidden or moved since the search is shown or handed over.
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Who, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { mini, toPortalError } from "../host";
@@ -23,6 +23,7 @@ export function ProjectSearch(props: { projectId: string; projectName: string })
 }
 
 function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>[0]) {
+  const resultDetailId = useId();
   const [q, setQ] = useState("");
   const [data, setData] = useState<SearchData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -205,15 +206,19 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
             </div>
             {picked.length >= MAX_AGENT_SOURCES && <div class="hint">Up to {MAX_AGENT_SOURCES} sources go to the Agent at a time.</div>}
             <ul class="portal-list" aria-label="Search results">
-              {results.map((r) => {
+              {results.map((r, index) => {
                 const cur = currentOf(r, results);
                 const isPicked = picked.includes(r.id);
+                const detail = `${resultDetailId}-pick-${index}`;
+                const detailWords = [SOURCE_LABEL[r.source], r.historical ? "Historical" : r.source !== "task" ? "Current" : null,
+                  r.revision ? `Revision ${r.revision}` : null, r.createdBy ? `Shared by ${r.createdBy.name}` : null].filter(Boolean).join(". ");
                 return (
                   <li key={`${r.source}:${r.id}`} class="portal-row" style={{ alignItems: "flex-start", gap: "var(--sp-25)" }}>
-                    <input type="checkbox" aria-label={`Send "${r.title}" to the Agent`} checked={isPicked} disabled={!isPicked && picked.length >= MAX_AGENT_SOURCES}
+                    <input type="checkbox" aria-label={`Pick "${r.title}" for the Agent`} aria-describedby={detail} checked={isPicked} disabled={!isPicked && picked.length >= MAX_AGENT_SOURCES}
                       onChange={() => {
                         if (query.current.revision === resultRevision.current) choosePicks(togglePick(currentPicks.current, r.id));
                       }} style={{ marginTop: 3 }} />
+                    <span hidden id={detail}>{detailWords}</span>
                     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
                       <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center", flexWrap: "wrap" }}>
                         <Pill icon={ICON[r.source]}>{SOURCE_LABEL[r.source]}</Pill>
