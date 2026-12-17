@@ -51,13 +51,23 @@ it("opens a fallback menu within 250ms when the page is busy", async () => {
   });
   expect(menu).toHaveBeenCalledWith(expect.objectContaining({ hit: {} }));
 });
-it("blocks context interactions and keyboard binding while the agent drives", async () => {
+it("blocks context interactions and announces unavailable input while the agent drives", async () => {
   const menu = vi.fn();
   await act(async () => render(h(OffscreenPages, { shownId: "a", interactive: false, onContextMenu: menu }), root));
-  root.querySelector("canvas")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+  const canvas = root.querySelector("canvas");
+  if (!canvas) throw new Error("Expected the page canvas.");
+  expect(canvas.getAttribute("aria-label")).toBe("Page: A. Page input is unavailable.");
+  canvas.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
   expect(menu).not.toHaveBeenCalled(); expect(hitTest).not.toHaveBeenCalled();
   expect(root.querySelector("textarea")!.disabled).toBe(true);
   expect(bindInput).toHaveBeenLastCalledWith(surface, expect.anything(), expect.anything(), false);
+
+  await act(async () => render(h(OffscreenPages, { shownId: "a", interactive: true, onContextMenu: menu }), root));
+  expect(root.querySelector("canvas")).toBe(canvas);
+  expect(canvas.getAttribute("aria-label")).toBe("Page: A. Click it to type into the page.");
+  expect(root.querySelector("textarea")!.disabled).toBe(false);
+  expect(bindInput).toHaveBeenLastCalledWith(surface, expect.anything(), expect.anything(), true);
+  expect(menu).not.toHaveBeenCalled(); expect(hitTest).not.toHaveBeenCalled();
 });
 
 const dispatchMenu = (target: ParentNode) => {
