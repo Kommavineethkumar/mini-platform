@@ -41,7 +41,7 @@ import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pi
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
-import { StartScreen, hasRecentWork } from "./StartScreen";
+import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
 import { FeedbackHome, useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
 import { BoardInStep, useBoardInStep } from "./BoardInStep";
@@ -1013,6 +1013,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     try { await host.store.rename(id, name); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be renamed."); }
     refreshApps();
   };
+  // Start › an app's More › Duplicate: a new app with the same app, history and look, under "<name> copy". The original stays as it is.
+  const duplicateApp = async (id: string) => {
+    setAppsNotice(undefined);
+    try {
+      const from = await host.store.project(id);
+      const taken = (apps ?? []).map((a) => a.name);
+      const fresh = await host.store.create(duplicateName(from.name, taken), from.blueprint);
+      const { projectId: _p, id: _i, copyOf: _c, ...rest } = from;
+      await host.store.save({ ...rest, projectId: fresh.projectId, id: fresh.id, name: fresh.name });
+    } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be duplicated."); }
+    refreshApps();
+  };
   const deleteApp = async (id: string) => {
     setAppsNotice(undefined);
     try { await host.store.remove(id); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be deleted."); }
@@ -1110,7 +1122,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}
           apps={apps} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { void openApp(id); }}
-          onRenameApp={(id, name) => { void renameApp(id, name); }} onDeleteApp={(id) => { void deleteApp(id); }}
+          onRenameApp={(id, name) => { void renameApp(id, name); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
           onTemplate={openTemplates} />
       </div>
     );

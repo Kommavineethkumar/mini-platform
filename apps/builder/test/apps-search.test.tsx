@@ -81,3 +81,24 @@ describe("New apps", () => {
     expect((await s.projects()).find((p) => p.id === d.projectId)?.createdAt).toBe(first?.createdAt);
   });
 });
+
+describe("Duplicate an app", () => {
+  it("names the copy so it never clashes", async () => {
+    const { duplicateName } = await import("../src/ui/StartScreen");
+    expect(duplicateName("Tally")).toBe("Tally copy");
+    expect(duplicateName("Tally", ["Tally copy"])).toBe("Tally copy 2");
+    expect(duplicateName("Tally copy", ["Tally copy", "tally copy 2"])).toBe("Tally copy 3");
+    expect(duplicateName("")).toBe("Untitled app copy");
+    expect(duplicateName("x".repeat(40)).length).toBeLessThanOrEqual(40);
+  });
+
+  it("offers Duplicate in an app's More menu", async () => {
+    const onDuplicateApp = vi.fn();
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: [app("a", "Tally")], onDuplicateApp }), root); });
+    await act(async () => { root.querySelector<HTMLButtonElement>('[aria-label="More for Tally"]')!.click(); });
+    const item = [...document.querySelectorAll<HTMLElement>("[role=menuitem], button")].find((b) => b.textContent?.trim() === "Duplicate");
+    expect(item).toBeTruthy();
+    await act(async () => { item!.click(); });
+    expect(onDuplicateApp).toHaveBeenCalledWith("a");
+  });
+});

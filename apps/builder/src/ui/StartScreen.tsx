@@ -32,6 +32,17 @@ export const NEW_FOR_MS = 24 * 60 * 60_000;
 export const isNewApp = (a: Pick<ProjectInfo, "createdAt">, now = Date.now()): boolean =>
   typeof a.createdAt === "number" && now - a.createdAt >= 0 && now - a.createdAt < NEW_FOR_MS;
 
+/** The name a duplicate is kept under: "Tally copy", "Tally copy 2", … never the same as an app already kept, and within the name limit. */
+export function duplicateName(name: string, taken: readonly string[] = []): string {
+  const base = (name.trim() || "Untitled app").replace(/ copy(?: \d+)?$/, "");
+  const used = new Set(taken.map((t) => t.trim().toLowerCase()));
+  for (let n = 1; ; n++) {
+    const tag = n === 1 ? " copy" : ` copy ${n}`;
+    const candidate = `${base.slice(0, MAX_NAME - tag.length).trimEnd()}${tag}`;
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
 export interface StartScreenProps {
   /** What is in the box when Start opens (a suggestion Builder was opened with). */
   initial?: string;
@@ -53,6 +64,8 @@ export interface StartScreenProps {
   ways?: boolean;
   onOpenApp?: (id: string) => void;
   onRenameApp?: (id: string, name: string) => void;
+  /** Keeps a copy of the app as a new app of its own; the one it came from does not change. */
+  onDuplicateApp?: (id: string) => void;
   onDeleteApp?: (id: string) => void;
   /** Opens the template picker (the studio's "What are you making?" sheet). */
   onTemplate?: () => void;
@@ -201,7 +214,7 @@ function AppsSearch({ value, onInput }: { value: string; onInput: (v: string) =>
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Rename and Delete are in its menu. */
-function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, pictures, ways }: StartScreenProps) {
+function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDeleteApp, notice, pictures, ways }: StartScreenProps) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   const [family, setFamily] = useState<string | null>(null);
@@ -236,7 +249,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
           </span>
         </button>
       )}
-      {(onRenameApp || onDeleteApp) && renaming !== a.id && (
+      {(onRenameApp || onDuplicateApp || onDeleteApp) && renaming !== a.id && (
         <IconButton icon="more" label={`More for ${appName(a)}`} haspopup="menu" expanded={menu?.id === a.id}
           onClick={(e) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -306,6 +319,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="App" onClose={() => setMenu(null)}>
           {onRenameApp && <MenuItem icon="edit" onClick={() => { setRenaming(menu.id); setMenu(null); }}>Rename</MenuItem>}
+          {onDuplicateApp && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
           {onDeleteApp && (
             <MenuItem icon="trash" danger onClick={() => { setDeleting(all?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>
           )}
