@@ -53,27 +53,35 @@ export function noteText(c: CardView, veiled: boolean): string {
 }
 
 export interface ToCanvas {
-  handoff: { v: 1; id: string; at: number; from: "creative"; title: string; about: string; groups: { title: string; items: string[] }[]; back: SessionBack };
+  handoff: {
+    v: 1; id: string; at: number; from: "creative"; title: string; about: string; groups: { title: string; items: string[] }[]; back: SessionBack;
+    /** New cards from the session (Trail, Labs): each note's card id on `work.cards`, group by group; only with the lab on. */
+    cards?: string[][];
+  };
 }
 
 /**
  * "Put on a board": one group per lane, named for it, with a note per card; most votes first when the votes show, else in
  * the order they were written. `board` must already be veiled when the votes are hidden (Session's board is), so no count
  * reaches this function then. Lanes past the board's limits keep their first cards, and the line under the title says so.
+ * Given `cardId` (Trail's lab on, cardsLink.ts), the opaque id of each note's card goes beside the groups, so the board can
+ * later tell which cards of the session it already has.
  */
-export function toCanvas(s: SessionBack, board: Board, veiled: boolean, id: string, at: number): ToCanvas {
+export function toCanvas(s: SessionBack, board: Board, veiled: boolean, id: string, at: number, cardId?: (entry: string) => string): ToCanvas {
   let room: number = SEND_LIMITS.total, cut_ = false;
+  const ids: string[][] = [];
   const groups = board.lanes.map(({ lane, cards }) => {
     const sorted = [...cards].sort(veiled ? byWritten : byVotes);
     const keep = Math.max(0, Math.min(SEND_LIMITS.groupItems, room));
     if (sorted.length > keep) cut_ = true;
     const shown = sorted.slice(0, keep);
     room -= shown.length;
+    if (cardId) ids.push(shown.map((c) => cardId(c.id)));
     return { title: lane.title, items: shown.map((c) => noteText(c, veiled)) };
   });
   const tally = veiled ? tallyOf({ cards: board.cards, votes: 0 }) : tallyOf(board);
   const about = [KIND_LABEL[s.kind], tally || "No cards", veiled ? "Votes hidden" : "", cut_ ? `The first ${SEND_LIMITS.groupItems} cards of each lane` : ""].filter(Boolean).join(" · ");
-  return { handoff: { v: 1, id, at, from: "creative", title: cut(line(s.title), SEND_LIMITS.title) || "Session", about, groups, back: s } };
+  return { handoff: { v: 1, id, at, from: "creative", title: cut(line(s.title), SEND_LIMITS.title) || "Session", about, groups, back: s, ...(cardId ? { cards: ids } : {}) } };
 }
 
 /** The lanes whose cards say most about what to build, first: what was decided, to build or to change. */

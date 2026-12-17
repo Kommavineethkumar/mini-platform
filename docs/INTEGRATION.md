@@ -177,6 +177,18 @@ changed, in one card written by no person ("What changed in <app>", never touchi
 only a provider that says `update`; anything else reads as that app not being open, and a place it never sent to is never asked.
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
+## `work.cards`: a frame link for the cards a session has now
+
+Status: v1.0, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "New cards from the
+session"; the shapes and parsers are `@mini/sdk` `workCards.ts`. Creative provides `work.cards.creative`; Canvas consumes it,
+`optional`. One call, `cards` with exactly `{ back }` (`parseWorkCardsAsk`), the session's way back, re-checked by Creative's own
+rule; the answer is `{ lanes: [{ title, cards: [{ id, text }] }], at }`, lane titles and card words only, at most 8 lanes, 40
+cards a lane, 150 in all, titles 120 and words 500 characters, within 8 KB (`fitWorkCards`, `parseWorkCards`, which never throw).
+Each `id` is an opaque hash (`workCardId`), never a room entry id or a person's id; never names, votes, vote order, reactions,
+anything a veil hides, or cards Builder wrote. Creative reads its own stored room with presence off; a slow read answers with the
+last answer. No provider, `down`, an error or a timeout all read as nothing new. `ui/shell/src/state/workCardsMixed.test.ts` runs
+the real broker with the real provider helper and parser.
+
 ## Adding an integration
 
 1. Write the interface down: state shape (snapshot, small), calls, signal if any, features. Put the pure parsing in `@mini/sdk` so provider, consumer and tests import one copy.

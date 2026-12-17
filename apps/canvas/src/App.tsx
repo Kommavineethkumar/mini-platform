@@ -3,8 +3,8 @@ import type { DocOp } from "./model";
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabConflictError, mini, serveWorkHere, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type UiHandlerCtx, type WorkOutlineUpdate, type WorkUpdateCounts } from "@mini/sdk";
-import { doorwayLab, frameHidden, keepTrail, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useCollabRoom, useDoorway, useTrailHere, withTrail, type TrailStop } from "@mini/kit";
+import { CollabConflictError, mini, serveWorkHere, workCardsSource, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type UiHandlerCtx, type WorkCardsSource, type WorkOutlineUpdate, type WorkUpdateCounts } from "@mini/sdk";
+import { doorwayLab, frameHidden, keepTrail, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useCollabRoom, useDoorway, useTrailHere, withTrail, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
 import type { WorkshopEntry } from "./workshop";
@@ -92,6 +92,10 @@ import { linkParams } from "./links";
 import { boardHere, boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
 import { arrivalsFrom, useServeBoardFeedback } from "./feedbackLink";
 import { arrivalRecord, INSTEP_KEY, inStepPlan, inStepWords, keepInStep, readInStep } from "./boardInStep";
+import {
+  arrivalCardIds, bringInPlan, broughtText, broughtWhere, keepSessionCards, litOnArrival, newCards, newsText, readSessionCards, restoreSessionCards, SESSION_CARDS_KEY,
+  sessionArrivalRecord, sessionArrivals, useSessionNews, type SessionNews,
+} from "./sessionInStep";
 
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -174,7 +178,7 @@ export function App() {
   const deleteLanding = useRef(false);
   // The notice after a hand-off landed on the board (Put on a board, handoff.ts): where it came from, Undo, and the way back.
   // Like the delete notice, it goes as soon as any other step lands in the undo history.
-  const [landed, setLanded] = useState<{ text: string; sub: string; from: AppKey; back?: Back; at: number; trail?: TrailStop[]; title?: string } | null>(null);
+  const [landed, setLanded] = useState<{ text: string; sub: string; from: AppKey; back?: Back; at: number; trail?: TrailStop[]; title?: string; undone?: () => void } | null>(null);
   const arriveLanding = useRef(false);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
@@ -1182,12 +1186,12 @@ export function App() {
     // The board's helpers belong to the render of the room that is open now: wait until that render has them (its edits are
     // set up a moment after the room opens), and let that render's own helpers do the rest.
     for (let i = 0; i < 40 && !arrivalReady.current(); i++) await new Promise((ok) => setTimeout(ok, 50));
-    arrivalPut.current(h, seen, k, trailRef.current ? boardTrail(params) : null);
+    arrivalPut.current(h, seen, k, trailRef.current ? boardTrail(params) : null, trailRef.current ? arrivalCardIds(params) : null);
   };
   const arrivalReady = useRef<() => boolean>(() => false);
   arrivalReady.current = () => room !== null && room === roomRef.current && edits.current !== null;
-  const arrivalPut = useRef<(h: BoardArrival, seen: string[], k: Kv | undefined, trail: TrailStop[] | null) => void>(() => {});
-  arrivalPut.current = (h, seen, k, trail) => {
+  const arrivalPut = useRef<(h: BoardArrival, seen: string[], k: Kv | undefined, trail: TrailStop[] | null, cards: string[][] | null) => void>(() => {});
+  arrivalPut.current = (h, seen, k, trail, cards) => {
     const r = roomRef.current && roomRef.current.status !== "loading" && roomRef.current.status !== "closed" ? roomRef.current : null;
     const no = arrivalRefusal({
       status: r ? r.status : "none", readOnly: !r || r.readOnly, past: past.isOpen(), presenting: nav.presenting,
@@ -1211,6 +1215,11 @@ export function App() {
       if (h.from === "builder") {
         const kept = arrivalRecord(`${board}#${h.id}`, placed.ops, h.title);
         void k.get(INSTEP_KEY).then((stored) => k.set(INSTEP_KEY, keepInStep(readInStep(stored), kept))).catch(() => { /* an update falls back to the frames */ });
+      }
+      // New cards from the session (sessionInStep.ts): which of the session's cards this arrival put down, by the ids Creative sent.
+      if (h.from === "creative" && cards) {
+        const kept = sessionArrivalRecord(`${board}#${h.id}`, placed.ops, cards);
+        void k.get(SESSION_CARDS_KEY).then((stored) => k.set(SESSION_CARDS_KEY, keepSessionCards(readSessionCards(stored), kept))).catch(() => { /* matched by words then */ });
       }
     }
     for (const t of placed.top) arrive(t);
@@ -1268,7 +1277,70 @@ export function App() {
     return { added, gone };
   };
   const landedHere = useTrailHere(trailOn ? landed?.trail : null, hereSource, { onActive: activeApi() });
-  const undoArrival = () => { setLanded(null); travel("undo"); };
+  // New cards from the session (Labs, Trail; sessionInStep.ts): a board that a Creative session was put on asks that session for
+  // the cards added since (`work.cards.creative`), while it is on screen and can be changed here, and offers them in one quiet
+  // line. Bring them in: at the end of their lane's frame, one step of Undo, people's stickies untouched. Off: nothing is asked.
+  const cardsSource = useMemo(() => { const link = linkApi(); return trailOn && link ? workCardsSource(link) : null; }, [trailOn]);
+  const newsBoard = room && copyBoard === roomBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" ? boardKey(room) : null;
+  const findNews = async (src: WorkCardsSource): Promise<SessionNews | null> => {
+    const r = roomRef.current, k = kvApi(), board = boardKey(r);
+    if (!r || !k || !board) return null;
+    let book: ReturnType<typeof readBook>, records: ReturnType<typeof readSessionCards>;
+    try { [book, records] = [readBook(await k.get(TRAIL_BOOK_KEY)), readSessionCards(await k.get(SESSION_CARDS_KEY))]; } catch { return null; }
+    for (const a of sessionArrivals(book, board)) {
+      if (!(a.entry.ids ?? []).some((id) => store.current.doc.has(id as ShapeId))) continue;
+      const answer = await src.ask(a.back);
+      if (!answer || boardKey(roomRef.current) !== board) continue;
+      const { doc, tree } = store.current;
+      const found = newCards({ doc, tree, ids: a.entry.ids ?? [], record: records.find((x) => x.key === a.entry.key) ?? null, answer });
+      if (found?.count) return { key: a.entry.key, title: a.title, count: found.count, answer };
+    }
+    return null;
+  };
+  const sessionNews = useSessionNews(cardsSource, newsBoard, readOnly || past.open || nav.presenting, findNews, activeApi());
+  const bringIn = async () => {
+    const n = sessionNews.news, r = roomRef.current, k = kvApi();
+    const open = () => !!r && roomRef.current === r && trailRef.current && r.status !== "loading" && r.status !== "closed" && r.status !== "access-removed"
+      && !r.readOnly && !past.isOpen() && !nav.presenting && edits.current !== null;
+    if (!n || !r || !k || !open()) return;
+    let book: ReturnType<typeof readBook>, records: ReturnType<typeof readSessionCards>;
+    try { [book, records] = [readBook(await k.get(TRAIL_BOOK_KEY)), readSessionCards(await k.get(SESSION_CARDS_KEY))]; } catch { return; }
+    const entry = book.find((e) => e.key === n.key);
+    if (!entry || !open()) return;
+    if (mode.current.kind === "editingText" && editing) finishText(editing, draft);
+    if (mode.current.kind !== "idle") { setToast("Finish what you are doing on the board, then bring the cards in."); return; }
+    const layout = store.current, was = records.find((x) => x.key === n.key) ?? null;
+    const found = newCards({ doc: layout.doc, tree: layout.tree, ids: entry.ids ?? [], record: was, answer: n.answer });
+    if (!found?.count) { sessionNews.clear(); return; }
+    const plan = bringInPlan({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id), ids: entry.ids ?? [], key: n.key, record: was, news: found, nextId });
+    if (capacity(layout.doc.size + plan.creates - 1).state === "full") { setToast(fullMessage(capacity(layout.doc.size).max)); return; }
+    if (!commit(plan.ops)) { setToast("The board did not take the new cards."); return; }
+    // The commit's own change keeps the notice; the next change (an edit, the board's Undo) takes it away.
+    arriveLanding.current = true;
+    for (const id of plan.added) arrive(id);
+    light(litOnArrival(plan.added, reducedMotion(), frameHidden()));
+    sessionNews.clear();
+    void k.set(SESSION_CARDS_KEY, keepSessionCards(records, plan.record)).catch(() => { /* offered again next time */ });
+    // A new frame is one of the arrival's now: what is sent from it later carries the trail on.
+    if (plan.frames.length) void k.set(TRAIL_BOOK_KEY, keepTrail(book, { key: entry.key, trail: entry.trail, ids: [...(entry.ids ?? []), ...plan.frames] })).catch(() => {});
+    const text = broughtText(plan.added.length, n.title);
+    setDeleted(null);
+    setLanded({
+      text, sub: broughtWhere(plan.lanes), from: "creative", at: Date.now(),
+      // Undone from the notice: the cards are offered again, unless the board kept any of them.
+      // The Undo is saved first; look for a few seconds for the board to show it.
+      undone: () => {
+        let tries = 0;
+        const check = () => {
+          if (plan.added.some((id) => store.current.doc.has(id))) { if (++tries < 30) setTimeout(check, 100); return; }
+          void k.get(SESSION_CARDS_KEY).then((stored) => k.set(SESSION_CARDS_KEY, restoreSessionCards(readSessionCards(stored), n.key, was))).then(() => sessionNews.ask(), () => {});
+        };
+        check();
+      },
+    });
+    say(`${text}.`);
+  };
+  const undoArrival = () => { const was = landed; setLanded(null); travel("undo"); was?.undone?.(); };
   /** Open the app a hand-off came from, where it came from (only the view params the sender gave for that). */
   const openBack = async (back: Back) => {
     const sent = await sendTo(back.app, back.params, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
@@ -1578,6 +1650,7 @@ export function App() {
           here={{ app: "Canvas", icon: TRAIL_APP_ICON.canvas, title: landed.title ?? landed.text }} />,
       }}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { const b = landed?.back; if (b) void openBack(b); }}
+      sessionNews={sessionNews.news && { text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn() }}
       sendSelection={(to) => void sendSelection(to)}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{

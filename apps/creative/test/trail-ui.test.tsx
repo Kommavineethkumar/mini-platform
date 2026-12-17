@@ -102,7 +102,8 @@ describe("Trail in Creative (Labs)", () => {
     expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.builder", view: "main", params: { project: "p1" } });
     const o = await putOnBoard();
     expect(o?.app).toBe("dev.mini.canvas");
-    expect(Object.keys(o?.params.handoff ?? {})).toEqual(["v", "id", "at", "from", "title", "about", "groups", "back", "trail"]);
+    // With the lab on, the ids of the cards it shows come too (New cards from the session); the trail stays last.
+    expect(Object.keys(o?.params.handoff ?? {})).toEqual(["v", "id", "at", "from", "title", "about", "groups", "back", "cards", "trail"]);
     expect(o?.params.handoff.trail).toEqual([EARLIER, { from: "canvas", title: "Trip planner", at: expect.any(Number), back: { go: "f1:2" } }]);
   });
 

@@ -262,6 +262,47 @@ place.
 - **Lab off.** Canvas or Creative with its `labsTrail` off does not serve the link and changes nothing; Builder with the lab off
   shows no line, keeps nothing, sends no outline and asks nothing.
 
+## New cards from the session
+
+A brainstorm, meeting or review put on a board with **Put on a board** keeps growing after it was sent, while the board still
+shows the session as it was at that moment. So, while that board is open in Canvas, Canvas asks the session for its cards now
+and, when some are new since they were sent, says so in one quiet line in the place the arrival note shows: "3 new cards in
+Spring launch · Bring them in". There is no "Not now": the line is quiet, and goes once the cards are brought in.
+
+- **Bring them in** adds each new card as a sticky at the end of its lane's frame, the frame growing to fit and laid out as the
+  arrival was; a lane the board did not have (an empty lane is left out when a session is put on a board) gets its own frame
+  beside the others. It is one change: the new stickies light up briefly and fade (with reduced motion, the Settings choice,
+  else the system's, or in a hidden frame, they simply appear), and the notice "Brought in 3 cards from Spring launch", with
+  where they went ("At the end of Ideas and Shortlist"), has **Undo**, which takes all of it back in one step and offers the
+  cards again.
+- **People's work is never touched.** A sticky someone added to a frame, moved out of it, or wrote over stays exactly as it is;
+  the new ones go below everything in the frame. A card taken out of the session stays on the board with no mark, since people
+  may have moved it on; only new cards are ever offered.
+- **Offered once.** The ids of the cards the board has are remembered, so a card brought in is not offered again, and a card the
+  session still has is never new.
+- **When it asks.** On open, when the window gets focus, and every 60 s while the board is on screen and focused, only for the
+  shared board on screen and only for the newest arrival of each session on it (at most three sessions; the line names one at a
+  time, the newest arrival with new cards). A board that is view only for this person, its history, or presenting: no line and
+  nothing asked.
+
+- **How it asks.** A new link, `work.cards` 1.0 (`sdk/js/src/workCards.ts`), provided by Creative as `work.cards.creative`
+  and consumed by Canvas, `optional`. One call, `cards`, with exactly `{ back }`, the session's way back as the arrival's last
+  stop kept it, which Creative re-checks by its own rule (`checkBack`) and against the sessions it lists. The answer is
+  `{ lanes: [{ title, cards: [{ id, text }] }], at }`: lane titles and card words only, at most 8 lanes, 40 cards a lane and 150
+  in all (the newest), titles 120 and words 500 characters, within the link's 8 KB
+  (`fitWorkCards`, `parseWorkCards`). Each `id` is an opaque hash of the session and the card (`workCardId`), never a room entry
+  id or a person's id. The cards come in the order they were written, never by votes.
+- **What it never carries.** Names, ids of people, votes, vote counts or order by votes, reactions, anything a veil hides, and
+  the cards Builder wrote (`fromApp`). Creative reads its own stored room with presence off (`apps/creative/src/cardsLink.ts`),
+  as it does for Feedback comes home, so nobody is put in a room to be asked.
+- **Which cards were sent.** Put on a board carries, with Creative's lab on, one optional `cards` field on the hand-off: for each
+  group, the ids of the cards it shows, in order. Canvas, with its lab on, keeps them with the arrival on this device
+  (`mini.canvas.sessioncards.v1`: the arrival's frames by lane and the card ids, newest 20 arrivals) beside Trail's book, which
+  stays as it is. An arrival from before this (no ids) is matched by its words, the label word ("Idea: ") and the vote count
+  aside.
+- **Lab off.** Creative with its `labsTrail` off does not serve the link or send ids; Canvas with it off keeps nothing, asks
+  nothing and shows no line. No new Labs entry.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -279,14 +320,17 @@ place.
 `apps/builder/src/core/feedback.ts` and `ui/FeedbackHome.tsx` (Feedback comes home, and Closing the loop with
 `apps/canvas/src/ChangedMark.tsx` and `apps/creative/src/ChangedMark.tsx`); `apps/canvas/src/boardInStep.ts`,
 `apps/creative/src/sessionInStep.ts`, `apps/builder/src/core/inStep.ts` and `ui/BoardInStep.tsx` (Keeping the board and session
-in step); the Labs
+in step); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/canvas/src/sessionInStep.ts` and `SessionNews.tsx`
+(New cards from the session); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
 for Feedback comes home `sdk/js/test/workFeedback.test.ts`, `apps/canvas/test/feedbackLink.test.tsx`,
 `apps/creative/test/feedbackLink.test.tsx`, `apps/builder/test/feedback.test.tsx` and `ui/shell/src/state/workFeedbackMixed.test.ts`;
 for Keeping the board and session in step `apps/canvas/test/boardInStep.test.tsx`, `apps/creative/test/sessionInStep.test.tsx`,
-`apps/creative/test/session-told.test.tsx` and `apps/builder/test/inStep.test.tsx`; for the one strip
+`apps/creative/test/session-told.test.tsx` and `apps/builder/test/inStep.test.tsx`; for New cards from the session
+`sdk/js/test/workCards.test.ts`, `apps/creative/test/cardsLink.test.tsx`, `apps/canvas/test/sessionInStep.test.tsx` and
+`ui/shell/src/state/workCardsMixed.test.ts`; for the one strip
 `apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

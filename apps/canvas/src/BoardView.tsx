@@ -64,6 +64,7 @@ import { BoardLoading } from "./BoardLoading";
 import { useZoomStirring } from "./zoomReadout";
 import { addedShapes, addedWords, toolWords, zoomWords } from "./boardSay";
 import { freshSince, markerOf, newFromOthers, replay } from "./commentMotion";
+import { SessionNewsLine } from "./SessionNews";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
 const AGENT_HUE = 5;
@@ -217,6 +218,8 @@ export interface BoardViewProps {
   undoLanded?: () => void;
   dismissLanded?: () => void;
   openLandedBack?: () => void;
+  /** New cards from the session (Trail, Labs; sessionInStep.ts): the quiet line, when a session has cards the board does not. */
+  sessionNews?: { text: string; onBring: () => void } | null;
   /** Make an app from this (Builder), Start a session about this (Creative): the selection's words to another app. */
   sendSelection?: (to: "builder" | "creative") => void;
   setToast: Dispatch<StateUpdater<string | null>>;
@@ -529,7 +532,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     : p.deleted ? { key: "deleted", cls: "toast-wrap", node: <Toast icon="trash" text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /> }
       : exported ? { key: "exported", cls: "toast-wrap export-notice", node: <Toast icon="check" text={exported.text} onDismiss={dismissExported} /> }
         : null;
-  const bottomNotice = useLeavingValue(notice, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
+  // Last, and quiet: new cards from a session on this board (Labs, Trail; sessionInStep.ts) wait behind every other notice.
+  const news = p.sessionNews ? { key: "session-news", cls: "toast-wrap", node: <SessionNewsLine {...p.sessionNews} /> } : null;
+  const bottomNotice = useLeavingValue(notice ?? news, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 
   // The notes under the toolbar share one slot, most urgent first; the rest wait behind "Show N more notes".
   const notes: { key: string; node: JSX.Element }[] = [];
