@@ -62,7 +62,7 @@ describe("copy image", () => {
   it("copy_failure_toasts_the_clipboard_line", async () => {
     deps.copy.mockImplementation(async () => false);
     await copyPageImage("t1", hit, point, deps);
-    expect(deps.fail).toHaveBeenCalledWith("Browser couldn’t copy to the clipboard.");
+    expect(deps.fail).toHaveBeenCalledWith("Browser could not copy to the clipboard.");
     expect(deps.note).not.toHaveBeenCalled();
   });
 

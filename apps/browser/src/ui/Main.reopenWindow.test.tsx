@@ -31,7 +31,7 @@ it("the_command_shows_the_note_for_each_outcome", async () => {
     [{ kind: "opened", others: 2 }, "Reopened your window. Its other tabs are in the tab list."],
     [{ kind: "none" }, "No closed window to reopen."],
     [{ kind: "elsewhere" }, "That window’s tabs are open in another window now."],
-    [{ kind: "failed" }, "Couldn’t reopen the window. Your tabs are still here."],
+    [{ kind: "failed" }, "Could not reopen the window. Your tabs are still here."],
   ];
   for (const [result, text] of cases) {
     reopen.mockResolvedValueOnce(result);
@@ -44,7 +44,7 @@ it("the_command_shows_the_note_for_each_outcome", async () => {
 it("says it could not reopen when the command itself throws", async () => {
   reopen.mockRejectedValueOnce(new Error("boom"));
   await press({ key: "T", code: "KeyT", shiftKey: true, altKey: true, ctrlKey: true });
-  await vi.waitFor(() => expect(last()).toBe("Couldn’t reopen the window. Your tabs are still here."));
+  await vi.waitFor(() => expect(last()).toBe("Could not reopen the window. Your tabs are still here."));
 });
 
 it("a held shortcut reopens one window", async () => {

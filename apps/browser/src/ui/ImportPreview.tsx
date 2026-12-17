@@ -179,7 +179,7 @@ export function ImportTabsDialog(props: { file: string; imp: TabImport; onImport
         <Button kind="primary" onClick={go} busy={working} disabled={!chosen.tabs.length}>{working ? "Importing…" : "Import"}</Button>
       </>}>
       <div class="imp-line">{tabPreviewLine(props.imp)}</div>
-      {unconfirmed && <p role="alert">Couldn’t confirm the tabs opened. Check your tab strip before trying Import again.</p>}
+      {unconfirmed && <p role="alert">Could not confirm the tabs opened. Check your tab strip before trying Import again.</p>}
       <ul class="imp-tree" aria-label="Tabs in the file">
         {pinnedCount > 0 && (
           <li>

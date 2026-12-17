@@ -809,9 +809,9 @@ export function Main() {
       quietToast(r.kind === "opened" ? (r.others > 0 ? "Reopened your window. Its other tabs are in the tab list." : "Reopened your window.")
         : r.kind === "none" ? "No closed window to reopen."
         : r.kind === "elsewhere" ? "That window’s tabs are open in another window now."
-        : "Couldn’t reopen the window. Your tabs are still here.");
+        : "Could not reopen the window. Your tabs are still here.");
     } catch {
-      quietToast("Couldn’t reopen the window. Your tabs are still here.");
+      quietToast("Could not reopen the window. Your tabs are still here.");
     }
   }
   async function inspect(mode: "open" | "pick" = "open") {
@@ -897,7 +897,7 @@ export function Main() {
       const name = groupNameLine(back[0]?.entry.group?.name ?? "");
       mini.ui.toast(`Reopened group${name ? ` “${name}”` : ""} (${back.length} ${back.length === 1 ? "tab" : "tabs"}).`);
     } catch {
-      mini.ui.toastError("Couldn’t confirm which closed tabs this group has. Check your open tabs before trying again.");
+      mini.ui.toastError("Could not confirm which closed tabs this group has. Check your open tabs before trying again.");
     }
   };
 

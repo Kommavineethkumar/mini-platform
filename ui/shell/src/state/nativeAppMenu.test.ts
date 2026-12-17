@@ -81,7 +81,7 @@ describe("the Browser's App menu", () => {
     const at = ids.indexOf("browser.agentStorage");
     expect(at).toBeGreaterThan(0);
     expect(ids[at - 1]).toBe("browser.inspectPick");
-    expect(items[at]).toEqual({ id: "browser.agentStorage", label: "Agent storage", shortcut: "Alt+k" });
+    expect(items[at]).toEqual({ id: "browser.agentStorage", label: "Agent Storage", shortcut: "Alt+k" });
     expect(ids[at]).toMatch(DESKTOP_MENU_ID);
   });
   it("lists Reopen Closed Window next to Reopen Closed Tab, on ⌥⇧⌘T, and the desktop app takes its id", () => {

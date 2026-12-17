@@ -100,7 +100,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
       const offers = parseOffers(await api.updates());
       updateOffers.value = offers;
       if (!offers[e.id]) setNote(e.id, "No newer version is out yet. Mini will keep looking.");
-    } catch { setNote(e.id, "Couldn’t check. Try again when you’re online."); } finally { setChecking(undefined); }
+    } catch { setNote(e.id, "Could not check. Try again when you’re online."); } finally { setChecking(undefined); }
   };
   /** What the row and the card say and do about updating `e`. */
   const updateView = (e: EngineInfo): EngineUpdateView => {

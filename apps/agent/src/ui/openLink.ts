@@ -9,7 +9,7 @@ import type { Controller } from "./controller";
 /** Where a link counts: an answer's text, a source chip, a tool result. Anything else (the composer, settings) is left alone. */
 export const LINK_SCOPE = ".md, .sources, .result";
 
-const FAILED = "Couldn’t open that link.";
+const FAILED = "Could not open that link.";
 
 /** The link a click means to open, or null when the click is not ours: another button, a modifier key (Ctrl, Cmd and Alt keep the
  *  system browser), one already handled, or an address that is not an absolute web address. Pure. */

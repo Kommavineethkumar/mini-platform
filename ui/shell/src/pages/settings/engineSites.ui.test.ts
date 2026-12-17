@@ -348,7 +348,7 @@ describe("updating an engine pack from its row (engine-pack-updates)", () => {
     vi.spyOn(api, "updates").mockRejectedValue(new Error("offline"));
     await click(buttonIn(rowOf(), "Check for updates"));
     await settle();
-    expect(rowOf().textContent).toContain("Couldn’t check. Try again when you’re online.");
+    expect(rowOf().textContent).toContain("Could not check. Try again when you’re online.");
     expect(buttonIn(rowOf(), "Check for updates")).toBeDefined();
   });
 

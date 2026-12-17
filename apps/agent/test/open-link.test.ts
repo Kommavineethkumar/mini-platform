@@ -111,12 +111,12 @@ describe("when it does not work", () => {
   ])("%s: one plain toast, nothing else", async (_n, result) => {
     reply = async () => result;
     click(link());
-    await vi.waitFor(() => expect(errors).toEqual(["Couldn’t open that link."]));
+    await vi.waitFor(() => expect(errors).toEqual(["Could not open that link."]));
   });
   it("a send that throws: the same toast", async () => {
     reply = async () => { throw new Error("socket closed"); };
     click(link());
-    await vi.waitFor(() => expect(errors).toEqual(["Couldn’t open that link."]));
+    await vi.waitFor(() => expect(errors).toEqual(["Could not open that link."]));
   });
   it("the person cancels the chooser: nothing is said", async () => {
     reply = async () => ({ ok: false, handler: null, status: "cancelled" });

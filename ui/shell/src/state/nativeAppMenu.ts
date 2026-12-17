@@ -52,7 +52,7 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { separator: true },
   { id: "browser.inspect", label: "Developer Tools", shortcut: "Shift+i" },
   { id: "browser.inspectPick", label: "Inspect Element", shortcut: "Shift+c" },
-  { id: "browser.agentStorage", label: "Agent storage", shortcut: "Alt+k" },
+  { id: "browser.agentStorage", label: "Agent Storage", shortcut: "Alt+k" },
 ];
 
 const BROWSER_MENU_DUPLICATES = new Set(["browser.page.copyMarkdownLink.v1"]);

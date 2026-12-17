@@ -373,7 +373,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     if (!current(pick)) { changed(pick); return; }
     if (!ids.length) {
       finishPick(pick, "No tabs were opened");
-      mini.ui.toastError("Browser couldn’t open those tabs just now. Nothing was opened.");
+      mini.ui.toastError("Browser could not open those tabs just now. Nothing was opened.");
       return;
     }
     const summary = tabImportSummary(ids.length, imp.skipped.duplicate, overCap);
@@ -522,7 +522,7 @@ const ROW_MENU_WIDTH = 220;
 /** Copy a page's address, and say how it went. */
 async function copyAddress(url: string) {
   if (await copyText(url)) mini.ui.toast("Address copied");
-  else mini.ui.toastError("Couldn’t copy the address");
+  else mini.ui.toastError("Could not copy the address");
 }
 
 /** The other places a page in one of Mini's own lists can open: a new tab behind this one, and beside this tab. Each is there only where the Browser can do it. */
@@ -1036,7 +1036,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   // A bookmark's own menu (right-click or its More button): Open in new tab, Open beside this tab, Copy address.
   const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number; opener: HTMLElement } | null>(null);
   const closeRowMenu = () => { const opener = rowMenu?.opener; setRowMenu(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
-  const openBackground = onOpenBackground && ((url: string) => { void onOpenBackground(url).catch(() => setOpenProblem("Couldn’t open that bookmark in the background.")); });
+  const openBackground = onOpenBackground && ((url: string) => { void onOpenBackground(url).catch(() => setOpenProblem("Could not open that bookmark in the background.")); });
   const ways: OpenWays = { background: openBackground, beside: onOpenBeside };
   const b = bookmarks.value;
   const menuRow = rowMenu ? b.items.find((item) => item.id === rowMenu.id) : undefined;
@@ -1096,7 +1096,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
       if (done.opened > 0) setGroupOpened(`Opened ${done.opened} tabs as a group “${done.name}”.`);
       else setOpenProblem("Nothing opened. Those pages can’t be opened as a group.");
     } catch {
-      if (current()) setOpenProblem("Couldn’t open this folder as a group. Check your tabs, then try again.");
+      if (current()) setOpenProblem("Could not open this folder as a group. Check your tabs, then try again.");
     } finally {
       openingAll.current = false;
       if (bulkOpenVisit.current !== undefined) setOpening(false);
@@ -1277,7 +1277,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
       setRemoved(null);
       if (!next.items.some(item => item.id === r.item.id)) setFolderProblem("That page is already in your bookmarks.");
     }
-    catch { setFolderProblem("Couldn’t bring the bookmark back. Check the list, then try Undo again."); }
+    catch { setFolderProblem("Could not bring the bookmark back. Check the list, then try Undo again."); }
   };
   const moveToFolder = async (reviewed: Bookmark, destination: string | null) => {
     const itemIn = (state: typeof b) => state.items.find(item =>

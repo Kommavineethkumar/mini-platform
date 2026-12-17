@@ -1235,7 +1235,7 @@ describe("StartPage", () => {
         const og = vi.fn(async () => { throw new Error("write failed"); });
         await mountGroup(og); await showFolder();
         await act(async () => { must(groupBtn()).click(); });
-        await vi.waitFor(() => expect(q("[role=alert]")?.textContent).toContain("Couldn’t open this folder as a group"));
+        await vi.waitFor(() => expect(q("[role=alert]")?.textContent).toContain("Could not open this folder as a group"));
         expect(must(groupBtn()).disabled).toBe(false);
         expect(must(openAllBtn()).disabled).toBe(false);
       });
@@ -1327,7 +1327,7 @@ describe("StartPage", () => {
         folderOf(2);
         await mountWays(vi.fn(async () => { throw new Error("no tab"); }), vi.fn());
         await clickRow({ metaKey: true });
-        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t open that bookmark in the background."));
+        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Could not open that bookmark in the background."));
       });
     });
   });
@@ -1582,7 +1582,7 @@ describe("StartPage", () => {
       const write = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Fixture refused the write"));
       try {
         await act(() => must(btn("Undo"), "Undo").click());
-        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t bring the bookmark back"));
+        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Could not bring the bookmark back"));
         expect(S.bookmarks.value.items.map((x) => x.id)).toEqual(["b1", "b2"]);
         expect(btn("Undo")).toBeDefined();
       } finally { write.mockRestore(); }
@@ -1655,7 +1655,7 @@ describe("StartPage", () => {
         await act(async () => must(byLabel("More for Zero"), "More").click());
         await vi.waitFor(() => expect(menuItem("Copy address")).toBeDefined());
         await act(async () => must(menuItem("Copy address")).click());
-        await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn’t copy the address"));
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not copy the address"));
         expect(mini.ui.toast).not.toHaveBeenCalled();
       } finally { document.execCommand = exec; Reflect.deleteProperty(mini.ui, "toastError"); }
     });

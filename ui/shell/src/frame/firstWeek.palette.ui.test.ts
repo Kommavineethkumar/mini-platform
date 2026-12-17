@@ -40,9 +40,9 @@ it("leads the empty bar with one Suggested group holding the step and Not now, a
   await flush();
   const g = group();
   expect(g).not.toBeNull();
-  expect(titles(g as HTMLElement)).toEqual(["Connect a model", "Not now"]);
+  expect(titles(g as HTMLElement)).toEqual(["Connect a model", "Hide this suggestion"]);
   expect(titles(root).filter((t) => t === "Connect a model")).toHaveLength(1);
-  const notNow = [...(g as HTMLElement).querySelectorAll<HTMLElement>(".pal-item")].find((r) => r.textContent?.includes("Not now"));
+  const notNow = [...(g as HTMLElement).querySelectorAll<HTMLElement>(".pal-item")].find((r) => r.textContent?.includes("Hide this suggestion"));
   act(() => notNow?.click());
   await flush();
   expect(group()).toBeNull();

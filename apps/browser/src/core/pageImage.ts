@@ -26,7 +26,7 @@ export const IMAGE_SAVED = "Image saved to Downloads";
 export const IMAGE_SAVED_SHOWN = "Saved as shown on the page";
 export const IMAGE_UNREADABLE = "Couldn't read this image. Scroll it fully into view and try again, or open it in a new tab.";
 export const IMAGE_SAVE_FAILED = "Couldn't save the image.";
-export const IMAGE_CLIPBOARD_FAILED = "Browser couldn’t copy to the clipboard.";
+export const IMAGE_CLIPBOARD_FAILED = "Browser could not copy to the clipboard.";
 export const IMAGE_GONE = "The picture is no longer on the page.";
 
 export type ImageAction = "copy" | "save" | "chat";

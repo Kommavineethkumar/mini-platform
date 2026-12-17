@@ -143,6 +143,6 @@ export async function addPageImageToChat(tabId: string, hit: ImageHit, point: Im
     if (res.ok || res.status === "pending" || res.status === "cancelled") return;
     d.fail(res.error?.message ?? "Couldn't hand the image to the Agent.");
   } catch {
-    d.fail("Mini couldn’t confirm the Agent handoff. Check Agent before trying again.");
+    d.fail("Mini could not confirm the Agent handoff. Check Agent before trying again.");
   }
 }
