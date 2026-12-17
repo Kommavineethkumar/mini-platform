@@ -391,6 +391,61 @@ describe("One surface in Canvas", () => {
     }
   });
 
+  it.each(["accepted", "refused"] as const)("shows Notes pending without hiding its confirmed Team Board place: %s", async settlement => {
+    const canvas = "dev.mini.canvas", board = "dev.mini.teamboard", notes = "dev.mini.notes";
+    const nameOf = (app: string) => app === notes ? "Notes" : app === board ? "Team board" : "Canvas";
+    const text = "Already shared between two personal surfaces";
+    await mount();
+    const sticky = (await call("surface.take", { id: "obj_card", text })) as {
+      place: { item: string; scope: string; where: string; params: { surfaceShape: string } };
+    };
+    const before = await stickies();
+    const original = putOn(emptyBook(), board, { scope: personalKey(scope.workspaceId), item: "card_fixture", where: "Personal board", params: { taskId: "card_fixture" } },
+      text, canvas, 1, "Canvas", () => "obj_card", nameOf);
+    if (!original.ok) throw new Error(original.reason);
+    const linked = taken(original.book, original.id, canvas, sticky.place);
+    await call("surface.state", { on: true, objects: viewsFor(linked, canvas, nameOf) });
+    expect(el.querySelector(".surface-strip")?.textContent).toContain("Also on: Personal board");
+    await act(() => { need(button("Put in Notes"), "Put in Notes").click(); });
+    expect(sent("surface.put")).toEqual([{ place: sticky.place, text, to: notes }]);
+
+    const queued = putOn(linked, canvas, sticky.place, text, notes, 2, "Notes", () => "obj_unused", nameOf);
+    if (!queued.ok) throw new Error(queued.reason);
+    expect(queued.id).toBe(original.id);
+    const pending = viewsFor(queued.book, canvas, nameOf);
+    expect(pending).toMatchObject([{ pending: { app: notes, appName: "Notes" }, elsewhere: [{ app: board }] }]);
+    await call("surface.state", { on: true, objects: pending });
+    expect(placeToOpen(queued.book, canvas, original.id, notes)).toBeNull();
+    const strip = need(el.querySelector(".surface-strip"), "existing confirmed and pending places");
+    const summary = strip.textContent;
+    const pendingCue = strip.querySelector('[role="status"]')?.textContent;
+    expect(button("Open on Personal board")).not.toBeNull();
+    expect(button("Open in Notes")).toBeNull();
+    expect(button("Put in Notes")).toBeNull();
+    expect(button("Make a separate copy")).not.toBeNull();
+
+    const done = settlement === "accepted"
+      ? taken(queued.book, queued.id, notes, { item: "note_fixture", scope: "personal", where: "Notes", params: { note: "note_fixture" } })
+      : notTaken(queued.book, queued.id);
+    await call("surface.state", { on: true, objects: viewsFor(done, canvas, nameOf) });
+    expect(button("Open on Personal board")).not.toBeNull();
+    if (settlement === "accepted") {
+      expect(placeToOpen(done, canvas, original.id, notes)?.item).toBe("note_fixture");
+      expect(button("Open in Notes")).not.toBeNull();
+      expect(button("Put in Notes")).toBeNull();
+    } else {
+      expect(button("Open in Notes")).toBeNull();
+      expect(button("Put in Notes")).not.toBeNull();
+    }
+    expect(el.querySelector(".surface-strip")?.textContent).not.toContain("On its way to");
+    expect(await stickies()).toEqual(before);
+    expect(sent("surface.put")).toHaveLength(1);
+    for (const action of ["surface.open", "surface.unlink", "surface.edit"]) expect(sent(action)).toEqual([]);
+    expect(summary).toContain("Also on: Personal board");
+    expect(summary).toContain("On its way to Notes…");
+    expect(pendingCue).toBe("On its way to Notes…");
+  });
+
   it("a sticky linked only to a card can be put in Notes too; one already in Notes is not offered it", async () => {
     const { id, key } = await takeNote();
     expect(button("Put in Notes")).toBeNull();
