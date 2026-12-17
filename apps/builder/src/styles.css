@@ -737,3 +737,24 @@ select.inp { padding-right: var(--sp-2); }
 .bd-size-fit.bad { color: var(--warn-ink); }
 .bd-size-fit .icon, .bd-size-fit svg { flex: 0 0 auto; margin-top: var(--sp-05); }
 .bd-sizes-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-1) var(--sp-2); margin: 0; }
+
+/* The turn in flight: its progress line, with a quiet count of how long it has run once that passes a few seconds. */
+.bd-turn-run { display: flex; align-items: baseline; gap: var(--sp-15); }
+.bd-turn-clock { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+
+/* Line up changes (Labs, docs/design/builder-lineup.md): changes typed while one runs wait under it, on the person's side of
+   the chat like their asks, with a dashed edge because they are not sent yet. The first to start fades into the running
+   turn's place (.bd-turn-lifted). Motion here is opacity only, like the rest of Builder. */
+.bd-line { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); }
+.bd-line-list { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); width: 100%; margin: 0; padding: 0; list-style: none; }
+.bd-line-item { display: flex; align-items: center; gap: var(--sp-1); max-width: 85%; padding: var(--sp-05) var(--sp-05) var(--sp-05) var(--sp-15); border: 1px dashed var(--hair3); border-radius: var(--r-in); }
+.bd-line-n { flex: none; display: inline-grid; place-items: center; min-width: 1.4em; height: 1.4em; border-radius: var(--r-pill); background: var(--fill); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.bd-line-words { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; flex: 1; }
+.bd-line-said { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.bd-line-about { display: flex; align-items: center; gap: var(--sp-1); }
+.bd-line-note { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1); margin: 0; }
+.bd-line-hold { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); align-self: stretch; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
+.bd-line-hold > p { margin: 0; }
+.bd-turn-lifted, .bd-line-item { animation: mini-fade var(--dur-settle) var(--ease-settle) backwards; }
+:root[data-motion="reduced"] .bd-turn-lifted, :root[data-motion="reduced"] .bd-line-item { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-turn-lifted, :root:not([data-motion="full"]) .bd-line-item { animation: none; } }
