@@ -9,7 +9,7 @@ import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
 import { parseMicMessage, type MicMessage } from "./mic";
 import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
-import { isChromeAct, isDismissBy, isGlideAct, isHyperCode, isShellKey, type ChromeAct, type DismissBy, type GlideAct, type ShellKey, isLabKey, type LabKey } from "@mini/types/shellKeys";
+import { isChromeAct, isDismissBy, isGlideAct, isHyperCode, isShellKey, type ChromeAct, type DismissBy, type GlideAct, type ShellKey, isLabKey, isRunKey, type LabKey, type RunKey } from "@mini/types/shellKeys";
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
@@ -61,6 +61,7 @@ export type AppMessage =
   | { type: "shell.hyper"; code: string }
   // A lab key (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H) pressed in the frame while the shell keeps it there; the name only (@mini/types/shellKeys).
   | { type: "shell.labkey"; combo: LabKey }
+  | { type: "shell.run"; key: RunKey }
   // The Glide chord pressed in the frame while the lab is on (@mini/types/shellKeys): what happened, never the key event.
   | { type: "shell.glide"; act: GlideAct }
   // Escape pressed in the frame, or its page pressed, while the shell asked (`shell.chords {dismiss: true}`): the kind only.
@@ -349,6 +350,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return isHyperCode(d.code) ? { type: "shell.hyper", code: d.code } : null;
     case "shell.labkey": // read only while the key's lab is on and the shell keeps it in that app (frame/labKeys.ts)
       return isLabKey(d.combo) ? { type: "shell.labkey", combo: d.combo } : null;
+    case "shell.run": // read only for a key the shell kept in that app (frame/runKeys.ts)
+      return isRunKey(d.key) ? { type: "shell.run", key: d.key } : null;
     case "shell.glide":
       return isGlideAct(d.act) ? { type: "shell.glide", act: d.act } : null;
     case "shell.dismiss":
