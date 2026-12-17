@@ -131,6 +131,18 @@ describe("createAsked", () => {
     expect(priv.written).toHaveLength(1);
   });
 
+  it("two identical asks at the same moment add one event", async () => {
+    const priv = room();
+    const slow: AskRoom = { entries: priv.entries, update: async (id, v, o) => { await Promise.resolve(); return priv.update(id, v, o); } };
+    const [a, b] = await Promise.all([createAsked(ask(), deps({ priv: slow })), createAsked(ask(), deps({ priv: slow }))]);
+    expect([a.created, b.created].sort()).toEqual([false, true]);
+    expect(priv.written).toHaveLength(1);
+    // Once the first has finished the key is free again (a failed write can be tried again).
+    const fail = room({ fail: true });
+    await expect(createAsked(ask({ time: "16:00" }), deps({ priv: fail }))).rejects.toThrow();
+    expect((await createAsked(ask({ time: "16:00" }), deps({ priv }))).created).toBe(true);
+  });
+
   it("a repeated identical ask does not add a second event", async () => {
     const priv = room();
     const first = await createAsked(ask(), deps({ priv }));

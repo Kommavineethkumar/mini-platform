@@ -102,6 +102,20 @@ export async function createAsked(input: unknown, d: AskDeps): Promise<CreateAns
   const { value } = asked;
   const same = room.entries().find((e) => e.value.title === value.title && e.value.start === value.start && e.value.end === value.end);
   if (same) return { created: false, id: same.id, message: "That is already on your schedule." };
+  // Two asks that arrive together (a retry while the first is still being saved) have not reached `entries` yet: keep a key for each write in progress.
+  const key = `${value.title}\u0000${value.start}\u0000${value.end}`;
+  if (writing.has(key)) return { created: false, message: "That is already on your schedule." };
+  writing.add(key);
+  try {
+    return await write(room, value, d);
+  } finally {
+    writing.delete(key);
+  }
+}
+
+const writing = new Set<string>();
+
+async function write(room: AskRoom, value: ScheduleEvent, d: AskDeps): Promise<CreateAnswer> {
   const id = d.newId();
   const saved = await room.update(id, value, { ifSeq: 0 });
   const said = [saved.pending ? QUEUED : "", d.remindersOn ? "" : REMINDERS_OFF].filter(Boolean);
