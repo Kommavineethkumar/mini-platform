@@ -34,6 +34,13 @@ export function App() {
   const [allNotes, setAllNotes] = useState(false);
   const startedAt = useRef<number>();
   const [copied, setCopied] = useState<"yes" | "no">();
+  // Offline, a download can only fail: the button waits and says why.
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
+  useEffect(() => {
+    const on = () => setOnline(true), off = () => setOnline(false);
+    window.addEventListener("online", on); window.addEventListener("offline", off);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
+  }, []);
   // What the last render showed: the More menu closes once it has no rows (a download started from Settings, the remove
   // confirm opened), and the banner list folds again once fewer than two remain. Read after every render, below.
   const shown = useRef({ rows: 0, notes: 0 });
@@ -156,7 +163,7 @@ export function App() {
   const menuRows = removeRow ? [...rareRows, ...(rareRows.length ? [<MenuSep key="sep" />] : []), removeRow] : rareRows;
   shown.current = { rows: menuRows.length, notes: notes.length };
   const actions = confirmRemove || active ? [] : !downloaded ? (available ? [
-    <Button key="download" kind="primary" disabled={disabled} onClick={() => void run("download")}>{problem ? "Try again" : "Download Chromium"}{engine.downloadBytes ? ` · ${formatBytes(engine.downloadBytes)}` : ""}</Button>,
+    <Button key="download" kind="primary" disabled={disabled || !online} title={online ? undefined : "You're offline. Connect to download Chromium."} onClick={() => void run("download")}>{problem ? "Try again" : "Download Chromium"}{engine.downloadBytes ? ` · ${formatBytes(engine.downloadBytes)}` : ""}</Button>,
   ] : []) : problem ? [
     <Button key="check" kind="primary" disabled={disabled || !available} onClick={() => void run("check")}>Try again</Button>,
   ] : !available ? [
@@ -199,6 +206,7 @@ export function App() {
         <p>Remove Chromium?{engine.diskBytes ? ` It frees ${formatBytes(engine.diskBytes)}.` : ""} Open Chromium tabs may stop. You can download it again.</p>
         <div class="runtime-actions"><Button kind="danger" disabled={disabled} onClick={() => void run("remove")}>Remove</Button><Button disabled={disabled} onClick={() => setConfirmRemove(false)}>Keep</Button></div>
       </div> : actions.length > 0 && <div class="runtime-actions">{actions}</div>}
+      {!online && !downloaded && available && !active && <p class="runtime-note">You're offline. The download can start once you're connected.</p>}
       {showNote && <p class="runtime-note">Tabs already open keep their current engine.</p>}
       <Disclosure class="runtime-details" title="Details" sub={tabs > 0 ? tabsOpen(tabs) : undefined}>
         {(engine.version || engine.channel || (engine.diskBytes ?? 0) > 0) && <dl class="runtime-facts">
