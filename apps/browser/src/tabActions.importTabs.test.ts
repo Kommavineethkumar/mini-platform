@@ -54,3 +54,14 @@ it("closeImportedTabs closes pinned imported tabs too but not a private or agent
   expect(left).toContain("https://private.example/");
   expect(left).toContain("https://agent.example/");
 });
+
+it("openImportedTabs skips a page that became open after the file was read", async () => {
+  await openTab("https://already.example/");
+  const { ids } = await openImportedTabs([
+    { url: "https://already.example/", title: "Same", pinned: false },
+    { url: "https://new.example/", title: "New", pinned: false },
+  ]);
+  expect(ids).toHaveLength(1);
+  expect(urls().filter((u) => u === "https://already.example/")).toHaveLength(1);
+  expect(urls()).toContain("https://new.example/");
+});

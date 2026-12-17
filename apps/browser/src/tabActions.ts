@@ -20,6 +20,7 @@ import { storedOwners } from "./handoffClaim";
 import { occlude } from "./shell";
 import { useEffect } from "preact/hooks";
 import { profileField } from "./core/identity";
+import { bookmarkUrlKey } from "./core/bookmarks";
 import { newTabIdentity } from "./profileState";
 
 /**
@@ -337,7 +338,10 @@ export const tidyTabs = (ids: readonly string[]) => closeBatch(ids, (cur, was, a
  * Open tabs the person chose from an import file: one write, asleep (nothing loads until they click one), in the profile a new tab
  * would use, at the end of the strip with the current tab left in front. Returns the ids that really appear afterwards.
  */
-export async function openImportedTabs(tabsIn: readonly { url: string; title: string; pinned: boolean }[]): Promise<{ ids: string[] }> {
+export async function openImportedTabs(candidates: readonly { url: string; title: string; pinned: boolean }[]): Promise<{ ids: string[] }> {
+  // The file was read earlier; a tab opened while the window was showing must not be opened a second time.
+  const open = new Set(tabs.value.tabs.map((t) => bookmarkUrlKey(t.url)));
+  const tabsIn = candidates.filter((t) => !open.has(bookmarkUrlKey(t.url)));
   if (!tabsIn.length) return { ids: [] };
   const now = Date.now();
   const profile = profileField(newTabIdentity.value);
