@@ -54,7 +54,7 @@ export function pickTrack(tracks: readonly CaptionTrack[], wanted: string | null
   return find(wanted) ?? find(spoken) ?? own.find((t) => !t.auto) ?? own[0] ?? null;
 }
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", lrm: "\u200E", rlm: "\u200F" };
 const decode = (s: string) => s.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]+));/gi, (all, dec, hex, name) => {
   if (name) return ENTITIES[name.toLowerCase()] ?? all;
   const cp = dec ? Number(dec) : parseInt(hex, 16);
@@ -62,15 +62,52 @@ const decode = (s: string) => s.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]
 });
 /** Control characters other than the white space a line break or tab is. */
 const isControl = (c: number) => (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d) || (c >= 0x7f && c <= 0x9f);
-// Control characters and the invisible ones used to hide words from a reader carry nothing a summary needs.
+/** The invisible characters of the injection scanner, except the two joiners: they are part of Persian words and emoji sequences. */
+const keepJoiners = (ch: string) => (ch === "\u200C" || ch === "\u200D" ? ch : "");
+
+const isDigit = (c: number) => c >= 0x30 && c <= 0x39;
+/** Where a "<" opens something that reads as a tag: a letter, a slash, "!" or "?" (a comment) or a timing tag ("<00:01.500>"), but not "<3". */
+const opensTag = (s: string, at: number) => {
+  const c = s.charCodeAt(at + 1);
+  if (isDigit(c)) return isDigit(s.charCodeAt(at + 2)) || s.charCodeAt(at + 2) === 0x3a;
+  return (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || c === 0x2f || c === 0x21 || c === 0x3f;
+};
+
+/**
+ * Takes out the tags of a line in one pass. Each "<" that opens a tag is dropped up to the next ">" and the scan goes on after
+ * it; when no ">" is left no later "<" can close either, so the rest stays as text. Nothing is scanned twice.
+ */
+function stripTags(s: string): string {
+  let at = s.indexOf("<");
+  if (at < 0) return s;
+  let out = "";
+  let from = 0;
+  while (at >= 0) {
+    if (!opensTag(s, at)) { at = s.indexOf("<", at + 1); continue; }
+    const end = s.indexOf(">", at + 2);
+    if (end < 0) break;
+    out += s.slice(from, at);
+    from = end + 1;
+    at = s.indexOf("<", from);
+  }
+  return out + s.slice(from);
+}
+
+// Control characters and the invisible ones used to hide words from a reader carry nothing a summary needs. An escaped tag
+// ("&lt;b&gt;") is decoded before the last look for tags, so it cannot come out as one.
 const clean = (s: string) => {
   let kept = "";
-  for (const ch of decode(s).replace(INVISIBLE, "")) if (!isControl(ch.codePointAt(0) ?? 0)) kept += ch;
-  return kept.replace(/\s+/g, " ").trim();
+  for (const ch of decode(stripTags(s)).replace(INVISIBLE, keepJoiners)) if (!isControl(ch.codePointAt(0) ?? 0)) kept += ch;
+  return stripTags(kept).replace(/\s+/g, " ").trim();
 };
+
+/** The most caption text the parser reads (the page script hands over at most 2 MB), and the time it may take. */
+export const CAPTION_BODY_MAX = 2_000_000;
+export const CAPTION_PARSE_MS = 1_500;
 
 /** Adds a line unless it is empty or exactly the one before it (automatic captions repeat lines as they roll). */
 function push(out: Cue[], start: number, raw: string) {
+  if (!Number.isFinite(start) || start < 0) return;
   const text = clean(raw);
   if (!text || out[out.length - 1]?.text === text) return;
   out.push({ start, text });
@@ -78,12 +115,16 @@ function push(out: Cue[], start: number, raw: string) {
 
 /** YouTube's `fmt=json3` body. Anything else gives no lines. */
 export function parseJson3(body: string): Cue[] {
+  if (body.length > CAPTION_BODY_MAX) return [];
   let data: unknown;
   try { data = JSON.parse(body); } catch { return []; }
   const events = (data as { events?: unknown })?.events;
   if (!Array.isArray(events)) return [];
   const out: Cue[] = [];
+  const over = timeUp();
+  let n = 0;
   for (const e of events as { tStartMs?: unknown; segs?: unknown }[]) {
+    if (++n % 256 === 0 && over()) return [];
     if (!e || typeof e.tStartMs !== "number" || !Array.isArray(e.segs)) continue;
     push(out, e.tStartMs / 1000, (e.segs as { utf8?: unknown }[]).map((s) => (typeof s?.utf8 === "string" ? s.utf8 : "")).join(""));
   }
@@ -91,22 +132,41 @@ export function parseJson3(body: string): Cue[] {
 }
 
 /** Raw caption text of either kind: a YouTube `json3` body starts with a brace, a caption file of a `<track>` is WebVTT. */
-export const parseCaptions = (body: string): Cue[] => (body.trimStart().startsWith("{") ? parseJson3(body) : parseVtt(body));
+export const parseCaptions = (body: string): Cue[] =>
+  body.length > CAPTION_BODY_MAX ? [] : body.trimStart().startsWith("{") ? parseJson3(body) : parseVtt(body);
+
+/** A clock that says when the time for one parse is used up. */
+const timeUp = () => {
+  const end = performance.now() + CAPTION_PARSE_MS;
+  return () => performance.now() > end;
+};
 
 const STAMP = /^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?/;
 
 /** A WebVTT file, as a video's own `<track>` gives it. Anything else gives no lines. */
 export function parseVtt(body: string): Cue[] {
+  if (body.length > CAPTION_BODY_MAX) return [];
   const out: Cue[] = [];
-  for (const block of body.replace(/\r\n?/g, "\n").split(/\n{2,}/)) {
-    const lines = block.split("\n");
+  const over = timeUp();
+  let block: string[] = [];
+  let n = 0;
+  const flush = () => {
+    const lines = block;
+    block = [];
     const at = lines.findIndex((l) => l.includes("-->"));
-    if (at < 0) continue;
+    if (at < 0) return;
     const m = STAMP.exec(lines[at].trim());
-    if (!m) continue;
+    if (!m) return;
     const start = Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + (m[4] ? Number(m[4].padEnd(3, "0")) / 1000 : 0);
-    push(out, start, lines.slice(at + 1).join(" ").replace(/<[^>]*>/g, ""));
+    push(out, start, lines.slice(at + 1).join(" "));
+  };
+  // A line of nothing but white space ends a cue, as an empty one does: YouTube writes one space between its cues.
+  for (const line of body.split(/\r\n?|\n/)) {
+    if (++n % 1024 === 0 && over()) return [];
+    if (line.trim() === "") flush();
+    else block.push(line);
   }
+  flush();
   return out;
 }
 
