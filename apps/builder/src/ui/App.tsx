@@ -39,6 +39,8 @@ import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { StartScreen, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
+import { FeedbackHome, useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
+import { changeRequest, type HomeNote } from "../core/feedback";
 import { canGoTo, canRedo, canUndo, commit, goTo, redo, undo, withApp } from "../core/app/history";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
@@ -197,6 +199,11 @@ export interface Host {
    * is there now"), and the frame's on-screen state, so it is asked only while the trail is on screen. Absent outside Mini.
    */
   trailHere?: { source: () => TrailHereSource | null; onActive?: (cb: (active: boolean) => void) => () => void };
+  /**
+   * Feedback comes home (Trail, Labs; core/feedback.ts): what people said about this app on a board or in a review session,
+   * asked of Canvas and Creative over `work.feedback` while the working screen is on screen. Absent outside Mini.
+   */
+  feedback?: FeedbackHost;
   /** Ask Mini (`mini.request`): which apps are installed, before a hand-off opens one. Absent outside Mini. */
   request?: (method: string, path: string) => Promise<unknown>;
 }
@@ -969,6 +976,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const hereSource = useMemo(() => (trailLab ? host.trailHere?.source() ?? null : null), [trailLab, host.trailHere]);
   const shownTrail = atStart ? (arrival && !arrival.quiet ? arrivalTrail : null) : keptTrail.length ? keptTrail : null;
   const shownHere = useTrailHere(shownTrail, hereSource, { onActive: host.trailHere?.onActive });
+  // Feedback comes home (Labs, Trail): notes left on this app's board frames or in its review session, on its working screen.
+  const feedbackHome = useFeedbackHome(working && !atStart ? draft.projectId : null, trailLab, host.feedback);
+  const [fillAsk, setFillAsk] = useState<{ ask: string; key: number }>();
 
   if (atStart) {
     const view = host.openView;
@@ -1010,6 +1020,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Trail (Labs, core/trail.ts): the path this app's work came by, one quiet line under the header. */}
         {keptTrail.length > 0 && <div class="bd-trail-line">{trailView(keptTrail, activeTitle, shownHere)}</div>}
+        {/* Feedback comes home (Labs, Trail): what came back from the board or the review session, one quiet line. */}
+        <FeedbackHome notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
+          onChange={(n) => setFillAsk((f) => ({ ask: changeRequest(n), key: (f?.key ?? 0) + 1 }))}
+          {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})} />
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."
@@ -1038,7 +1052,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {...(notesLab ? { notes: {
               line: notesLine(draft.notes), count: draft.notes?.length ?? 0, onOpen: () => setNotesOpen(true),
               ...(offeredNote && lastTurn ? { offer: { note: offeredNote, onKeep: () => keepNotes([...(draft.notes ?? []), offeredNote]), onSkip: () => setNotesSkipped(lastTurn.id) } } : {}),
-            } } : {})} />
+            } } : {})}
+            {...(fillAsk ? { fill: fillAsk } : {})} />
           {!narrow && (
             // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
             <div class="bd-work-split" role="separator" aria-orientation="vertical" aria-label="Chat width" tabIndex={0}

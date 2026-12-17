@@ -8900,6 +8900,16 @@
           "id": "work.here.creative",
           "range": "^1.0.0",
           "optional": true
+        },
+        {
+          "id": "work.feedback.canvas",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "work.feedback.creative",
+          "range": "^1.0.0",
+          "optional": true
         }
       ]
     }
@@ -9517,6 +9527,10 @@
       "provides": [
         {
           "id": "work.here.canvas",
+          "version": "1.0.0"
+        },
+        {
+          "id": "work.feedback.canvas",
           "version": "1.0.0"
         }
       ],
@@ -10837,6 +10851,10 @@
       "provides": [
         {
           "id": "work.here.creative",
+          "version": "1.0.0"
+        },
+        {
+          "id": "work.feedback.creative",
           "version": "1.0.0"
         }
       ],

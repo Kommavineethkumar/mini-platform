@@ -1,9 +1,10 @@
 import { inShell, type TrailEntry } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
 import { h, render } from "preact";
-import { mini, workHereSource, type MiniLink } from "@mini/sdk";
+import { mini, workFeedbackSource, workHereSource, type MiniLink } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
 import { HANDOFF_SEEN_KEY } from "./core/handoff";
+import { FEEDBACK_DONE_KEY } from "./core/feedback";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { connect } from "./core/connect";
 import { Store, type KvLike } from "./core/persist";
@@ -148,6 +149,12 @@ async function boot() {
       trails: { get: () => mini.kv.get(TRAIL_BOOK_KEY), set: (book: TrailEntry[]) => mini.kv.set(TRAIL_BOOK_KEY, book) },
       // Trail (Labs): who is at a stop now, asked of Canvas and Creative over `work.here` while the trail is on screen.
       trailHere: { source: () => { const link = (mini as { link?: MiniLink }).link; return link ? workHereSource(link) : null; }, onActive: mini.onActive },
+      // Feedback comes home (Labs, core/feedback.ts): notes on this app from Canvas and Creative over `work.feedback`, and the
+      // ones ticked off, kept on this device.
+      feedback: {
+        source: () => { const link = (mini as { link?: MiniLink }).link; return link ? workFeedbackSource(link) : null; }, onActive: mini.onActive,
+        done: { get: () => mini.kv.get(FEEDBACK_DONE_KEY), set: (v: unknown) => mini.kv.set(FEEDBACK_DONE_KEY, v) },
+      },
       request: (method: string, path: string) => mini.request(method, path),
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
       install: (name: string, base64: string) => { parent.postMessage({ type: "mini.builder.install", name, base64 }, "*"); },

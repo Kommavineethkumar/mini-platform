@@ -1,0 +1,95 @@
+// `work.feedback` through the real broker (docs/INTEGRATION.md rule 9, "Test the mix"): Canvas and Creative each serve their own
+// link with the real `serveWorkFeedback`; Builder is bound by the real LinkBroker and reads the answer with the real
+// `parseWorkFeedback`. Provider absent, switched off, undeclared, or with nothing from that project: Builder reads nothing.
+import { describe, expect, it } from "vitest";
+import { parseWorkFeedback, serveWorkFeedback, WORK_FEEDBACK_LINKS, type WorkFeedback } from "@mini/sdk";
+import type { ProvideOptions } from "@mini/sdk/link";
+import { LinkBroker, type BrokerApp, type BrokerFrame } from "./islandLink";
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const CONSUMES = [{ id: WORK_FEEDBACK_LINKS.canvas, range: "^1.0.0", optional: true }, { id: WORK_FEEDBACK_LINKS.creative, range: "^1.0.0", optional: true }];
+const app = (id: string, provides?: string): BrokerApp => ({ id, version: "1.0.0", enabled: true, consumes: CONSUMES, ...(provides ? { provides: [{ id: provides, version: "1.0.0" }] } : {}) });
+
+/** A provider frame: the real SDK helper registers its options, and the broker's commands reach them as an app frame would. */
+function providerFrame(frameId: string, appId: string, which: "canvas" | "creative", answer: (project: string) => WorkFeedback | null) {
+  let opts: ProvideOptions | undefined;
+  serveWorkFeedback({ provide: (_id, o) => { opts = o; return { publish() {}, signal() {}, close() {} }; } }, which, answer, { freshMs: 0 });
+  const frame: BrokerFrame & { posted: Record<string, unknown>[] } = {
+    frameId, appId, posted: [], post(m) { this.posted.push(m); },
+    command: async (name, args) => {
+      const a = args as { name?: string; args?: unknown; from?: { appId: string } };
+      if (name === "link.open") return { output: { accept: true, version: opts?.version, features: [] } };
+      if (name === "link.call") return { output: (await opts?.onCall?.(String(a.name), a.args, a.from ?? { appId: "" })) ?? null };
+      return { output: null };
+    },
+  };
+  return frame;
+}
+
+function world(apps: BrokerApp[]) {
+  const frames = new Map<string, BrokerFrame & { posted: Record<string, unknown>[] }>();
+  const b = new LinkBroker({ now: () => 1000, apps: () => apps, frame: (id) => frames.get(id), schedule: (fn) => fn(), after: () => () => {} });
+  const add = <F extends BrokerFrame & { posted: Record<string, unknown>[] }>(f: F) => { frames.set(f.frameId, f); return f; };
+  const consumer = (frameId: string, appId: string) => add({ frameId, appId, posted: [] as Record<string, unknown>[], post(m: Record<string, unknown>) { this.posted.push(m); }, command: async () => ({ output: null }) });
+  return { b, add, consumer };
+}
+const lastStatus = (f: { posted: Record<string, unknown>[] }, link: string) => f.posted.filter((m) => m.type === "link.status" && m.link === link).at(-1);
+const result = (f: { posted: Record<string, unknown>[] }) => f.posted.filter((m) => m.type === "link.result").at(-1);
+
+async function ask(w: ReturnType<typeof world>, f: BrokerFrame & { posted: Record<string, unknown>[] }, link: string, project: unknown) {
+  await w.b.call(f.frameId, { type: "link.call", id: `c${f.posted.length}`, link, name: "notes", args: { project } });
+  for (let i = 0; i < 5; i++) await tick();
+  const r = result(f) as { ok?: boolean; output?: unknown } | undefined;
+  return r?.ok ? parseWorkFeedback(r.output) : null;
+}
+
+const BOARD: WorkFeedback = { notes: [{ id: "n1", text: "Make it say Join free", part: "Sign up", at: 5 }], place: { title: "Launch tracker", back: { go: "a:1" } } };
+const SESSION: WorkFeedback = { notes: [{ id: "n2", text: "Sort by date", at: 6 }], place: { title: "Review: Launch tracker", back: { session: "s1", title: "Review: Launch tracker", kind: "review" } } };
+
+describe("work.feedback through the shell", () => {
+  it("Builder asks Canvas and Creative each on their own link, and gets the notes' words only", async () => {
+    const w = world([app("dev.mini.builder"), app("dev.mini.creative", WORK_FEEDBACK_LINKS.creative), app("dev.mini.canvas", WORK_FEEDBACK_LINKS.canvas)]);
+    const canvas = w.add(providerFrame("f-cv", "dev.mini.canvas", "canvas", (p) => (p === "p1" ? { ...BOARD, notes: BOARD.notes.map((n) => ({ ...n, author: "Asha" })) } as WorkFeedback : null)));
+    const creative = w.add(providerFrame("f-cr", "dev.mini.creative", "creative", (p) => (p === "p1" ? SESSION : null)));
+    w.b.hello(canvas, { type: "link.hello", link: WORK_FEEDBACK_LINKS.canvas, role: "provider", version: "1.0.0", features: [] });
+    w.b.hello(creative, { type: "link.hello", link: WORK_FEEDBACK_LINKS.creative, role: "provider", version: "1.0.0", features: [] });
+    const builder = w.consumer("f-bd", "dev.mini.builder");
+    for (const link of [WORK_FEEDBACK_LINKS.canvas, WORK_FEEDBACK_LINKS.creative]) w.b.hello(builder, { type: "link.hello", link, role: "consumer", range: "^1.0.0", features: [] });
+    await tick();
+    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.canvas)).toMatchObject({ state: "up", peer: { appId: "dev.mini.canvas" } });
+    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.creative)).toMatchObject({ state: "up", peer: { appId: "dev.mini.creative" } });
+    const fromBoard = await ask(w, builder, WORK_FEEDBACK_LINKS.canvas, "p1");
+    expect(fromBoard).toEqual(BOARD);
+    expect(JSON.stringify(fromBoard)).not.toContain("Asha");
+    expect(await ask(w, builder, WORK_FEEDBACK_LINKS.creative, "p1")).toEqual(SESSION);
+    // Another app's project, or a project id the provider would not read: nothing.
+    expect(await ask(w, builder, WORK_FEEDBACK_LINKS.creative, "p2")).toBeNull();
+    expect(await ask(w, builder, WORK_FEEDBACK_LINKS.canvas, "../p1")).toBeNull();
+  });
+
+  it("no provider running, or Canvas switched off: the link is down and Builder reads nothing", async () => {
+    const apps = [app("dev.mini.builder"), app("dev.mini.canvas", WORK_FEEDBACK_LINKS.canvas)];
+    const w = world(apps);
+    const builder = w.consumer("f-bd", "dev.mini.builder");
+    w.b.hello(builder, { type: "link.hello", link: WORK_FEEDBACK_LINKS.canvas, role: "consumer", range: "^1.0.0", features: [] });
+    await tick();
+    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.canvas)).toMatchObject({ state: "down" });
+    expect(await ask(w, builder, WORK_FEEDBACK_LINKS.canvas, "p1")).toBeNull();
+    const canvas = w.add(providerFrame("f-cv", "dev.mini.canvas", "canvas", () => BOARD));
+    w.b.hello(canvas, { type: "link.hello", link: WORK_FEEDBACK_LINKS.canvas, role: "provider", version: "1.0.0", features: [] });
+    await tick();
+    expect(await ask(w, builder, WORK_FEEDBACK_LINKS.canvas, "p1")).toEqual(BOARD);
+    apps[1] = { ...(apps[1] as BrokerApp), enabled: false };
+    w.b.appsChanged();
+    await tick();
+    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.canvas)).toMatchObject({ state: "down" });
+    expect(await ask(w, builder, WORK_FEEDBACK_LINKS.canvas, "p1")).toBeNull();
+  });
+
+  it("an app that does not declare the link is refused", async () => {
+    const w = world([{ id: "x.other", version: "1.0.0", enabled: true }, app("dev.mini.creative", WORK_FEEDBACK_LINKS.creative)]);
+    const other = w.consumer("f-x", "x.other");
+    w.b.hello(other, { type: "link.hello", link: WORK_FEEDBACK_LINKS.creative, role: "consumer", range: "^1.0.0", features: [] });
+    expect(lastStatus(other, WORK_FEEDBACK_LINKS.creative)).toMatchObject({ state: "down", reason: "refused" });
+  });
+});
