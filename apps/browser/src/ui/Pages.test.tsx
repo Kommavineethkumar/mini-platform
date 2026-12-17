@@ -1152,6 +1152,15 @@ describe("StartPage", () => {
         expect(onOpen).not.toHaveBeenCalled();
       });
 
+      it("drops the group status when Open all runs afterwards", async () => {
+        folderOf(3);
+        await mountGroup(okGroup()); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await vi.waitFor(() => expect(root.textContent).toContain("Opened 3 tabs as a group"));
+        await act(async () => { must(openAllBtn()).click(); });
+        await vi.waitFor(() => expect(root.textContent).not.toContain("Opened 3 tabs as a group"));
+      });
+
       it("says which name the group got when the folder name was taken", async () => {
         folderOf(2);
         const og = vi.fn(async (_n: string, urls: string[]) => ({ opened: urls.length, name: "Reading 2" }));

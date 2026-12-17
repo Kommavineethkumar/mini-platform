@@ -1064,6 +1064,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     setOpening(true);
     setOpenAllAsk(null);
     setOpenProblem("");
+    setGroupOpened("");
     try {
       let after: string | undefined;
       for (const url of urls.slice(0, OPEN_ALL_CAP)) {
