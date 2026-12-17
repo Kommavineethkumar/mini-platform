@@ -100,7 +100,7 @@ import { VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal } from "../core
 import { loginOffer } from "../loginOffer";
 import { LoginSaveChip, LoginSaveNeverRow, LoginSavePanel } from "./LoginSave";
 import { saveOffer } from "../loginSave";
-import { canSavePdf, printLabel, savePageAsPdf } from "../printPage";
+import { canSavePdf, printFromCommand, printLabel } from "../printPage";
 import { RegionLasso } from "./RegionLasso";
 import { startRegionLasso } from "../regionLasso";
 import { canLassoRegion } from "../core/regionLasso";
@@ -743,7 +743,7 @@ export function Main() {
         break;
       }
       case "browser.reader": void toggleReader(); break;
-      case "browser.savePdf": { const t = activeTab.peek(); if (t && canSavePdf(activeEngine.peek(), t, pages.peek()[t.id])) void savePageAsPdf(t.id); break; }
+      case "browser.savePdf": { const t = activeTab.peek(); void printFromCommand(activeEngine.peek(), t, t ? pages.peek()[t.id] : undefined, t?.id ?? ""); break; }
       case "browser.reopenClosedTab": void reopenClosed(); break;
       case "browser.reopenWindow": void reopenWindow(); break;
       case "browser.inspect": void inspect(); break;
