@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Session } from "../src/Session";
 import { sayTold } from "../src/sessionInStep";
+import { markLooked } from "../src/peekSince";
 
 const fx = vi.hoisted(() => ({
   room: undefined as unknown,
@@ -195,7 +196,9 @@ it("the screen in the session: a review session Builder sent the app's screen to
   await act(() => { toggle?.click(); });
   const words = () => [...root.querySelectorAll(".screen-peek-part .screen-peek-words")].map((p) => p.textContent);
   expect(words()).toEqual(["Tally", "Add one"]);
-  // Builder's Update wrote a new screen: the open sketch shows it, the new part marked.
+  // The person has looked at it (Since you last looked).
+  markLooked("x1", [{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }]);
+  // Builder's Update wrote a new screen: the open sketch shows it, the part new since the person looked marked.
   rows[1] = told([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }, { k: "field", t: "Name" }], { outline: { title: "Tally", groups: [{ title: "Buttons", items: ["Add one"] }, { title: "Fields", items: ["Name"] }] }, base: outline });
   await act(() => room.change());
   expect(words()).toEqual(["Tally", "Add one", "Name"]);

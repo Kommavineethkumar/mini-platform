@@ -20,6 +20,7 @@ vi.mock("@mini/sdk", async (original) => {
 });
 import { appOutlineId, type AppOutline, type ScreenWords } from "../src/model";
 import { keptScreen, newParts, PEEK_LABEL, peekOpen, ScreenPeek } from "../src/ScreenPeek";
+import { markLooked } from "../src/peekSince";
 
 const OUTLINE = { title: "Tally", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one"] }, { title: "Fields", items: ["Name"] }] };
 const SCREEN: ScreenWords = [{ k: "heading", t: "Tally" }, { k: "field", t: "Name" }, { k: "button", t: "Add one" }, { k: "button", t: "Reset" }];
@@ -81,10 +82,11 @@ describe("ScreenPeek", () => {
     expect(peekOpen("s2")).toBe(false);
   });
 
-  it("shows the new screen after Builder's Update, marking the parts that are new since the session was first shown the app", async () => {
+  it("shows the new screen after Builder's Update, marking the parts that are new since this person last looked", async () => {
     await show([kept()]);
     await act(() => { toggle()?.click(); });
     expect(root.querySelectorAll(".screen-peek-new")).toHaveLength(0);
+    markLooked("s1", SCREEN);
     const later: ScreenWords = [{ k: "heading", t: "Tally" }, { k: "button", t: "Sign up" }, { k: "field", t: "Name" }, { k: "button", t: "Add one" }];
     await show([kept({ outline: { ...OUTLINE, groups: [...OUTLINE.groups, { title: "More", items: ["Sign up"] }] }, base: OUTLINE, screen: later })]);
     expect(parts().map((p) => p.querySelector(".screen-peek-words")?.textContent)).toEqual(["Tally", "Sign up", "Name", "Add one"]);
