@@ -32,6 +32,7 @@ import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/anot
 import { AnotherDialog } from "./AnotherDialog";
 import { MAX_NOTES, cleanNotes, hasNote, notesLine, notesOn, standingNote } from "../core/appnotes";
 import { NotesDialog } from "./NotesDialog";
+import { waysOn } from "../core/ways";
 import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
@@ -299,6 +300,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [notesLab, setNotesLab] = useState(() => { try { return notesOn(host.settings?.()); } catch { return false; } });
   const [notesOpen, setNotesOpen] = useState(false);
   const [notesSkipped, setNotesSkipped] = useState<string | null>(null);
+  // Labs: Other ways kept together. Off unless the Builder setting `labsOtherWays` is on.
+  const [waysLab, setWaysLab] = useState(() => { try { return waysOn(host.settings?.()); } catch { return false; } });
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
@@ -333,6 +336,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setTrailLab(trailOn(s));
     const another = anotherOn(s); setAnotherLab(another); if (!another) setAnotherAt(null);
     setPicturesLab(picturesOn(s));
+    setWaysLab(waysOn(s));
     const appNotes = notesOn(s); setNotesLab(appNotes); if (!appNotes) setNotesOpen(false);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
@@ -983,7 +987,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}
-          apps={apps} notice={appsNotice} {...(picturesLab ? { pictures } : {})} onOpenApp={(id) => { void openApp(id); }}
+          apps={apps} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { void openApp(id); }}
           onRenameApp={(id, name) => { void renameApp(id, name); }} onDeleteApp={(id) => { void deleteApp(id); }}
           onTemplate={openTemplates} />
       </div>

@@ -65,6 +65,7 @@ export function revive(raw: unknown, fallback: string): Draft {
   return {
     blueprint: base.blueprint,
     ...(typeof r.projectId === "string" ? { projectId: r.projectId } : {}),
+    ...(typeof r.copyOf === "string" && r.copyOf ? { copyOf: r.copyOf } : {}),
     ...(visual ? { visual } : {}),
     ...(app ? { app } : {}),
     id: str(r.id, base.id), name: str(r.name, base.name), version: str(r.version, base.version), description: str(r.description, base.description),
