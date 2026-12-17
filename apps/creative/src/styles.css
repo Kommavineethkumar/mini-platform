@@ -744,3 +744,19 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-time[data-tone="low"] .session-time-clock { animation: creative-breathe var(--dur-loop) ease-in-out infinite alternate; }
 @media (prefers-reduced-motion: reduce) { .creative-app .session-time[data-tone="low"] .session-time-clock { animation: none; } }
 :root[data-motion="reduced"] .creative-app .session-time[data-tone="low"] .session-time-clock { animation: none; }
+
+/* Start a session about this (handoff.ts, StartOffer.tsx): a sheet that says where it came from in words and with the source
+   app's icon, then the title, the kind and the starting cards, each ticked so the person can leave any out. */
+.creative-offer .offer { display: flex; flex-direction: column; gap: var(--sp-3); }
+.creative-offer .offer-from { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
+.creative-offer .offer-from-text { flex: 1; min-width: 0; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-offer .offer-kind { display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-offer .offer-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.creative-offer .offer-cards { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-offer .offer-cards legend { padding: 0; }
+.creative-offer .offer-count { margin: 0; font-size: var(--fs-sm); }
+.creative-offer .offer-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); max-height: 40vh; overflow: auto; }
+.creative-offer .offer-why { margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); }
+/* Where a session started from another app came from, beside its kind; the way back is a quiet button. */
+.creative-app .heading .origin { color: var(--muted); }
+.creative-app .heading .origin-back { margin-left: var(--sp-1); }

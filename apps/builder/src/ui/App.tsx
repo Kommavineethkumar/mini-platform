@@ -36,6 +36,10 @@ import { useShortcuts } from "./useShortcuts";
 import type { SmokeResult } from "../core/app/smoke";
 import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
+import { partsOf } from "../core/app/changes";
+import {
+  APP_NAME, addSeen, handoffId, projectParam, readPromptArrival, readSeen, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
+} from "../core/handoff";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
@@ -164,6 +168,12 @@ export interface Host {
   installed?: () => Promise<InstalledApp[]>;
   /** Publish › share with the organisation project. Absent outside one, and for viewers. */
   share?: OrgShare | null;
+  /** The view params Builder is opened with, now and later (`mini.onViewParams`): hand-offs and `{ project }`. Absent outside Mini. */
+  onViewParams?: (f: (params: unknown) => void | Promise<void>) => () => void;
+  /** The ids of hand-offs already offered on this device (core/handoff.ts), kept so a reload does not offer one again. */
+  handoffsSeen?: { get(): Promise<unknown>; set(ids: string[]): Promise<void> };
+  /** Ask Mini (`mini.request`): which apps are installed, before a hand-off opens one. Absent outside Mini. */
+  request?: (method: string, path: string) => Promise<unknown>;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -192,6 +202,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [appsNotice, setAppsNotice] = useState<string | undefined>(undefined);
   const [changesAt, setChangesAt] = useState<number | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
+  // A prompt another app sent (Make an app from this, core/handoff.ts): it fills Start's box with a note of where it came
+  // from; a send that could not be used is said on Start instead. A hand-off from here that did not open says why.
+  const [arrival, setArrival] = useState<(PromptArrival & { quiet?: true }) | null>(null);
+  const [arrivalProblem, setArrivalProblem] = useState<string | undefined>(undefined);
+  const [sendNote, setSendNote] = useState<string | null>(null);
   const narrow = useNarrow();
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
@@ -597,6 +612,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // A More row leaves the working screen for the studio at that pane; "Back to chat" returns. Keyboard shortcuts stays here.
   const openMore = (to: MoreTarget) => {
     if (to === "keys") { setKeysOpen(true); return; }
+    if (to === "send") return;
     setWorking(false);
     if (to === "start") setAtStart(true);
     else setPane(to);
@@ -632,6 +648,55 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     } catch (e) {
       if (switchSeq.current === seq) setAppsNotice(e instanceof Error ? e.message : "This app could not be opened.");
     }
+  };
+  // Hand-offs (core/handoff.ts). Make an app from this in Canvas or Creative opens Start with its words in the box, focused,
+  // and a note of where they came from; nothing is made until the person presses Make it. `{ project }` opens one of the
+  // person's apps (the way back from a board or a session it was sent to). A hand-off is offered once: its id is kept.
+  const onParams = useRef<(params: unknown) => Promise<void>>(async () => {});
+  const handedIn = useRef(new Set<string>());
+  onParams.current = async (params: unknown) => {
+    const project = projectParam(params);
+    if (project) {
+      if (currentDraft.current?.projectId === project && !atStart) return;
+      await openApp(project);
+      // Not opened (deleted since, or not on this device): Start says so under Your apps.
+      if (currentDraft.current?.projectId !== project && host.model) { setWorking(false); setAtStart(true); }
+      return;
+    }
+    const read = readPromptArrival(params, Date.now());
+    if (!read) return;
+    if (!host.model) return;
+    if (!read.ok) { setArrival(null); setArrivalProblem(read.reason); setWorking(false); setAtStart(true); return; }
+    const h = read.value;
+    if (handedIn.current.has(h.id)) return;
+    handedIn.current.add(h.id);
+    let seen: string[] = [];
+    try { seen = readSeen(await host.handoffsSeen?.get()); } catch { /* this view still remembers it */ }
+    if (seen.includes(h.id)) return;
+    void host.handoffsSeen?.set(addSeen(seen, h.id)).catch(() => {});
+    setArrivalProblem(undefined);
+    setArrival(h);
+    setWorking(false);
+    setAtStart(true);
+  };
+  useEffect(() => host.onViewParams?.((params) => onParams.current(params)), [host]);
+  /** Open the app a prompt came from, where it came from (only the view params the sender gave for that). */
+  const openBack = async (back: Back) => {
+    if (!host.openView) return;
+    const open = host.openView;
+    const sent = await sendTo(back.app, back.params, { request: host.request ?? (async () => null), openView: (o) => open(o) });
+    if (!sent.ok) setArrivalProblem(sent.message);
+  };
+  // Get feedback in a session, Put on a board: the open app's name, the person's first ask and its headings, buttons and
+  // fields, to Creative or Canvas. Its code, data and later turns stay here.
+  const sendApp = async (to: "creative" | "canvas") => {
+    const d = currentDraft.current ?? draft;
+    if (!d.app || !host.openView) return;
+    const open = host.openView;
+    const summary = { name: d.name.trim() || d.app.header.name, ask: d.app.turns[0]?.ask ?? "", parts: partsOf(d.app.html), ...(d.projectId ? { project: d.projectId } : {}) };
+    const params = to === "creative" ? toCreative(summary, handoffId(), Date.now()) : toCanvas(summary, handoffId(), Date.now());
+    const sent = await sendTo(to, params as unknown as Record<string, unknown>, { request: host.request ?? (async () => null), openView: (o) => open(o) });
+    setSendNote(sent.ok ? null : sent.message);
   };
   const renameApp = async (id: string, name: string) => {
     setAppsNotice(undefined);
@@ -687,8 +752,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const view = host.openView;
     return (
       <div class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
-        <StartScreen initial={host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} model={modelStatus}
-          onSend={(ask) => { void startApp(ask); }}
+        <StartScreen key={arrival?.id ?? "start"} initial={arrival?.prefill ?? host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} model={modelStatus}
+          origin={arrival && !arrival.quiet ? {
+            text: `From ${APP_NAME[arrival.from]}: ${arrival.title}`, icon: arrival.from === "canvas" ? "lay1" : "users",
+            ...(arrival.back && view ? { back: `Open in ${APP_NAME[arrival.back.app]}`, onBack: () => { const b = arrival.back; if (b) void openBack(b); } } : {}),
+            // The words stay in the box; only the note goes.
+            onDismiss: () => setArrival((a) => a && { ...a, quiet: true }),
+          } : undefined}
+          problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
+          onSend={(ask) => { setArrival(null); void startApp(ask); }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}
@@ -708,8 +780,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         <Header name={activeTitle} onRename={(name) => { const d = currentDraft.current; if (d) update({ ...d, name }); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
-          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop }}
-          onOpen={openMore}
+          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop, send: Boolean(draft.app && view) }}
+          onOpen={openMore} onSend={(to) => { void sendApp(to); }}
           publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { update(d); save(); }}
             install={host.install} installed={host.installed} share={host.share} onFix={send}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
@@ -722,6 +794,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             action={openLibrary && <Button size="sm" onClick={openLibrary}>Open permissions</Button>}>
             {modelStatus?.message}
           </Banner>
+        ) : sendNote ? (
+          <Banner tone="warn" role="status" title={sendNote}
+            action={<Button size="sm" onClick={() => setSendNote(null)}>Dismiss</Button>} />
         ) : unsent && !running && draft.app ? (
           <Banner tone="warn" role="status" title="That change didn't go through."
             action={<Button size="sm" onClick={() => send(unsent.ask)}>Try again</Button>}>

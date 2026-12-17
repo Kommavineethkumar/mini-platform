@@ -29,6 +29,10 @@
     {
       "id": "storage.kv",
       "reason": "Keep your sessions, their cards and votes, and the changes you make offline, on this device"
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, and open the board or app a new session came from"
     }
   ],
   "settings": [

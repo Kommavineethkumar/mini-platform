@@ -3,6 +3,7 @@ import { h, render } from "preact";
 import { mini } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
+import { HANDOFF_SEEN_KEY } from "./core/handoff";
 import { connect } from "./core/connect";
 import { Store, type KvLike } from "./core/persist";
 import { App, paneFrom, type Host } from "./ui/App";
@@ -128,6 +129,10 @@ async function boot() {
       probeFs: probe,
       onShown: (f: () => void) => mini.on("visibility", (shown: boolean) => { if (shown) f(); }),
       openView: (target: Parameters<typeof mini.ui.openView>[0]) => { mini.ui.openView(target); },
+      // Hand-offs (core/handoff.ts): view params now and later, the ids already offered, and the installed apps.
+      onViewParams: (f: (params: unknown) => void | Promise<void>) => mini.onViewParams((params) => f(params)),
+      handoffsSeen: { get: () => mini.kv.get(HANDOFF_SEEN_KEY), set: (ids: string[]) => mini.kv.set(HANDOFF_SEEN_KEY, ids) },
+      request: (method: string, path: string) => mini.request(method, path),
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
       install: (name: string, base64: string) => { parent.postMessage({ type: "mini.builder.install", name, base64 }, "*"); },
       installed: installedApps,

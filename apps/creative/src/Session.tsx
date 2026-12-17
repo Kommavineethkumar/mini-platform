@@ -30,6 +30,7 @@ import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneS
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
+import { cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type SendHost } from "./handoff";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -88,6 +89,8 @@ interface CardActions {
   /** Settles true once the new text is stored, false when it was not (the board says why). */
   rewrite(c: CardView, text: string): Promise<boolean>;
   remove(c: CardView): void;
+  /** Make an app from this card: its words go to Builder's prompt box (handoff.ts). */
+  app(c: CardView): void;
   show(id: string | null): void;
   look(id: string): void;
   /** A card's open edit, kept by the session so it outlives the card's place on screen: a card moved to another lane
@@ -470,6 +473,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
             <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
           ))}
+          <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
         </Popover>
@@ -1231,8 +1235,10 @@ function RecapLine({ c, lane = false, veiled = false }: { c: RecapCard; lane?: b
 export const SAVED_FILE = "Sent to your downloads";
 export const SAVE_FAILED = "Could not save a file here. Copy the summary instead.";
 
-const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, ended = false, session, arrive = false, veiled = false }: {
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, veiled = false }: {
   recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; veiled?: boolean;
+  /** Put on a board (Canvas) and Make an app from this (Builder): the session's cards to another app (handoff.ts). */
+  onBoard?: () => void; onApp?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [arriving, setArriving] = useState(() => arrive && motionLevel() === "full");
@@ -1330,6 +1336,8 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, en
               <span class={`recap-said${said && !said.ok ? " bad" : ""}${copied ? " sr-only" : ""}`} role="status">
                 {said ? said.text : ""}
               </span>
+              {canCopy && onBoard && <Button size="sm" icon="lay1" onClick={onBoard}>Put on a board</Button>}
+              {canCopy && onApp && <Button size="sm" icon="puzzle" onClick={onApp}>Make an app from this</Button>}
               {canCopy && onSave && <Button size="sm" icon="download" onClick={save}>Save as file</Button>}
               {canCopy && (
                 <span class="recap-copy" ref={copyRef}>
@@ -1393,9 +1401,16 @@ interface SessionProps {
   rename?: (title: string, base: string) => Promise<unknown>;
   /** Opened from the list: the screen slides in from the side. */
   enter?: boolean;
+  /**
+   * Started from another app (Start a session about this, Get feedback in a session; handoff.ts): where it came from, said
+   * beside the kind with the way back when there is one, and the starting cards the person kept, added once when the board
+   * can take them (then `onSeeded`).
+   */
+  origin?: { from: string; text: string; cards: readonly string[]; back?: string; onBack?: () => Promise<{ ok: true } | { ok: false; message: string }> };
+  onSeeded?: () => void;
 }
 
-export function Session({ opening, onBack, rename, enter = false }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded }: SessionProps) {
   const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
   const rs = useCollabRoom<Item, unknown>(room);
   // The word beside the title follows this person's writes, and the room's own status while offline.
@@ -1521,6 +1536,17 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   // A card someone else adds while the person is here is marked "New" for a few seconds. What the room held when it
   // loaded is not new, and neither is a card this person wrote.
   const ready = rs.status !== "loading" && rs.room === room && room !== null;
+  // The starting cards a new session from another app came with go into the first lane, once, as the person's own cards.
+  const seeded = useRef(false);
+  useEffect(() => {
+    const cards = origin?.cards ?? [];
+    if (seeded.current || !cards.length || !ready || !room || rs.readOnly || (rs.status !== "live" && rs.status !== "offline")) return;
+    seeded.current = true;
+    const [first] = LANES[opening.kind];
+    if (first) for (const text of cards) add(first.id, text);
+    onSeeded?.();
+    setNotice({ tone: "ok", text: `${cards.length === 1 ? "1 card" : `${cards.length} cards`} from ${origin?.from ?? "another app"} added to ${first.title}.` });
+  });
   const seenCards = useRef<Set<string> | null>(null);
   const [arrived, setArrived] = useState<ReadonlySet<string>>(NONE);
   const arrivedTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -1688,6 +1714,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
         return ok;
       });
     },
+    app(c) { void handoffNow.current.makeApp(c); },
     remove(c) {
       const { room: r, entries, spot: sp, canShow: cs, live: lv } = ctxRef.current;
       if (!r) return;
@@ -1817,6 +1844,28 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     dropUndo();
     setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard. Open Recap below and select the text instead.", tone: "error" });
   };
+  // Put on a board, Make an app from this (handoff.ts): the session's cards, or one card, open in Canvas or in Builder's prompt
+  // box, which adds or makes nothing until the person says so there. The board as shown here is what goes: while the votes are
+  // hidden it is the veiled one, so no count and no order made from votes leaves. Who voted is never sent.
+  const handoffHost: SendHost = { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) };
+  const sessionBack = () => ({ session: opening.session, title: opening.title, kind });
+  const handedOff = (sent: { ok: true } | { ok: false; message: string }) => { if (!sent.ok) { setNotice({ tone: "error", text: sent.message }); } };
+  const putOnBoard = async () => {
+    if (!canCopy()) return;
+    const read = boardOf(rs.entries, kind, me.id);
+    handedOff(await sendTo("canvas", toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now()), handoffHost));
+  };
+  const makeApp = async (card: CardView | null) => {
+    if (!canCopy()) return;
+    const read = boardOf(rs.entries, kind, me.id);
+    const shown = veiled ? veil(read) : read;
+    const prefill = card ? cardPrefill(sessionBack(), card) : sessionPrefill(sessionBack(), shown, veiled);
+    handedOff(await sendTo("builder", toBuilder(sessionBack(), prefill, handoffId(), Date.now()), handoffHost));
+  };
+  const handoffNow = useRef({ putOnBoard, makeApp });
+  handoffNow.current = { putOnBoard, makeApp };
+  const onRecapBoard = useCallback(() => { void handoffNow.current.putOnBoard(); }, []);
+  const onRecapApp = useCallback(() => { void handoffNow.current.makeApp(null); }, []);
   const recap = useMemo(() => recapOf(board), [board]);
   const copyRecapNow = useRef(copyRecap);
   copyRecapNow.current = copyRecap;
@@ -2090,7 +2139,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         <div class="heading">
           <SessionTitleM title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
-          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}</p>
+          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && <span class="origin"> · {origin.text}</span>}{origin?.back && origin.onBack && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void origin.onBack?.().then((r) => { if (!r.ok) setNotice({ tone: "error", text: r.message }); }); }}>{origin.back}</Button>}</p>
         </div>
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}
@@ -2113,6 +2162,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
           {/* The actions people reach for most come first, then the order of the cards as one checked pair. A row
               that does not apply here is left out, not greyed. */}
           {copyable && <MenuItem icon="copy" onClick={() => { setMenu(null); void copy(); }}>Copy summary</MenuItem>}
+          {copyable && <MenuItem icon="lay1" onClick={() => { setMenu(null); void putOnBoard(); }}>Put on a board</MenuItem>}
+          {copyable && <MenuItem icon="puzzle" onClick={() => { setMenu(null); void makeApp(null); }}>Make an app from this</MenuItem>}
           {canRun && veiled && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
           {live && (
             <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>
@@ -2210,7 +2261,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} ended={ended} session={opening.session} arrive={wasEmpty.current} veiled={veiled} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} veiled={veiled} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>

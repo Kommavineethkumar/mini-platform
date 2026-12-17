@@ -17,7 +17,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, DoorCursor, DoorwayStack, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -187,6 +187,13 @@ export interface BoardViewProps {
   deleted?: string | null;
   undoDelete?: () => void;
   dismissDeleted?: () => void;
+  /** The notice after a hand-off landed (Put on a board, handoff.ts): where it came from, and the way back when there is one. */
+  landed?: { text: string; sub: string; icon: string; back?: string } | null;
+  undoLanded?: () => void;
+  dismissLanded?: () => void;
+  openLandedBack?: () => void;
+  /** Make an app from this (Builder), Start a session about this (Creative): the selection's words to another app. */
+  sendSelection?: (to: "builder" | "creative") => void;
   setToast: Dispatch<StateUpdater<string | null>>;
   setTool: (t: Tool) => void;
   setWorkshopOpen: (on: boolean) => void;
@@ -487,6 +494,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         </div>}
         {toast && <Toast icon="warn" text={toast} onDismiss={() => setToast(null)} />}
       </> }
+    : p.landed ? { key: "landed", cls: "toast-wrap", node: <ArrivalNotice {...p.landed} onUndo={p.undoLanded} onBack={p.openLandedBack} onDismiss={p.dismissLanded} /> }
     : p.deleted ? { key: "deleted", cls: "toast-wrap", node: <Toast icon="trash" text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /> }
       : exported ? { key: "exported", cls: "toast-wrap export-notice", node: <Toast icon="check" text={exported.text} onDismiss={dismissExported} /> }
         : null;
@@ -550,6 +558,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
 
   // The More menu: what a person reaches for now and then, each row only when it applies. The rest waits behind "More…".
   const moreDaily: MoreRow[] = [];
+  // With a selection, its words can go to another app (handoff.ts); the rows show only then, first, as they are about it.
+  if (selection.length > 0 && !nav.presenting && p.sendSelection) {
+    const send = p.sendSelection;
+    moreDaily.push({ label: "Make an app from this", icon: "puzzle", run: () => send("builder") });
+    moreDaily.push({ label: "Start a session about this", icon: "users", run: () => send("creative") });
+  }
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "play", run: nav.startPresent });
   if (!readOnly) moreDaily.push({ label: "Start from a layout…", icon: "grid", run: () => p.setLayoutPicker(true) });
   if (!readOnly) moreDaily.push({ label: "New mind map", icon: "plus", run: mind.start });
@@ -826,6 +840,24 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {diagram.overlay}
       {p.layoutPicker && !readOnly && <StarterDialog onPick={p.startLayout} onClose={() => p.setLayoutPicker(false)} />}
       {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, readOnly, comment: canAnnotate })} onClose={keysHelp.close} />}
+    </div>
+  );
+}
+
+/**
+ * The notice after a hand-off landed: what came and from where, Undo, and the way back to the app it came from when the sender
+ * said how. Drawn as the kit's toast is, with a second button.
+ */
+function ArrivalNotice({ text, sub, icon, back, onUndo, onBack, onDismiss }: { text: string; sub: string; icon: string; back?: string; onUndo?: () => void; onBack?: () => void; onDismiss?: () => void }) {
+  return (
+    <div role="status" class="mini-toast handoff-notice">
+      <span class="ti"><Icon name={icon} size={15} /></span>
+      <span class="tt">{text}<span class="ts">{sub}</span></span>
+      <span class="ta">
+        <Button size="sm" onClick={onUndo}>Undo</Button>
+        {back && onBack && <Button size="sm" kind="ghost" onClick={onBack}>{back}</Button>}
+      </span>
+      {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}
     </div>
   );
 }

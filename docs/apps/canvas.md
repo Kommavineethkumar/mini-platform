@@ -298,6 +298,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Select all` (`Mod+A`) | The board has shapes. |
 | `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Retro`, `Add layout: Flow`, `Add layout: User journey` | You can edit the board. |
 | `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
+| `Make an app from this`, `Start a session about this` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
 | `Open Layers`, `Open Comments`, `Open Inspect`, `Open Workshop`, `Open Chat` | The panel exists for this board and is not already open. `Inspect`, `Workshop` and `Chat` are offered only where those features are on. |
 | `Present frames as slides` | The board has at least one top-level frame. |
 | `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
@@ -320,6 +321,29 @@ When you run a command the menu closes first and then the command runs. If the c
 ### Searching
 
 Type to narrow the list. A command matches when the letters you typed appear in its name in that order, not necessarily next to each other: `zfit` finds `Zoom to fit`. Case, accents and spaces in what you typed are ignored. Matches rank higher when the letters run together, when they start a word, and when they start the name. A command also matches on a few hidden alternative words (for example `share` and `url` find the link commands, `slideshow` finds `Present frames as slides`, `remove` finds `Delete selection`), but a match on the name ranks above a match on an alternative word. Among equally good matches a recently used command goes first, then the order of the list. When nothing matches, the menu says `No command matches "<what you typed>". Try another word.`
+
+## Hand-offs to Builder and Creative, and from them
+
+The Canvas hands a selection to Builder or Creative with one press, and takes what Creative or Builder puts on a board, with the
+same words and icons those apps use ([cross-app flow](../design/cross-app-flow.md#canvas-creative-and-builder)).
+
+- `Make an app from this` and `Start a session about this` are the first rows of `More` while something is selected (and in the
+  command menu then). They send a name and the words of the selected shapes, and of what the selected frames hold, in reading
+  order, top to bottom then left to right, with a link back to the selection. The name is the frame's name when one frame is
+  selected, else the first selected text shape when it comes first (as the title of a board put down from another app does),
+  else "Ideas from the board". A `From Creative · <day>` or `From Builder · <day>` line is left out. Builder opens
+  with them in its prompt box and Creative offers a new Brainstorm with them as starting cards; neither makes anything until the
+  person presses the button there. A selection with no words says `Select a frame or shapes with words on them, then try
+  again.`; an app that is not installed or is turned off is said in words.
+- `Put on a board` in Creative (a session's lanes and cards) or Builder (an app's name, first ask, headings, buttons and fields)
+  opens the Canvas and puts it on the open board as one step of Undo: a title, a line `From Creative · 16 December 2026`, a line
+  saying what it is, and a frame per lane or group side by side with a sticky note per item inside (two columns past six). It
+  goes to the right of everything on the board, never on top of it (centred in the view on an empty board), is selected, and
+  the view eases to fit it. A notice says `From Creative: <title>` and `2 frames and 9 sticky notes are on the board.` with
+  `Undo`, `Open in Creative` (the session it came from) and Dismiss; the next change to the board takes it away.
+- A view-only board, a board showing its history, a presentation or a board without room says so in words and adds nothing.
+  What another app sent more than 10 minutes ago, or cannot be read, is said and not added. The same send is put down once on
+  this device, so a reload that brings the view back does not add it again.
 
 ## Presenting frames as slides
 

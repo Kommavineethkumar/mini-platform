@@ -67,6 +67,10 @@
 .bd-start-box textarea.inp, .bd-start-box textarea.inp:hover, .bd-start-box textarea.inp:focus { outline: none; box-shadow: none; }
 .bd-start-foot { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-2) var(--sp-3); }
 .bd-start-hint { flex: 1; min-width: 0; }
+/* Where the words in the box came from (Make an app from this in Canvas or Creative): one quiet line by the box, the source
+   app's icon and name with the word "From", never colour alone; the way back and Dismiss beside it. It does not move (this sheet keeps to no keyframes). */
+.bd-start-origin { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
+.bd-start-origin-text { flex: 1; min-width: 0; color: var(--ink); }
 .bd-start-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
 .bd-start-alt { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 .bd-start-alt:empty { display: none; }

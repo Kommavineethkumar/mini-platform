@@ -29,7 +29,7 @@ Coming back from a session, the keyboard returns to that session's row, or to th
 
 `All sessions` (the back arrow), the title, the kind and a tally (`12 cards · 5 votes`). A view-only member also reads `View only` there. People who can write rename the session by pressing the title, or F2 on it; if someone else renames it meanwhile, the draft stays and Save waits until they look. Beside the title, a quiet word says `Saving…`, `Saved` or `Not saved`, only when a save is slow or fails.
 
-On the right: who is here (up to four faces, then `+N`, which opens People), the connection pill, and `More`. `More` holds, when they apply: `Copy summary`, `Show votes` (while votes are hidden, for whoever runs the session), `Show people` or `Hide people`, `Voting` (for whoever runs the session), `Keyboard shortcuts`, and, once a card has a vote and votes are not hidden, the order `Oldest first` or `Most votes first`.
+On the right: who is here (up to four faces, then `+N`, which opens People), the connection pill, and `More`. `More` holds, when they apply: `Copy summary`, `Put on a board`, `Make an app from this` (see Hand-offs below), `Show votes` (while votes are hidden, for whoever runs the session), `Show people` or `Hide people`, `Voting` (for whoever runs the session), `Keyboard shortcuts`, and, once a card has a vote and votes are not hidden, the order `Oldest first` or `Most votes first`.
 
 ### Lanes and cards
 
@@ -87,6 +87,26 @@ While it runs, the live bar shows `Live`, the title, the kind and the running cl
 ### Recap
 
 Once the board has cards, a folded `Recap` sits under it. Open, it shows `Most votes` (the three cards with the most votes, with their labels, lanes and counts), then `By lane`: each lane with its card count and its cards, most votes first, with labels and counts (five a lane, then `And N more cards`), and the total. `Copy summary` (the recap's main button) copies a Markdown outline (title, kind and day, then each lane with its cards, most votes first, each with its label as `Risk: …`) and reads `Copied`. If the clipboard is refused, it says `Could not copy. Select the text instead.` and selects the recap. `Save as file` hands the same outline to the downloads as `<title>.md` (`Sent to your downloads`), or says `Could not save a file here. Copy the summary instead.` `Copy summary` in `More` copies the same outline. While votes are hidden, the recap and both outputs leave the counts out. When a session ends, the recap opens by itself once per session in each tab.
+
+### Hand-offs to Canvas and Builder, and from them
+
+One press hands a session's work to another app, with the same words and icons Canvas and Builder use
+([cross-app flow](../design/cross-app-flow.md#canvas-creative-and-builder)). Nothing of who wrote or voted leaves Creative.
+
+- `Put on a board` (`More`, and the recap's foot, once the board has cards) opens Canvas and puts the session there: the title,
+  a frame per lane named for it, and a sticky note per card with its label word first (`Risk: …`), most votes first and
+  `3 votes` on the note. While votes are hidden, no count goes and the cards keep the order they were written in.
+- `Make an app from this` (`More`, the recap's foot, and each card's own `More`) opens Builder's Start screen with the prompt
+  box filled in: for the session, a sentence and the cards as an outline, the lanes that say what to build first (Decided, To
+  build, To change, Actions); for a card, its words. Builder makes nothing until the person presses `Make it` there.
+- When Canvas or Builder is not installed or is turned off, the session says so in its message line, with what to do.
+- `Start a session about this` (Canvas, with a frame or shapes selected) and `Get feedback in a session` (Builder) open the
+  `Start a session about this` sheet here: `From Canvas: <name>` with `Open in Canvas`, the title, the kind (Brainstorm unless
+  the other app chose, Review from Builder) and the starting cards, each ticked so any can be left out. Nothing is added until
+  `Start session`; `Cancel` changes nothing. Started, the kept cards go into the first lane as the person's own (`3 cards from
+  Canvas added to Ideas.`), and the header says `From Canvas: <name>` with the way back for as long as Creative stays open.
+  A send Creative cannot read, or one sent more than 10 minutes ago, is said on the list and offered nowhere; the same send is
+  offered once.
 
 ### Messages
 
