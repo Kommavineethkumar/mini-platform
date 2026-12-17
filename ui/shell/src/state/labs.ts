@@ -1407,6 +1407,16 @@ export const LABS: readonly Lab[] = [
     where: "Creative build sessions, the More menu",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsFanOut" },
   },
+  // Wave 4, shell/tab-hover-card (Dia: "Keep Tab and Group Previews Open as You Approach"): a tab row at rest in the sidebar opens a
+  // card with its title, site and picture. Core, because the sidebar is the shell's. Off by default: it adds a pop-up that appears
+  // on its own to every tab row, and the pictures are of pages the person has open, so it waits for a look.
+  {
+    id: "tabcards",
+    name: "Preview cards for tabs",
+    sentence: "Rest the pointer on a tab in the sidebar for half a second, or move to it with the keyboard, and a small card opens beside it with the tab's whole title, its site and a small picture of the page if Mini already has one from earlier. The card stays open while you move the pointer onto it, and closes when you move away, press Escape, click, drag, scroll, or the window loses focus. Private tabs, and every tab while you are presenting or have stepped away, never get a card. Nothing is fetched and nothing is sent anywhere.",
+    where: "Sidebar: tab rows",
+    switch: { kind: "core", key: "labs.tabcards" },
+  },
   // Trail (ui/kit/src/trail.tsx and each app's trail.ts; docs/design/trail.md): work handed between Canvas, Creative and
   // Builder remembers every app it passed through. Each app has its own switch; an app whose switch is off ignores a trail.
   {
@@ -1429,16 +1439,6 @@ export const LABS: readonly Lab[] = [
     sentence: "An app made from a board or a session shows the whole path the work took, under its name, each stop opening it there again, and Send to… carries the path on. The path is kept with the app on this device.",
     where: "Builder, under the name of an app made from another app",
     switch: { kind: "app", app: BUILDER_APP, key: "labsTrail" },
-  },
-  // Wave 4, shell/tab-hover-card (Dia: "Keep Tab and Group Previews Open as You Approach"): a tab row at rest in the sidebar opens a
-  // card with its title, site and picture. Core, because the sidebar is the shell's. Off by default: it adds a pop-up that appears
-  // on its own to every tab row, and the pictures are of pages the person has open, so it waits for a look.
-  {
-    id: "tabcards",
-    name: "Preview cards for tabs",
-    sentence: "Rest the pointer on a tab in the sidebar for half a second, or move to it with the keyboard, and a small card opens beside it with the tab's whole title, its site and a small picture of the page if Mini already has one from earlier. The card stays open while you move the pointer onto it, and closes when you move away, press Escape, click, drag, scroll, or the window loses focus. Private tabs, and every tab while you are presenting or have stepped away, never get a card. Nothing is fetched and nothing is sent anywhere.",
-    where: "Sidebar: tab rows",
-    switch: { kind: "core", key: "labs.tabcards" },
   },
 ];
 
