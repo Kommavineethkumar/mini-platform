@@ -71,6 +71,19 @@ describe("Send to…, as Builder sends it", () => {
     expect(p.handoff).toEqual({ v: 1, id: "abc12345def", at: NOW, from: "builder", title: "Review: Trip planner", kind: "review", cards: [], back: { project: app.project } });
   });
 
+  it("with Trail on, the review session also gets the screen: the same parts in page order as a board's sketch, and nothing more", () => {
+    const p = toCreative(app, "abc12345def", NOW, { sketch: true });
+    expect(Object.keys(p.handoff)).toEqual(["v", "id", "at", "from", "title", "kind", "cards", "screen", "back"]);
+    expect(p.handoff.screen).toEqual(toCanvas(app, "abc12345def", NOW, { sketch: true }).handoff.screen);
+    expect(p.handoff.screen?.every((x) => Object.keys(x).join() === "k,t")).toBe(true);
+    const big = toCreative({ ...app, parts: Array.from({ length: 50 }, (_, i) => ({ kind: "field" as const, text: `Field ${i} ${"w".repeat(80)}` })) }, "abc12345def", NOW, { sketch: true });
+    expect(big.handoff.screen).toHaveLength(40);
+    expect(big.handoff.screen?.every((x) => x.t.length <= 60)).toBe(true);
+    // Trail off, or an app with no parts: no screen.
+    expect("screen" in toCreative(app, "abc12345def", NOW).handoff).toBe(false);
+    expect("screen" in toCreative({ name: "", ask: "", parts: [] }, "abc12345def", NOW, { sketch: true }).handoff).toBe(false);
+  });
+
   it("sends Canvas exactly the name, the first ask and a group each for headings, buttons and fields", () => {
     const p = toCanvas(app, "abc12345def", NOW);
     expect(Object.keys(p.handoff)).toEqual(["v", "id", "at", "from", "title", "about", "groups", "back"]);
@@ -240,6 +253,19 @@ describe("Send to…, from Builder's More", () => {
     await settle();
     expect(g.opened).toEqual([]);
     expect(root.textContent).toContain("Canvas is not installed here. Install it from the Library, then try again.");
+  });
+
+  it("with Trail on, Get feedback in a session also sends the screen beside the outline", async () => {
+    const f = fakeHost({ settings: () => ({ labsTrail: true }) });
+    await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
+    await settle();
+    const rows = await openSend();
+    await act(async () => { rows[1]?.click(); });
+    await settle();
+    const o = f.opened.at(-1) as { app: string; params: { handoff: Record<string, unknown> } };
+    expect(o.app).toBe("dev.mini.creative");
+    expect(Object.keys(o.params.handoff)).toEqual(["v", "id", "at", "from", "title", "kind", "cards", "screen", "back", "outline"]);
+    expect(o.params.handoff.screen).toEqual([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }]);
   });
 
   it("with Trail on, Put on a board also sends a sketch of the screen, the trail still last", async () => {

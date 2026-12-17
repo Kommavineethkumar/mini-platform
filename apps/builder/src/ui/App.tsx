@@ -1118,13 +1118,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (!d.app || !host.openView) return;
     const open = host.openView;
     const summary = { name: d.name.trim() || d.app.header.name, ask: d.app.turns[0]?.ask ?? "", parts: partsOf(d.app.html), ...(d.projectId ? { project: d.projectId } : {}) };
-    const made0 = to === "creative" ? toCreative(summary, handoffId(), Date.now()) : toCanvas(summary, handoffId(), Date.now(), { sketch: trailLab });
+    const made0 = to === "creative" ? toCreative(summary, handoffId(), Date.now(), { sketch: trailLab }) : toCanvas(summary, handoffId(), Date.now(), { sketch: trailLab });
     // Keeping the session in step (Labs, core/inStep.ts): the session is told what the app is now, so an update can say what changed.
     const made = to === "creative" && trailLab ? { handoff: { ...made0.handoff, outline: outlineNow(summary) } } : made0;
     const params = withTrail<{ handoff: object }>(made, trailLab ? trailFor(trailBook, d.projectId) : null);
     const sent = await sendTo(to, params as unknown as Record<string, unknown>, { request: host.request ?? (async () => null), openView: (o) => open(o) });
     setSendNote(sent.ok ? null : sent.message);
-    if (sent.ok) boardInStep.sent(d.projectId, outlineNow(summary), to, to === "canvas" && trailLab ? screenOf(summary) : null);
+    if (sent.ok) boardInStep.sent(d.projectId, outlineNow(summary), to, trailLab ? screenOf(summary) : null);
   };
   const renameApp = async (id: string, name: string) => {
     setAppsNotice(undefined);

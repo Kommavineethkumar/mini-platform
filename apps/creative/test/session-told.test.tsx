@@ -13,6 +13,7 @@ const fx = vi.hoisted(() => ({
   room: undefined as unknown,
   snap: undefined as unknown as Record<string, unknown>,
   listeners: new Set<() => void>(),
+  settings: {} as Record<string, unknown>,
 }));
 
 vi.mock("@mini/sdk", async original => {
@@ -25,7 +26,7 @@ vi.mock("@mini/sdk", async original => {
         onScope: () => () => {},
         room: async () => fx.room,
       },
-      settings: {},
+      get settings() { return fx.settings; },
       on: () => () => {},
       ui: { setTitle: () => {} },
     },
@@ -83,6 +84,8 @@ beforeEach(() => {
   root = document.body.appendChild(document.createElement("div"));
   fx.snap = idle();
   fx.listeners.clear();
+  fx.settings = {};
+  localStorage.clear();
 });
 afterEach(async () => {
   vi.useRealTimers();
@@ -92,10 +95,10 @@ afterEach(async () => {
   for (const n of document.body.querySelectorAll("[role=menu]")) n.remove();
 });
 
-async function open(entries: Row[]) {
+async function open(entries: Row[], kind: "brainstorm" | "review" = "brainstorm") {
   const room = fakeRoom(entries);
   fx.room = room;
-  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind }} onBack={() => {}} />, root); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   return room;
 }
@@ -171,4 +174,34 @@ it("ask the session: Builder's question says it is a question from Builder, fade
     await act(() => { sayTold({ session: "x1", room, said: "Builder asked: Should sign-up come before the tour?", undo: async () => true }); });
     expect(root.querySelector(".creative-undo")?.textContent).toContain("Builder asked: Should sign-up come before the tour?");
   }
+});
+
+it("the screen in the session: a review session Builder sent the app's screen to offers a sketch of it, and follows Builder's Update", async () => {
+  const outline = { title: "Tally", groups: [{ title: "Buttons", items: ["Add one"] }] };
+  const told = (screen: { k: string; t: string }[], o: Record<string, unknown> = {}): Row => ({ id: "o:builder", value: { t: "outline", app: "builder", outline, at: 1, screen, ...o } });
+  // Lab off: the session is as before.
+  let rows: Row[] = [cardRow("a", "Hack week", "good"), told([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }])];
+  await open(rows, "review");
+  expect(root.querySelector(".screen-peek")).toBeNull();
+  await act(() => render(null, root));
+  fx.settings = { labsTrail: true };
+  rows = [cardRow("a", "Hack week", "good"), told([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }])];
+  const room = await open(rows, "review");
+  // It sits under the session's title, collapsed: one quiet control.
+  const peek = root.querySelector(".bar .heading .screen-peek");
+  const toggle = peek?.querySelector<HTMLButtonElement>("button");
+  expect(toggle?.textContent).toBe("The app's screen");
+  expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+  await act(() => { toggle?.click(); });
+  const words = () => [...root.querySelectorAll(".screen-peek-part .screen-peek-words")].map((p) => p.textContent);
+  expect(words()).toEqual(["Tally", "Add one"]);
+  // Builder's Update wrote a new screen: the open sketch shows it, the new part marked.
+  rows[1] = told([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }, { k: "field", t: "Name" }], { outline: { title: "Tally", groups: [{ title: "Buttons", items: ["Add one"] }, { title: "Fields", items: ["Name"] }] }, base: outline });
+  await act(() => room.change());
+  expect(words()).toEqual(["Tally", "Add one", "Name"]);
+  expect([...root.querySelectorAll(".screen-peek-part")].map((p) => p.querySelector(".screen-peek-new")?.textContent ?? "")).toEqual(["", "", "New"]);
+  // Not a review session: no sketch.
+  await act(() => render(null, root));
+  await open([cardRow("a", "Hack week"), told([{ k: "button", t: "Add one" }])], "brainstorm");
+  expect(root.querySelector(".screen-peek")).toBeNull();
 });

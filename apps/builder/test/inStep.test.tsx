@@ -7,7 +7,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { WorkBoardUpdate, WorkOutline, WorkScreenPart } from "@mini/sdk";
+import { WORK_FEEDBACK_LINKS, workFeedbackSource, type LinkConsumer, type LinkStatus, type WorkBoardUpdate, type WorkOutline, type WorkScreenPart } from "@mini/sdk";
 import type { AppHeader } from "../src/core/app/format";
 import { partsOf } from "../src/core/app/changes";
 import { commit, withApp } from "../src/core/app/history";
@@ -239,6 +239,8 @@ describe("A sketch of the screen: a change of page order alone (Labs, Trail)", (
     const f = fakeHost({ kept: sentBefore(NOW, REORDERED), screens });
     await mount(f);
     expect(screens).toHaveBeenCalled();
+    // The links close once every place asked has answered.
+    await settle();
     expect(f.rest).toHaveBeenCalled();
     expect(line()?.textContent).toBe(`${behindShort(["canvas"])}Update`);
     await act(async () => { updateButton()?.click(); });
@@ -283,12 +285,12 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     await settle();
     expect(update.mock.calls.map((c) => c[2]).sort()).toEqual(["canvas", "creative"]);
     expect(update.mock.calls.every((c) => c[0] === PROJECT && JSON.stringify(c[1]) === JSON.stringify(NOW))).toBe(true);
-    // The sketch of the screen goes to the board only; the review session hears the outline as before.
-    expect(update.mock.calls.find((c) => c[2] === "creative")).toHaveLength(3);
+    // The screen goes to both places; the source passes it on only to an app that says it takes it (sdk workFeedbackSource).
+    expect(update.mock.calls.find((c) => c[2] === "creative")?.[3]).toEqual(SCREEN_NOW);
     expect(update.mock.calls.find((c) => c[2] === "canvas")?.[3]).toEqual([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }]);
     expect(line()?.textContent).toBe("Updated: board 3 new, 1 not in the app now; session told.");
     expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
-    expect(f.told.at(-1)).toEqual(sentBefore(NOW));
+    expect(f.told.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
     await act(async () => { vi.advanceTimersByTime(BOARD_UPDATED_MS + 10); });
     expect(line()?.textContent).toBe("");
   });
@@ -302,7 +304,7 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     await act(async () => { updateButton()?.click(); });
     await settle();
     expect(update).toHaveBeenCalledTimes(1);
-    expect(update).toHaveBeenCalledWith(PROJECT, NOW, "creative");
+    expect(update).toHaveBeenCalledWith(PROJECT, NOW, "creative", SCREEN_NOW);
     expect(line()?.textContent).toBe("Review session told: 2 new.");
     expect(f.stored).toEqual([]);
   });
@@ -353,13 +355,70 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
       expect(opened.app).toBe("dev.mini.creative");
       if (lab) {
         expect(opened.params.handoff.outline).toEqual(NOW);
-        expect(f.told.at(-1)).toEqual(sentBefore(NOW));
+        // The screen in the session: the app's parts in page order go too, and are kept as what the session was sent.
+        expect(opened.params.handoff.screen).toEqual(SCREEN_NOW);
+        expect(f.told.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
         expect(f.stored).toEqual([]);
         expect(line()?.textContent).toBe("");
       } else {
         expect("outline" in opened.params.handoff).toBe(false);
+        expect("screen" in opened.params.handoff).toBe(false);
         expect(f.told).toEqual([]);
       }
+    }
+  });
+});
+
+describe("The screen in the session (Labs, Trail)", () => {
+  const REORDERED: WorkScreenPart[] = [{ k: "button", t: "Add one" }, { k: "heading", t: "Tally" }];
+
+  it("a change of page order alone puts the session behind only when its Creative takes the page order; the update carries it", async () => {
+    const screens = vi.fn(async (app?: string) => app === "creative");
+    const f = fakeHost({ kept: undefined, sessions: sentBefore(NOW, REORDERED), screens: screens as never });
+    await mount(f);
+    expect(screens).toHaveBeenCalledWith("creative");
+    expect(line()?.textContent).toBe(`${behindShort(["creative"])}Update`);
+    await act(async () => { updateButton()?.click(); });
+    await settle();
+    expect(f.update).toHaveBeenCalledWith(PROJECT, NOW, "creative", SCREEN_NOW);
+    expect(f.told.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+    // An older Creative, or a session sent without the page order: a reorder is not behind.
+    for (const o of [{ sessions: sentBefore(NOW, REORDERED), screens: async () => false }, { sessions: sentBefore(NOW), screens: async () => true }]) {
+      render(null, root);
+      const g = fakeHost({ kept: undefined, ...o });
+      await mount(g);
+      expect(line()?.textContent).toBe("");
+      expect(g.update).not.toHaveBeenCalled();
+    }
+  });
+
+  it("through the real source, the session gets the screen only when its Creative says `screen`", async () => {
+    for (const features of [["answered", "update", "ask", "screen"], ["answered", "update", "ask"]]) {
+      const calls: [string, unknown][] = [];
+      const link = {
+        consume: (id: string) => {
+          let status: LinkStatus = { link: id, state: "down", reason: "no_provider" };
+          const subs = new Set<(s: LinkStatus) => void>();
+          setTimeout(() => { status = { link: id, state: "up", peer: { appId: "dev.mini.creative", version: "1.4.0", features } }; for (const fn of subs) fn(status); }, 0);
+          return {
+            get status() { return status; },
+            on: (ev: string, fn: (s: LinkStatus) => void) => { if (ev === "status") subs.add(fn); return () => { subs.delete(fn); }; },
+            call: async (name: string, args: unknown) => { calls.push([`${id} ${name}`, args]); return { ok: true, added: 0, gone: 0 }; },
+            close: () => {},
+          } as unknown as LinkConsumer;
+        },
+      };
+      render(null, root);
+      const f = fakeHost({ kept: undefined, sessions: sentBefore(OLD) });
+      const source = workFeedbackSource(link);
+      f.host.feedback = { ...f.host.feedback, source: () => source } as Host["feedback"];
+      await mount(f);
+      await act(async () => { updateButton()?.click(); });
+      await settle();
+      const update = calls.find(([c]) => c === `${WORK_FEEDBACK_LINKS.creative} update`)?.[1] as Record<string, unknown> | undefined;
+      expect(update?.outline).toEqual(NOW);
+      if (features.includes("screen")) expect(update?.screen).toEqual(SCREEN_NOW);
+      else expect(update && "screen" in update).toBe(false);
     }
   });
 });

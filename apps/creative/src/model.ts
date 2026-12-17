@@ -131,12 +131,19 @@ export const writerOf = (c: Pick<Card, "by" | "fromApp">): string => c.by?.name 
  * Keeping the session in step (Trail, Labs): what a session was last told of a Builder app, kept in the session's own room under
  * `appOutlineId(app)`, text only: the app as Builder last described it (its name and its headings, buttons and fields),
  * `base` the outline the card `card` is measured from, and `said` the words Creative wrote on that card, so an edit by a
- * person is never taken for Creative's own. No person, ever.
+ * person is never taken for Creative's own. No person, ever. `screen` (the screen in the session, Labs): the app's parts in
+ * page order as Builder last sent them, so the session can show a small sketch of the app (ScreenPeek.tsx).
  */
 export interface AppOutline {
-  t: "outline"; app: CardApp; outline: OutlineWords; at: number; base?: OutlineWords; card?: string; said?: string;
+  t: "outline"; app: CardApp; outline: OutlineWords; at: number; base?: OutlineWords; card?: string; said?: string; screen?: ScreenWords;
 }
 export interface OutlineWords { title: string; groups: { title: string; items: string[] }[] }
+/** The kinds of part a sketch of the app's screen knows (`work.feedback` 1.4, `WorkScreenPart`). */
+export const SCREEN_KINDS = ["heading", "button", "field"] as const;
+/** The app's parts in page order: each its kind and its words, nothing else. */
+export type ScreenWords = { k: (typeof SCREEN_KINDS)[number]; t: string }[];
+/** What a kept screen may hold: `work.feedback`'s limits for a screen. */
+export const SCREEN_LIMITS = { parts: 40, text: 60 } as const;
 /** The one place in a session that holds what an app last said of itself. */
 export const appOutlineId = (app: CardApp): string => `o:${app}`;
 /** What a kept outline may hold: the `work.feedback` outline's limits, and a whole entry well within a room's. */
@@ -263,7 +270,13 @@ const isOutlineWords = (o: unknown): o is OutlineWords => {
   return jsonChars(o) <= OUTLINE_LIMITS.chars;
 };
 const jsonChars = (v: unknown): number => { try { return JSON.stringify(v).length; } catch { return Infinity; } };
-const OUTLINE_KEYS = new Set(["t", "app", "outline", "at", "base", "card", "said"]);
+const OUTLINE_KEYS = new Set(["t", "app", "outline", "at", "base", "card", "said", "screen"]);
+
+/** A kept screen, read strictly: 1 to 40 parts, each exactly `{ k, t }` with a known kind and words on one line of at most 60. */
+export function isScreenWords(s: unknown): s is ScreenWords {
+  if (!Array.isArray(s) || s.length === 0 || s.length > SCREEN_LIMITS.parts) return false;
+  return s.every((p) => isRecord(p) && Object.keys(p).length === 2 && (SCREEN_KINDS as readonly unknown[]).includes(p.k) && isText(p.t, SCREEN_LIMITS.text) && !/[\n\r]/.test(p.t));
+}
 
 /** What an app last said of itself in a session: its own keys only, text and times, no person. */
 export function isAppOutline(x: unknown): x is AppOutline {
@@ -272,6 +285,7 @@ export function isAppOutline(x: unknown): x is AppOutline {
   if (x.base !== undefined && !isOutlineWords(x.base)) return false;
   if (x.card !== undefined && !isText(x.card, LIMITS.id)) return false;
   if (x.said !== undefined && !isText(x.said, LIMITS.text)) return false;
+  if (x.screen !== undefined && !isScreenWords(x.screen)) return false;
   return jsonChars(x) <= OUTLINE_LIMITS.entryChars;
 }
 

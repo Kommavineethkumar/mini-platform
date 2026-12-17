@@ -107,7 +107,9 @@ export const addSeen = (seen: readonly string[], id: string): string[] => [...se
 /** What of the open app goes: its name, the person's own first ask, its parts, and the way back to it. */
 export interface AppSummary { name: string; ask: string; parts: readonly Part[]; project?: string }
 
-export interface ToCreative { handoff: { v: 1; id: string; at: number; from: "builder"; title: string; kind: "review"; cards: string[]; back?: { project: string } } }
+export interface ToCreative {
+  handoff: { v: 1; id: string; at: number; from: "builder"; title: string; kind: "review"; cards: string[]; screen?: WorkScreen; back?: { project: string } };
+}
 export interface ToCanvas {
   handoff: {
     v: 1; id: string; at: number; from: "builder"; title: string; about?: string; groups: { title: string; items: string[] }[];
@@ -118,9 +120,15 @@ export interface ToCanvas {
 const nameOf = (a: Pick<AppSummary, "name">) => cut(line(a.name), SEND_LIMITS.title - "Review: ".length) || "Untitled app";
 const backOf = (a: AppSummary) => (a.project && PROJECT.test(a.project) ? { back: { project: a.project } } : {});
 
-/** "Get feedback in a session": a Review session named for the app, with no cards; people add what they think there. */
-export function toCreative(a: AppSummary, id: string, at: number): ToCreative {
-  return { handoff: { v: 1, id, at, from: "builder", title: `Review: ${nameOf(a)}`, kind: "review", cards: [], ...backOf(a) } };
+/**
+ * "Get feedback in a session": a Review session named for the app, with no cards; people add what they think there. With
+ * `sketch` (Builder's Trail lab on) it also carries `screen`, the app's parts in page order as Put on a board sends them, so a
+ * Creative with its own lab on can show the session a small sketch of the app (docs/design/trail.md "The screen in the
+ * session"). `outline` and `trail`, added after, stay the last keys.
+ */
+export function toCreative(a: AppSummary, id: string, at: number, o: { sketch?: boolean } = {}): ToCreative {
+  const screen = o.sketch ? screenOf(a) : [];
+  return { handoff: { v: 1, id, at, from: "builder", title: `Review: ${nameOf(a)}`, kind: "review", cards: [], ...(screen.length ? { screen } : {}), ...backOf(a) } };
 }
 
 const GROUPS: { kind: Part["kind"]; title: string }[] = [

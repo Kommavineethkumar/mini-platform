@@ -351,6 +351,41 @@ own words, so they carry no "On …" part, and Change this puts "From the board:
 - **No new interface.** The note's shape is the one 1.1 gave (`{ id, text, part?, at, resolved?, answered? }`); no version bump.
 - **Lab off.** Canvas with its `labsTrail` off serves nothing, so nothing comes home.
 
+## The screen in the session
+
+Part of the same lab, with no switch of its own. People in a review session write cards about a Builder app they may not have in
+front of them. With Trail on in Builder and Creative, the session gets the same picture a board does:
+
+- Under the session's title, beside where it came from, one quiet line: **The app's screen** (with Builder's icon), a button that
+  is closed at first. Pressed, it opens a small card shaped like a phone with the app's parts top to bottom in the order they
+  appear on the page: a heading as text, a button as a small filled pill in the accent colour, a field as an outlined box with its
+  label inside like a placeholder. The app's name sits small on top. It is only a picture: nothing in it can be pressed or typed
+  in. A screen reader hears each part with its kind ("Button: Add one"), and the card is named "Sketch of Tally".
+- Open or closed is remembered for that session on this device, so a sketch someone opened stays open when they come back.
+- When the person in Builder presses **Update**, the session's screen is the app's screen now, and the open sketch shows it. A
+  part that is not in what the session was first shown (what the "What changed in <app>" card is measured from, its name
+  included) carries a small "New". With no such card, nothing is marked. Nothing moves.
+- It shows only in a review session, only with Creative's lab on, and only when Builder sent a screen. A session started before
+  this, or from an app with no headings, buttons or fields, looks exactly as before.
+
+- **How it travels.** Get feedback in a session carries `screen` beside `outline` (Builder's lab on): the same parts, shape and
+  limits as Put on a board sends (`screenOf`: at most 40, each exactly `{ k, t }`, words cut to 60). Creative reads it with its
+  lab on, only from Builder and only for a review session, strictly: a part with any other key, an unknown kind or no words
+  leaves the whole screen out (`arrivalScreen`).
+- **How the update asks.** Creative now serves `work.feedback` 1.4 with the feature `screen` (its manifest and the catalog say
+  `1.4.0` with `answered`, `update`, `ask` and `screen`), so `update` may carry `{ project, outline, screen }`. Builder sends the
+  screen to each place that says `screen` (the source decides per place) and keeps what it sent with the session's outline
+  (`mini.builder.sessions.v1`), so a change of page order alone puts the session behind too, only when its Creative says
+  `screen`. Creative does what Update always did (the "What changed" card, measured on the outline) and keeps the new screen;
+  a new screen alone changes no card and answers 0 new, 0 gone.
+- **Where it is kept.** In the session's own room, in the same entry as the outline (`o:builder`), one optional field
+  `screen`: text only, read strictly by the room's validator (a part of a known kind with words on one line of at most 60, at
+  most 40 parts, no other key), and the whole entry still under 10,000 characters (a screen that would not fit is left out). An
+  update without a screen drops it, so the sketch never shows an older screen than the outline. Undo of an update puts the
+  earlier screen back with the rest. Entries without it read as before.
+- **Lab off.** Builder with its lab off sends no screen; Creative with its lab off reads none, does not serve the link, and shows
+  no line. A screen already kept stays in the session's room and shows again when the lab is turned on.
+
 ## New cards from the session
 
 A brainstorm, meeting or review put on a board with **Put on a board** keeps growing after it was sent, while the board still
@@ -497,7 +532,8 @@ On the board:
 `apps/builder/src/core/feedback.ts` and `ui/FeedbackHome.tsx` (Feedback comes home, and Closing the loop with
 `apps/canvas/src/ChangedMark.tsx` and `apps/creative/src/ChangedMark.tsx`); `apps/canvas/src/boardInStep.ts`,
 `apps/creative/src/sessionInStep.ts`, `apps/builder/src/core/inStep.ts` and `ui/BoardInStep.tsx` (Keeping the board and session
-in step); `apps/canvas/src/screenSketch.ts` (A sketch of the screen); `apps/canvas/src/sketchChanges.ts` (Changes drawn on the sketch
+in step); `apps/canvas/src/screenSketch.ts` (A sketch of the screen); `apps/creative/src/ScreenPeek.tsx` and `ScreenPeek.css` (The
+screen in the session); `apps/canvas/src/sketchChanges.ts` (Changes drawn on the sketch
 come home); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/canvas/src/sessionInStep.ts` and `SessionNews.tsx`
 (New cards from the session); `apps/creative/src/askLink.ts`, `apps/canvas/src/askLink.ts`, `AskedMark.tsx` and `askedMark.css`,
 `apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the board and the session); the Labs
@@ -508,7 +544,8 @@ for Feedback comes home `sdk/js/test/workFeedback.test.ts`, `apps/canvas/test/fe
 `apps/creative/test/feedbackLink.test.tsx`, `apps/builder/test/feedback.test.tsx` and `ui/shell/src/state/workFeedbackMixed.test.ts`;
 for Keeping the board and session in step `apps/canvas/test/boardInStep.test.tsx`, `apps/creative/test/sessionInStep.test.tsx`,
 `apps/creative/test/session-told.test.tsx` and `apps/builder/test/inStep.test.tsx`; for A sketch of the screen
-`apps/canvas/test/screenSketch.test.tsx`; for Changes drawn on the sketch come home `apps/canvas/test/sketchChanges.test.tsx` and
+`apps/canvas/test/screenSketch.test.tsx`; for The screen in the session `apps/creative/test/screenPeek.test.tsx`,
+`sessionInStep.test.tsx`, `session-told.test.tsx`, `apps/builder/test/handoff.test.tsx` and `inStep.test.tsx`; for Changes drawn on the sketch come home `apps/canvas/test/sketchChanges.test.tsx` and
 `apps/builder/test/inStep.test.tsx`; for New cards from the session
 `sdk/js/test/workCards.test.ts`, `apps/creative/test/cardsLink.test.tsx`, `apps/canvas/test/sessionInStep.test.tsx` and
 `ui/shell/src/state/workCardsMixed.test.ts`; for Ask the board and the session `apps/creative/test/askLink.test.tsx`, `session-told.test.tsx`,
