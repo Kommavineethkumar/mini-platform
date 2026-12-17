@@ -76,3 +76,15 @@ it("still opens the file when the recent list cannot be written", async () => {
   expect(recent()).toBeUndefined();
   warn.mockRestore();
 });
+
+it("lists the recent files on the welcome screen, and opens one on a press", async () => {
+  kvHost.data.set(`ws-a|${recentKey("ws-a")}`, [{ path: "b.txt", openedAt: 2 }, { path: "a.txt", openedAt: 1 }]);
+  await act(async () => { render(null, root); }); await act(async () => { render(<App />, root); }); await flush();
+  const list = root.querySelector<HTMLElement>('.welcome-recent[aria-label="Recent files"]');
+  expect(list).not.toBeNull();
+  const rows = [...list!.querySelectorAll<HTMLElement>(".welcome-rf")];
+  expect(rows.map((r) => r.getAttribute("title"))).toEqual(["b.txt", "a.txt"]);
+  await act(async () => { rows[1]!.click(); }); await flush();
+  expect(tabNames()).toEqual(["a.txt"]);
+  expect(root.querySelector(".welcome-recent")).toBeNull();
+});
