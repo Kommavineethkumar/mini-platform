@@ -347,12 +347,54 @@ describe("Porthole in the composer", () => {
     expect(q(".ph-sketch").textContent).toContain("Terminal");
     await act(() => { q('.ph-wake button[title="See github.com as it was"]').click(); });
     expect(q(".ph-back").textContent).toBe("Back to now");
-    expect(q(".ph-glass img").getAttribute("alt")).toContain("github.com");
+    const held = q(".ph-glass img");
+    expect(held.getAttribute("alt")).toContain("github.com");
+    expect(held.getAttribute("src")).toBe(`data:image/png;base64,${PNG}`);
+    expect(q(".ph-place").textContent).toBe("Earlier: github.com");
+    expect(q(".ph-place > span").getAttribute("title")).toBe("Earlier: github.com");
+    expect(q(".ph-dot").textContent).toBe("Run: Live");
+    expect(q(".ph-step").textContent).toMatch(/^Now: /);
     await act(() => { q(".ph-back").click(); });
     expect(root.querySelector(".ph-back")).toBeNull();
     expect(root.querySelector(".ph-glass img")).toBeNull();
     expect(q(".ph-sketch").textContent).toContain("Terminal");
+    expect(q(".ph-place").textContent).toBe("Terminal");
+    expect(q(".ph-dot").textContent).toBe("Live");
   });
+
+  it("keeps the pinned figure caption separate while the run moves and retires it for another run", async () => {
+    const { c, state, invoked, calls } = setup({ labsPorthole: true });
+    const capture = step({
+      id: "capture", action: "browser.screenshot.v1",
+      output: { url: "https://earlier.invalid/p", tabId: "fixture", mime: "image/png", data: PNG },
+    });
+    const notes = step({ id: "notes", action: "notes.list.v1", title: "Inspect the notes", status: "running" });
+    const reader = step({ id: "reader", action: "reader.current.v1", title: "Inspect the next view", status: "running" });
+    const display = (steps: Step[], id = "r1") => show(c, state({ ...running(run(steps, { id, tabId: "fixture" })), actions: [] }));
+    const pin = () => act(() => { q('.ph-wake button[title="See earlier.invalid as it was"]').click(); });
+    await display([capture, notes]);
+    await pin();
+    expect(q(".ph-place").textContent).toBe("Earlier: earlier.invalid");
+
+    await display([capture, { ...notes, status: "ok" }, reader]);
+    expect(q(".ph-place").textContent).toBe("Earlier: earlier.invalid");
+    expect(q(".ph-step").textContent).toBe("Now: Inspect the next view");
+    expect(q(".ph-wake li.here").textContent).toBe("Reader");
+    expect(q(".ph-glass img").getAttribute("src")).toBe("data:image/png;base64," + PNG);
+    await act(() => { q(".ph-back").click(); });
+    expect(q(".ph-place").textContent).toBe("Reader");
+    expect(q(".ph-step").textContent).toBe("Step: Inspect the next view");
+    expect(root.querySelector(".ph-glass img")).toBeNull();
+
+    await pin();
+    await display([capture, reader], "different-run");
+    expect(q(".ph-place").textContent).toBe("Reader");
+    expect(root.querySelector(".ph-back")).toBeNull();
+    expect(root.querySelector(".ph-glass img")).toBeNull();
+    expect(invoked).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
 
   it("leaves the run's working line to the card when Shades is on too, but still docks a request", async () => {
     const { c, state } = setup({ labsPorthole: true, labsShades: true }, async () => ({ status: "denied" }));

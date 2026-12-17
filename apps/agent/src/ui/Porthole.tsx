@@ -120,6 +120,7 @@ function Window({ run, place, src, pinned, onBack }: { run: Run; place: ReturnTy
   const phase = phaseOf(run);
   const dot = PHASE_DOT[phase];
   const step = currentStep(run);
+  const caption = pinned ? `Earlier: ${pinned}` : place?.label ?? "The agent";
   return (
     <figure class="ph-window">
       <div class={`ph-glass${src ? " pic" : ""}`}>
@@ -136,9 +137,9 @@ function Window({ run, place, src, pinned, onBack }: { run: Run; place: ReturnTy
         {pinned && <button type="button" class="ph-back" onClick={onBack}><Icon name="left" size={11} />Back to now</button>}
       </div>
       <figcaption class="ph-where">
-        <span class="ph-place"><Icon name={place?.icon ?? "agent"} size={12} /><span title={place?.url}>{place?.label ?? "The agent"}</span></span>
-        <span class={`ph-dot ${dot.tone}`}><i aria-hidden="true" />{dot.label}</span>
-        {step && isLive(phase) && <span class="ph-step" title={step}>Step: {step}</span>}
+        <span class="ph-place"><Icon name={pinned ? "clock" : place?.icon ?? "agent"} size={12} /><span title={pinned ? caption : place?.url}>{caption}</span></span>
+        <span class={`ph-dot ${dot.tone}`}><i aria-hidden="true" />{pinned ? "Run: " : ""}{dot.label}</span>
+        {step && isLive(phase) && <span class="ph-step" title={step}>{pinned ? "Now: " : "Step: "}{step}</span>}
       </figcaption>
     </figure>
   );
@@ -226,7 +227,7 @@ export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fa
       </div>
       {open && (
         <div class="ph-body">
-          <Window run={run} place={place} src={src} pinned={pinned ? pinnedLabel ?? "an earlier page" : undefined} onBack={() => setPin(undefined)} />
+          <Window run={run} place={place} src={src} pinned={pinned ? pinnedLabel ?? "Browser" : undefined} onBack={() => setPin(undefined)} />
           <Wake run={run} frames={frames} pinned={pinned?.stepId} onPin={(stepId) => setPin(stepId ? { runId: run.id, stepId } : undefined)} />
           {plan.lines.length > 0 && (
             <ol class="ph-plan" aria-label={plan.fromSteps ? "Steps so far" : "Plan"}>
