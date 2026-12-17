@@ -54,6 +54,17 @@ describe("StartClosed", () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
+  it("reopens every page shown with Reopen all, and offers it only for two or more", async () => {
+    closedList.value = [0, 1, 2, 3, 4, 5, 6].map((i) => page(i, i));
+    mount();
+    const all = root.querySelector<HTMLButtonElement>("button[aria-label='Reopen all 5 recently closed pages']");
+    expect(all?.getAttribute("type")).toBe("button");
+    await act(async () => { all?.click(); await Promise.resolve(); });
+    expect(reopenClosed).toHaveBeenCalledWith(closedIds(closedList.value).slice(0, START_CLOSED_MAX));
+    act(() => { closedList.value = [page(1, 1)]; });
+    expect(root.textContent).not.toContain("Reopen all");
+  });
+
   it("says so when the page is no longer kept", async () => {
     reopenClosed.mockResolvedValueOnce([]);
     closedList.value = [page(1, 1)];

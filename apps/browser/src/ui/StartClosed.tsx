@@ -1,7 +1,7 @@
 // Recently closed, on the new tab page: up to five pages closed today, newest first, each one press from coming back the way
-// Shift+Cmd+T brings a tab back (its group, its scroll). Quiet: no row when nothing was closed today, never in a private or an
+// Shift+Cmd+T brings a tab back (its group, its scroll); with two or more, "Reopen all" brings back the ones shown. Quiet: no row when nothing was closed today, never in a private or an
 // agent's tab, and only what this view's ring of closed tabs already holds (nothing new is stored or read).
-import { Chip, ChipGroup } from "@mini/kit";
+import { Chip, ChipGroup, Icon } from "@mini/kit";
 import { closedToday } from "../core/closed";
 import { hostOf } from "../core/url";
 import { closedList, reopenClosed } from "../tabActions";
@@ -24,10 +24,10 @@ export function StartClosed({ privateTab }: { privateTab: boolean }) {
   const now = Date.now();
   const rows = closedToday(list, now).filter((r) => !r.tab.url.startsWith("mini://")).slice(0, START_CLOSED_MAX);
   if (!rows.length) return null;
-  const reopen = async (id: string) => {
+  const reopen = async (ids: string[]) => {
     try {
-      const back = await reopenClosed([id]);
-      if (!back.length) mini.ui.toastError("That page is no longer kept. Find it in History.");
+      const back = await reopenClosed(ids);
+      if (!back.length) mini.ui.toastError(ids.length > 1 ? "Those pages are no longer kept. Find them in History." : "That page is no longer kept. Find it in History.");
     } catch {
       mini.ui.toastError("Couldn't reopen that page. Try again.");
     }
@@ -36,6 +36,11 @@ export function StartClosed({ privateTab }: { privateTab: boolean }) {
     <section class="start-picks start-closed" aria-labelledby="start-closed-title">
       <div class="start-picks-head">
         <span id="start-closed-title" class="start-closed-title">Recently closed</span>
+        {rows.length > 1 && (
+          <button type="button" class="start-link" aria-label={`Reopen all ${rows.length} recently closed pages`} onClick={() => { void reopen(rows.map((r) => r.id)); }}>
+            Reopen all <Icon name="right" size={12} />
+          </button>
+        )}
       </div>
       <ChipGroup labelledBy="start-closed-title" class="start-closed-row">
         {rows.map(({ id, tab }) => {
@@ -44,7 +49,7 @@ export function StartClosed({ privateTab }: { privateTab: boolean }) {
           return (
             <Chip key={id} class="start-closed-chip" lead={<SiteBadge url={tab.url} title={tab.title} />}
               label={`Reopen ${name}, closed ${closedAgo(tab.closedAt, now).toLowerCase()}`}
-              title={`${name}\n${host} · ${closedAgo(tab.closedAt, now)}`} onClick={() => { void reopen(id); }}>
+              title={`${name}\n${host} · ${closedAgo(tab.closedAt, now)}`} onClick={() => { void reopen([id]); }}>
               {name}
             </Chip>
           );
