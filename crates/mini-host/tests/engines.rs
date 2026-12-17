@@ -1437,6 +1437,78 @@ async fn a_same_process_iframe_follows_the_page_mute_and_its_audio_is_reported_o
     t.host.shutdown.shutdown();
 }
 
+/// The page-side screen-share tracker, run against real Chrome tracks (a canvas capture stands in for the screen,
+/// which no headless run can pick): the real `stop` fires no `ended`, and a real clone keeps the share alive.
+const PAGE_SHARE: &str = include_str!("../../../assets/automation/page-share.js");
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_share_tracker_follows_real_tracks_through_stop_and_clone() {
+    if !have_chrome() {
+        return;
+    }
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok = t.app_token(BROWSER).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let mut ev = t.events(&tok).await;
+    let r = t.wv(&tok, "create", json!({ "url": t.page("/"), "bounds": {"x":0,"y":0,"w":400,"h":300}, "viewInstance": "v1" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    wait_loaded(&mut ev, &id, "/").await;
+    let script = format!(
+        "(async()=>{{const sent=[];const send=p=>sent.push(p.sharing);const canvas=document.createElement('canvas');canvas.getContext('2d').fillRect(0,0,4,4);\
+         class MD{{}};MD.prototype.getDisplayMedia=()=>Promise.resolve(canvas.captureStream());\
+         ({PAGE_SHARE})({{MediaDevices:MD,MediaStream,MediaStreamTrack,setInterval:window.setInterval.bind(window),clearInterval:window.clearInterval.bind(window)}},send);\
+         const s=await new MD().getDisplayMedia({{video:true}});const track=s.getVideoTracks()[0];const copy=track.clone();track.stop();\
+         const afterStop=sent.slice();copy.stop();return JSON.stringify({{afterStop,all:sent,states:[track.readyState,copy.readyState]}})}})()"
+    );
+    let r = t.wv(&tok, "eval", json!({ "id": id, "script": script })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let result = r.body["result"].as_str().unwrap_or_default().to_owned();
+    let got: Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(got["afterStop"], json!([true]), "the clone keeps sharing after the original's stop(): {got}");
+    assert_eq!(got["all"], json!([true, false]), "{got}");
+    assert_eq!(got["states"], json!(["ended", "ended"]), "{got}");
+    assert_eq!(t.wv(&tok, "close", json!({ "id": id })).await.status, 200);
+    t.host.shutdown.shutdown();
+}
+
+/// A screen-capture request that gives no stream (the headless engine has no picker, so it stays unanswered, or a
+/// person cancels or refuses) is never reported as sharing, and the page keeps its own `getDisplayMedia`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_screen_capture_request_that_gives_no_stream_is_never_reported_as_sharing() {
+    if !have_chrome() {
+        return;
+    }
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok = t.app_token(BROWSER).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let mut ev = t.events(&tok).await;
+    let r = t.wv(&tok, "create", json!({ "url": t.page("/"), "bounds": {"x":0,"y":0,"w":400,"h":300}, "viewInstance": "v1" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    wait_loaded(&mut ev, &id, "/").await;
+    let r = t.wv(&tok, "eval", json!({ "id": id, "script": "typeof navigator.mediaDevices.getDisplayMedia + ':' + typeof window.__miniAudio" })).await;
+    assert_eq!(r.body["result"], "function:object", "the hook is installed and the page keeps the function: {}", r.body);
+    let asked = t.wv(&tok, "eval", json!({ "id": id, "script": "navigator.mediaDevices.getDisplayMedia({video:true}).catch(()=>{});true" })).await;
+    assert_eq!(asked.status, 200, "{}", asked.body);
+    let sharing = tokio::time::timeout(Duration::from_millis(2500), async {
+        loop {
+            match ev.recv().await {
+                Some(e) if e["event"] == "sharing" && e["id"] == id.as_str() => return e,
+                Some(_) => continue,
+                None => std::future::pending::<()>().await,
+            }
+        }
+    }).await;
+    assert!(sharing.is_err(), "a request without a stream was reported as sharing: {sharing:?}");
+    assert_eq!(t.wv(&tok, "close", json!({ "id": id })).await.status, 200);
+    t.host.shutdown.shutdown();
+}
+
 /// Regression (review P1): an iframe that navigates reports its new document's context before `Page.frameNavigated`,
 /// and the host used to forget it on that navigation, so a later `setMuted` missed the frame while answering success.
 /// `setMuted` now answers `confirmed` only once every document applied the state: right after that answer (no polling),

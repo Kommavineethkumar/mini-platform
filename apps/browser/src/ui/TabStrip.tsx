@@ -14,6 +14,7 @@ import { mini } from "../mini";
 import { activeTab, instanceId, tabs } from "../state";
 import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
 import { audible, engineOfTab, owners, preconnectUrl, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
+import { sharing } from "../pageSharing";
 import type { Group, Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
 import { activate, newTab } from "../tabActions";
@@ -374,7 +375,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, 
       }}
       onAuxClick={(e: MouseEvent) => { if (e.button === 1) closeStripTab(t.id); }}>
       {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
-      {t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />}
+      <TabMark tab={t} />
       <span class="t" style={{ opacity: t.sleeping ? 0.55 : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
       {t.sleeping && <span class="br-chip-zz" role="img" aria-label={SLEEP_MARK} title={SLEEP_TITLE} data-asleep="">ᶻᶻ</span>}
       {asking && <AskMark line={asking} />}
@@ -384,6 +385,17 @@ const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, 
     </div>
   );
 });
+
+/**
+ * The mark at the start of a tab. While the tab's page shares the screen it is the share glyph in the accent colour, in
+ * place of the site icon (or the private eye), so a person who looks away from a call can still tell. It is not a button.
+ * Only this mark redraws when sharing starts or stops.
+ */
+function TabMark({ tab: t }: { tab: Tab }) {
+  const shares = useComputed(() => sharing.value.has(t.id));
+  if (shares.value) return <span class="br-chip-share" role="img" aria-label="Sharing your screen" title="Sharing your screen" data-sharing=""><Icon name="present" size={14} /></span>;
+  return t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />;
+}
 
 /**
  * Labs, Ask from where it asked, round forty-six: a calm shield mark on a tab that is not in front while its page waits for the

@@ -13,7 +13,7 @@ import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
-  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "peekLink" | "peekDismiss" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab" | "marksPressed"
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "peekLink" | "peekDismiss" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "sharing" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab" | "marksPressed"
     /** The host's memory governor closed a hidden page to free RAM (CEF): the tab now sleeps and reloads when shown. */
     | "hibernated";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
@@ -29,6 +29,8 @@ export interface WebviewEvent {
   canGoBack?: boolean; canGoForward?: boolean;
   /** `progress` (0..1, optional: without it the bar trickles) and `audible`. */
   progress?: number; audible?: boolean;
+  /** `sharing`: whether the page shares its screen (a live `getDisplayMedia` video track), latest wins. */
+  sharing?: boolean;
   /** `audible` and `muteState` (off-screen engine): the page's mute; `muteState` also carries `state` confirmed | failed and `error`. */
   muted?: boolean;
   /** `cursor` (off-screen engines): a CSS cursor name. */

@@ -689,6 +689,30 @@ it("persists mute, suppresses audibility, and reapplies mute across an engine sw
   expect(wv.setMuted).toHaveBeenLastCalledWith(P.pages.value.a.wvId, false, expect.any(String));
 });
 
+it("marks a tab whose page shares the screen, keeps it through a mute, and drops it when the page goes", async () => {
+  useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+  const id = P.pages.value.a.wvId!;
+  evHandler!({ id, event: "sharing", sharing: true }); expect(P.sharing.value.has("a")).toBe(true);
+  await P.setTabMuted("a", true); expect(P.sharing.value.has("a")).toBe(true); // a mute never hides a share
+  evHandler!({ id, event: "sharing", sharing: false }); expect(P.sharing.value.has("a")).toBe(false);
+  evHandler!({ id, event: "sharing", sharing: true }); expect(P.sharing.value.has("a")).toBe(true);
+  await P.reopenTab("a", { engine: chr.id }); // the old page view is replaced: what it reported goes with it
+  expect(P.sharing.value.has("a")).toBe(false);
+  const next = P.pages.value.a.wvId!;
+  evHandler!({ id: next, event: "sharing", sharing: true }); expect(P.sharing.value.has("a")).toBe(true);
+  evHandler!({ id: next, event: "closed" }); expect(P.sharing.value.has("a")).toBe(false);
+});
+
+it("republishes the holder's record when the page starts or stops sharing, so another view's sidebar shows it", async () => {
+  useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+  const id = P.pages.value.a.wvId!;
+  await vi.waitFor(() => expect(P.owners.value.a?.sharing).toBeFalsy());
+  evHandler!({ id, event: "sharing", sharing: true });
+  await vi.waitFor(() => expect(P.owners.value.a?.sharing).toBe(true));
+  evHandler!({ id, event: "sharing", sharing: false });
+  await vi.waitFor(() => expect(P.owners.value.a?.sharing).toBe(false));
+});
+
 it("preserves offscreen and native WebAudio events during legacy audibility polling", async () => {
   useEngines("system");
   for (const id of ["native", "off", "legacy"]) { await open(id, `https://${id}.example/`); await P.ensurePage(tab(id)); }

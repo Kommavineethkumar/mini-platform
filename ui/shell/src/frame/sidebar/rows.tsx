@@ -60,15 +60,17 @@ const KIND_ICON: Record<string, string> = { tab: "globe", task: "check", session
 
 /**
  * An entry's icon: its own (data: or package path), else the app's icon for app things, else a kind glyph. The Agent mark follows
- * the entry unless the caller decides it (`agentMark`: rows and the rail, which honour the person's Row details).
+ * the entry unless the caller decides it (`agentMark`: rows and the rail, which honour the person's Row details). A page that
+ * shares the screen shows the share glyph here, in the accent colour, in place of the picture (never hidden by a toggle).
  */
-export function EntryIcon({ e, size = 16, agentMark = !!e.state?.agent }: { e: SbEntry; size?: number; agentMark?: boolean }) {
+export function EntryIcon({ e, size = 16, agentMark = !!e.state?.agent, sharing = !!e.state?.sharing }: { e: SbEntry; size?: number; agentMark?: boolean; sharing?: boolean }) {
   const src = e.icon?.startsWith("data:") ? e.icon : e.iconUrl ? `${hostUrl().replace(/\/$/, "")}${e.iconUrl}` : undefined;
   const [failedSrc, setFailedSrc] = useState<string>();
   const glyph = KIND_ICON[e.kind] ?? "box";
   return (
     <span class="sb-fw" style={{ width: size, height: size }}>
-      {src && src !== failedSrc ? <img src={src} alt="" width={size} height={size} draggable={false} onError={() => setFailedSrc(src)} />
+      {sharing ? <span class="sb-share" role="img" aria-label="Sharing your screen"><Icon name="present" size={size} /></span>
+        : src && src !== failedSrc ? <img src={src} alt="" width={size} height={size} draggable={false} onError={() => setFailedSrc(src)} />
         : e.kind === "tab" ? <Icon name="globe" size={size} color="var(--sb-label2)" />
         : <AppIcon src={api.iconUrl(e.appId)} size={size} fallback={glyph} />}
       {agentMark && <i class="sb-fb" aria-hidden="true"><Icon name="zap" size={7} color="var(--on-fb, var(--on-badge))" stroke={2} /></i>}
@@ -186,7 +188,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
             clearPicked();
             if (!labPair.value || tapPairTab(e) !== "handled") void sidebarCommand(e, "activate");
           }}>
-          <EntryIcon e={e} agentMark={v.agentMark} />
+          <EntryIcon e={e} agentMark={v.agentMark} sharing={v.sharing} />
           {live ? <span class="sb-two"><span class="t sb-head">{live.head}</span><span class="sb-live">{live.line}</span></span> : <span class="t">{e.title}</span>}
           {v.detail !== "" && !(live && !run) && <span class="sb-sub">{v.detail}</span>}
           <span class="sb-right">{meta}{v.pane && <PaneGlyph pane={v.pane} />}{v.engine && <Chip size="sm" class="sb-engine-badge" title={v.engine}>{v.engine}</Chip>}<Meta v={v} /></span>

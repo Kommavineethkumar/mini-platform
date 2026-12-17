@@ -16,7 +16,7 @@ import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
 import { markdownLink } from "./core/tabsMarkdown";
 import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
-import { audible, evalIn, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
+import { audible, sharing, evalIn, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
 import { reportsUnsupported } from "./core/automation";
 import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
 import { shortName, siteOf } from "./engines/model";
@@ -87,13 +87,13 @@ const pagesShape = computed(() => {
  */
 function entryOwners(now: number) {
   const me = viewInstance();
-  const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; asking?: string }> = {};
-  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, audible: false, asking: undefined };
+  const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; sharing?: boolean; asking?: string }> = {};
+  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, audible: false, sharing: false, asking: undefined };
   for (const [id, p] of Object.entries(pages.value)) {
     if (!p.wvId) continue;
     const o = owners.value[id];
     if (o && o.instance !== me && now - o.at < OWNER_TTL) continue;
-    out[id] = { instance: me, engine: p.engine, loading: !!p.loading, audible: audible.value.has(id), asking: askingLines.value[id] };
+    out[id] = { instance: me, engine: p.engine, loading: !!p.loading, audible: audible.value.has(id), sharing: sharing.value.has(id), asking: askingLines.value[id] };
   }
   return out;
 }
@@ -137,7 +137,7 @@ const tidyKeep = (now: number): ReadonlySet<string> => {
   const held = owners.value, me = viewInstance();
   const waiting = new Set(prompts.value.map((p) => p.tabId));
   for (const t of tabs.value.tabs) {
-    if (!canPlace(held, t.id, me, now) || audible.value.has(t.id) || waiting.has(t.id)) keep.add(t.id);
+    if (!canPlace(held, t.id, me, now) || audible.value.has(t.id) || sharing.value.has(t.id) || waiting.has(t.id)) keep.add(t.id);
   }
   return keep;
 };
@@ -166,6 +166,7 @@ const liveEntries = (now: number): SidebarEntry[] => {
     owners: entryOwners(now),
     loading,
     audible: audible.value,
+    sharing: sharing.value,
     icons: siteIcons.value,
     thumbs: thumbs.value,
     engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
@@ -233,7 +234,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
