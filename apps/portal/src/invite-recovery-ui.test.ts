@@ -70,6 +70,54 @@ const invite = (id: string, email: string, status = "pending") => ({
 });
 const fallback = (route: string) => route === "/me" ? me() : { workspaces: [] };
 
+it.each(["composer", "check-only"])("shows read-only progress when opening a saved invitation batch (%s)", async surface => {
+  let finish!: (response: ReturnType<typeof me>) => void;
+  const held = new Promise<ReturnType<typeof me>>(resolve => { finish = resolve; });
+  let pause = false;
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) =>
+    route === "/me" && pause ? held : fallback(route));
+  try {
+    await act(() => render(surface === "composer" ? el() : h(InviteChecks, {}), root));
+    const label = surface === "composer" ? "Resume saved batch" : "Open saved batch";
+    await text(label);
+    if (surface === "composer") await fill("waiting@acme.test");
+    pause = true;
+    const resume = need(button(label), "resume");
+    await act(() => { resume.click(); resume.click(); });
+    const status = [...root.querySelectorAll('[role="status"]')].find(node => node.textContent === "Checking for a saved invitation batch…");
+    expect(status, "read-only batch lookup has its own progress status").toBeDefined();
+    expect(root.textContent).not.toContain("Creating…");
+    expect(resume.disabled).toBe(true);
+    if (surface === "composer") expect(need(button("Create invite"), "unchanged create action").disabled).toBe(true);
+    await act(async () => { finish(me()); await held; });
+    await text("There is no saved invitation batch in this workspace.");
+    expect(root.textContent).not.toContain("Checking for a saved invitation batch…");
+    expect(resume.disabled).toBe(false);
+    if (surface === "composer") expect(need(root.querySelector<HTMLInputElement>("#invite-emails"), "recipient").value).toBe("waiting@acme.test");
+    expect(fx.request.mock.calls.filter(([, , route]) => route === "/me")).toHaveLength(surface === "composer" ? 1 : 2);
+    expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+    expect(fx.device.key).toBeUndefined();
+  } finally { finish(me()); }
+});
+
+it("keeps the creating cue for an explicitly requested invitation", async () => {
+  let finish!: (response: ReturnType<typeof me>) => void;
+  const held = new Promise<ReturnType<typeof me>>(resolve => { finish = resolve; });
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
+    route === "/me" ? held : method === "POST" ? { invite: invite("first", "new@acme.test") } : fallback(route));
+  try {
+    await act(() => render(el(), root));
+    await fill("new@acme.test");
+    await act(() => need(button("Create invite"), "create").click());
+    expect(need(button("Creating…"), "explicit create in progress").disabled).toBe(true);
+    expect(root.textContent).not.toContain("Checking for a saved invitation batch…");
+    expect(posts()).toHaveLength(0);
+    await act(async () => { finish(me()); await held; });
+    await text("Invitation status");
+    expect(posts()).toHaveLength(1);
+  } finally { finish(me()); }
+});
+
 it("retires the old invitation-check retry after account recovery", async () => {
   fx.request
     .mockRejectedValueOnce(new Error("Fixture read refused."))

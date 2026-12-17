@@ -355,7 +355,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const disposed = useRef(false);
   useEffect(() => { disposed.current = false; return () => { disposed.current = true; }; }, []);
   const running = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<"create" | "resume" | "other" | null>(null);
+  const busy = operation !== null;
   const [sendError, setSendError] = useState<string | null>(null);
   const [attempts, setAttempts] = useState<InviteAttempt[] | null>(null);
   const [notAttempted, setNotAttempted] = useState<string[]>([]);
@@ -407,15 +408,15 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       onClose();
     }
   };
-  const begin = () => {
+  const begin = (next: NonNullable<typeof operation> = "other") => {
     if (running.current || !isCurrent()) return false;
     running.current = true;
-    setBusy(true);
+    setOperation(next);
     return true;
   };
   const end = () => {
     running.current = false;
-    if (!disposed.current) setBusy(false);
+    if (!disposed.current) setOperation(null);
   };
   const sameIds = (received: string[] | undefined, expected: string[] | undefined) =>
     JSON.stringify((received ?? []).map(bare).sort()) === JSON.stringify((expected ?? []).slice().sort());
@@ -438,7 +439,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     const r = parseEmails(currentDraft.current, picked);
     const all = [...picked, ...r.emails];
     if (r.invalid.length) { setBad(r.invalid); return; }
-    if (!all.length || !begin()) return;
+    if (!all.length || !begin("create")) return;
     setSendError(null);
     const next: InviteAttempt[] = [];
     let batchPrepared = false;
@@ -561,7 +562,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
 
   /** Reopening renders only phases. Names are fetched with an explicit, exact status lookup. */
   const viewSaved = async () => {
-    if (!begin()) return;
+    if (!begin("resume")) return;
     setSendError(null);
     try {
       if (!await checkActor()) throw new Error("The Portal account or permission changed.");
@@ -653,7 +654,9 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     </div>)}
     {sendError && <div class="hint" role="alert">{sendError}</div>}
   </Dialog>;
+  const resuming = operation === "resume" ? <p role="status" class="hint">Checking for a saved invitation batch…</p> : null;
   if (checkOnly) return <>
+    {resuming}
     <Button kind="primary" disabled={busy} onClick={() => void viewSaved()}>Open saved batch</Button>
     {sendError && <p role="status">{sendError}</p>}
   </>;
@@ -712,7 +715,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const pendingCount = emails.length + parseEmails(draft, emails).emails.length;
   return (
     <Dialog title={`Invite people to ${s.org.name}`} sub="Each person gets their own invitation." width={600} onClose={close}
-      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><Button kind="primary" disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{busy ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><Button kind="primary" disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
+      {resuming}
       <div>
         <label class="lbl" for="invite-emails">People</label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 1.5px var(--danger)" : "var(--pill-shadow)" }}>
