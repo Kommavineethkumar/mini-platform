@@ -157,6 +157,13 @@
       "default": false
     },
     {
+      "key": "labsEdgeMarks",
+      "type": "boolean",
+      "title": "Labs: Edge marks",
+      "description": "When a teammate's pointer is somewhere on the board you can't see, a small round tab in their colour sits on the edge of your view with their initial and an arrow pointing their way. Press it and the view glides to them. A tab gently pulses while its person is pointing with the laser, saying something by their pointer or moving shapes. It reads presence you already get; nothing is kept. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTurn",
       "type": "boolean",
       "title": "Labs: Turn by a corner",
