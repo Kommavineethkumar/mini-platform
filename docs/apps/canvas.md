@@ -974,6 +974,19 @@ When it is on, one shape can give its look to others without opening Inspect.
 - For shapes far apart, select one and choose `Copy look` in the command menu (`Mod+Alt+C`), then select others and choose `Paste look` (`Mod+Alt+V`).
 - It works with the select tool, and not on a board you can only read.
 
+## Cursor chat
+
+Cursor chat is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Cursor chat`; the Canvas also lists it under its own settings as `Labs: Cursor chat`.
+
+When it is on, a shared board lets you say a few words where you are pointing, without leaving the board.
+
+- Press `'` (the apostrophe key), or choose `Say something to the board` in the command menu. A small bubble opens beside your pointer.
+- Everyone on the board sees your words as you type them, in your colour, and the bubble follows your pointer.
+- `Enter` leaves the bubble up for a few seconds, then it fades. `Escape` closes it at once, and so does `Enter` on an empty bubble.
+- `Mod+Enter` turns the words into a sticky note where the bubble is. On a board you can only read, it behaves like `Enter`.
+- A bubble holds up to 80 characters. Nothing is kept: the words travel with your pointer and are gone when the bubble closes.
+- It shows only on a board shared with others. `/` still opens the command menu.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

@@ -1,0 +1,44 @@
+// Cursor chat (Labs, `labsCursorChat`, off by default): press / on the board and type, and a small bubble in your
+// colour rides beside your pointer for everyone on the board to read as you type it. Enter lets it go: it lingers a few
+// seconds and fades. Mod+Enter keeps it instead, as a sticky note where the pointer is, so a passing thought can become
+// part of the board. Nothing is stored: the words travel in presence (`live.say`) and are gone when the bubble is.
+import type { CollabPeer } from "@mini/types";
+
+/** The Canvas app's own Labs switch (manifest setting `labsCursorChat`): only an explicit `true` turns it on. */
+export const cursorSayLab = (settings: unknown): boolean =>
+  !!settings && typeof settings === "object" && (settings as Record<string, unknown>).labsCursorChat === true;
+
+/** Most characters a bubble holds: a passing remark, not a message. */
+export const SAY_MAX = 80;
+/** How long a bubble stays after Enter lets it go, and how long it then takes to fade. */
+export const SAY_LINGER_MS = 4000;
+export const SAY_FADE_MS = 600;
+/** What travels in presence: the words so far, and whether the writer has let them go (Enter). The writer takes it
+ * down itself once it has lingered and faded, so readers need no clock of the writer's: clocks differ between machines. */
+export interface Say { text: string; done: boolean }
+
+/** The words as they may be shown: one line, control characters and runs of white space as single spaces, cut at SAY_MAX. */
+export function cleanSay(text: string): string {
+  const one = text.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").replace(/^ /, "");
+  return [...one].slice(0, SAY_MAX).join("");
+}
+
+/** A peer's bubble, when their presence carries a well-formed one with words in it. */
+export function liveSay(peer: Pick<CollabPeer, "live">): Say | null {
+  const s = (peer.live as { say?: unknown } | undefined)?.say as Partial<Say> | null | undefined;
+  if (!s || typeof s !== "object" || typeof s.text !== "string") return null;
+  const text = cleanSay(s.text).trimEnd();
+  return text ? { text, done: s.done === true } : null;
+}
+
+/** The colour a person's presence wears, as the SDK picks it from their id: one of the eight peer hues. */
+export function hueOfId(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return h % 8;
+}
+
+/** The sticky note a kept bubble becomes: its middle at the pointer, the size a new sticky has. */
+export function sayStickyRect(at: { x: number; y: number }, size: { w: number; h: number }): { x: number; y: number; w: number; h: number } {
+  return { x: Math.round(at.x - size.w / 2), y: Math.round(at.y - size.h / 2), w: size.w, h: size.h };
+}

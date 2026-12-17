@@ -59,6 +59,8 @@ import { gapsLab } from "./gaps";
 import { sproutLab } from "./sprout";
 import { turnLab, wrap, type Corner } from "./turn";
 import { borrowLab, borrowOps, lookOf, type Look } from "./borrow";
+import { cursorSayLab, hueOfId, sayStickyRect } from "./cursorSay";
+import { SayComposer, type SayHandle } from "./SayBubble";
 import { turnOf } from "./transform";
 import { portsLab } from "./ports";
 import { sentKey } from "./agentReplies";
@@ -269,6 +271,11 @@ export function App() {
   const borrowRef = useRef((() => { try { return borrowLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const borrowHot = useRef<ShapeId | null>(null);
   const copiedLook = useRef<Look | null>(null);
+  // Cursor chat (Labs): ' opens a bubble beside my pointer that everyone on the board reads as I type; others' show by theirs.
+  const [sayOn, setSayOn] = useState(() => { try { return cursorSayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const sayOnRef = useRef(sayOn);
+  sayOnRef.current = sayOn;
+  const sayHandle = useRef<SayHandle | null>(null);
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
   const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -433,6 +440,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { gapsRef.current = gapsLab(s); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = sproutLab(s); if (on !== sproutRef.current) { sproutRef.current = on; sproutHot.current = null; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = turnLab(s); if (on !== turnRef.current) { turnRef.current = on; turnHot.current = null; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => setSayOn(cursorSayLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = borrowLab(s); if (on !== borrowRef.current) { borrowRef.current = on; borrowHot.current = null; if (!on) copiedLook.current = null; invalidate(); } }), []);
 
   const setSelection = (ids: ShapeId[]) => {
@@ -488,19 +496,20 @@ export function App() {
   const commit = (ops: DocOp[], extend = false) => edits.current?.commit(ops, extend) ?? false;
   const travel = (dir: "undo" | "redo") => { if (mode.current.kind === "idle") edits.current?.travel(dir); };
 
-  const create = (kind: BoxKind, rect: Rect): ShapeId | null => {
+  /** `words`, when given, are the new shape's text from the start (a kept Cursor chat bubble); it is not opened for typing. */
+  const create = (kind: BoxKind, rect: Rect, words?: string): ShapeId | null => {
     const layout = store.current, { doc, tree } = layout, cap = capacity(doc.size);
     if (cap.state === "full") { setToast(fullMessage(cap.max)); return null; }
     const id = `${client.current.id}:${++client.current.n}` as ShapeId;
     const r = round(rect);
     const parent = frameAt(layout, center(r));
     const at = toLocal(layout, parent, r);
-    const shape: Shape = { kind, parent: { id: parent, pos: edgePos(doc, tree, parent, "front") }, ...r, x: Math.round(at.x), y: Math.round(at.y), rot: 0, ...DEFAULT_FILL[kind], ...(kind === "text" ? { text: "" } : {}) };
+    const shape: Shape = { kind, parent: { id: parent, pos: edgePos(doc, tree, parent, "front") }, ...r, x: Math.round(at.x), y: Math.round(at.y), rot: 0, ...DEFAULT_FILL[kind], ...(kind === "text" ? { text: words ?? "" } : words ? { text: words } : {}) };
     if (!commit([{ op: "create", id, shape }])) return null;
     arrive(id);
     setSelection([id]);
     setTool("select");
-    if (kind === "text") { fresh.current = id; dispatch({ type: "edit", id }); }
+    if (kind === "text" && words === undefined) { fresh.current = id; dispatch({ type: "edit", id }); }
     return id;
   };
   /** The canvas point in the middle of what the stage shows now. */
@@ -586,6 +595,8 @@ export function App() {
     const on = (ctx: CommandContext) => borrowRef.current && !ctx.presenting && ctx.selection.length > 0;
     const undo = [
       commands.register({ id: "look.copy", label: "Copy look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && ctx.selection.length === 1, run: () => void borrowAct.current("copy") }),
+      // Cursor chat (Labs): after the menu has closed and given the board its focus back, so the bubble keeps it.
+      commands.register({ id: "say.open", label: "Say something to the board", keywords: ["cursor chat", "chat", "message", "bubble", "say"], enabled: (ctx) => sayOnRef.current && !ctx.presenting, run: () => { requestAnimationFrame(() => { sayHandle.current?.open(); }); } }),
       commands.register({ id: "look.paste", label: "Paste look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && needsEditable(ctx) && !!copiedLook.current, run: () => void borrowAct.current("paste") }),
     ];
     return () => { for (const u of undo) u(); };
@@ -701,7 +712,7 @@ export function App() {
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
   };
-  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
     sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom,
@@ -735,8 +746,16 @@ export function App() {
     },
   });
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, mindKey: mind.key };
+  /** Cursor chat (Labs): open my bubble; false when the switch is off or there is no board, so the key does what it did. */
+  const sayKey = () => sayOnRef.current && !!room && (sayHandle.current?.open() ?? false);
+  /** Mod+Enter in my bubble: the words become a sticky note where my pointer is, on a board I can change. */
+  const keepSay = (text: string, at: { x: number; y: number }): boolean => {
+    if (readOnly || mode.current.kind !== "idle") return false;
+    const v = vpRef.current, world = { x: v.x + at.x / v.zoom, y: v.y + at.y / v.zoom };
+    return create("sticky", sayStickyRect(world, DEFAULT_SIZE.sticky), text) !== null;
+  };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -1390,6 +1409,7 @@ export function App() {
   };
   return (
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+      peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       landed={landed && {
         text: landed.text, sub: landed.sub, icon: landed.from === "creative" ? "users" : "puzzle",
