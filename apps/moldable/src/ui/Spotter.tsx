@@ -23,14 +23,15 @@ export function Spotter(p: Props) {
 function SpotterDialog(p: Props) {
   const candidates = useCandidates(p.services);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const q = useDebounced(query, 120);
   const groups = useMemo(() => rank(q, candidates), [q, candidates]);
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const list = useRef<HTMLDivElement>(null);
-  const at = Math.min(active, flat.length - 1);
+  // Results arrive in groups. Keep the picked row even when an earlier group adds rows.
+  const at = Math.max(0, flat.findIndex((c) => c.id === activeId));
 
-  useEffect(() => setActive(0), [q]);
+  useEffect(() => setActiveId(null), [q]);
   useEffect(() => { list.current?.querySelector("[aria-selected='true']")?.scrollIntoView?.({ block: "nearest" }); }, [at, flat]);
 
   // Opening goes to the thing; Ctrl/Cmd+Enter inspects what it is instead.
@@ -42,7 +43,10 @@ function SpotterDialog(p: Props) {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      if (flat.length) setActive((at + (e.key === "ArrowDown" ? 1 : flat.length - 1)) % flat.length);
+      if (flat.length) {
+        const next = flat[(at + (e.key === "ArrowDown" ? 1 : flat.length - 1)) % flat.length];
+        setActiveId(next?.id ?? null);
+      }
     } else if (e.key === "Enter" && flat[at]) {
       e.preventDefault();
       choose(flat[at], e.metaKey || e.ctrlKey);
