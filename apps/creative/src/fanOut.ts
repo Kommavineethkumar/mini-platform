@@ -1,7 +1,7 @@
 // Fan out from Creative (Labs, Creative setting `labsFanOut`, off by default). A build session's To build cards go to
 // Builder as one line each (intent `builder.fanout`), and Builder makes an app for each, side by side. Sent, the cards move
 // to Building, so the board says what is being built. Builder decides what it makes; nothing here writes anything else.
-import type { Board } from "./model";
+import { writerOf, type Board } from "./model";
 
 /** Creative's own Labs switch (manifest setting `labsFanOut`, off by default). */
 export const fanOutLab = (settings: unknown): boolean =>
@@ -21,7 +21,7 @@ export interface FanOutLine { id: string; text: string; by: string }
 export function toBuildOf(board: Board, kind: string): FanOutLine[] {
   if (kind !== "build") return [];
   const lane = board.lanes.find((l) => l.lane.id === TO_BUILD);
-  return (lane?.cards ?? []).slice(0, FAN_OUT_MAX).map((c) => ({ id: c.id, text: c.card.text, by: c.card.by.name }));
+  return (lane?.cards ?? []).slice(0, FAN_OUT_MAX).map((c) => ({ id: c.id, text: c.card.text, by: writerOf(c.card) }));
 }
 
 /** What Builder is handed: one line per card, who wrote it, and the session it came from. */

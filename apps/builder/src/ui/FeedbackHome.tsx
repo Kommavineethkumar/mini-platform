@@ -21,14 +21,16 @@ export interface FeedbackHost {
     ask(project: string): Promise<WorkFeedbackBack>;
     /** Closing the loop: tell the app a note came from that it was dealt with (or not after all); true when it marked it. */
     answer?(project: string, app: WorkFeedbackApp, id: string, done: boolean): Promise<boolean>;
-    /** Keeping the board in step (ui/BoardInStep.tsx): bring the board this app was put on up to date. */
-    update?(project: string, outline: WorkOutline): Promise<WorkBoardUpdate>;
+    /** Keeping the board and session in step (ui/BoardInStep.tsx): bring the board (Canvas) or review session (Creative) up to date. */
+    update?(project: string, outline: WorkOutline, app?: WorkFeedbackApp): Promise<WorkBoardUpdate>;
     rest(): void;
   } | null;
   onActive?: (cb: (active: boolean) => void) => () => void;
   done?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
   /** Keeping the board in step: what was last put on a board, per app, kept on this device. */
   boards?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
+  /** Keeping the session in step: what a review session was last sent or told, per app, kept on this device. */
+  sessions?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
 }
 
 /** The line Done leaves: which note, the app it came from, and whether that app said it marked it. */

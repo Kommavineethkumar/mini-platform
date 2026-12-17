@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-// Keeping the board in step (Trail, Labs): an app put on a board keeps changing here. Builder keeps what it last put there (per
-// app, on this device) and, when the app now differs, offers one line, "The board shows an older version. Update the board".
-// Update asks Canvas over `work.feedback.canvas` (`update`); the line then says what changed and goes. Canvas not open, older or
-// silent: one plain sentence, nothing changed here.
+// Keeping the board and session in step (Trail, Labs): an app put on a board, or sent for feedback in a review session, keeps
+// changing here. Builder keeps what it last sent to each place (per app, on this device) and, when the app now differs, offers one
+// line, "The board and the review session show an older version." with Update. Update asks Canvas (`work.feedback.canvas`) and
+// Creative (`work.feedback.creative`), each only where it is behind; the line then says what came of it and goes. A place not
+// open, older or silent: one plain sentence naming it, nothing changed here for it.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,8 +16,8 @@ import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
 import { canvasOutline, toCanvas } from "../src/core/handoff";
 import {
-  ABSENT_WORDS, BEHIND_WORDS, BOARD_UPDATED_MS, BOARDS_LIMITS, boardBehind, keepSent, outlineNow, readBoards, REFUSED_WORDS, sentFor, storedBoards,
-  updatedWords,
+  ABSENT_WORDS, BEHIND_WORDS, BOARD_UPDATED_MS, BOARDS_LIMITS, boardBehind, BOTH_BEHIND_WORDS, inStepSaid, keepSent, outlineNow, readBoards, REFUSED_WORDS,
+  SESSION_ABSENT_WORDS, SESSION_BEHIND_WORDS, SESSION_REFUSED_WORDS, sentFor, sessionToldWords, storedBoards, updatedWords,
 } from "../src/core/inStep";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
@@ -69,6 +70,21 @@ describe("Keeping the board in step, as Builder reads it", () => {
     expect(updatedWords(0, 2)).toBe("Board updated: 2 not in the app now.");
     expect(updatedWords(0, 0)).toBe("Board updated.");
   });
+
+  it("says what came of one press for both places, one place, or a part that did not go", () => {
+    expect(inStepSaid({ canvas: { state: "updated", added: 3, gone: 1 }, creative: { state: "updated", added: 3, gone: 1 } }))
+      .toEqual({ text: "Updated: board 3 new, 1 not in the app now; session told.", ok: true });
+    expect(inStepSaid({ canvas: { state: "updated", added: 0, gone: 0 }, creative: { state: "updated", added: 0, gone: 0 } }))
+      .toEqual({ text: "Updated: board up to date; session up to date.", ok: true });
+    expect(inStepSaid({ creative: { state: "updated", added: 2, gone: 0 } })).toEqual({ text: sessionToldWords(2, 0), ok: true });
+    expect(sessionToldWords(2, 1)).toBe("Review session told: 2 new, 1 not in the app now.");
+    expect(inStepSaid({ canvas: { state: "updated", added: 1, gone: 0 }, creative: { state: "absent" } }))
+      .toEqual({ text: `Board updated: 1 new. ${SESSION_ABSENT_WORDS}`, ok: false });
+    expect(inStepSaid({ canvas: { state: "absent" }, creative: { state: "updated", added: 0, gone: 2 } }))
+      .toEqual({ text: `${ABSENT_WORDS} Review session told: 2 not in the app now.`, ok: false });
+    expect(inStepSaid({ canvas: { state: "refused" }, creative: { state: "refused" } })).toEqual({ text: `${REFUSED_WORDS} ${SESSION_REFUSED_WORDS}`, ok: false });
+    expect(SESSION_ABSENT_WORDS).toBe("Creative isn't open. Open it and try again.");
+  });
 });
 
 async function appDraft(): Promise<Draft> {
@@ -83,11 +99,12 @@ beforeEach(() => { root = document.createElement("div"); document.body.appendChi
 afterEach(() => { render(null, root); root.remove(); vi.useRealTimers(); });
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 const line = () => root.querySelector<HTMLElement>(".bd-instep");
-const updateButton = () => [...(line()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Update the board");
+const updateButton = () => [...(line()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Update");
 
-type Update = (project: string, outline: WorkOutline) => Promise<WorkBoardUpdate>;
-function fakeHost(o: { settings?: Record<string, unknown>; kept?: unknown; update?: Update | null } = {}) {
+type Update = (project: string, outline: WorkOutline, app?: "canvas" | "creative") => Promise<WorkBoardUpdate>;
+function fakeHost(o: { settings?: Record<string, unknown>; kept?: unknown; sessions?: unknown; update?: Update | null } = {}) {
   const stored: unknown[] = [];
+  const told: unknown[] = [];
   const rest = vi.fn();
   const update = o.update === undefined ? vi.fn<Update>(async () => ({ state: "updated", added: 0, gone: 1 })) : o.update;
   const opened: unknown[] = [];
@@ -99,9 +116,10 @@ function fakeHost(o: { settings?: Record<string, unknown>; kept?: unknown; updat
     feedback: {
       source: () => ({ ask: async () => ({ canvas: null, creative: null }), rest, ...(update ? { update } : {}) }),
       boards: { get: async () => o.kept, set: async (v) => { stored.push(JSON.parse(JSON.stringify(v))); } },
+      sessions: { get: async () => o.sessions, set: async (v) => { told.push(JSON.parse(JSON.stringify(v))); } },
     },
   };
-  return { host, stored, update, rest, opened };
+  return { host, stored, told, update, rest, opened };
 }
 const mount = async (f: ReturnType<typeof fakeHost>) => {
   await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
@@ -110,9 +128,10 @@ const mount = async (f: ReturnType<typeof fakeHost>) => {
 const sentBefore = (outline: WorkOutline) => storedBoards([{ project: PROJECT, outline }]);
 
 describe("Keeping the board in step on the working screen (Labs, Trail)", () => {
-  it("shows one line with Update the board only when the app was put on a board and changed since", async () => {
+  it("shows one line with Update only when the app was put on a board and changed since", async () => {
     await mount(fakeHost({ kept: sentBefore(OLD) }));
-    expect(line()?.textContent).toBe(`${BEHIND_WORDS}Update the board`);
+    expect(line()?.textContent).toBe(`${BEHIND_WORDS}Update`);
+    expect(updateButton()?.getAttribute("aria-label")).toBe("Update the board");
     expect(line()?.getAttribute("role")).toBe("status");
     expect(root.querySelectorAll(".bd-instep")).toHaveLength(1);
     render(null, root);
@@ -137,7 +156,8 @@ describe("Keeping the board in step on the working screen (Labs, Trail)", () => 
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     await act(async () => { updateButton()?.click(); });
     await settle();
-    expect(f.update).toHaveBeenCalledWith(PROJECT, NOW);
+    expect(f.update).toHaveBeenCalledWith(PROJECT, NOW, "canvas");
+    expect(f.update).toHaveBeenCalledTimes(1);
     expect(f.rest).toHaveBeenCalled();
     expect(line()?.textContent).toBe("Board updated: 3 new, 1 not in the app now.");
     expect(f.stored.at(-1)).toEqual(sentBefore(NOW));
@@ -158,7 +178,7 @@ describe("Keeping the board in step on the working screen (Labs, Trail)", () => 
       await mount(f);
       await act(async () => { updateButton()?.click(); });
       await settle();
-      expect(line()?.textContent).toBe(`${words}Update the board`);
+      expect(line()?.textContent).toBe(`${words}Update`);
       expect(f.stored).toEqual([]);
       expect(root.querySelector('[role="alert"]')).toBeNull();
     }
@@ -177,5 +197,98 @@ describe("Keeping the board in step on the working screen (Labs, Trail)", () => 
     expect((f.opened.at(-1) as { app: string }).app).toBe("dev.mini.canvas");
     expect(f.stored.at(-1)).toEqual(sentBefore(NOW));
     expect(line()?.textContent).toBe("");
+  });
+});
+
+describe("Keeping the review session in step too (Labs, Trail)", () => {
+  const counts = (added: number, gone: number): WorkBoardUpdate => ({ state: "updated", added, gone });
+
+  it("one line and one press for both places it was sent: each is asked once, and the line says what came of it", async () => {
+    const update = vi.fn<Update>(async (_p, _o, app) => (app === "creative" ? counts(1, 1) : counts(3, 1)));
+    const f = fakeHost({ kept: sentBefore(OLD), sessions: sentBefore(OLD), update });
+    await mount(f);
+    expect(line()?.textContent).toBe(`${BOTH_BEHIND_WORDS}Update`);
+    expect(updateButton()?.getAttribute("aria-label")).toBe("Update the board and the review session");
+    expect(line()?.querySelectorAll("button")).toHaveLength(1);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    await act(async () => { updateButton()?.click(); });
+    await settle();
+    expect(update.mock.calls.map((c) => c[2]).sort()).toEqual(["canvas", "creative"]);
+    expect(update.mock.calls.every((c) => c[0] === PROJECT && JSON.stringify(c[1]) === JSON.stringify(NOW))).toBe(true);
+    expect(line()?.textContent).toBe("Updated: board 3 new, 1 not in the app now; session told.");
+    expect(f.stored.at(-1)).toEqual(sentBefore(NOW));
+    expect(f.told.at(-1)).toEqual(sentBefore(NOW));
+    await act(async () => { vi.advanceTimersByTime(BOARD_UPDATED_MS + 10); });
+    expect(line()?.textContent).toBe("");
+  });
+
+  it("asks only the place that is behind: a session sent this version is left alone", async () => {
+    const update = vi.fn<Update>(async () => counts(2, 0));
+    const f = fakeHost({ kept: sentBefore(NOW), sessions: sentBefore(OLD), update });
+    await mount(f);
+    expect(line()?.textContent).toBe(`${SESSION_BEHIND_WORDS}Update`);
+    expect(updateButton()?.getAttribute("aria-label")).toBe("Update the review session");
+    await act(async () => { updateButton()?.click(); });
+    await settle();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(PROJECT, NOW, "creative");
+    expect(line()?.textContent).toBe("Review session told: 2 new.");
+    expect(f.stored).toEqual([]);
+  });
+
+  it("a part that did not go says which app in plain words, keeps that one behind, and keeps the other's success", async () => {
+    const update = vi.fn<Update>(async (_p, _o, app) => (app === "creative" ? { state: "absent" } : counts(1, 0)));
+    const f = fakeHost({ kept: sentBefore(OLD), sessions: sentBefore(OLD), update });
+    await mount(f);
+    await act(async () => { updateButton()?.click(); });
+    await settle();
+    expect(line()?.textContent).toBe(`Board updated: 1 new. ${SESSION_ABSENT_WORDS}Update`);
+    expect(updateButton()?.getAttribute("aria-label")).toBe("Update the review session");
+    expect(f.stored.at(-1)).toEqual(sentBefore(NOW));
+    expect(f.told).toEqual([]);
+    // Another try asks only the session.
+    update.mockClear();
+    update.mockImplementation(async () => counts(0, 1));
+    await act(async () => { updateButton()?.click(); });
+    await settle();
+    expect(update.mock.calls.map((c) => c[2])).toEqual(["creative"]);
+    expect(line()?.textContent).toBe("Review session told: 1 not in the app now.");
+  });
+
+  it("an older Creative (no update) reads as not open; a board-only app never names Creative", async () => {
+    const older = vi.fn<Update>(async (_p, _o, app) => (app === "creative" ? { state: "absent" } : counts(1, 0)));
+    const f = fakeHost({ kept: sentBefore(OLD), update: older });
+    await mount(f);
+    expect(line()?.textContent).toBe(`${BEHIND_WORDS}Update`);
+    await act(async () => { updateButton()?.click(); });
+    await settle();
+    expect(older.mock.calls.map((c) => c[2])).toEqual(["canvas"]);
+    expect(line()?.textContent).toBe("Board updated: 1 new.");
+    expect(line()?.textContent).not.toContain("Creative");
+  });
+
+  it("Get feedback in a session keeps what was sent for the session, and the hand-off carries the outline with the lab on", async () => {
+    for (const lab of [true, false]) {
+      render(null, root);
+      const f = fakeHost({ kept: undefined, settings: lab ? { labsTrail: true } : {} });
+      await mount(f);
+      await act(async () => { [...root.querySelectorAll<HTMLButtonElement>(".bd-work-head button")].find((b) => b.getAttribute("aria-label") === "More")?.click(); });
+      const send = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent?.trim() === "Send to…");
+      await act(async () => { send?.click(); });
+      const session = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent?.trim() === "Get feedback in a session");
+      await act(async () => { session?.click(); });
+      await settle();
+      const opened = f.opened.at(-1) as { app: string; params: { handoff: Record<string, unknown> } };
+      expect(opened.app).toBe("dev.mini.creative");
+      if (lab) {
+        expect(opened.params.handoff.outline).toEqual(NOW);
+        expect(f.told.at(-1)).toEqual(sentBefore(NOW));
+        expect(f.stored).toEqual([]);
+        expect(line()?.textContent).toBe("");
+      } else {
+        expect("outline" in opened.params.handoff).toBe(false);
+        expect(f.told).toEqual([]);
+      }
+    }
   });
 });

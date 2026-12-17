@@ -15,7 +15,9 @@
 // 1.2 ("Keeping the board in step") adds `update` with `{ project, outline }`: the app as it is now in Builder (its name and its
 // headings, buttons and fields, as "Put on a board" sends them), so the board that shows an older version can catch up. Canvas
 // adds the new parts, dims the ones no longer in the app and never deletes anything. The answer is `{ ok, added, gone }`, counts
-// only. Only Canvas serves it (feature `update`); a 1.0 or 1.1 provider answers nothing, which Builder reads as "not open".
+// only. A provider that serves it says so with the feature `update`; a 1.0 or 1.1 provider answers nothing, which Builder reads
+// as "not open". Canvas serves it for the board; Creative ("What changed, in the session") for the newest review session started
+// from that app, which gets one card written by no person, "What changed in <app>", with the same args and the same answer.
 //
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
@@ -44,9 +46,9 @@ export const WORK_FEEDBACK_CALL = "notes";
 export const WORK_FEEDBACK_ANSWER_CALL = "answered";
 /** The feature a 1.1 provider that marks notes says it has. */
 export const WORK_FEEDBACK_ANSWER_FEATURE = "answered";
-/** 1.2: the call that brings a board up to date with the app as it is now. */
+/** 1.2: the call that brings a board (Canvas) or a review session (Creative) up to date with the app as it is now. */
 export const WORK_FEEDBACK_UPDATE_CALL = "update";
-/** The feature a 1.2 provider that updates a board says it has. */
+/** The feature a 1.2 provider that serves `update` says it has. */
 export const WORK_FEEDBACK_UPDATE_FEATURE = "update";
 /** How often a consumer asks while the app's working screen is on screen and focused. */
 export const WORK_FEEDBACK_POLL_MS = 60_000;
@@ -251,7 +253,7 @@ export function fitWorkOutline(o: WorkOutline): WorkOutline {
 export const sameWorkOutline = (a: WorkOutline | null | undefined, b: WorkOutline | null | undefined): boolean =>
   !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
 
-/** What came of an `update`: done (with counts), refused by the board, or no answer (Canvas not open, or older). */
+/** What came of an `update`: done (with counts), refused by the app, or no answer (the app not open, or older). */
 export type WorkBoardUpdate = { state: "updated"; added: number; gone: number } | { state: "refused" } | { state: "absent" };
 
 const count = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= COUNT_MAX ? v : null);
@@ -279,9 +281,9 @@ export interface WorkFeedbackHandlers {
   notes: NotesAnswer;
   answered?: (a: FeedbackAnswer) => boolean | Promise<boolean>;
   /**
-   * 1.2: bring the board up to date with `u.outline`. Counts when it did (or found nothing to change), null when it would not
-   * (no board from that project here, a view-only board, its history open, presenting). It must not change anything once
-   * `until` (ms, by `now`) has passed: the call has already been answered "not done" by then.
+   * 1.2: bring the board (or the review session) up to date with `u.outline`. Counts when it did (or found nothing to change),
+   * null when it would not (nothing from that project here, view only, a board's history open, presenting, a session that ended).
+   * It must not change anything once `until` (ms, by `now`) has passed: the call has already been answered "not done" by then.
    */
   update?: (u: WorkOutlineUpdate, until: number) => WorkUpdateCounts | null | Promise<WorkUpdateCounts | null>;
 }
@@ -373,10 +375,11 @@ export interface WorkFeedbackSource {
    */
   answer(project: string, app: WorkFeedbackApp, id: string, done: boolean): Promise<boolean>;
   /**
-   * 1.2: ask Canvas to bring the board this project was put on up to date with `outline` (sent as `fitWorkOutline` makes it).
-   * "absent" for no provider, an older Canvas, an error or a timeout; "refused" when Canvas would not; never throws.
+   * 1.2: ask `app` (Canvas when left out) to bring what this project was sent to up to date with `outline` (sent as
+   * `fitWorkOutline` makes it): Canvas the board, Creative the review session. "absent" for no provider, a provider without the
+   * `update` feature, an error or a timeout; "refused" when the app would not; never throws.
    */
-  update(project: string, outline: WorkOutline): Promise<WorkBoardUpdate>;
+  update(project: string, outline: WorkOutline, app?: WorkFeedbackApp): Promise<WorkBoardUpdate>;
   /** Close the links, until the next ask opens them again. */
   rest(): void;
 }
@@ -430,11 +433,11 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         return false;
       }
     },
-    async update(project, outline) {
+    async update(project, outline, app = "canvas") {
       const absent: WorkBoardUpdate = { state: "absent" };
-      if (!PROJECT.test(project)) return absent;
+      if (!PROJECT.test(project) || !WORK_FEEDBACK_APPS.includes(app)) return absent;
       try {
-        const held = consumer("canvas");
+        const held = consumer(app);
         if (!held) return absent;
         await held.known;
         const st = held.c.status;

@@ -168,11 +168,13 @@ last answer. No provider, `down`, an error or a timeout all read as nothing came
 Done on a note marks that comment or card "Changed in Builder" where it was written, and `done: false` takes the mark back. The
 answer is `{ ok }` and nothing else; a note that carries the mark comes back with `answered: true`. The consumer keeps `^1.0.0`:
 a 1.0 provider answers the unknown call with nothing, which reads as not marked, and Builder's own Done still holds.
-1.2 (feature `update`, Canvas only) adds `update` with exactly `{ project, outline }`, the outline being the app's name and the
-words of its headings, buttons and fields (`{ title, groups: [{ title, items }] }`, title 120, 8 groups, 40 items each, words cut;
+1.2 (feature `update`) adds `update` with exactly `{ project, outline }`, the outline being the app's name and the words of its
+headings, buttons and fields (`{ title, groups: [{ title, items }] }`, title 120, 8 groups, 40 items each, words cut;
 `parseWorkFeedbackUpdate`, `fitWorkOutline`): Canvas brings the board that app was put on up to date in place, as one Undo step,
-dimming parts no longer in the app instead of deleting them. The answer is `{ ok, added, gone }`, counts only. Builder asks only a
-provider that says `update`; anything else reads as Canvas not being open.
+dimming parts no longer in the app instead of deleting them; Creative tells the newest review session started from that app what
+changed, in one card written by no person ("What changed in <app>", never touching people's cards). The answer is
+`{ ok, added, gone }`, counts only, from either. Builder asks each place it sent the app to and that is behind, with one press, and
+only a provider that says `update`; anything else reads as that app not being open, and a place it never sent to is never asked.
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
 ## Adding an integration
