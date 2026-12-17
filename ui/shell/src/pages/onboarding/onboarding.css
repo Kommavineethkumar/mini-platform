@@ -196,3 +196,86 @@
 .fif-text { text-wrap: pretty; }
 .fif-fine { display: block; }
 :root[data-motion="reduced"] .fif-choice, :root[data-motion="reduced"] .fif-sketch { animation-name: mini-fade; }
+
+/* ================================================================ full-window stage
+   First run fills the window instead of sitting in a card: a slow field of the accent colour drifts behind it, the
+   welcome screen takes the whole window (the sidebar comes in once setup begins and shows each choice as it is made),
+   and every step is large type on the open stage with its actions beneath. Class names and structure are unchanged;
+   only the surface is. Reduced motion: the field stands still and steps fade. */
+.shell.setup .setup-main { overflow: hidden; }
+/* biome-ignore lint/complexity/noImportantStyles: the frame sets --sbw inline on .shell (Frame.tsx), which only !important can override */
+.shell.setup:has(.onb-stage[data-step="welcome"]) { --sbw: 0px !important; }
+
+.onb-aurora { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: var(--ground); }
+.onb-aurora > i { position: absolute; width: 62vmax; height: 62vmax; border-radius: 50%; filter: blur(72px); opacity: .34; will-change: transform; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-aurora > i:nth-child(1) { left: -18vmax; top: -26vmax; background: radial-gradient(circle, var(--sys-accent), transparent 62%); animation: onb-drift-a 26s ease-in-out infinite alternate; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-aurora > i:nth-child(2) { right: -22vmax; bottom: -30vmax; background: radial-gradient(circle, color-mix(in srgb, var(--sys-accent) 55%, var(--agent, var(--sys-accent))), transparent 62%); animation: onb-drift-b 32s ease-in-out infinite alternate; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-aurora > i:nth-child(3) { left: 30%; top: 38%; width: 40vmax; height: 40vmax; opacity: .2; background: radial-gradient(circle, color-mix(in srgb, var(--sys-accent) 50%, var(--ok, var(--sys-accent))), transparent 60%); animation: onb-drift-c 38s ease-in-out infinite alternate; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-aurora::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 42%, transparent 0, color-mix(in srgb, var(--ground) 70%, transparent) 78%); }
+@keyframes onb-drift-a { to { transform: translate(14vmax, 10vmax) scale(1.15); } }
+@keyframes onb-drift-b { to { transform: translate(-16vmax, -8vmax) scale(1.1); } }
+@keyframes onb-drift-c { to { transform: translate(-10vmax, -14vmax) scale(1.25); } }
+
+.onb-stage { position: relative; z-index: 1; background: transparent; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-stage > .onb-card { width: min(100%, 720px); margin-block: auto; background: transparent; border: 0; box-shadow: none; border-radius: 0; overflow: visible; animation: none; }
+.onb-stage[data-step="welcome"] > .onb-card { width: min(100%, 860px); }
+.onb-stage .onb-foot { border-top: 0; background: transparent; padding: var(--sp-4) var(--sp-6) var(--sp-3); }
+.onb-stage .onb-foot .btn { min-height: 40px; padding-inline: var(--sp-4); border-radius: var(--r-pill); }
+.onb-stage .onb-head { padding-top: var(--sp-6); }
+.onb-stage .onb-head .t-head { font-size: calc(clamp(26px, 3.4vw, 38px) * var(--text-scale)); line-height: 1.08; letter-spacing: -.03em; font-weight: var(--fw-bold); } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-stage .onb-head .onb-desc { font-size: var(--fs-lead) !important; max-width: 56ch; } /* style-ok: the step's one-line pitch reads at lead size on the open stage; the inline size is the card's */
+/* Steps arrive from further off and come into focus. */
+.onb-stage .onb-step.fwd .onb-head, .onb-stage .onb-step.fwd .onb-body, .onb-stage .onb-step.fwd .onb-foot { animation: onb-stage-in-r 520ms var(--onb-swap-ease) backwards; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-stage .onb-step.back .onb-head, .onb-stage .onb-step.back .onb-body, .onb-stage .onb-step.back .onb-foot { animation: onb-stage-in-l 520ms var(--onb-swap-ease) backwards; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-stage .onb-step .onb-body { animation-delay: 70ms !important; } /* style-ok: follows the heading in, as the card's rule does */
+.onb-stage .onb-step .onb-foot { animation-delay: 140ms; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+@keyframes onb-stage-in-r { from { opacity: 0; transform: translateX(36px); filter: blur(8px); } to { opacity: 1; transform: none; filter: blur(0); } }
+@keyframes onb-stage-in-l { from { opacity: 0; transform: translateX(-36px); filter: blur(8px); } to { opacity: 1; transform: none; filter: blur(0); } }
+
+/* Cards on the stage are frosted, and lift a little under the pointer. */
+.onb-stage :is(.onb-mode-card, .onb-engine, .onb-app, .onb-portal, .onb-found, .onb-row, .fif) { background: color-mix(in srgb, var(--c-card-c, var(--raised)) 74%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); }
+.onb-stage :is(.onb-mode-card.on, .onb-engine[aria-checked="true"], .onb-app.on) { background: color-mix(in srgb, var(--sys-accent) 9%, color-mix(in srgb, var(--raised) 78%, transparent)); }
+.onb-stage :is(.onb-mode-card, .onb-app) { transition: transform 220ms var(--onb-swap-ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-stage :is(.onb-mode-card, .onb-app:not([aria-disabled="true"])):hover { transform: translateY(-2px); }
+
+/* Rail: the steps stand beside the stage with no wall between. */
+@media (min-width: 721px) {
+  .onb-stage > .onb-card.has-rail { width: min(100%, 900px); }
+  .onb-stage > .onb-card.has-rail > .onb-rail { border-right: 0; background: transparent; padding-top: calc(var(--sp-6) + var(--sp-2)); }
+}
+
+/* ---------------------------------------------------------------- welcome on the stage: the mark glows, the headline lands a word at a time */
+.onb-stage .onb-hello { padding: 28px var(--sp-6) 36px; gap: var(--sp-3); } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-stage .onb-hello > .onb-mark { position: relative; scale: 1.45; margin: var(--sp-3) 0 var(--sp-5); animation: onb-mark-in 900ms var(--onb-swap-ease) backwards; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-stage .onb-hello > .onb-mark::before { content: ""; position: absolute; inset: -26px; z-index: -1; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--sys-accent) 60%, transparent), transparent 68%); filter: blur(14px); animation: onb-halo 4.5s ease-in-out infinite alternate; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+@keyframes onb-mark-in { from { opacity: 0; transform: scale(.4) rotate(-14deg); filter: blur(12px); } 60% { opacity: 1; } to { transform: none; filter: blur(0); } }
+@keyframes onb-halo { from { opacity: .45; transform: scale(.9); } to { opacity: .95; transform: scale(1.15); } }
+.onb-stage .onb-hello > .onb-hero-title { animation: none; font-size: calc(clamp(40px, 6.4vw, 68px) * var(--text-scale)); line-height: 1.02; letter-spacing: -.045em; font-weight: var(--fw-bold); } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-word { display: inline-block; animation: onb-word-in 800ms var(--onb-swap-ease) backwards; animation-delay: calc(260ms + var(--w, 0) * 130ms); } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-word:last-child { background: linear-gradient(120deg, var(--sys-accent), color-mix(in srgb, var(--sys-accent) 45%, var(--agent, var(--ink)))); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: var(--sys-accent); padding-inline: .04em; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+@keyframes onb-word-in { from { opacity: 0; transform: translateY(.5em); filter: blur(10px); } to { opacity: 1; transform: none; filter: blur(0); } }
+.onb-stage .onb-hello > p { max-width: 52ch; font-size: var(--fs-lead); line-height: 1.5; animation-delay: 700ms; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-stage .onb-bento { max-width: 720px; gap: var(--sp-3); margin-top: var(--sp-4); animation-delay: 860ms; animation-duration: 600ms; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-stage .onb-hello > .onb-looks, .onb-stage .onb-hello > .onb-fine, .onb-stage .onb-hello > .fif { animation-delay: 980ms; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-stage .onb-path { --onb-r-outer: 20px; --onb-pad: 12px; }
+.onb-stage .onb-path.lead .onb-mode-tx b { font-size: var(--fs-title); }
+.onb-stage .onb-path .onb-act { min-height: 40px; border-radius: var(--r-pill); padding-inline: var(--sp-4); }
+.onb-stage .onb-path [data-onb-quick] { box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--sys-accent) 70%, transparent); } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+
+/* ---------------------------------------------------------------- done: the check lands with a burst */
+.onb-cheer { position: relative; display: inline-flex; animation: onb-mark-in 700ms var(--onb-swap-ease) backwards; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-burst { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.onb-burst > i { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--sys-accent); opacity: 0; transform: rotate(var(--a)) translateY(-18px); animation: onb-burst 900ms var(--onb-swap-ease) calc(240ms + var(--d, 0ms)) both; } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+.onb-burst > i:nth-child(3n) { background: var(--ok, var(--sys-accent)); }
+.onb-burst > i:nth-child(3n + 1) { width: 4px; height: 10px; border-radius: 2px; background: var(--agent, var(--sys-accent)); } /* style-ok: the first-run stage has its own slow, one-off motion and sizes; no token fits */
+@keyframes onb-burst { 0% { opacity: 0; transform: rotate(var(--a)) translateY(-18px) scale(.4); } 25% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateY(-78px) scale(1); } }
+
+:root[data-motion="reduced"] :is(.onb-aurora > i, .onb-stage .onb-hello > .onb-mark::before, .onb-burst > i) { animation: none; }
+:root[data-motion="reduced"] :is(.onb-word, .onb-cheer, .onb-stage .onb-hello > .onb-mark, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot)) { animation-name: mini-fade; }
+:root[data-motion="reduced"] .onb-stage :is(.onb-mode-card, .onb-app):hover { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.onb-aurora > i, .onb-stage .onb-hello > .onb-mark::before, .onb-burst > i) { animation: none; }
+  :root:not([data-motion="full"]) :is(.onb-word, .onb-cheer, .onb-stage .onb-hello > .onb-mark, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot)) { animation-name: mini-fade; }
+  :root:not([data-motion="full"]) .onb-stage :is(.onb-mode-card, .onb-app):hover { transform: none; }
+}
+@media (max-width: 640px) { .onb-stage .onb-hello { padding-inline: var(--sp-2); } }
