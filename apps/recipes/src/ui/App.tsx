@@ -230,8 +230,12 @@ export function App() {
               {d.recipes === null ? (
                 <div class="rc-grid" aria-busy="true" aria-label="Loading recipes">{[0, 1, 2, 3].map((i) => <Card key={i}><Skeleton width="40%" height={12} /><div style={{ height: 10 }} /><Skeleton height={9} /><div style={{ height: 6 }} /><Skeleton width="70%" height={9} /></Card>)}</div>
               ) : shown.length === 0 ? (
-                <Empty icon={q ? "search" : "wand"} title={q ? "No matches" : cat === "mine" ? "No recipes of your own yet" : "Nothing here"} sub={q ? `No recipe mentions “${q.trim()}”.` : "Make one from a task you repeat: give it inputs, steps and a prompt."}
-                  action={<Button icon="plus" onClick={() => setPanel({ kind: "edit" })}>New recipe</Button>} />
+                <Empty icon={q ? "search" : "wand"} title={q ? "No matches" : cat === "mine" ? "No recipes of your own yet" : "Nothing here"}
+                  sub={q ? `No recipe${cat === "all" ? "" : " in this category"} mentions “${q.trim()}”.` : "Make one from a task you repeat: give it inputs, steps and a prompt."}
+                  action={q && cat !== "all" && (d.recipes ?? []).some((r) => `${r.title} ${r.description}`.toLowerCase().includes(q.trim().toLowerCase()))
+                    ? <Button icon="search" onClick={() => setCat("all")}>Search all recipes</Button>
+                    : q ? <Button icon="x" onClick={() => setQ("")}>Clear search</Button>
+                    : <Button icon="plus" onClick={() => setPanel({ kind: "edit" })}>New recipe</Button>} />
               ) : (
                 <div class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Recipes">
                   {shown.map((r) => <RecipeCard key={r.id} r={r} routines={routinesByRecipe.get(r.id) ?? []} installed={d.installed} catalogue={d.catalogue} tz={tz} dry={dryRecipe === r.id}
