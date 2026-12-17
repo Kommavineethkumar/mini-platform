@@ -34,3 +34,7 @@ describe("mention select size", () => {
     expect(css).toContain(".inp.sm { height: var(--icon-hit)");
   });
 });
+
+it("keeps long archived mail subjects readable within the conversation log", () => {
+  expect(css).toMatch(/\.tb-in-subject \{[^}]*overflow-wrap: anywhere;/);
+});
