@@ -8,7 +8,7 @@ import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, la
 import { api } from "../api/client";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "lightup" | "catchup" | "reactions" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "molt";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "lightup" | "catchup" | "reactions" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "molt";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -575,6 +575,29 @@ export const LABS: readonly Lab[] = [
     sentence: "Each Creative card can take a quick reaction, apart from the votes: the same five marks as a live session's reactions, counted on small pills that say who reacted. While the votes are hidden, so are other people's reactions.",
     where: "Creative, under each card's text",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsReactions" },
+  },
+  // Not from the hub's ranking: a browser's hovering "+ Add" pill whose new panes pour out of it (Dia's Splits). One menu
+  // in the kit (pour.tsx), built on the shared springs; one switch per app, as each app reads its own.
+  {
+    id: "pour",
+    name: "Pour in from the top",
+    sentence: "A small Add pill rests at the top of the board and wakes as you near it. Its sheet holds the shapes you add most; a new shape pours out of the pill into the middle of the view, and shapes dragged onto the pill are kept in its pocket to pour back later.",
+    where: "Canvas, the top of the board (or Alt+A)",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsPour" },
+  },
+  {
+    id: "pourcreative",
+    name: "Pour in from the top in Creative",
+    sentence: "A small Add pill rests at the top of a session's board. Pick a lane and its Add box pours out of the pill, ready to type; cards dragged onto the pill are kept in its pocket to pour back as new cards.",
+    where: "Creative, the top of a session's board (or Alt+A)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsPour" },
+  },
+  {
+    id: "pourbuilder",
+    name: "Pour in from the top in Builder",
+    sentence: "A small Add pill rests at the top of the visual studio. Its sheet holds the blocks for what you are making; a new block pours out of the pill onto the artboard, and blocks dragged onto the pill are kept in its pocket to pour back later.",
+    where: "Builder, the top of the visual studio (or Alt+A)",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsPour" },
   },
   // Start hub: Fifteen seconds (start.html#fifteen), built on setup's Quick start, Rooms and Seasons.
   {

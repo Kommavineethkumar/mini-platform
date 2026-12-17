@@ -129,6 +129,13 @@
       "default": false
     },
     {
+      "key": "labsPour",
+      "type": "boolean",
+      "title": "Labs: Pour in from the top",
+      "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of shapes to add, and the new shape pours out of the pill into the middle of the view. Drag shapes onto the pill to keep a copy in its pocket, and pour the copy back out later. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsFlow",
       "type": "boolean",
       "title": "Labs: Follow the flow",

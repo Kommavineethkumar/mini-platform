@@ -35,6 +35,7 @@ export * from "./collab";
 export * from "./live";
 export * from "./doorway";
 export * from "./droplet";
+export * from "./pour";
 export * from "./widgets";
 export * from "./connection";
 export * from "./codeInput";

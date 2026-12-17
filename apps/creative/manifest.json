@@ -70,6 +70,13 @@
       "title": "Labs: Card reactions",
       "description": "Each card can take a quick reaction, apart from the votes: the same five marks as a live session's reactions (Agree, Applause, Love, Laugh, Not sure), counted on small pills under the card that say who reacted. Press a pill to add yours or take it back. While the votes are hidden, you see only your own reactions until they are shown. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsPour",
+      "type": "boolean",
+      "title": "Labs: Pour in from the top",
+      "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of the board's lanes; pick one and its Add box pours out of the pill, ready to type. Drag a card onto the pill to keep a copy in its pocket, and pour it back out as a new card later. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

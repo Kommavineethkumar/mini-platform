@@ -8822,6 +8822,13 @@
           "default": false
         },
         {
+          "key": "labsPour",
+          "type": "boolean",
+          "title": "Labs: Pour in from the top",
+          "description": "A small Add pill rests at the top of the visual studio and wakes as you near it (or press Alt+A). It opens a sheet of blocks to add, and the new block pours out of the pill onto the artboard. Drag a block onto the pill to keep a copy in its pocket, and pour it back out later. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsWords",
           "type": "boolean",
           "title": "Labs: Edit text in place",
@@ -9368,6 +9375,13 @@
           "type": "boolean",
           "title": "Labs: Show people arriving and leaving",
           "description": "Teammates who join or leave the board step in and out with a ring in their colour, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
+          "default": false
+        },
+        {
+          "key": "labsPour",
+          "type": "boolean",
+          "title": "Labs: Pour in from the top",
+          "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of shapes to add, and the new shape pours out of the pill into the middle of the view. Drag shapes onto the pill to keep a copy in its pocket, and pour the copy back out later. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -10663,6 +10677,13 @@
           "type": "boolean",
           "title": "Labs: Catch up on a session",
           "description": "Opening a session you have been in before says in one line what other people added since you were last here, and from whom: new cards are marked New, cards with new votes say how many, and Show me walks you through them one at a time. Votes are left out while they are hidden. When you were last here is kept on this device only. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPour",
+          "type": "boolean",
+          "title": "Labs: Pour in from the top",
+          "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of the board's lanes; pick one and its Add box pours out of the pill, ready to type. Drag a card onto the pill to keep a copy in its pocket, and pour it back out as a new card later. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
