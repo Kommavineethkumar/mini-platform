@@ -564,6 +564,43 @@ it("names its lists and buttons for screen readers and keeps every control a rea
   for (const b of buttons()) expect(b.getAttribute("type")).toBe("button");
 });
 
+it.each([200, 503, 404])("does not guess how to join a listed workspace before access options return (%s)", async status => {
+  state.workspaces = [ws("product", "Product", "member"), ws("platform", "Platform", undefined, { description: "Builds Mini" })];
+  state.offer = true;
+  state.accessStatus = status;
+  let finish!: () => void;
+  state.readHold = new Promise<void>(resolve => { finish = resolve; });
+  try {
+    mount();
+    await findText("Builds Mini");
+    const row = () => {
+      const node = root.querySelector('ul[aria-label="Workspaces you can see but are not in"] li');
+      if (!node) throw new Error("Missing listed workspace");
+      return node;
+    };
+    expect(row().textContent).toContain("Checking how to join this workspace…");
+    expect(row().textContent).not.toContain("Ask a workspace admin");
+    expect(row().querySelector('button')).toBeNull();
+    await act(async () => { finish(); await state.readHold; });
+    if (status === 503) {
+      await findText("Could not confirm how to join this workspace.");
+      expect(row().textContent).not.toContain("Ask a workspace admin");
+      expect(row().querySelector('button')).toBeNull();
+      state.accessStatus = 200;
+      click("Retry workspace access");
+    }
+    if (status === 404) {
+      await findText("Ask a workspace admin to add you");
+      expect(row().querySelector('button')).toBeNull();
+    } else {
+      await findText("Request goes to Priya Nair");
+      expect(row().querySelector('[aria-label="Request access to Platform"]')).not.toBeNull();
+    }
+    expect(state.requests.filter(call => call === "GET /orgs/acme/workspace-access")).toHaveLength(status === 503 ? 2 : 1);
+    expect(state.requests.every(call => call.startsWith("GET "))).toBe(true);
+  } finally { finish(); }
+});
+
 it("says it is still checking access while the access list loads", async () => {
   state.workspaces = [ws("product", "Product", "member")];
   state.offer = true;

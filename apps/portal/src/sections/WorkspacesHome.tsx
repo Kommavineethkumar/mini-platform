@@ -309,7 +309,8 @@ function MemberWorkspaces() {
         return (
           <li key={r.ws.id}>
             <ListRow icon="layers" title={r.ws.name} wrap
-              sub={parts ? parts.sub : [facts, "Ask a workspace admin to add you"].filter(Boolean).join(" · ")}
+              sub={parts ? parts.sub : [facts, asks.loading ? "Checking how to join this workspace…"
+                : asks.error ? "Could not confirm how to join this workspace." : "Ask a workspace admin to add you"].filter(Boolean).join(" · ")}
               trail={parts ? parts.trail : <Chip tone="neutral">Needs access</Chip>}
               actions={parts?.actions} />
           </li>
