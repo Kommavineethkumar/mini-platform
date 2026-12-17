@@ -22,9 +22,9 @@ describe("parseResults", () => {
 
   it("unwraps google /url?q= and duckduckgo /l/?uddg= redirects", () => {
     const g = page("www.google.com", [{ title: "G", href: "https://www.google.com/url?q=https%3A%2F%2Fa.example%2Fx%3Fy%3D1&sa=U" }]);
-    expect(parseResults(g, 10)[0]!.url).toBe("https://a.example/x?y=1");
+    expect(parseResults(g, 10)[0]?.url).toBe("https://a.example/x?y=1");
     const d = page("duckduckgo.com", [{ title: "D", href: "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fb.example%2Fp&rut=abc" }]);
-    expect(parseResults(d, 10)[0]!.url).toBe("https://b.example/p");
+    expect(parseResults(d, 10)[0]?.url).toBe("https://b.example/p");
     expect(unwrapRedirect("https://www.google.com/url?q=javascript%3Aalert(1)")).toBe("https://www.google.com/url?q=javascript%3Aalert(1)");
   });
 
@@ -32,11 +32,11 @@ describe("parseResults", () => {
     const target = "https://c.example/page?q=1";
     const b64 = btoa(target).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
     const ok = page("www.bing.com", [{ title: "B", href: `https://www.bing.com/ck/a?!&&p=zz&u=a1${b64}&ntb=1` }]);
-    expect(parseResults(ok, 10)[0]!.url).toBe(target);
+    expect(parseResults(ok, 10)[0]?.url).toBe(target);
     const bad = page("www.bing.com", [{ title: "B", href: "https://www.bing.com/ck/a?!&&p=zz&u=a1%%%&ntb=1" }]);
-    expect(parseResults(bad, 10)[0]!.url).toBe("https://www.bing.com/ck/a?!&&p=zz&u=a1%%%&ntb=1");
+    expect(parseResults(bad, 10)[0]?.url).toBe("https://www.bing.com/ck/a?!&&p=zz&u=a1%%%&ntb=1");
     const notWeb = page("www.bing.com", [{ title: "B", href: `https://www.bing.com/ck/a?u=a1${btoa("javascript:alert(1)")}` }]);
-    expect(parseResults(notWeb, 10)[0]!.url).toContain("https://www.bing.com/ck/a");
+    expect(parseResults(notWeb, 10)[0]?.url).toContain("https://www.bing.com/ck/a");
   });
 
   it("drops the engine's own links and non-http(s) addresses", () => {
@@ -58,13 +58,13 @@ describe("parseResults", () => {
       { title: `a\u202Eb\u200Bc ${"t".repeat(400)}`, href: "https://a.example/", snippet: `x\u2066y\uFEFFz ${"s".repeat(500)}` },
     ]);
     const [r] = parseResults(raw, 10);
-    expect(r!.title.startsWith("abc ")).toBe(true);
-    expect(r!.title).toHaveLength(200);
-    expect(r!.title.endsWith("…")).toBe(true);
-    expect(r!.snippet.startsWith("xyz ")).toBe(true);
-    expect(r!.snippet).toHaveLength(300);
-    expect(r!.snippet.endsWith("…")).toBe(true);
-    expect(r!.title).not.toMatch(/[\u202E\u200B]/);
+    expect(r?.title.startsWith("abc ")).toBe(true);
+    expect(r?.title).toHaveLength(200);
+    expect(r?.title.endsWith("…")).toBe(true);
+    expect(r?.snippet.startsWith("xyz ")).toBe(true);
+    expect(r?.snippet).toHaveLength(300);
+    expect(r?.snippet.endsWith("…")).toBe(true);
+    expect(r?.title).not.toMatch(/[\u202E\u200B]/);
   });
 
   it("keeps a snippet that repeats the title short and drops results without a title", () => {

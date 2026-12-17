@@ -475,19 +475,19 @@ describe("browser.search.v1", () => {
     const r = await call("browser.search.v1", { query: "latest node version" });
     expect(r).toMatchObject({ ok: true, query: "latest node version", engine: "DuckDuckGo", count: 3, injection: { flagged: false }, untrusted: { fields: ["results"] } });
     expect(r.results[0]).toEqual({ title: "Result 0", url: "https://r0.example/page", snippet: "About 0" });
-    const t = agentTab()!;
-    expect(t.url).toBe("https://duckduckgo.com/?q=latest+node+version");
-    expect(r).toMatchObject({ tabId: t.id, url: t.url });
+    const t = agentTab();
+    expect(t?.url).toBe("https://duckduckgo.com/?q=latest+node+version");
+    expect(r).toMatchObject({ tabId: t?.id, url: t?.url });
   });
 
   it("uses the engine chosen in settings, a custom one included", async () => {
     withEngine({ searchEngine: "google" });
     reads(page(cand(1)));
     expect(await call("browser.search.v1", { query: "a b" })).toMatchObject({ ok: true, engine: "Google" });
-    expect(agentTab()!.url).toBe("https://www.google.com/search?q=a+b");
+    expect(agentTab()?.url).toBe("https://www.google.com/search?q=a+b");
     withEngine({ customSearch: { name: "Kagi", template: "https://kagi.com/search?q=%s" } });
     expect(await call("browser.search.v1", { query: "c d" })).toMatchObject({ ok: true, engine: "Kagi" });
-    expect(agentTab()!.url).toBe("https://kagi.com/search?q=c%20d");
+    expect(agentTab()?.url).toBe("https://kagi.com/search?q=c%20d");
   });
 
   it("reuses the run's tab and opens a new one only when asked", async () => {
@@ -529,7 +529,7 @@ describe("browser.search.v1", () => {
   it("says plainly when nothing was found, leaving the tab on the page", async () => {
     reads(page([], "No results found for your words"));
     const r = await call("browser.search.v1", { query: "zzzz" });
-    expect(r).toMatchObject({ ok: false, reason: "no_results", query: "zzzz", engine: "DuckDuckGo", tabId: agentTab()!.id, injection: { flagged: false } });
+    expect(r).toMatchObject({ ok: false, reason: "no_results", query: "zzzz", engine: "DuckDuckGo", tabId: agentTab()?.id, injection: { flagged: false } });
     expect(r.hint).toBe("The engine found nothing for these words. Try different words.");
     expect(r.results).toBeUndefined();
   }, 20000);
@@ -545,7 +545,7 @@ describe("browser.search.v1", () => {
   it("says plainly when the page cannot be read, without throwing", async () => {
     wv.eval.mockImplementation(async (_id: string, script: string) => { if (isSearchRead(script)) throw new Error("boom"); return {}; });
     const r = await call("browser.search.v1", { query: "q" });
-    expect(r).toMatchObject({ ok: false, reason: "unreadable", tabId: agentTab()!.id });
+    expect(r).toMatchObject({ ok: false, reason: "unreadable", tabId: agentTab()?.id });
     expect(r.hint).toBe("Mini could not read the results. Use browser.read.v1 on the open page.");
     reads(null);
     expect(await call("browser.search.v1", { query: "q" })).toMatchObject({ ok: false, reason: "unreadable" });

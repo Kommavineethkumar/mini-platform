@@ -22,8 +22,7 @@ const BLOCKED_RE = /unusual traffic|captcha|not a robot|verify (?:that )?you(?:'
 export function registrableHost(host: string): string {
   const labels = host.toLowerCase().split(".").filter(Boolean);
   if (labels.length <= 2) return labels.join(".");
-  const last = labels[labels.length - 1]!;
-  const second = labels[labels.length - 2]!;
+  const [second = "", last = ""] = labels.slice(-2);
   return labels.slice(last.length === 2 && second.length <= 3 ? -3 : -2).join(".");
 }
 
@@ -37,7 +36,7 @@ function redirectTarget(u: URL): string | null {
   if (/(^|\.)duckduckgo\.com$/.test(host) && /^\/l\/?$/.test(u.pathname)) return u.searchParams.get("uddg");
   if (/(^|\.)bing\.com$/.test(host) && u.pathname === "/ck/a") {
     const v = u.searchParams.get("u");
-    if (!v || !v.startsWith("a1")) return null;
+    if (!v?.startsWith("a1")) return null;
     try {
       const b64 = v.slice(2).replace(/-/g, "+").replace(/_/g, "/");
       return atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
@@ -61,7 +60,10 @@ export function unwrapRedirect(href: string): string {
   return t && isWeb(t) ? t.href : href;
 }
 
-const clean = (s: unknown): string => (typeof s === "string" ? s : "").replace(INVISIBLE, "").replace(/[\u0000-\u001F\u007F-\u009F]/g, " ").replace(/\s+/g, " ").trim();
+const isControl = (ch: string) => { const n = ch.charCodeAt(0); return n < 32 || (n >= 127 && n <= 159); };
+/** Control characters become a space, then runs of white space one space (C0 and C1, found by code so no pattern holds them). */
+export const spaceOutControls = (s: string): string => Array.from(s, (ch) => (isControl(ch) ? " " : ch)).join("").replace(/\s+/g, " ").trim();
+const clean = (s: unknown): string => spaceOutControls((typeof s === "string" ? s : "").replace(INVISIBLE, ""));
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
 /** The page's candidates as a clean list: web addresses only, redirects unwrapped, the engine's own links dropped, repeats removed, page order kept. */

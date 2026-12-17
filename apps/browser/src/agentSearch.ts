@@ -3,7 +3,7 @@
 // Everything read from the page is a third party's text: it is scanned and marked untrusted, and never put in a hint or error.
 import { MiniApiError } from "@mini/sdk";
 import { INVISIBLE, scanAll, untrustedEnvelope } from "./core/injection";
-import { classifyFailure, parseResults, type RawSearchPage, type SearchFailure, type SearchResult } from "./core/searchResults";
+import { classifyFailure, parseResults, spaceOutControls, type RawSearchPage, type SearchFailure, type SearchResult } from "./core/searchResults";
 import { searchScript } from "./core/scripts";
 import { hostOf, searchName, searchUrl } from "./core/url";
 import { evalIn } from "./pages";
@@ -29,7 +29,7 @@ const HINTS: Record<SearchFailure, string> = {
 
 /** The words to search: control and direction characters become one space, runs of space one, cut to 300; empty is refused. */
 function cleanQuery(q: unknown): string {
-  const text = typeof q === "string" ? q.replace(INVISIBLE, " ").replace(/[\u0000-\u001F\u007F-\u009F]/g, " ").replace(/\s+/g, " ").trim() : "";
+  const text = typeof q === "string" ? spaceOutControls(q.replace(INVISIBLE, " ")) : "";
   const cut = text.slice(0, QUERY_MAX).trim();
   if (!cut) throw new MiniApiError("invalid_input", "Say what to search for.");
   return cut;
