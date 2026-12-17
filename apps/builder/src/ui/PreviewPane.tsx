@@ -1,12 +1,13 @@
 import { deriveCaps } from "../core/app/permissions";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, Icon, IconButton, ListRow, MenuItem, Popover, Segmented, Tabs } from "@mini/kit";
+import { Button, Chip, frameHidden, Icon, IconButton, ListRow, MenuItem, motionLevel, Popover, Segmented, Tabs } from "@mini/kit";
 import { readPointed, type Pointed } from "../core/point";
 import { beforeLabel, clampSplit, splitKey, type Before } from "../core/compare";
 import { readRetext, type Retext } from "../core/words";
 import { type Claim, readLeave, type WatchPhase } from "../core/watchWork";
 import { type Mark, readMarks, readToured, type Toured } from "../core/whereChanged";
+import { POINT_AT, pointAtMessage } from "../core/pointAt";
 import type { Look } from "../core/look";
 import type { PreviewAnswer } from "../core/app/reach";
 import { LOOK_WIDTH, LookPanel } from "./LookPanel";
@@ -138,7 +139,17 @@ export interface AppStageProps {
   where?: StageWhere;
   /** Watch it work (Labs `labsWatchWork`). Absent: nothing in the frame shows where a change is landing. */
   watch?: StageWatch;
+  /**
+   * Point at the part (Trail, Labs `labsTrail`): the words of the part a note in the list is about while it is under the
+   * pointer or has the focus, else null. Absent: nothing in the frame outlines a part.
+   */
+  pointAt?: { words: string | null };
 }
+
+/** Mini's accent as the theme set it on this document, for the outline Point at the part draws (checked again in pointAt.ts). */
+const themeAccent = (): string => {
+  try { return getComputedStyle(document.documentElement).getPropertyValue("--sys-accent").trim(); } catch { return ""; }
+};
 
 /** What the stage needs to show a change landing: the places it is working on, where the turn stands, and Leave it. */
 export interface StageWatch {
@@ -192,7 +203,7 @@ export interface StagePoint {
  * with a label of its width, and Reload. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes, answer, where, watch }: AppStageProps) {
+export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes, answer, where, watch, pointAt }: AppStageProps) {
   // Answered only while the app as it stands uses the model (which the person allowed when that was added), not by what its header remembers.
   const answers = answer && draft.app && deriveCaps(draft.app.html, [], []).caps.includes("model") ? answer : undefined;
   const [comparing, setComparing] = useState(false);
@@ -233,13 +244,14 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   dataRef.current = data;
   const toured = useRef(where?.tour?.key ?? 0);
   const walking = useRef(0);
-    const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || answers ? {
+    const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || pointAt || answers ? {
     ...(answers ? { answer: answers } : {}),
     point: Boolean(point),
     words: Boolean(words),
     look: Boolean(look),
     where: Boolean(where),
     watch: Boolean(watch),
+    pointAt: Boolean(pointAt),
     onEvent: (e) => {
       if (e.type === "watch-leave") {
         const w = watchRef.current;
@@ -307,6 +319,19 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
     p.command("watch", w.claims.length ? { phase: w.phase, claims: w.claims.map((c) => ({ ...c })) } : { phase: "off", claims: [] });
   };
   useEffect(sendWatch, [watchKey, p.command]);
+  // Point at the part: outline the part a note is about, or take the outline away; sent again on every load, which forgets it.
+  const pointAtRef = useRef(pointAt);
+  pointAtRef.current = pointAt;
+  const pointing = useRef<string | null>(null);
+  const sendPointAt = (always = false) => {
+    const pa = pointAtRef.current;
+    if (!pa) return;
+    if (!always && pa.words === pointing.current) return;
+    pointing.current = pa.words;
+    if (always && pa.words === null) return;
+    p.command(POINT_AT, { ...pointAtMessage(pa.words, { smooth: motionLevel() === "full" && !frameHidden(), accent: themeAccent() }) });
+  };
+  useEffect(() => sendPointAt(), [pointAt?.words, p.command]);
   const loaded = () => {
     p.loaded();
     shownHtml.current = htmlNowRef.current;
@@ -314,6 +339,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
     sync();
     walk();
     sendWatch();
+    sendPointAt(true);
     const g = pointRef.current?.glow;
     if (g && g.key !== glowed.current) {
       glowed.current = g.key;

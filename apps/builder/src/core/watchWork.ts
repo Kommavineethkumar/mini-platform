@@ -253,7 +253,7 @@ export function bootWatch(win: Window, cfg: { channel: string }) {
     const w = words(el);
     return w ? `the ${kind} “${w}”` : `the ${kind}`;
   };
-  const mine = (el: Element) => el.closest("[data-mini-watch],[data-mini-where],[data-mini-point],[data-mini-words],[data-mini-look]") !== null;
+  const mine = (el: Element) => el.closest("[data-mini-watch],[data-mini-where],[data-mini-point],[data-mini-words],[data-mini-look],[data-mini-pointat]") !== null;
   const shown = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const usable = (el: Element | null): el is Element => !!el && el !== doc.body && el !== doc.documentElement && !mine(el) && shown(el);
   const display = (el: Element) => { try { return win.getComputedStyle(el).display; } catch { return "block"; } };

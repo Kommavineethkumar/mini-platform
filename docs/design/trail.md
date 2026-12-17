@@ -546,6 +546,35 @@ On the board:
   unchanged and has no reply.
 - **Lab off.** Canvas with its `labsTrail` off does not serve the call, so Builder offers only the session.
 
+## Point at the part
+
+Part of the same lab, with no switch of its own. A note that came home about one part of the app ("On “Save”: make it bigger", a
+comment on the board's sketch or a card about a part) says which part, but the person still had to find Save in the app. Now,
+while such a note in the list is under the pointer, or one of its buttons has the keyboard focus, the live app beside the chat
+outlines that part: a soft ring in Mini's accent around every heading, button or field that has those words. Moving off the note,
+or the focus leaving it, takes the ring away; so do closing the list, Change this, Done and Not now.
+
+- **What matches.** The app's headings (h1 to h3), buttons and fields, named exactly as `partsOf` names them (the words a board's
+  sketch and a session's screen were made from: one line, cut to 60 with "…"), and compared exactly. An app that repeats a label
+  has each one outlined. A note whose part the app no longer has shows nothing extra: the note already says what it was about.
+  A paragraph that happens to say "Save" is not a part and is never outlined.
+- **Calm.** The ring only appears and goes; when the part is off screen the app scrolls it into view, smoothly only when motion
+  is allowed (Settings, else the system, and the frame's own system setting too). Nothing is added to the note's row: the "On
+  Save" it already shows is enough (Simple first).
+- **Not while building.** While a change is being written the stage shows its own progress, and no ring is drawn or kept.
+- **What crosses into the app's frame.** One command on the preview's channel, `point-at`, with exactly the part's words (or
+  none, to clear), whether smooth scrolling is allowed, and Mini's accent as a checked colour (`#rgb`, `#rrggbb` or `rgb(r, g, b)`).
+  The frame reads it strictly (any other key, type or length is dropped) and only from its parent. The words are compared with
+  the page's parts, never put into it as markup or a selector. The overlay (`[data-mini-pointat]`) takes no clicks, is the only
+  thing it adds to the page, and is removed when cleared; Show where it changed and Watch it work leave it out of what they note.
+  It is left out of the smoke run and of installed packages.
+- **Lab off.** With Builder's `labsTrail` off, the script is not in the preview and nothing is sent.
+
+Code: `apps/builder/src/core/pointAt.ts` (the matching rule `partWords`/`findParts`, the command `pointAtMessage`/`readPointAt`,
+the colour check, and the frame script `bootPointAt`; the frame runs the same functions from their source text), `core/preview.ts`
+(`buildAppDoc` option `pointAt`), `ui/usePreview.ts`, `ui/PreviewPane.tsx` (`AppStage` `pointAt`), `ui/AroundThisApp.tsx`
+(`onPoint`), `ui/App.tsx`. Tests: `apps/builder/test/pointAt.test.tsx`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -564,7 +593,7 @@ On the board:
 `apps/canvas/src/ChangedMark.tsx` and `apps/creative/src/ChangedMark.tsx`); `apps/canvas/src/boardInStep.ts`,
 `apps/creative/src/sessionInStep.ts`, `apps/builder/src/core/inStep.ts` and `ui/BoardInStep.tsx` (Keeping the board and session
 in step); `apps/canvas/src/screenSketch.ts` (A sketch of the screen); `apps/creative/src/ScreenPeek.tsx` and `ScreenPeek.css` (The
-screen in the session); `apps/creative/src/aboutPart.ts`, `AboutChip.tsx` and `AboutChip.css` (A card about a part); `apps/canvas/src/sketchChanges.ts` (Changes drawn on the sketch
+screen in the session); `apps/creative/src/aboutPart.ts`, `AboutChip.tsx` and `AboutChip.css` (A card about a part); `apps/builder/src/core/pointAt.ts` (Point at the part); `apps/canvas/src/sketchChanges.ts` (Changes drawn on the sketch
 come home); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/canvas/src/sessionInStep.ts` and `SessionNews.tsx`
 (New cards from the session); `apps/creative/src/askLink.ts`, `apps/canvas/src/askLink.ts`, `AskedMark.tsx` and `askedMark.css`,
 `apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the board and the session); the Labs
@@ -577,7 +606,7 @@ for Keeping the board and session in step `apps/canvas/test/boardInStep.test.tsx
 `apps/creative/test/session-told.test.tsx` and `apps/builder/test/inStep.test.tsx`; for A sketch of the screen
 `apps/canvas/test/screenSketch.test.tsx`; for The screen in the session `apps/creative/test/screenPeek.test.tsx`,
 `sessionInStep.test.tsx`, `session-told.test.tsx`, `apps/builder/test/handoff.test.tsx` and `inStep.test.tsx`; for A card about
-a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.test.tsx`; for Changes drawn on the sketch come home `apps/canvas/test/sketchChanges.test.tsx` and
+a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.test.tsx`; for Point at the part `apps/builder/test/pointAt.test.tsx`; for Changes drawn on the sketch come home `apps/canvas/test/sketchChanges.test.tsx` and
 `apps/builder/test/inStep.test.tsx`; for New cards from the session
 `sdk/js/test/workCards.test.ts`, `apps/creative/test/cardsLink.test.tsx`, `apps/canvas/test/sessionInStep.test.tsx` and
 `ui/shell/src/state/workCardsMixed.test.ts`; for Ask the board and the session `apps/creative/test/askLink.test.tsx`, `session-told.test.tsx`,
