@@ -36,3 +36,11 @@ export function cmdPill(run: CmdRun, now: number): { text: string; kind: PillKin
   if (run.exit === 0) return { text: `Done · ${d}`, kind: "ok", tip: `The last command finished in ${d}` };
   return { text: `Failed · ${d}`, kind: "danger", tip: `The last command failed with exit code ${run.exit} after ${d}` };
 }
+
+/** The text of a command's output from its screen lines: each line without trailing spaces, blank lines at either end dropped. */
+export function outputText(lines: readonly string[]): string {
+  const out = lines.map((l) => l.replace(/\s+$/, ""));
+  while (out.length && !out[0]) out.shift();
+  while (out.length && !out[out.length - 1]) out.pop();
+  return out.join("\n");
+}
