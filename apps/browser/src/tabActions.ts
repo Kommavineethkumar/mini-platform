@@ -626,6 +626,14 @@ export async function splitTab(id: string) {
   if (other) await activate(other.id);
   else await newTab({ private: current.private });
 }
+/**
+ * A new tab in a pane of its own, beside this one. The shell opens a fresh Browser pane (a new tab page) on the right; this
+ * page and the tab list are untouched, which a new tab followed by a split would not leave (splitting changes the page in front).
+ * The shell says "Opened “New tab” in a pane" with Undo, which is the way back when the split was already full.
+ */
+export function newTabInSplit(): void {
+  openBrowserView({ view: "main", slot: "pane", newInstance: true, undoName: "New tab" });
+}
 export function windowTab(id: string) {
   openBrowserView({ view: "main", slot: "window", newInstance: true, params: explicitMoveParams(id) });
 }

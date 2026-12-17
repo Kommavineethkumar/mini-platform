@@ -11,6 +11,7 @@ import "./thread.css";
 import { Fragment, type ComponentChildren, type RenderableProps } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
+import { addToSplit } from "../../state/splitAdd";
 import { toolbarCall, toolbarStates } from "../../state/toolbar";
 import { sidebarRowsPrivate } from "@mini/types";
 import { api } from "../../api/client";
@@ -34,7 +35,7 @@ import { appName, closedRows, sidebarLayoutEntries as entries, folded, lensFor, 
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
 import { filterLine, tabMatches } from "../../state/tabFilter";
 import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, splitEarlierEntries, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
-import { appById, focusView, focused, layout, resolvedTheme, sidebarFocused, sidebarSheet, toast } from "../../state/store";
+import { appById, focusView, focused, isRuntimeWindow, layout, resolvedTheme, sidebarFocused, sidebarSheet, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
   type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
@@ -64,6 +65,8 @@ interface View {
 }
 
 /** A pane's name in the pane map: a core page goes by its own title ("Settings"), never "core". */
+/** Option on a Mac, Alt elsewhere: the key that makes New tab open in a split. */
+const ALT = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
 const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
 
 /** The focused app, which apps are in front and the split. Reads signals: call it while rendering. */
@@ -188,8 +191,9 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
       {compact && !v.appId && <div class="th-app" aria-hidden={corePage ? undefined : "true"}>{corePage && <span class="nm" data-cut-tip="">{corePage}</span>}</div>}
       {toolbar && create ? (
         <div class="th-tab-actions" role="toolbar" aria-label="Tab actions">
-          <button type="button" class="sb-allapps" disabled={create.disabled} onClick={() => press(create.id)}
-            title={create.shortcut ? shortcutTitle(create.title, create.shortcut) : create.title}>
+          <button type="button" class="sb-allapps" disabled={create.disabled}
+            onClick={(e) => { if (e.altKey && !isRuntimeWindow) { sidebarSheet.value = false; addToSplit("page"); } else press(create.id); }}
+            title={`${create.shortcut ? shortcutTitle(create.title, create.shortcut) : create.title}${isRuntimeWindow ? "" : ` · ${ALT}-click: in a split`}`}>
             <Icon name={create.icon} size={15} /><span class="t">{create.title}</span>
           </button>
           {children}

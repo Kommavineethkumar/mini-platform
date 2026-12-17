@@ -18,7 +18,7 @@ import { audible, engineOfTab, owners, preconnectUrl, retryTabMute, setTabMuted,
 import { sharing } from "../pageSharing";
 import type { Group, Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
-import { activate, newTab } from "../tabActions";
+import { activate, newTab, newTabInSplit } from "../tabActions";
 import { closeTabWithUndo } from "../closeUndo";
 import { anchorBelow, Popup, SiteTile, titleOf } from "./common";
 import { askingLines } from "../askPulse";
@@ -29,6 +29,8 @@ import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
 type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElement };
+/** Option on a Mac, Alt elsewhere: the key that makes the + button open its tab in a split. */
+const ALT = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
 const TAB_MENU_WIDTH = 220;
 /** Tab menu rows shown at rest; every other row waits behind "More…" in its usual order, and Close stays last. */
 const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "unsnooze"]);
@@ -300,7 +302,7 @@ export const TabStrip = memo(function TabStrip() {
         {gap(shown.length - (mounted.at(-1) ?? -1) - 1)}
         {edges.right && <AskEdgeButton edge={edges.right} onReveal={reveal} />}
       </div>
-      <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
+      <IconButton icon="plus" label="New tab" title={`New tab (${ALT}-click: in a split)`} onClick={(e) => (e.altKey ? newTabInSplit() : void newTab())} />
       {menu && mt && (
         <Popup label="Tab options" x={menu.x} y={menu.y} width={TAB_MENU_WIDTH} onClose={() => closeMenu(menu)}>
           {/* "Reset name" is left out of the menu, as in the sidebar's: the rename prompt offers it for a tab that has a name. "Rename group…" is the sidebar's alone for now: it needs a name. */}
