@@ -208,8 +208,8 @@ export function OnboardingPage(props: PageProps) {
   const label = step === "welcome" ? "Setup, welcome" : step === "done" ? "Setup, finishing" : `Setup, step ${info.index - 1} of ${info.total - 1}`;
   return (
     <Page>
-      {labBackdrop.value && <OnboardingBackdrop />}
-      <div class={`onb-wrap${labBackdrop.value ? " has-backdrop" : ""}`}>
+      {labBackdrop.value ? <OnboardingBackdrop /> : <div class="onb-aurora" aria-hidden="true"><i /><i /><i /></div>}
+      <div class={`onb-wrap onb-stage${labBackdrop.value ? " has-backdrop" : ""}`} data-step={step}>
         <div class={`card onb-card${wide && stepsOf(start, step, express) ? " has-rail" : ""}`}>
           <OnboardingStepper start={start} step={step} express={express} wide={wide} />
           <fieldset key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
@@ -325,7 +325,7 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onQuick: () => Promise<v
   return (
     <div class="onb-hello">
       <span class="onb-mark" aria-hidden="true">mi</span>
-      <h1 class="t-head">Welcome to Mini</h1>
+      <h1 class="t-head onb-hero-title">{"Welcome to Mini".split(" ").map((w, i) => <>{i > 0 && " "}<span class="onb-word" style={{ "--w": i }}>{w}</span></>)}</h1>
       <p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. How do you want to use it? Most people pick For me, where Quick start sets everything up in one step.</p>
       <div class="onb-bento" role="radiogroup" aria-label="How do you want to use Mini" data-onb-paths>
         {WELCOME_PATHS.map((p, i) => {
@@ -1331,7 +1331,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   return (
     <Frame title={busy ? "Setting up Mini" : "You're all set"} sub={busy ? "Installing your starter apps. This takes a few seconds." : "Mini is ready. Everything here can be changed in Settings."}
       left={busy ? <span class="onb-count">{settled} of {total} apps</span> : <span class="onb-count">{c.express || steps <= 0 ? "Quick start done" : `${steps} of ${steps} done`}</span>}
-      lead={busy ? <span class="onb-mark busy" aria-hidden="true"><Spinner size={18} color="var(--on-accent)" /></span> : <Tile icon="check" size={44} radius={13} color="var(--ok-ink)" bg="var(--ok-wash)" />}
+      lead={busy ? <span class="onb-mark busy" aria-hidden="true"><Spinner size={18} color="var(--on-accent)" /></span> : <span class="onb-cheer"><span class="onb-burst" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i style={{ "--a": `${i * 30}deg`, "--d": `${(i % 3) * 40}ms` }} />)}</span><Tile icon="check" size={44} radius={13} color="var(--ok-ink)" bg="var(--ok-wash)" /></span>}
       right={busy ? <Button kind="ghost" onClick={c.back} disabled>Back</Button>
         : <><Button kind="ghost" onClick={c.back} disabled={finishing.busy}>Back</Button><Button kind="primary" onClick={finish} disabled={finishing.busy}>{fifteenRoom && fifteenRoom.id === "room" ? `Open ${fifteenRoom.name}` : dash ? "Open Dashboard" : "Start using Mini"}<Icon name="right" size={13} /></Button></>}>
       {total > 0 && (
