@@ -351,9 +351,15 @@ it("consumes held Reopen on the Shell toolbar without dispatching more than two 
     expect(commands(1)).toEqual(["browser.reopenClosedTab", "browser.reopenClosedTab"]);
     expect(commands(0)).toEqual([]);
 
+    // Ctrl+Tab no longer steps a tab from here: it opens the Browser's recent tabs list, so the
+    // Browser frame is told the step (and a held Ctrl+Tab is one press).
+    const recents = (index: number) => vi.mocked(registrations[index]!.ctx.win.postMessage).mock.calls
+      .flatMap(([msg]) => msg?.type === "shell.recents" ? [msg.act] : []);
+    press({ key: "Tab", code: "Tab", ctrlKey: true });
     press({ key: "Tab", code: "Tab", ctrlKey: true }, true);
-    expect(commands(1)).toEqual(["browser.reopenClosedTab", "browser.reopenClosedTab", "browser.nextTab"]);
-    expect(commands(0)).toEqual([]);
+    expect(recents(1)).toEqual(["next"]);
+    expect(recents(0)).toEqual([]);
+    expect(commands(1)).toEqual(["browser.reopenClosedTab", "browser.reopenClosedTab"]);
   } finally {
     act(() => { render(null, root); toolbarStates.value = previousToolbars; layoutMode.value = previousMode; apps.value = previousApps; });
     vi.unstubAllGlobals();
