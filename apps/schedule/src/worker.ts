@@ -106,8 +106,10 @@ export default defineWorker<ScheduleActions>({
     try {
       const { events, capped } = await readEvents(ctx);
       return listEvents(events, input, Date.now(), { includePrivate: chatReadsPrivate(ctx.settings), incomplete: capped });
-    } catch {
-      return { ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: "Could not read your schedule. Try again." };
+    } catch (e) {
+      // A locked Mini refuses the read (`sealed_locked`): say so, so the person unlocks instead of retrying. Nothing is shown from before the lock.
+      const locked = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked";
+      return { ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: locked ? "Mini is locked. Unlock it, then ask again." : "Could not read your schedule. Try again." };
     }
   },
 

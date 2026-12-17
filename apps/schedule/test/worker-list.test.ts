@@ -93,4 +93,13 @@ describe("the list action in the worker", () => {
     expect(out.problem).toBe("Could not read your schedule. Try again.");
     expect(JSON.stringify(out)).not.toContain("secret");
   });
+
+  it("while Mini is locked the list comes back empty with one plain sentence, and no event or Only me title", async () => {
+    const h = harness({ kv: { [`${ONLY_ME}/e/m1`]: saved({ title: "Therapy" }) }, settings: { chatReadsPrivate: true } });
+    const locked = { ...(h.ctx as object), cap: async () => { throw Object.assign(new Error("Your data is locked. Unlock Mini to read or save it."), { code: "conflict", detail: { reason: "sealed_locked", lock: "idle" } }); } } as never;
+    const out = await (await worker())["schedule.events.list.v1"]({} as never, locked);
+    expect(out.events).toEqual([]);
+    expect(out.problem).toBe("Mini is locked. Unlock it, then ask again.");
+    expect(JSON.stringify(out)).not.toMatch(/Therapy|locked\. Unlock Mini to read/);
+  });
 });
