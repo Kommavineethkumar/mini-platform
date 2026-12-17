@@ -8,6 +8,13 @@ import { clock, MINUTE, shownTimer, spoken, type LiveTimer } from "./timer";
 /** How often the clock reads the time. Under a second, so the seconds turn over on time. */
 export const TIMER_TICK_MS = 250;
 
+/** Same rounded-up time as the visual clock, in words for reading without a live announcement. */
+function remaining(left: number): string {
+  const seconds = Math.ceil(left / 1000);
+  const words = [Math.floor(seconds / 60) * MINUTE, (seconds % 60) * 1000].filter(ms => ms > 0).map(spoken).join(", ");
+  return `${words} remaining`;
+}
+
 export function TimerPill({ mine, peers, onAdd, onStop }: {
   mine: LiveTimer | null;
   peers: Parameters<typeof shownTimer>[1];
@@ -35,6 +42,7 @@ export function TimerPill({ mine, peers, onAdd, onStop }: {
         <circle class="timer-left" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray={`${(frac * 100).toFixed(2)} 100`} />
       </svg>
       <span class="timer-time" aria-hidden="true">{up ? "Time's up" : clock(left)}</span>
+      {!up && <span class="sr-only">{remaining(left)}</span>}
       {!t.mine && <span class="timer-who" aria-hidden="true">{t.who}</span>}
       {t.mine && <button type="button" class="timer-btn" aria-label="Add a minute" title="Add a minute" onClick={onAdd}>+1</button>}
       {t.mine && <button type="button" class="timer-btn" aria-label="Stop the timer" title="Stop the timer" onClick={onStop}>Stop</button>}

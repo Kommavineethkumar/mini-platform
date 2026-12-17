@@ -76,6 +76,27 @@ describe("Board timer: on screen", () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
+  it("lets a teammate read the exact remaining time without turning ticks into live updates", () => {
+    const ana = peer({ live: { timer: { end: T0 + 154_000, len: 5 * MINUTE } } });
+    act(() => { render(h(TimerPill, { mine: null, peers: [ana], onAdd: vi.fn(), onStop: vi.fn() }), root); });
+    const remaining = () => root.querySelector(".timer-pill > span.sr-only");
+    const status = () => root.querySelector('[role="status"]')?.textContent;
+    expect(root.querySelector(".timer-time")?.textContent).toBe("2:34");
+    expect(remaining()?.textContent).toBe("2 minutes, 34 seconds remaining");
+    expect(remaining()?.closest('[role="status"], [aria-live="polite"], [aria-live="assertive"]')).toBeNull();
+    expect(status()).toBe("Ana's timer: 5 minutes.");
+    act(() => { vi.advanceTimersByTime(2_000); });
+    expect(root.querySelector(".timer-time")?.textContent).toBe("2:32");
+    expect(remaining()?.textContent).toBe("2 minutes, 32 seconds remaining");
+    expect(status()).toBe("Ana's timer: 5 minutes.");
+    act(() => { vi.advanceTimersByTime(151_000); });
+    expect(remaining()?.textContent).toBe("1 second remaining");
+    expect(status()).toBe("Ana's timer: under a minute left.");
+    act(() => { vi.advanceTimersByTime(1_000); });
+    expect(remaining()).toBeNull();
+    expect(status()).toBe("Ana's timer: time's up.");
+  });
+
   it("shows a teammate's timer by name in their colour, without buttons, and says when time is up", () => {
     const ana = peer({ live: { timer: { end: T0 + 61_000, len: 3 * MINUTE } } });
     act(() => { render(h(TimerPill, { mine: null, peers: [ana], onAdd: vi.fn(), onStop: vi.fn() }), root); });
