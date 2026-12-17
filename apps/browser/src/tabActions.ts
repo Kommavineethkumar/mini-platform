@@ -10,6 +10,7 @@ import { INTERNAL_SCHEME, isInternal } from "./core/url";
 import { copyText } from "./clipboard";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { readBeforeClose } from "./lookAgain";
+import { startCloseTimer } from "./closeTiming";
 import { canPlace } from "./core/ownership";
 import { canCloseDuplicates, duplicatesToClose, type DuplicatePick } from "./core/sameTabs";
 import { closePage, hidePageNow, navigate, owners, preconnectUrl, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
@@ -246,6 +247,10 @@ export async function closeTabOutcome(id: string): Promise<"remembered" | "histo
   if (!t || pagesClosing.has(id)) return "no-undo";
   // Off the screen at once: the scroll position is read from the hidden page, and the close finishes after it.
   hidePageNow(id);
+  // The next tab does not wait for the scroll read: it is shown now, and the close itself finishes after the read.
+  const stopTimer = startCloseTimer();
+  const early = closeActions(t).filter((a) => a.type !== "close");
+  const shown = early.length ? dispatch(...early) : Promise.resolve();
   // Look again (Labs): the page is being left for good; its reading is asked for now and waited for, briefly, before it goes.
   const reading = readBeforeClose(id);
   // Reserve the history slot before the scroll read. A same-turn reopen must queue behind this close.
@@ -259,8 +264,10 @@ export async function closeTabOutcome(id: string): Promise<"remembered" | "histo
     keepClosed(next);
     return entry.tabId === id ? "remembered" as const : "no-undo" as const;
   }).catch(() => "history-unconfirmed" as const);
-  const page = closeAfter(id, capture, async () => {
-    await dispatch(...closeActions(t));
+  shown.then(() => stopTimer(early.some((a) => a.type === "activate" || a.type === "open") ? "activated" : "none"), () => stopTimer("none"));
+  const page = closeAfter(id, Promise.all([capture, shown]), async () => {
+    // Recomputed now: if the person moved on during the read, the closing tab is no longer in front and only closes.
+    await dispatch(...closeActions(t).filter((a) => a.type === "close"));
     await reading;
     await closePage(id);
   });
