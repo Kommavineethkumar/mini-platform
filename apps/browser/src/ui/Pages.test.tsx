@@ -527,6 +527,36 @@ describe("StartPage", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it("does not steal focus from Search with when using the slash shortcut", async () => {
+    await mount();
+    const input = must(root.querySelector<HTMLInputElement>('input[name="q"]'), "search field");
+    const chip = must(root.querySelector<HTMLButtonElement>(".start-scope-chip"), "scope chip");
+    const draft = "unsent search";
+    await act(() => { input.value = draft; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await openScopes();
+    const web = must(radio("Web"), "Web scope");
+    expect(document.activeElement).toBe(web);
+
+    const press = async (key: string) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      await act(() => { must(document.activeElement).dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    expect(await press("/")).toBe(false);
+    expect(document.activeElement).toBe(web);
+    expect(chip.getAttribute("aria-expanded")).toBe("true");
+    expect(await press("Escape")).toBe(true);
+    expect(document.activeElement).toBe(chip);
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+    expect(q('[role="radiogroup"]')).toBeNull();
+
+    expect(await press("/")).toBe(true);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe(draft);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, draft.length]);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("moves between scope pills with arrow keys", async () => {
     await mount();
     await openScopes();
