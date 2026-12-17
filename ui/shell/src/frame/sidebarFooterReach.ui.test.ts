@@ -8,10 +8,16 @@ import { act } from "preact/test-utils";
 import { closeAllPopups } from "@mini/kit";
 import type { AppSurfaces, SurfaceInfo } from "@mini/types";
 
-const STATUS: Record<string, { text: string; menu?: { id: string; label: string; view: string }[] }> = {
+const STATUS: Record<string, { text: string; progress?: number; menu?: { id: string; label: string; view: string }[] }> = {
   cpu: { text: "CPU 12%" },
   disk: { text: "Disk 40%", menu: [{ id: "clean", label: "Clean up", view: "clean" }] },
   net: { text: "Net 3 MB/s" },
+  scan: { text: "Scanning", progress: 0.406 },
+  update: { text: "Updating", progress: 0.25, menu: [{ id: "details", label: "Update details", view: "details" }] },
+  indexed: { text: "Indexing 75%", progress: 0.75 },
+  idle: { text: "Idle" },
+  pending: { text: "Pending", progress: 0 },
+  malformed: { text: "Bad progress", progress: 1.9 },
 };
 
 // What the host answers for the list of surfaces (wireSurfaces asks it once).
@@ -98,6 +104,23 @@ describe("status lines", () => {
     expect(all.some((r) => r.includes("Monitor: Disk 40%"))).toBe(true);
     expect(all.some((r) => r.includes("Clean up"))).toBe(true);
     expect(all.some((r) => r.includes("Monitor: Net 3 MB/s"))).toBe(true);
+  });
+
+  it("keeps the actual progress of rows behind N more", async () => {
+    const monitoring = { ...app, surfaces: ["scan", "update", "indexed", "idle", "pending", "malformed"].map(surface) };
+    host.list = [monitoring];
+    surfaces.value = [monitoring];
+    act(() => { render(h(SidebarStatus, { rail: false }), root); });
+    await flush();
+    const top = must(root.querySelector('[data-testid="sidebar-status"]'));
+    expect(top.getAttribute("aria-label")).toBe("Monitor: Scanning, 41% done");
+    expect(top.textContent).toBe("Scanning");
+    act(() => { must(root.querySelector<HTMLButtonElement>('[data-testid="sidebar-status-more"]')).click(); });
+    await flush();
+    expect(rows()).toEqual([
+      "Monitor: Updating, 25% done", "Update details", "Monitor: Indexing 75%", "Monitor: Idle",
+      "Monitor: Pending, 0% done", "Monitor: Bad progress",
+    ]);
   });
 
   it("shows a dot instead of the words in the rail", async () => {

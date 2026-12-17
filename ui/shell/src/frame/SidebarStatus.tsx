@@ -45,14 +45,18 @@ function useStatus(p: Placed): StatusData | null {
   return data;
 }
 
+const progressPercent = (data: StatusData) => data.progress === undefined ? null : Math.round(data.progress * 100);
+const statusLabel = (appName: string, data: StatusData, pct = progressPercent(data)) =>
+  `${appName}: ${data.text}${pct !== null && !data.text.includes(`${pct}%`) ? `, ${pct}% done` : ""}`;
+
 function StatusLine({ p, rail }: { p: Placed; rail: boolean }) {
   const data = useStatus(p);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   if (!data) return null;
   // The bar is drawn for the eye only (a progress bar cannot sit inside a button); the button's name carries the percent,
   // unless the status text already says it.
-  const pct = data.progress === undefined ? null : Math.round(data.progress * 100);
-  const name = `${p.appName}: ${data.text}${pct !== null && !data.text.includes(`${pct}%`) ? `, ${pct}% done` : ""}`;
+  const pct = progressPercent(data);
+  const name = statusLabel(p.appName, data, pct);
   const open = (view?: string) => { setMenu(null); openView({ appId: p.appId, viewId: view ?? p.surface.view }); };
   const onClick = (e: MouseEvent) => {
     if (data.menu?.length) { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.top }); } else open();
@@ -81,7 +85,7 @@ function StatusRows({ p, close }: { p: Placed; close: () => void }) {
   const open = (view?: string) => { close(); openView({ appId: p.appId, viewId: view ?? p.surface.view }); };
   return (
     <>
-      <MenuItem icon={data.icon ?? "info"} onClick={() => open()}>{`${p.appName}: ${data.text}`}</MenuItem>
+      <MenuItem icon={data.icon ?? "info"} onClick={() => open()}>{statusLabel(p.appName, data)}</MenuItem>
       {data.menu?.map((m) => <MenuItem key={m.id} indent={26} onClick={() => open(m.view)}>{m.label}</MenuItem>)}
     </>
   );
