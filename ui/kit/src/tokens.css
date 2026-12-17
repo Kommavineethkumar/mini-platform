@@ -599,7 +599,7 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-switch[aria-checked="true"]:not(:disabled):hover { background-color: color-mix(in srgb, var(--ok-fill), #000 10%); }
 .mini-switch[aria-checked="true"]:not(:disabled):active { background-color: color-mix(in srgb, var(--ok-fill), #000 20%); }
 .mini-switch:disabled { opacity: var(--op-disabled); }
-.mini-switch .thumb { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: var(--r-round); background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25); transition: transform var(--dur-base) var(--ease); }
+.mini-switch .thumb { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: var(--r-round); background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25); transition: transform var(--dur-base) var(--ease), width var(--dur-base) var(--ease); }
 .mini-switch[aria-checked="true"] .thumb { transform: translateX(12px); }
 /* The checkbox and radio box: the ring and fill are class rules whose colour eases (the box is aria-hidden; its state is the label's
    hover and press, and data-checked). The checked fill is --accent-fill, the fill white ink sits on (see accentFillUse.test.ts); it equals --accent unless that is too light. Press must stay after hover, and the checked rules after the unchecked ones. A disabled label
@@ -1326,3 +1326,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   :root[data-look]:not([data-contrast="more"]) textarea.inp, :root[data-look]:not([data-contrast="more"]) div.inp { border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ }
   :root[data-look~="label-plain"]:not([data-contrast="more"]) .cap, :root[data-look~="label-plain"]:not([data-contrast="more"]) .tbl th { text-transform: none; letter-spacing: 0; }
 }
+
+/* Switch press: while pressed the thumb stretches toward the side it would go to, and its far edge stays put.
+   Last in the file so no plainer thumb rule follows it (see docs/design/switch-press.md). */
+.mini-switch:not(:disabled):active .thumb { width: 18px; }
+.mini-switch[aria-checked="true"]:not(:disabled):active .thumb { transform: translateX(8px); }

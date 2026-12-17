@@ -18,6 +18,9 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // The switch thumb stretches toward the side it would go to while pressed (affectUI-inspired press feel).
+  ".mini-switch:not(:disabled):active .thumb{width: 18px;}",
+  '.mini-switch[aria-checked="true"]:not(:disabled):active .thumb{transform: translateX(8px);}',
   // Overlays arrive on the settle curve (motion.css): the token, its reduced and off values, and the two retiming rules.
   ":root{--dur-overlay: 220ms;}",
   ':root[data-motion="reduced"]{--dur-overlay: 90ms;}',
