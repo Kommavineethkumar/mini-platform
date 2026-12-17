@@ -20,10 +20,11 @@
 // newest arrival, done by App.tsx for the board open here. The replies in that thread come home as answers, each a note with
 // `answers: <the question's id>`; the question itself is never a note, and a reply carries its words and when, never who.
 //
-// Changes drawn on the sketch come home (sketchChanges.ts): with the board open here, what people drew on the newest arrival's
-// sketch of the screen (added, renamed, taken off, moved) comes home beside the comments, one note per change, the comments
-// first when the answer is full. Done on one of those marks nothing on the board: it is kept on this device, so it comes back as
-// answered, and the answer says not marked, so Builder promises nothing that Canvas will show.
+// Changes drawn on the sketch come home (sketchChanges.ts): what people drew on the newest arrival's sketch of the screen (added,
+// renamed, taken off, moved), read from the board open here or, as the comments are, from the shared board's room opened just to
+// read with presence off (boardRead.ts), comes home beside the comments, one note per change, the comments first when the answer
+// is full. Done on one of those marks nothing on the board: it is kept on this device, so it comes back as answered, and the
+// answer says not marked, so Builder promises nothing that Canvas will show.
 import { useEffect, useRef } from "preact/hooks";
 import type { TrailEntry } from "@mini/kit";
 import {
@@ -31,6 +32,7 @@ import {
   type WorkFeedback, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts,
 } from "@mini/sdk";
 import { boardQuestionId, isBoardQuestion } from "./askLink";
+import { readBoardShapes, readRoomOnce } from "./boardRead";
 import { FEEDBACK_ROOM, MAX_CHANGED_APP, validNote, type Note, type Thread, type ThreadId } from "./feedback";
 import { isMiniReceipt } from "./nextVersion";
 import { LINK_RULES } from "./links";
@@ -62,6 +64,8 @@ export interface BoardFeedbackInput {
   entries: Iterable<{ id: string; value: unknown }>;
   /** The shared board's shapes, when this pane has that board open; else parts are left out and nothing is known to be gone. */
   doc?: Doc | null;
+  /** The shared board's shapes for the sketch alone, when they were read without this pane having the board open. */
+  sketchDoc?: Doc | null;
   /** What this device kept of the arrivals (boardInStep.ts): with the doc, what people drew on a sketch comes home too. */
   records?: readonly InStepRecord[];
   /** When a shape was last written, as the board's room keeps it: the time of a change drawn on the sketch. */
@@ -70,11 +74,12 @@ export interface BoardFeedbackInput {
   sketchDone?: ReadonlySet<string>;
 }
 
-/** The changes drawn on the newest arrival's sketch, as notes: nothing without the board open here or a record of the sketch. */
+/** The changes drawn on the newest arrival's sketch, as notes: nothing without the board's shapes or a record of the sketch. */
 function sketchNotes(newest: TrailEntry, input: BoardFeedbackInput): FeedbackNote[] {
-  if (!input.doc || !input.records) return [];
+  const doc = input.doc ?? input.sketchDoc;
+  if (!doc || !input.records) return [];
   return sketchChanges({
-    doc: input.doc, record: input.records.find((r) => r.key === newest.key), board: input.board, at: newest.trail.at(-1)?.at ?? 0,
+    doc, record: input.records.find((r) => r.key === newest.key), board: input.board, at: newest.trail.at(-1)?.at ?? 0,
     ...(input.editedAt ? { editedAt: input.editedAt } : {}), ...(input.sketchDone ? { done: input.sketchDone } : {}),
   });
 }
@@ -132,16 +137,6 @@ export function boardFeedback(project: string, input: BoardFeedbackInput): WorkF
   return fitBoardNotes(notes, sketchNotes(newest, input), { title, back });
 }
 
-/** Wait for a room that is still loading, at most `ms`. */
-function settled(room: Pick<FeedbackRoom, "status" | "subscribe">, ms = 1500): Promise<void> {
-  if (room.status !== "loading") return Promise.resolve();
-  return new Promise((resolve) => {
-    let off: () => void = () => {};
-    const timer = setTimeout(() => { off(); resolve(); }, ms);
-    off = room.subscribe("status", ({ status }) => { if (status !== "loading") { clearTimeout(timer); off(); resolve(); } });
-  });
-}
-
 /** What the provider reads of the pane at the moment it is asked. */
 export interface BoardFeedbackPane {
   collab: MiniCollab | undefined;
@@ -166,14 +161,7 @@ async function withCommentsRoom<R>(pane: BoardFeedbackPane, scope: string, use: 
   const open = pane.feedbackRoom && pane.feedbackRoom.scope.key === scope && pane.feedbackRoom.status !== "closed" ? pane.feedbackRoom : null;
   if (open) return use(open);
   if (!pane.collab) return null;
-  const room = await pane.collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 });
-  try {
-    await settled(room);
-    if (room.scope.key !== scope || room.status === "access-removed") return null;
-    return await use(room);
-  } finally {
-    room.close();
-  }
+  return readRoomOnce<Note, never, R>(pane.collab, FEEDBACK_ROOM, validNote, scope, use);
 }
 
 /** Where the provider looks: the shared board of the current scope and Trail's book, or null without a host to read. */
@@ -185,12 +173,20 @@ async function boardOf(pane: BoardFeedbackPane): Promise<{ scope: string; board:
   return { scope, board: sharedBoardKey(scope), book: readBook(await kv.get(TRAIL_BOOK_KEY)) };
 }
 
-/** With the board open here: what this device kept of the arrivals, and the sketch-change notes marked done. */
-async function sketchBook(pane: BoardFeedbackPane): Promise<Pick<BoardFeedbackInput, "records" | "editedAt" | "sketchDone">> {
-  if (!pane.doc || !pane.kv) return {};
+/**
+ * For the newest arrival's sketch: what this device kept of the arrivals, the sketch-change notes marked done, and the board's
+ * shapes: the board open here, else the shared board's room opened just to read (boardRead.ts). Nothing without a sketch to
+ * compare, or when that room cannot be read: then only the comments come home.
+ */
+async function sketchBook(pane: BoardFeedbackPane, scope: string, newest: TrailEntry): Promise<Pick<BoardFeedbackInput, "records" | "editedAt" | "sketchDone" | "sketchDoc">> {
+  if (!pane.kv) return {};
   try {
-    const [records, done] = [readInStep(await pane.kv.get(INSTEP_KEY)), readSketchDone(await pane.kv.get(SKETCH_DONE_KEY))];
-    return { records, sketchDone: new Set(done), ...(pane.editedAt ? { editedAt: pane.editedAt } : {}) };
+    const records = readInStep(await pane.kv.get(INSTEP_KEY));
+    if (!records.some((r) => r.key === newest.key && r.sketch)) return {};
+    const shapes = pane.doc ? { doc: pane.doc, editedAt: pane.editedAt } : pane.collab ? await readBoardShapes(pane.collab, scope) : null;
+    if (!shapes) return {};
+    const done = readSketchDone(await pane.kv.get(SKETCH_DONE_KEY));
+    return { records, sketchDone: new Set(done), sketchDoc: shapes.doc, ...(shapes.editedAt ? { editedAt: shapes.editedAt } : {}) };
   } catch {
     return {};
   }
@@ -199,9 +195,10 @@ async function sketchBook(pane: BoardFeedbackPane): Promise<Pick<BoardFeedbackIn
 /** Read what came back for `project`, from Trail's book and the comments room, without joining any room's presence. */
 export async function readBoardFeedback(project: string, pane: BoardFeedbackPane): Promise<WorkFeedback | null> {
   const at = await boardOf(pane);
-  if (!at || !arrivalsFrom(at.book, at.board, project).length) return null;
+  const newest = at && arrivalsFrom(at.book, at.board, project).at(-1);
+  if (!at || !newest) return null;
   const { book, board } = at;
-  const sketch = await sketchBook(pane);
+  const sketch = await sketchBook(pane, at.scope, newest);
   return withCommentsRoom(pane, at.scope, (room) => boardFeedback(project, { book, board, entries: room.entries(), doc: pane.doc, ...sketch }));
 }
 
@@ -212,7 +209,7 @@ let sketchDoneQueue: Promise<unknown> = Promise.resolve();
  * Done (or its undo) on a change drawn on the sketch: kept on this device, nothing on the board changes. Null when `id` is not
  * one of that project's sketch changes (a comment's, then); else whether the board shows the mark, which it never does.
  */
-async function markSketchNote(a: FeedbackAnswer, pane: BoardFeedbackPane, book: readonly TrailEntry[], board: string): Promise<false | null> {
+async function markSketchNote(a: FeedbackAnswer, pane: BoardFeedbackPane, { scope, book, board }: { scope: string; book: readonly TrailEntry[]; board: string }): Promise<false | null> {
   const kv = pane.kv;
   const newest = arrivalsFrom(book, board, a.project).at(-1);
   if (!kv || !newest) return null;
@@ -220,7 +217,7 @@ async function markSketchNote(a: FeedbackAnswer, pane: BoardFeedbackPane, book: 
     const done = readSketchDone(await kv.get(SKETCH_DONE_KEY));
     // Undo takes back only what was marked; Done marks only a change that is on the sketch now.
     const known = a.done
-      ? sketchNotes(newest, { book, board, entries: [], doc: pane.doc, ...(await sketchBook(pane)) }).some((n) => n.id === a.id)
+      ? sketchNotes(newest, { book, board, entries: [], ...(await sketchBook(pane, scope, newest)) }).some((n) => n.id === a.id)
       : done.includes(a.id);
     if (!known) return null;
     await kv.set(SKETCH_DONE_KEY, keepSketchDone(done, a.id, a.done));
@@ -269,7 +266,7 @@ export async function markBoardNote(a: FeedbackAnswer, pane: BoardFeedbackPane, 
   if (!at || !arrivalsFrom(at.book, at.board, a.project).length) return false;
   const { book, board } = at;
   // A change drawn on the sketch has no thread to mark.
-  if ((await markSketchNote(a, pane, book, board)) === false) return false;
+  if ((await markSketchNote(a, pane, at)) === false) return false;
   const out = await withCommentsRoom(pane, at.scope, async (room) => {
     const found = findBoardNote(a.project, a.id, { book, board, entries: room.entries() });
     if (!found) return false;
