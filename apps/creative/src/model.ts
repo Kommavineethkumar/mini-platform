@@ -126,7 +126,15 @@ export const isReaction = (x: unknown): x is ReactionKind => typeof x === "strin
 export interface CardReaction { t: "react"; card: string; kind: ReactionKind; by: Person; at: number }
 export const reactId = (card: string, person: string, kind: ReactionKind): string => `r:${card}:${person}:${kind}`;
 
-export type Item = Card | Vote | Rules | CardReaction;
+/**
+ * Card stacks (Labs): `card` is tucked under `onto`, a card that says much the same thing. One entry per card, so stacking
+ * it again only moves it to another stack, and taking it out is deleting the entry. The board decides what a link means
+ * (see stacksOf in stacks.ts): only between two cards that are both still there, in the same lane.
+ */
+export interface Stack { t: "stack"; card: string; onto: string; by: Person; at: number }
+export const stackId = (card: string): string => `s:${card}`;
+
+export type Item = Card | Vote | Rules | CardReaction | Stack;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -165,6 +173,7 @@ export function itemProblem(x: unknown): string | null {
   if (!isPerson(x.by) || !isTime(x.at)) return "The card does not say who wrote it.";
   if (x.t === "vote") return isText(x.card, LIMITS.id) ? null : "The vote does not say which card it is for.";
   if (x.t === "react") return isText(x.card, LIMITS.id) && isReaction(x.kind) ? null : "Choose one of the reactions for a card.";
+  if (x.t === "stack") return isText(x.card, LIMITS.id) && isText(x.onto, LIMITS.id) && x.card !== x.onto ? null : "Choose another card to stack this one on.";
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -283,13 +292,13 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** What goes with each card when it is deleted: its votes and its reactions, by entry id. */
+/** What goes with each card when it is deleted: its votes, its reactions and its place in a stack, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
   let idx = votesByCardCache.get(entries);
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react") {
+    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack") {
       let list = idx.get(e.value.card);
       if (!list) {
         list = [];
@@ -498,11 +507,11 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    // Its votes, and its reactions (Labs), go with it, and come back with its Undo.
+    // Its votes, its reactions and its place in a stack (Labs) go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack") && e.value.card === card) ops.push({ op: "del", id: e.id });
   return ops;
 }
 

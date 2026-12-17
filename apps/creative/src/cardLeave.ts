@@ -9,6 +9,9 @@
 // Only a card that has left the whole board folds away: one moved to another lane is not a delete, and lands there
 // with "Moved here". A picture is never pressable, never read out, and goes by itself; under reduced motion, or when
 // many cards go at once (a session switching, a reload), cards simply go as before.
+//
+// Card stacks (Labs, stacks.ts): a card that goes into a stack, or is folded back into one, is not a delete either. Its
+// picture slides up under the stack's top card and fades there, so you see where it went.
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { motionLevel } from "@mini/kit";
@@ -22,9 +25,10 @@ interface Place { node: HTMLElement; top: number; left: number; width: number; h
 
 /**
  * Draws a picture of each card that has just left the board, in the list, where it stood. `keys` are the card ids
- * shown, in order; `onBoard` says whether a card that is no longer here is still somewhere on the board.
+ * shown, in order; `onBoard` says whether a card that is no longer here is still somewhere on the board. `tuckedUnder`
+ * (Card stacks) names the top card of the stack a card has gone into: its picture slides there instead.
  */
-export function useCardLeave(list: RefObject<HTMLElement>, keys: readonly string[], onBoard: (id: string) => boolean, off = false): void {
+export function useCardLeave(list: RefObject<HTMLElement>, keys: readonly string[], onBoard: (id: string) => boolean, off = false, tuckedUnder?: (id: string) => string | undefined): void {
   const places = useRef(new Map<string, Place>());
   const shown = useRef<readonly string[]>(keys);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -36,11 +40,22 @@ export function useCardLeave(list: RefObject<HTMLElement>, keys: readonly string
     if (!ul || off) { places.current.clear(); return; }
     if (before !== keys) {
       const here = new Set(keys);
-      const gone = before.filter((id) => !here.has(id) && !onBoard(id));
-      if (gone.length > 0 && gone.length <= LEAVE_MAX && motionLevel() === "full") {
-        for (const id of gone) {
-          const at = places.current.get(id);
-          if (at) leave(ul, at, timers.current);
+      const left = before.filter((id) => !here.has(id));
+      const gone = left.filter((id) => !onBoard(id));
+      const tucked = tuckedUnder ? left.flatMap((id) => { const top = tuckedUnder(id); return top !== undefined && here.has(top) ? [[id, top] as const] : []; }) : [];
+      if (motionLevel() === "full") {
+        if (gone.length > 0 && gone.length <= LEAVE_MAX) {
+          for (const id of gone) {
+            const at = places.current.get(id);
+            if (at) leave(ul, at, timers.current);
+          }
+        }
+        if (tucked.length > 0 && tucked.length <= LEAVE_MAX) {
+          for (const [id, top] of tucked) {
+            const at = places.current.get(id);
+            const to = [...ul.children].find((n): n is HTMLElement => n instanceof HTMLElement && n.dataset.card === top);
+            if (at && to) leave(ul, at, timers.current, { x: to.offsetLeft - at.left, y: to.offsetTop - at.top });
+          }
         }
       }
     }
@@ -55,7 +70,7 @@ export function useCardLeave(list: RefObject<HTMLElement>, keys: readonly string
   });
 }
 
-function leave(ul: HTMLElement, at: Place, timers: Set<ReturnType<typeof setTimeout>>): void {
+function leave(ul: HTMLElement, at: Place, timers: Set<ReturnType<typeof setTimeout>>, tuck?: { x: number; y: number }): void {
   // The picture is a plain list item holding a copy of the card's face. The item itself is not a `.card`, so the lane's
   // own lookups (keyboard steps, where a drop lands) never count it.
   const face = document.createElement("div");
@@ -72,6 +87,12 @@ function leave(ul: HTMLElement, at: Place, timers: Set<ReturnType<typeof setTime
   pic.setAttribute("aria-hidden", "true");
   pic.setAttribute("inert", "");
   Object.assign(pic.style, { top: `${at.top}px`, left: `${at.left}px`, width: `${at.width}px`, height: `${at.height}px` });
+  if (tuck) {
+    // Into a stack: it slides to the top card's place and goes under it.
+    pic.classList.add("tucking");
+    pic.style.setProperty("--tuck-x", `${tuck.x}px`);
+    pic.style.setProperty("--tuck-y", `${tuck.y}px`);
+  }
   pic.append(face);
   ul.appendChild(pic);
   let t: ReturnType<typeof setTimeout> | undefined;
