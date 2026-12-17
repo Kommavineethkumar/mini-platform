@@ -1233,6 +1233,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const shownHere = useTrailHere(shownTrail, hereSource, { onActive: host.trailHere?.onActive });
   // Feedback comes home (Labs, Trail): notes left on this app's board frames or in its review session, on its working screen.
   const feedbackHome = useFeedbackHome(working && !atStart ? draft.projectId : null, trailLab, host.feedback);
+  // Point at the part (Trail, Labs; core/pointAt.ts): the part a note in the list is about, while it has the pointer or focus.
+  const [pointedPart, setPointedPart] = useState<string | null>(null);
   // Ask the board and the session (Labs, Trail; ui/AskSession.tsx): one question to the app's board and review session, from the
   // top of the notes list.
   const askSession = useAskSession(working && !atStart ? draft.projectId : null, feedbackHome.source, feedbackHome.hasSession, host.feedback?.asks, feedbackHome.notes,
@@ -1294,6 +1296,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {trailLab && <AroundThisApp narrow={narrow} path={keptTrail.length > 0 ? trailView(keptTrail, activeTitle, shownHere) : null}
           notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
           after={feedbackHome.after} onUndo={feedbackHome.undo} onHold={feedbackHome.hold}
+          onPoint={(n) => setPointedPart(n?.part ?? null)}
           onChange={(n) => setFillAsk((f) => ({ ask: changeRequest(n), key: (f?.key ?? 0) + 1 }))}
           {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})}
           inStep={{ behind: boardInStep.behind, to: boardInStep.to, said: boardInStep.said, busy: boardInStep.busy, onUpdate: () => { void boardInStep.update(); } }}
@@ -1375,6 +1378,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       phase: watched.phase,
                       onLeave: (id: string) => { if (running) showWatch(toggleLeft(watchRef.current, id), "running"); },
                     } } : {})}
+                    {...(trailLab ? { pointAt: { words: running ? null : pointedPart } } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
                     busy={running && !running.approval && !running.uses ? <StageBusy step={running.step} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)

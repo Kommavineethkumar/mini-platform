@@ -48,6 +48,11 @@ export interface AroundThisAppProps {
   onLater: (key: string) => void;
   /** Open where a note was written, by its re-checked way back. Absent: the note's chip is not a button. */
   onOpen?: (n: HomeNote) => void;
+  /**
+   * Point at the part (docs/design/trail.md): a note about a part is under the pointer or has the focus (the note), or no longer
+   * (null), so the preview can outline that part. Only notes with a part call it.
+   */
+  onPoint?: (n: HomeNote | null) => void;
   /** The line Done left, with its Undo, while it stays. */
   after?: DoneAfter | null;
   onUndo?: (key: string) => void;
@@ -112,6 +117,20 @@ export function AroundThisApp(p: AroundThisAppProps) {
   // Questions sent here that nothing has answered yet: they stand under the field, so the person sees their question went somewhere.
   const waiting = useMemo(() => (p.ask ? waitingByQuestion(p.questions ?? [], notes) : []), [p.ask, p.questions, notes]);
 
+  // Point at the part: the note whose part the preview outlines; taken away when that note leaves the list or the list closes.
+  const pointed = useRef<string | null>(null);
+  const point = (n: HomeNote | null) => {
+    if (!p.onPoint || (n && !n.part) || (n?.key ?? null) === pointed.current) return;
+    pointed.current = n?.key ?? null;
+    p.onPoint(n);
+  };
+  const unpoint = (n: HomeNote) => { if (pointed.current === n.key) point(null); };
+  useEffect(() => {
+    if (pointed.current && (!listOpen || !notes.some((n) => n.key === pointed.current))) point(null);
+  }, [listOpen, notes]);
+  const onPoint = useRef(p.onPoint);
+  onPoint.current = p.onPoint;
+  useEffect(() => () => { if (pointed.current) onPoint.current?.(null); }, []);
   const close = () => { setOpen(false); toggle()?.focus(); };
   // After a note leaves the list, the next one (else the count, else Undo) keeps the focus, so the keyboard is never dropped.
   const leave = (i: number, key: string, act: (key: string) => void) => {
@@ -163,7 +182,11 @@ export function AroundThisApp(p: AroundThisAppProps) {
     const i = order.indexOf(n);
     const where = `${TRAIL_APP_NAME[n.from]} · ${n.place.title}`;
     return (
-      <li key={n.key} class="bd-feedback-item" data-note={n.key} {...step(n.key)}>
+      <li key={n.key} class="bd-feedback-item" data-note={n.key} {...step(n.key)}
+        {...(n.part && p.onPoint ? {
+          onPointerEnter: () => point(n), onPointerLeave: () => unpoint(n), onFocusIn: () => point(n),
+          onFocusOut: (e: FocusEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) unpoint(n); },
+        } : {})}>
         <p class="bd-feedback-text">{n.text}</p>
         <p class="bd-feedback-meta">
           {n.place.back && p.onOpen

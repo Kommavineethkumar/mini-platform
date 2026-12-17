@@ -178,7 +178,7 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
  * `kv` is what an html app's storage holds at start (the "With sample data" stage); a change to it rebuilds at once.
  */
 export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, kv?: Record<string, string>,
-  pointer?: { onEvent?: (event: Record<string, unknown>) => void; point?: boolean; words?: boolean; look?: boolean; where?: boolean; watch?: boolean; answer?: PreviewAnswer }) {
+  pointer?: { onEvent?: (event: Record<string, unknown>) => void; point?: boolean; words?: boolean; look?: boolean; where?: boolean; watch?: boolean; pointAt?: boolean; answer?: PreviewAnswer }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const connection = useRef<ReturnType<typeof connectPreview> | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
@@ -207,14 +207,14 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   const answers = Boolean(pointer?.answer);
   const onAnswer = useRef(pointer?.answer);
   onAnswer.current = pointer?.answer;
-  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer && pointer.point !== false ? "|point" : ""}${pointer?.words ? "|words" : ""}${pointer?.look ? "|look" : ""}${pointer?.where ? "|where" : ""}${pointer?.watch ? "|watch" : ""}${answers ? "|answers" : ""}`;
+  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer && pointer.point !== false ? "|point" : ""}${pointer?.words ? "|words" : ""}${pointer?.look ? "|look" : ""}${pointer?.where ? "|where" : ""}${pointer?.watch ? "|watch" : ""}${pointer?.pointAt ? "|pointat" : ""}${answers ? "|answers" : ""}`;
   const onPointer = useRef(pointer?.onEvent);
   onPointer.current = pointer?.onEvent;
   const lastKv = useRef(kvKey);
   const buildDoc = () => {
     const channel = previewChannel();
     const html = draft.app
-      ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(answers ? { answers: true } : {}) }, channel)
+      ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(answers ? { answers: true } : {}) }, channel)
       : buildPreviewDoc(draft, { theme, endpointUp }, channel);
     return { channel, html };
   };

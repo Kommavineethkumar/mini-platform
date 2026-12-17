@@ -11,6 +11,7 @@ import { blueprint, partsOf } from "./blueprints";
 import { appCapabilities, draftToManifest } from "./generate";
 import { bootPointer } from "./point";
 import { bootWatch } from "./watchWork";
+import { bootPointAt, findParts, partWords, readPointAt } from "./pointAt";
 import { bootWhere, MAX_MARKS, MAX_STOPS } from "./whereChanged";
 import { bootFit, MAX_PART_WORDS, MIN_TAP } from "./sizes";
 import { bootWords, MAX_WORDS } from "./words";
@@ -167,6 +168,8 @@ export interface AppPreviewOptions {
   where?: boolean;
   /** Watch it work (Labs `labsWatchWork`): add the script that shows where a change is landing while it is written (watchWork.ts). */
   watch?: boolean;
+  /** Point at the part (Trail, Labs `labsTrail`): add the overlay that outlines the part a note is about (pointAt.ts). */
+  pointAt?: boolean;
   /** Every size at once (Labs `labsAllSizes`): add the checker that measures what runs off the side (sizes.ts). */
   fit?: { phone: boolean };
   /**
@@ -206,8 +209,11 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const look = o.look && !o.smoke ? `\n(${inScript(bootLook.toString())})(window, ${asJson({ channel })});` : "";
   const where = o.where && !o.smoke ? `\n(${inScript(bootWhere.toString())})(window, ${asJson({ channel, max: MAX_MARKS, stops: MAX_STOPS })});` : "";
   const watch = o.watch && !o.smoke ? `\n(${inScript(bootWatch.toString())})(window, ${asJson({ channel })});` : "";
+  const pointAt = o.pointAt && !o.smoke
+    ? `\n(${inScript(bootPointAt.toString())})(window, ${asJson({ channel })}, ${inScript(partWords.toString())}, ${inScript(readPointAt.toString())}, ${inScript(findParts.toString())});`
+    : "";
   const fit = o.fit && !o.smoke ? `\n(${inScript(bootFit.toString())})(window, ${asJson({ channel, phone: o.fit.phone, minTap: MIN_TAP, maxWords: MAX_PART_WORDS })});` : "";
-  const boot = `${inScript(appBootSource(surfacesOf(page)))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${watch}${fit}`;
+  const boot = `${inScript(appBootSource(surfacesOf(page)))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${watch}${pointAt}${fit}`;
   return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
 }
 
