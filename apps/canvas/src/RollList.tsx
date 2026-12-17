@@ -2,14 +2,25 @@
 // here, what each person is doing and where, with Go and, when Follow along is on, Follow. Escape or a press outside
 // closes it, and focus returns to the button.
 import type { JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, peerHue, peerInitials, peerShape } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, frameHidden, peerHue, peerInitials, peerShape } from "@mini/kit";
 import { lineOf, type RollRow } from "./rollcall";
 
 export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: ((row: RollRow) => void) | null }): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const before = list.current, opener = button.current, doc = before?.ownerDocument;
+  // A departing teammate (or a stopped location signal) can remove the active action without closing Roll Call.
+  const focused = open && doc?.hasFocus() && !frameHidden(doc) ? doc.activeElement : null;
+  const retiring = focused?.matches("button") && before?.contains(focused) ? focused : null;
+  useLayoutEffect(() => {
+    if (!retiring || retiring.isConnected || !before?.isConnected || list.current !== before ||
+        !opener?.isConnected || button.current !== opener || !doc?.hasFocus() || frameHidden(doc) ||
+        doc.activeElement !== doc.body) return;
+    opener.focus({ preventScroll: true });
+  });
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
@@ -34,7 +45,7 @@ export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: 
         <span class="rollcall-count" aria-hidden="true">{n > 3 ? `+${n - 3}` : `${n} here`}</span>
       </button>
       {open && (
-        <div class="rollcall-list">
+        <div class="rollcall-list" ref={list}>
           <ul aria-label="Who is here">
             {p.rows.map((r) => (
               <li key={r.key} class="rollcall-row" data-leading={r.leading ? "" : undefined}>

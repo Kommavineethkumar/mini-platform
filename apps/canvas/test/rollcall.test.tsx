@@ -106,6 +106,66 @@ describe("the Roll call list", () => {
     expect(document.activeElement).toBe(open);
   });
 
+  it.each(["Go to Asha Rao", "Follow Asha Rao"])("keeps Roll Call usable when the active %s action disappears", (label) => {
+    const doc = host.ownerDocument;
+    const foreground = vi.spyOn(doc, "hasFocus").mockReturnValue(true);
+    const go = vi.fn(), follow = vi.fn();
+    const must = (selector: string) => {
+      const found = host.querySelector<HTMLButtonElement>(selector);
+      if (!found) throw new Error(`Missing button: ${selector}`);
+      return found;
+    };
+    const draw = (next: typeof rows) => act(() => { render(<RollCall rows={next} go={go} follow={follow} />, host); });
+    try {
+      draw(rows);
+      const opener = must(".rollcall-open");
+      act(() => { opener.focus(); opener.click(); });
+      const action = must(`button[aria-label="${label}"]`);
+      action.focus();
+      expect(doc.activeElement).toBe(action);
+      draw(rows.map(row => row.name === "Ben" ? { ...row, at: { x: 20, y: 0 } } : row));
+      expect(doc.activeElement).toBe(action);
+      if (label.startsWith("Go")) draw(rows.filter(row => row.name !== "Asha Rao"));
+      else draw(rows.map(row => row.name === "Asha Rao" ? { ...row, at: null } : row));
+      expect(action.isConnected).toBe(false);
+      expect(opener.getAttribute("aria-expanded")).toBe("true");
+      expect(doc.activeElement).toBe(opener);
+      act(() => { opener.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      expect(opener.getAttribute("aria-expanded")).toBe("false");
+      expect(doc.activeElement).toBe(opener);
+      expect(go).not.toHaveBeenCalled();
+      expect(follow).not.toHaveBeenCalled();
+    } finally { foreground.mockRestore(); }
+  });
+
+  it.each(["parked", "background", "outside", "last person"])("does not focus a departed row's opener when %s", (kind) => {
+    const doc = host.ownerDocument;
+    const foreground = vi.spyOn(doc, "hasFocus").mockReturnValue(kind !== "background");
+    const outside = doc.createElement("button");
+    doc.body.append(outside);
+    const body = doc.documentElement;
+    if (kind === "parked") body.setAttribute("data-frame-hidden", "");
+    const draw = (next: typeof rows) => act(() => { render(<RollCall rows={next} go={() => {}} />, host); });
+    try {
+      draw(rows);
+      const opener = host.querySelector<HTMLButtonElement>(".rollcall-open");
+      if (!opener) throw new Error("Missing Roll Call opener");
+      act(() => opener.click());
+      const action = host.querySelector<HTMLButtonElement>('button[aria-label="Go to Asha Rao"]');
+      if (!action) throw new Error("Missing Go action");
+      const focus = vi.spyOn(opener, "focus");
+      if (kind === "outside") outside.focus(); else action.focus();
+      draw(kind === "last person" ? [] : rows.filter(row => row.name !== "Asha Rao"));
+      expect(action.isConnected).toBe(false);
+      expect(focus).not.toHaveBeenCalled();
+      if (kind === "outside") expect(doc.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+      foreground.mockRestore();
+      if (kind === "parked") body.removeAttribute("data-frame-hidden");
+    }
+  });
+
   it("draws nothing with nobody here", () => {
     act(() => { render(<RollCall rows={[]} go={() => {}} />, host); });
     expect(host.innerHTML).toBe("");
