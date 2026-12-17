@@ -41,11 +41,14 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
               const on = overlaysOnDay(overlays, day);
               const others = [...on.allDay, ...on.timed];
               const total = events.length + others.length;
+              const eventCount = events.length === 1 ? "1 event" : `${events.length} events`;
+              const otherCount = others.length === 1 ? "1 item from another app" : `${others.length} items from other apps`;
+              const counts = [events.length ? eventCount : "", others.length ? otherCount : ""].filter(Boolean).join(" and ");
               const rows = [...events.map((o) => ({ o })), ...others.map((it) => ({ it }))].slice(0, MONTH_ROWS);
               const said = new Date(day).toLocaleDateString(undefined, LONG_DAY);
               return (
                 <div key={day} data-day={dayKey(day)} class={`month-day${startOfMonth(day) === shownMonth ? "" : " out"}${day === today ? " today" : ""}`}>
-                  <button type="button" class="month-open" aria-label={`Open ${said}, ${total === 0 ? "nothing planned" : total === 1 ? "1 event" : `${total} events`}`} title={`Open ${said}`} onClick={() => onOpenDay(day)}>
+                  <button type="button" class="month-open" aria-label={`Open ${said}, ${counts || "nothing planned"}`} title={`Open ${said}`} onClick={() => onOpenDay(day)}>
                     <span class="dom">{new Date(day).getDate()}</span>
                   </button>
                   {rows.length > 0 && <ul>
@@ -73,7 +76,7 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
                       );
                     })}
                   </ul>}
-                  {total > rows.length && <button type="button" class="month-more" aria-label={`${total - rows.length} more on ${said}`} title={`See all ${total} events on ${said}`} onClick={() => onOpenDay(day)}>{total - rows.length} more</button>}
+                  {total > rows.length && <button type="button" class="month-more" aria-label={`${total - rows.length} more on ${said}`} title={`See all ${total} ${others.length ? "items" : "events"} on ${said}`} onClick={() => onOpenDay(day)}>{total - rows.length} more</button>}
                 </div>
               );
             })}
