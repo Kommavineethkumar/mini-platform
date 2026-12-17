@@ -63,6 +63,12 @@ const MOD = OS === "mac" ? "⌘" : "Ctrl+Shift+";
 const LAYOUT_KEY = "layout/v1";
 const PROFILES_KEY = "profiles/v1";
 const AGENT_COMMANDS_KEY = "agent-commands/v1";
+const CHAT_KEY = "chat-view/v1";
+/** What was saved about Chat: the sessions shown as chat, and whether Chat was the last choice. Anything odd is "nothing". */
+export const readChat = (raw: unknown): { panes: string[]; prefer: boolean } => {
+  const r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as { panes?: unknown; prefer?: unknown } : {};
+  return { panes: Array.isArray(r.panes) ? r.panes.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 200).slice(-50) : [], prefer: r.prefer === true };
+};
 const SNIPPETS_KEY = "snippets/v1";
 const GAP = 2;
 
@@ -96,6 +102,13 @@ function download(name: string, text: string): boolean {
 const kvGet = async <T,>(key: string): Promise<T | undefined> => { try { return await mini.kv.get<T>(key); } catch { return undefined; } };
 // Storage is a convenience here: without it (no grant, an old host) Terminal still works, it just does not remember.
 const kvSet = async (key: string, v: unknown) => { try { await mini.kv.set(key, v); } catch { /* not remembered */ } };
+/** Claude Code's own record of a session's conversation, from a host that can read it; `null` from one that cannot. */
+const readTranscript = async (id: string): Promise<string | null> => {
+  const ask = (mini.pty as { transcript?: (id: string) => Promise<{ lines?: unknown } | null> }).transcript;
+  if (typeof ask !== "function") return null;
+  const got = await ask.call(mini.pty, id);
+  return got && typeof got.lines === "string" ? got.lines : null;
+};
 const kvDelete = async (key: string) => { try { await mini.kv.delete(key); } catch { /* nothing kept */ } };
 
 export function App() {
@@ -130,11 +143,44 @@ export function App() {
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
   // Chat view: the panes drawn as a conversation with their agent instead of a terminal screen (ChatView.tsx).
+  // The choice is remembered per session, and the last choice decides how the next agent session opens.
   const [chatPanes, setChatPanes] = useState<ReadonlySet<string>>(() => new Set());
+  const chatPanesRef = useRef(chatPanes);
+  chatPanesRef.current = chatPanes;
+  const chatPrefer = useRef(false);
+  const chatSeen = useRef<Set<string> | null>(null);
+  const [chatReady, setChatReady] = useState(false);
+  const saveChat = (panes: ReadonlySet<string>) => void kvSet(CHAT_KEY, { panes: [...panes].slice(-50), prefer: chatPrefer.current });
   const setChat = (id: string, on: boolean) => {
-    setChatPanes((prev) => { const next = new Set(prev); if (on) next.add(id); else next.delete(id); return next; });
+    const next = new Set(chatPanesRef.current);
+    if (on) next.add(id); else next.delete(id);
+    chatPanesRef.current = next;
+    chatPrefer.current = on;
+    setChatPanes(next);
+    saveChat(next);
     if (!on) requestAnimationFrame(() => live.current.get(id)?.focus());
   };
+  useEffect(() => {
+    void kvGet<unknown>(CHAT_KEY).then((raw) => {
+      const saved = readChat(raw);
+      chatPrefer.current = saved.prefer;
+      if (saved.panes.length) { const next = new Set([...chatPanesRef.current, ...saved.panes]); chatPanesRef.current = next; setChatPanes(next); }
+      setChatReady(true);
+    });
+  }, []);
+  // An agent that starts while Chat was the last choice opens as Chat. Sessions already running when Terminal opens keep
+  // what was saved for them; a session that is gone is dropped from the saved list.
+  useEffect(() => {
+    if (!sessions || !chatReady) return;
+    const withAgent = new Set(sessions.filter((s) => s.agent && !s.ended).map((s) => s.id));
+    const first = chatSeen.current === null;
+    const seen = chatSeen.current ?? new Set<string>();
+    const next = new Set([...chatPanesRef.current].filter((id) => sessions.some((s) => s.id === id)));
+    let changed = next.size !== chatPanesRef.current.size;
+    for (const id of withAgent) if (!seen.has(id)) { seen.add(id); if (!first && chatPrefer.current && !next.has(id)) { next.add(id); changed = true; } }
+    chatSeen.current = seen;
+    if (changed) { chatPanesRef.current = next; setChatPanes(next); saveChat(next); }
+  }, [sessions, chatReady]);
   type TabRename = { key: string; value: string };
   const [renaming, renderRename] = useState<TabRename | null>(null);
   const renameDraft = useRef<TabRename | null>(null);
@@ -854,6 +900,7 @@ export function App() {
       case "zoomOut": zoom(-1); break;
       case "zoomReset": zoom(0); break;
       case "askAgent": askAgent(); break;
+      case "chatView": if (activeRef.current) setChat(activeRef.current, !chatPanesRef.current.has(activeRef.current)); break;
       case "history": openHistory(); break;
       case "copy": void activeLive()?.copy(); break;
       case "newTab": void newSession(); break;
@@ -1376,7 +1423,7 @@ export function App() {
       {activeId && (active?.agent || chatPanes.has(activeId)) && (
         <span class="viewswitch" role="group" aria-label="View" data-view-switch>
           {(["terminal", "chat"] as const).map((v) => (
-            <button key={v} type="button" aria-pressed={(v === "chat") === chatPanes.has(activeId)} onClick={() => setChat(activeId, v === "chat")}>{v === "chat" ? "Chat" : "Terminal"}</button>
+            <button key={v} type="button" aria-pressed={(v === "chat") === chatPanes.has(activeId)} title={`Show this session as ${v === "chat" ? "a chat" : "a terminal"} (${sk("chatView")})`} onClick={() => setChat(activeId, v === "chat")}>{v === "chat" ? "Chat" : "Terminal"}</button>
           ))}
         </span>
       )}
@@ -1512,7 +1559,7 @@ export function App() {
               const view = sessions.find((s) => s.id === id);
               return (
                 <ChatView key={`chat-${id}`} agent={view?.agent ?? null} ended={!!view?.ended} onTerminal={() => setChat(id, false)}
-                  source={{ read: () => live.current.get(id)?.text(2000) ?? "", type: (data) => live.current.get(id)?.type(data) }}
+                  source={{ read: () => live.current.get(id)?.text(2000) ?? "", type: (data) => live.current.get(id)?.type(data), transcript: view?.agent?.id === "claude" ? () => readTranscript(id) : undefined }}
                   style={{ left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }} />
               );
             })}
@@ -1587,7 +1634,7 @@ export function App() {
           {activeId && <>
             <MenuItem icon="columns" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
             <MenuItem icon="split" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
-            <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem>
+            <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}

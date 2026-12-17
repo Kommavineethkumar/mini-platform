@@ -41,6 +41,10 @@ describe("Windows and Linux shortcuts", () => {
     expect(shortcutFor(k("+", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("zoomIn");
     expect(shortcutFor(k("_", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("zoomOut");
     expect(shortcutFor(k("A", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("askAgent");
+    // Terminal or Chat for the focused pane: Ctrl+Shift+M here, ⌘⇧M on a Mac.
+    expect(shortcutFor(k("M", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("chatView");
+    expect(shortcutFor(k("M", { metaKey: true, shiftKey: true }), "mac", false)).toBe("chatView");
+    expect(shortcutFor(k("m", { metaKey: true }), "mac", false)).toBeNull();
     for (const key of ["c", "k", "f", "v", "a", "l", "r", "0"]) expect(shortcutFor(k(key, { ctrlKey: true }), "linux", true), `ctrl+${key}`).toBeNull();
   });
 });
