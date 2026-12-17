@@ -13,3 +13,12 @@ it("jumps to search on / when nothing is being typed", () => {
   expect(shortcutFor(key("/", { metaKey: true }))).toBeNull();
   expect(shortcutFor(key("x"))).toBeNull();
 });
+
+it("steps with the arrows only when focus rests on the page, and goes to today on T", () => {
+  expect(shortcutFor(key("t"))).toBe("today");
+  expect(shortcutFor(key("ArrowLeft"))).toBe("previous");
+  expect(shortcutFor(key("ArrowRight"))).toBe("next");
+  expect(shortcutFor(key("ArrowRight", { target: inside("button") }))).toBeNull();
+  expect(shortcutFor(key("ArrowLeft", { altKey: true }))).toBeNull();
+  expect(shortcutFor(key("t", { target: inside("textarea") }))).toBeNull();
+});

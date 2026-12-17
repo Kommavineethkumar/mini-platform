@@ -599,7 +599,10 @@ export function App() {
   };
   onShortcut.current = open || importReview ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
+    else if (s === "today") goToday();
+    else stepBy(s === "previous" ? -1 : 1);
   };
+  const goToday = () => { portfolio.close(); setAnchor(startOfDay(now)); };
   const viewingRoom = open?.mode === "edit" ? roomFor(open.reviewed.private) : null;
   // The SDK temporarily hides a row while deletion awaits its reply. Keep the reviewed dialog to show any refusal.
   const editing = open?.mode === "edit" && viewingRoom && viewingRoom.capabilities?.canRead !== false
@@ -1046,9 +1049,9 @@ export function App() {
     <main class="schedule-app">
       <header class="bar">
         <div class="group">
-          <IconButton icon="left" label={`Previous ${period}`} onClick={() => stepBy(-1)} />
-          <IconButton icon="right" label={`Next ${period}`} onClick={() => stepBy(1)} />
-          {!showsToday && <Button size="sm" onClick={() => { portfolio.close(); setAnchor(startOfDay(now)); }}>Today</Button>}
+          <IconButton icon="left" label={`Previous ${period}`} shortcut="ArrowLeft" onClick={() => stepBy(-1)} />
+          <IconButton icon="right" label={`Next ${period}`} shortcut="ArrowRight" onClick={() => stepBy(1)} />
+          {!showsToday && <Button size="sm" title="Go to today (T)" onClick={goToday}>Today</Button>}
         </div>
         <h1 class="range" aria-live="polite">{view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days)}</h1>
         <span class="grow" />

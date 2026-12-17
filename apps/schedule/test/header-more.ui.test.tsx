@@ -218,3 +218,14 @@ it("moves to Search when / is pressed and shows the / key while Search is empty"
   await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", cancelable: true })); });
   expect(document.activeElement).toBe(search);
 });
+
+it("steps weeks with the arrow keys and comes back with T", async () => {
+  await start();
+  const press = (key: string) => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true })); });
+  await press("ArrowRight");
+  expect(button("Today")).toBeTruthy();
+  await press("t");
+  expect(button("Today")).toBeUndefined();
+  await press("ArrowLeft");
+  expect(button("Today")).toBeTruthy();
+});
