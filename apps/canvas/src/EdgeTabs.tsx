@@ -1,9 +1,14 @@
 // Edge marks (Labs, edgeMarks.ts; EdgeTabs.tsx draws them): a tab on the edge of the view for each teammate whose pointer is out of it.
 import type { JSX } from "preact";
 import type { CollabPeer } from "@mini/types";
-import { busy, edgeSpot, initialOf, spread } from "./edgeMarks";
+import { busy, EDGE_INSET, edgeSpot, initialOf, sideEdge, spread } from "./edgeMarks";
 
 type Peer = Pick<CollabPeer, "id" | "name" | "hue" | "cursor" | "live"> & { session?: string | undefined };
+type Edge = "left" | "right" | "top" | "bottom";
+
+function edgeOf(spot: { x: number; y: number }, width: number): Edge {
+  return sideEdge(spot.x, width) ?? (spot.y === EDGE_INSET ? "top" : "bottom");
+}
 
 export function EdgeMarks(p: {
   peers: readonly Peer[];
@@ -15,24 +20,46 @@ export function EdgeMarks(p: {
   go(at: { x: number; y: number }, who: { key: string; name: string; hue: number }, shift: boolean): void;
 }): JSX.Element | null {
   const { vp, w, h } = p;
-  const spots: { key: string; peer: Peer; at: { x: number; y: number }; x: number; y: number; angle: number }[] = [];
+  const spots: { key: string; peer: Peer; edge: Edge; at: { x: number; y: number }; x: number; y: number; angle: number }[] = [];
   for (const peer of p.peers) {
     const cx = peer.cursor?.x, cy = peer.cursor?.y;
     if (typeof cx !== "number" || typeof cy !== "number" || !Number.isFinite(cx) || !Number.isFinite(cy)) continue;
     const s = edgeSpot({ x: (cx - vp.x) * vp.zoom, y: (cy - vp.y) * vp.zoom }, w, h);
-    if (s) spots.push({ key: peer.session ?? peer.id, peer, at: { x: cx, y: cy }, ...s });
+    if (s) spots.push({ key: peer.session ?? peer.id, peer, edge: edgeOf(s, w), at: { x: cx, y: cy }, ...s });
   }
   if (!spots.length) return null;
+  const placed = spread(spots, w, h);
+  const byName = new Map<string, Map<Edge, typeof placed>>();
+  for (const spot of placed) {
+    const edges = byName.get(spot.peer.name) ?? new Map<Edge, typeof placed>();
+    const marks = edges.get(spot.edge) ?? [];
+    marks.push(spot);
+    edges.set(spot.edge, marks);
+    byName.set(spot.peer.name, edges);
+  }
+  const hints = new Map<string, string>();
+  for (const edges of byName.values()) {
+    for (const [edge, marks] of edges) {
+      if (edges.size === 1 && marks.length === 1) continue;
+      // Describe visible placement, not join order. Sorting these groups does not move the buttons.
+      const vertical = edge === "left" || edge === "right";
+      marks.sort(vertical ? (a, b) => a.y - b.y : (a, b) => a.x - b.x);
+      marks.forEach((mark, i) => {
+        hints.set(mark.key, `, ${edge} edge${marks.length > 1 ? `, ${i + 1} of ${marks.length}` : ""}`);
+      });
+    }
+  }
   return (
     <div class="edge-marks">
-      {spread(spots, w, h).map((s) => (
-        <button key={s.key} type="button" class="edge-mark" data-peer-hue={s.peer.hue % 8} data-busy={busy(s.peer) ? "" : undefined}
+      {placed.map((s) => {
+        const label = `Go to ${s.peer.name}${hints.get(s.key) ?? ""}`;
+        return <button key={s.key} type="button" class="edge-mark" data-peer-hue={s.peer.hue % 8} data-busy={busy(s.peer) ? "" : undefined}
           style={{ transform: `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px) translate(-50%, -50%)` }}
-          aria-label={`Go to ${s.peer.name}`} title={`Go to ${s.peer.name}`} onClick={(e) => p.go(s.at, { key: s.key, name: s.peer.name, hue: s.peer.hue }, e.shiftKey)}>
+          aria-label={label} title={label} onClick={(e) => p.go(s.at, { key: s.key, name: s.peer.name, hue: s.peer.hue }, e.shiftKey)}>
           <span class="edge-mark-arrow" aria-hidden="true" style={{ transform: `rotate(${Math.round(s.angle)}deg)` }} />
           <span aria-hidden="true">{initialOf(s.peer.name)}</span>
-        </button>
-      ))}
+        </button>;
+      })}
     </div>
   );
 }

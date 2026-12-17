@@ -52,11 +52,17 @@ function nearestSlot(at: number, min: number, max: number, blocked: [number, num
   return at - lo < hi - at ? lo : hi;
 }
 
+/** The inset band used by placement: a near-corner horizontal mark can be spread vertically. */
+export function sideEdge(x: number, width: number): "left" | "right" | null {
+  if (x <= EDGE_INSET + 1 || x >= width - EDGE_INSET - 1) return x <= width / 2 ? "left" : "right";
+  return null;
+}
+
 /** Moves tabs along the same edge to the closest free slot, in input order. */
 export function spread<T extends { x: number; y: number }>(spots: T[], w: number, h: number, gap = EDGE_GAP): T[] {
   const placed: T[] = [];
   for (const s of spots) {
-    const onSide = s.x <= EDGE_INSET + 1 || s.x >= w - EDGE_INSET - 1;
+    const onSide = sideEdge(s.x, w) !== null;
     const at = onSide ? s.y : s.x;
     const blocked: [number, number][] = [];
     for (const p of placed) {

@@ -118,6 +118,63 @@ describe("the tabs", () => {
     expect(go.mock.calls.map((c) => c[0])).toEqual([{ x: 1100, y: 800 }, { x: 1280, y: 930 }]);
   });
 
+  it("names same-name marks by their edge and visible order without changing their destinations", () => {
+    const go = vi.fn();
+    const positions = [
+      { id: "low", session: "low-session", name: "Alex", hue: 6, cursor: { x: 1400, y: 580 } },
+      { id: "left", session: "left-session", name: "Alex", hue: 5, cursor: { x: -900, y: 150 } },
+      { id: "high", session: "high-session", name: "Alex", hue: 4, cursor: { x: 1400, y: -220 } },
+      { id: "lee", session: "lee-session", name: "Lee", hue: 3, cursor: { x: 140, y: -900 } },
+    ];
+    act(() => { render(<EdgeMarks peers={positions} vp={{ x: 0, y: 0, zoom: 1 }} w={400} h={300} go={go} />, host); });
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>("button.edge-mark")];
+    expect(tabs.map((tab) => tab.getAttribute("aria-label"))).toEqual([
+      "Go to Alex, right edge, 2 of 2", "Go to Alex, left edge", "Go to Alex, right edge, 1 of 2", "Go to Lee",
+    ]);
+    expect(tabs.map((tab) => tab.title)).toEqual(tabs.map((tab) => tab.getAttribute("aria-label")));
+    expect(go).not.toHaveBeenCalled();
+    act(() => { tabs[0]?.click(); });
+    expect(go).toHaveBeenLastCalledWith({ x: 1400, y: 580 }, { key: "low-session", name: "Alex", hue: 6 }, false);
+    act(() => { tabs[2]?.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })); });
+    expect(go).toHaveBeenLastCalledWith({ x: 1400, y: -220 }, { key: "high-session", name: "Alex", hue: 4 }, true);
+  });
+
+  it.each([
+    { side: "left", x: -340, nearX: -338.5, tabX: 20, nearTabX: 21 },
+    { side: "right", x: 740, nearX: 738.5, tabX: 380, nearTabX: 380 },
+  ])("identifies a near-corner marker along the $side side after spreading", ({ side, x, nearX, tabX, nearTabX }) => {
+    const go = vi.fn();
+    const corner = [
+      { id: "side", session: "side-session", name: "Alex", hue: 4, cursor: { x, y: -210 } },
+      { id: "near", session: "near-session", name: "Alex", hue: 6, cursor: { x: nearX, y: -240 } },
+    ];
+    act(() => { render(<EdgeMarks peers={corner} vp={{ x: 0, y: 0, zoom: 1 }} w={400} h={300} go={go} />, host); });
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>("button.edge-mark")];
+    expect(tabs.map((tab) => tab.getAttribute("aria-label"))).toEqual([
+      `Go to Alex, ${side} edge, 1 of 2`, `Go to Alex, ${side} edge, 2 of 2`,
+    ]);
+    expect(tabs.map((tab) => tab.style.transform)).toEqual([
+      `translate(${tabX}px, 30px) translate(-50%, -50%)`, `translate(${nearTabX}px, 58px) translate(-50%, -50%)`,
+    ]);
+    act(() => { tabs[1]?.click(); });
+    expect(go).toHaveBeenCalledWith({ x: nearX, y: -240 }, { key: "near-session", name: "Alex", hue: 6 }, false);
+  });
+
+  it("keeps same-position marks individually actionable in a saturated small pane", () => {
+    const go = vi.fn();
+    const stacked = [
+      { id: "first", session: "first-session", name: "Alex", hue: 5, cursor: { x: 0, y: 30 } },
+      { id: "second", session: "second-session", name: "Alex", hue: 7, cursor: { x: 0, y: 30 } },
+    ];
+    act(() => { render(<EdgeMarks peers={stacked} vp={{ x: 0, y: 0, zoom: 1 }} w={60} h={60} go={go} />, host); });
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>("button.edge-mark")];
+    expect(tabs.map((tab) => tab.style.transform)).toEqual(Array(2).fill("translate(20px, 30px) translate(-50%, -50%)"));
+    expect(tabs.map((tab) => tab.getAttribute("aria-label"))).toEqual(["Go to Alex, left edge, 1 of 2", "Go to Alex, left edge, 2 of 2"]);
+    act(() => { tabs[0]?.click(); tabs[1]?.click(); });
+    expect(go).toHaveBeenNthCalledWith(1, { x: 0, y: 30 }, { key: "first-session", name: "Alex", hue: 5 }, false);
+    expect(go).toHaveBeenNthCalledWith(2, { x: 0, y: 30 }, { key: "second-session", name: "Alex", hue: 7 }, false);
+  });
+
   it("shows nothing when everyone is in view", () => {
     act(() => { render(<EdgeMarks peers={peers.slice(1)} vp={{ x: 0, y: 0, zoom: 1 }} w={400} h={300} go={() => {}} />, host); });
     expect(host.querySelector(".edge-marks")).toBeNull();
