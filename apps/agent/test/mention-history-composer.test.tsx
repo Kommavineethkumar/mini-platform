@@ -15,7 +15,7 @@ const NOW = Date.now();
 const pick = (o: Partial<PagePick> = {}): PagePick => ({ key: "recipes.example/soup", url: "https://recipes.example/soup", title: "Tomato soup", host: "recipes.example", from: "bookmark", at: NOW, ...o });
 const base = (o: Record<string, unknown> = {}) => ({ conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", runs: {}, ...o });
 
-function stub(o: { pages?: (q: string) => Promise<PagePick[]>; plain?: boolean } = {}) {
+function stub(o: { pages?: (q: string, o?: { visited?: boolean }) => Promise<PagePick[]>; plain?: boolean } = {}) {
   const c: Record<string, unknown> = {
     followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
     loadSkills: async () => {}, draftOf: async () => "", saveDraft: vi.fn(), consumePrefill: () => {}, attachChat: vi.fn(async () => {}),
@@ -53,7 +53,7 @@ describe("@history: the composer", () => {
     expect(c.recentPages).not.toHaveBeenCalled();
     await pause();
     expect(c.recentPages).toHaveBeenCalledTimes(1);
-    expect(c.recentPages).toHaveBeenCalledWith("so");
+    expect(c.recentPages).toHaveBeenCalledWith("so", { visited: false });
     expect(rows()).toEqual(["@Tomato soupBookmark · recipes.example"]);
   });
 
@@ -65,7 +65,7 @@ describe("@history: the composer", () => {
     await type("@sou");
     await pause();
     expect(c.recentPages).toHaveBeenCalledTimes(1);
-    expect(c.recentPages).toHaveBeenCalledWith("sou");
+    expect(c.recentPages).toHaveBeenCalledWith("sou", { visited: false });
   });
 
   it("drops an answer to words that were since changed", async () => {
@@ -85,12 +85,27 @@ describe("@history: the composer", () => {
     await show(c, base());
     await type("@history:");
     await pause();
-    expect(c.recentPages).toHaveBeenCalledWith("");
+    expect(c.recentPages).toHaveBeenCalledWith("", { visited: true });
     expect(rows()).toHaveLength(1);
     await type("");
     expect(rows()).toEqual([]);
     await type("@history:");
     expect(rows()).toEqual([]);
+  });
+
+  it("does not keep showing visited pages from @history: once the words are a plain @ search", async () => {
+    let plain!: (p: PagePick[]) => void;
+    const seen = pick({ key: "v.example/", url: "https://v.example/", title: "Seen", host: "v.example", from: "history" });
+    const c = stub({ pages: (_q, o) => (!o?.visited ? new Promise<PagePick[]>((r) => { plain = r; }) : Promise.resolve([seen])) });
+    await show(c, base());
+    await type("@history:se");
+    await pause();
+    expect(rows()).toHaveLength(1);
+    await type("@se");
+    await pause();
+    expect(rows()).toEqual([]);
+    await act(async () => { plain([pick({ title: "Seed bank" })]); });
+    expect(rows()).toEqual(["@Seed bankBookmark · recipes.example"]);
   });
 
   it("shows no pages, and asks for none, in a controller that cannot list them", async () => {

@@ -33,32 +33,38 @@ const answer: Invoke = async (id) => (id.startsWith("browser.history") ? ok({ en
 describe("@history: Controller.recentPages", () => {
   it("asks history with the typed words and a limit, lists bookmarks, and returns the matching pages", async () => {
     const { c, inv } = start(answer);
-    const out = await c.recentPages("soup");
+    const out = await c.recentPages("soup", { visited: true });
     expect(inv).toHaveBeenCalledWith("browser.history.search.v1", { q: "soup", limit: 30 });
     expect(inv).toHaveBeenCalledWith("browser.bookmarks.list.v1", {});
     expect(out.map((p) => [p.from, p.title]).sort()).toEqual([["bookmark", "Soup guide"], ["history", "Tomato soup"]]);
     expect(c.state.error).toBeUndefined();
+  });
+  it("does not ask the history search for a plain \"@\" list: it reads private content, so Mini would raise an approval request on every typed word", async () => {
+    const { c, inv } = start(answer);
+    const out = await c.recentPages("soup");
+    expect(inv.mock.calls.map((a) => a[0])).toEqual(["browser.bookmarks.list.v1"]);
+    expect(out.map((p) => p.from)).toEqual(["bookmark"]);
   });
   it("makes no call for a source that is not installed, or whose action is not read-only", async () => {
     const none = start(answer, []);
     expect(await none.c.recentPages("soup")).toEqual([]);
     expect(none.inv).not.toHaveBeenCalled();
     const asks = start(answer, [{ id: "browser.history.search.v1", sideEffect: "local" }, ACTIONS[1]]);
-    await asks.c.recentPages("soup");
+    await asks.c.recentPages("soup", { visited: true });
     expect(asks.inv).toHaveBeenCalledTimes(1);
     expect(asks.inv).toHaveBeenCalledWith("browser.bookmarks.list.v1", {});
   });
   it("keeps the other source when one throws, is denied or is waiting, and shows no error", async () => {
     for (const bad of [() => Promise.reject(new Error("boom")), async () => ({ status: "denied", error: { code: "forbidden", message: "no" }, invocation: "i" }), async () => ({ status: "pending", request: "r", expiresAt: 1, invocation: "i" })]) {
       const { c } = start(async (id, input) => (id.startsWith("browser.history") ? bad() : answer(id, input)));
-      const out = await c.recentPages("soup");
+      const out = await c.recentPages("soup", { visited: true });
       expect(out.map((p) => p.from)).toEqual(["bookmark"]);
       expect(c.state.error).toBeUndefined();
     }
   });
   it("gives an empty list when both fail", async () => {
     const { c } = start(async () => Promise.reject(new Error("boom")));
-    expect(await c.recentPages("soup")).toEqual([]);
+    expect(await c.recentPages("soup", { visited: true })).toEqual([]);
   });
   it("does not change the chips or start a read", async () => {
     const { c } = start(answer);
