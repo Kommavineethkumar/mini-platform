@@ -41,6 +41,7 @@ export function Home({ settings }: { settings: { current: Record<string, unknown
         <SettingRow title="Defaults" sub={atDefaults ? "Both settings are at their defaults." : "Put the entries shown and the Voice button back the way they started."} control={
           <Button size="sm" icon="refresh" disabled={atDefaults} onClick={() => { setMax(clampVisible(DEFAULT_VISIBLE)); setVb(true); void mini.updateSettings({ maxVisible: clampVisible(DEFAULT_VISIBLE), voiceButton: true }); }}>Reset</Button>} />
       </div>
+      <p class="keys"><kbd>Esc</kbd> or a click outside closes the open card. During a Voice session, <kbd>Esc</kbd> folds the full view to the bar, and pressed again it ends the session.</p>
     </div>
   );
 }
