@@ -617,7 +617,7 @@ export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; i
   // A list with nothing to pick says why as a plain note: a listbox may only hold options.
   const note = !items.length && !!empty;
   return (
-    <div ref={ref} class="slash ag-mention-menu" role={note ? "status" : "listbox"} aria-label={note ? undefined : "Mentions"} style={{ maxHeight: room, overflowY: "auto" }}>
+    <div ref={ref} class="slash ag-mention-menu" {...(note ? { role: "status" } : { role: "listbox", "aria-label": "Mentions" })} style={{ maxHeight: room, overflowY: "auto" }}>
       {note && <div class="muted" style={{ padding: "var(--sp-2) var(--sp-25)" }}>{empty}</div>}
       {items.map((it, i) => (
         <button type="button" role="option" aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
