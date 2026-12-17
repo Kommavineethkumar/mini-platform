@@ -19,6 +19,7 @@ vi.mock("@mini/sdk", () => ({
     ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
   },
 }));
+import { mini } from "@mini/sdk";
 import { App, isTyping } from "../src/App";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
@@ -59,5 +60,15 @@ describe("quick filters", () => {
     expect(chips.map((c) => c.textContent)).toEqual(["Open tasks1"]);
     await act(async () => { chips[0]!.click(); }); await tick();
     expect([...host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Shop"]);
+  });
+
+  it("opens with a quick filter on from a deep link's filter param", async () => {
+    (mini.view as { params: unknown }).params = { filter: "tasks" };
+    try {
+      await act(async () => { render(<App />, host); }); await tick();
+      const on = host.querySelector('[aria-label="Quick filters"] button[aria-pressed="true"]');
+      expect(on?.textContent).toBe("Open tasks1");
+      expect([...host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Shop"]);
+    } finally { (mini.view as { params: unknown }).params = {}; }
   });
 });
