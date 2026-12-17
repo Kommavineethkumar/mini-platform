@@ -72,4 +72,8 @@ describe("Vault references in a server's environment and headers", () => {
     expect(validateMcp({ ...d, headers: "Authorization: vault:" }, [], false).headers).toMatch(/names no real Vault item/);
     expect(validateMcp({ ...d, headers: `Authorization: Bearer ${braced("vi_1")}` }, [], false).headers).toBeUndefined();
   });
+
+  it("each npx preset says the server comes from the npm registry and runs with the token", () => {
+    for (const p of MCP_PRESETS.filter((x) => x.command === "npx")) expect(p.steps.join(" "), p.id).toContain("from the npm registry, and it then runs with your token");
+  });
 });
