@@ -86,6 +86,34 @@ describe("the Memory sheet's Import form", () => {
     expect(c.closeMemoryImport).toHaveBeenCalledOnce();
   });
 
+  const escape = () => act(() => { (box() ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+
+  it("Escape in the paste form leaves the form first and does not close the sheet; the draft stays", async () => {
+    const { c, ui } = make({ importing: true });
+    await show(ui);
+    await type("likes tea");
+    await escape();
+    expect(c.closeMemoryImport).toHaveBeenCalledOnce();
+    expect(c.closeMemory).not.toHaveBeenCalled();
+    expect(box()?.value).toBe("likes tea");
+  });
+
+  it("with no form open (the next press), Escape closes the sheet", async () => {
+    const { c, ui } = make({ importing: false });
+    await show(ui);
+    await escape();
+    expect(c.closeMemory).toHaveBeenCalledOnce();
+    expect(c.closeMemoryImport).not.toHaveBeenCalled();
+  });
+
+  it("Escape does nothing while an import runs", async () => {
+    const { c, ui } = make({ importing: true, importBusy: true });
+    await show(ui);
+    await escape();
+    expect(c.closeMemoryImport).not.toHaveBeenCalled();
+    expect(c.closeMemory).not.toHaveBeenCalled();
+  });
+
   it("shows the sentence after an import", async () => {
     const { ui } = make({ notice: "Added 2 notes to Suggested. Check each one before Mini keeps it." });
     await show(ui);

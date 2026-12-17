@@ -467,6 +467,20 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     }
     setTab(t);
   };
+  // Escape in the paste form leaves the form first (the draft stays); the next Escape closes the sheet. While a paste is being read
+  // the form holds. Listens on the window, before the sheet's own Escape, so the X button still closes the whole sheet.
+  const leavePasteOnEscape = m.importing && canImport && !moreAt;
+  useEffect(() => {
+    if (!leavePasteOnEscape) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (!m.importBusy) c.closeMemoryImport();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [leavePasteOnEscape, m.importBusy, c]);
   const moreViews = views.filter((v) => !v.shown && v.value !== tab);
   return (
     <Sheet title="Memory" sub="What the agent knows, and where it learned it." width={560} onClose={close} label="Agent memory">
