@@ -3,8 +3,9 @@ import { Button, KV, Pill, Section, Select, Table, TextArea, Toggle, textPx } fr
 import * as api from "../portal";
 import { Async, Note, run, SearchBox, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
+import type { MeOrg } from "../types";
 import { bare, fmtTime } from "../util";
-import { draftFromPolicy, peerRows, policyBody, policyDirty, policySummary, validatePolicy, type MyFederation, type OrgFederation, type PolicyDraft } from "../federation";
+import { draftFromPolicy, isEntry, peerRows, policyBody, policyDirty, policySummary, validatePolicy, type MyFederation, type OrgFederation, type PolicyDraft } from "../federation";
 
 const ENTRY_HINT = "One per line: portal.example.com (every org there), portal.example.com/org-slug (one org), local/org-slug (an org on this portal), local (all of them) or * (anyone).";
 
@@ -128,7 +129,18 @@ function OutsideMailForm({ v, onSaved }: { v: MyFederation; onSaved: (v: MyFeder
   const s = useSession();
   const [busy, wrap] = useBusy();
   const saving = useRef(false);
-  const options = [{ value: "", label: `Default (${v.chosen ? "the oldest" : v.receiveOrg?.name ?? "none"})` }, ...s.me.orgs.map((o) => ({ value: bare(o.id), label: o.name }))];
+  const knownLabel = (org: Pick<MeOrg, "id" | "name" | "slug">) => {
+    const name = org.name.trim().toLowerCase();
+    const peers = s.me.orgs.filter(o => o.name.trim().toLowerCase() === name);
+    // The receipt must match an exact visible membership, not another org with the same display name.
+    return peers.length > 1 && peers.some(o => bare(o.id) === bare(org.id) && o.name === org.name && o.slug === org.slug)
+      && peers.every(o => typeof o.slug === "string" && isEntry(`local/${o.slug}`))
+      && new Set(peers.map(o => o.slug)).size === peers.length
+      ? `${org.name} · ${org.slug}` : org.name;
+  };
+  const arrivalLabel = v.receiveOrg ? knownLabel(v.receiveOrg) : undefined;
+  const options = [{ value: "", label: `Default (${v.chosen ? "the oldest" : arrivalLabel ?? "none"})` },
+    ...s.me.orgs.map((o) => ({ value: bare(o.id), label: knownLabel(o) }))];
   const pick = async (value: string) => {
     if (saving.current) return;
     saving.current = true;
@@ -141,7 +153,7 @@ function OutsideMailForm({ v, onSaved }: { v: MyFederation; onSaved: (v: MyFeder
     } finally { saving.current = false; }
   };
   return (
-    <Section title="Mail from outside your organisations" sub={v.receiveOrg ? `arrives in ${v.receiveOrg.name}` : undefined}>
+    <Section title="Mail from outside your organisations" sub={arrivalLabel !== undefined ? `arrives in ${arrivalLabel}` : undefined}>
       <KV keyWidth={130} rows={[["Your address", <code key="a">{v.address}</code>]]} />
       {s.me.orgs.length > 1 && (
         <div style={{ maxWidth: 320 }}>
