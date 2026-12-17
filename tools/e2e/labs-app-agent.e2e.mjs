@@ -377,7 +377,7 @@ try {
   // --------------------------------------------------------------------------------------------------------- dictation
   // A fake recogniser stands in for the device's (headless Chrome has no microphone): marks and capitals in the box, the
   // listening line, Escape, and the key.
-  if (wanted("dictation")) await check("dictation: spoken marks, the listening line, Escape and Mod+Shift+U", async () => {
+  if (wanted("dictation")) await check("dictation: spoken marks, the listening line, Escape and Mod+Shift+J", async () => {
     await setLab("shades", "labsShades", true);
     await openAgent();
     await agent.locator("body").evaluate(() => {
@@ -408,9 +408,9 @@ try {
     assert.equal(await box.inputValue(), "Hello, world?", "Escape ends listening and the words stay");
     // The key starts and stops it while the box is here.
     await box.click();
-    await page.keyboard.press("ControlOrMeta+Shift+U");
+    await page.keyboard.press("ControlOrMeta+Shift+J");
     await listening.waitFor();
-    await page.keyboard.press("ControlOrMeta+Shift+U");
+    await page.keyboard.press("ControlOrMeta+Shift+J");
     await listening.waitFor({ state: "hidden" });
     await setLab("shades", "labsShades", false);
     await openAgent();

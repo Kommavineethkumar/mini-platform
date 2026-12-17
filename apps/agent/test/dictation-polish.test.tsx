@@ -267,7 +267,7 @@ describe("Escape and the request to start or stop", () => {
 });
 
 describe("the chord", () => {
-  const press = (init: Partial<KeyboardEventInit>) => ({ key: "u", metaKey: true, ctrlKey: false, shiftKey: true, altKey: false, isComposing: false, ...init });
+  const press = (init: Partial<KeyboardEventInit>) => ({ key: "j", metaKey: true, ctrlKey: false, shiftKey: true, altKey: false, isComposing: false, ...init });
   const field = (attrs: Record<string, string> = {}) => {
     const el = document.createElement("textarea");
     el.id = "ag-input";
@@ -289,7 +289,7 @@ describe("the chord", () => {
   };
   afterEach(() => { document.getElementById("ag-input")?.remove(); });
 
-  it("is Mod+Shift+U and no other press", () => {
+  it("is Mod+Shift+J and no other press", () => {
     expect(shortcutFor(press({}))).toBe("dictate");
     expect(shortcutFor(press({ metaKey: false, ctrlKey: true }))).toBe("dictate");
     expect(shortcutFor(press({ shiftKey: false }))).toBeUndefined();
@@ -360,7 +360,7 @@ describe("the palette", () => {
     win.webkitSpeechRecognition = FakeRecognition;
     const { c, list } = await commands({ lookDictation: "on" });
     const cmd = list.find((x) => x.id === "dictate");
-    expect(cmd).toMatchObject({ label: "Dictate", group: "Chats", icon: "mic", keys: "mod+shift+u" });
+    expect(cmd).toMatchObject({ label: "Dictate", group: "Chats", icon: "mic", keys: "mod+shift+j" });
     cmd?.run();
     expect(Date.now() - (c.state.dictateAsk ?? 0)).toBeLessThan(1_500);
   });

@@ -16,7 +16,7 @@ export function shortcutFor(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey"
   if (e.altKey) return !e.shiftKey && k === "arrowup" ? "chat-prev" : !e.shiftKey && k === "arrowdown" ? "chat-next" : undefined;
   if (e.shiftKey) {
     return k === "b" ? "studio" : k === "m" ? "memory" : k === "y" ? "mode" : k === "e" ? "export" : k === "[" || k === "{" ? "branch-prev" : k === "]" || k === "}" ? "branch-next"
-      : k === "o" ? "chat-new" : k === "w" ? "worktree" : k === "d" ? "changes" : k === "l" ? "timeline" : k === "enter" ? "review" : k === "u" ? "dictate" : undefined;
+      : k === "o" ? "chat-new" : k === "w" ? "worktree" : k === "d" ? "changes" : k === "l" ? "timeline" : k === "enter" ? "review" : k === "j" ? "dictate" : undefined;
   }
   return k === "k" ? "palette" : k === "/" ? "shortcuts" : k === "i" ? "inspector" : k === "." ? "stop" : undefined;
 }
