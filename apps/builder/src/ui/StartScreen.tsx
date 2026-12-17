@@ -6,6 +6,7 @@ import { MAX_NAME } from "../core/draftCreate";
 import { STARTERS } from "../core/examples";
 import type { ProjectInfo } from "../core/persist";
 import type { AppPicture } from "../core/pictures";
+import { groupWays, wayLabel, waysCount } from "../core/ways";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
 import { useEnterSend } from "./useEnterSend";
@@ -42,6 +43,8 @@ export interface StartScreenProps {
   apps?: readonly ProjectInfo[] | null;
   /** App pictures (Labs): each app's own first screen, by app id. Absent: the lab is off and every app shows its letter. */
   pictures?: Readonly<Record<string, AppPicture>>;
+  /** Other ways kept together (Labs): copies made with Try another way sit under the app they came from. */
+  ways?: boolean;
   onOpenApp?: (id: string) => void;
   onRenameApp?: (id: string, name: string) => void;
   onDeleteApp?: (id: string) => void;
@@ -137,11 +140,39 @@ export function StartScreen(p: StartScreenProps) {
 const MENU_WIDTH = 200;
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Rename and Delete are in its menu. */
-function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, pictures }: StartScreenProps) {
+function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, pictures, ways }: StartScreenProps) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
+  const [family, setFamily] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ProjectInfo | null>(null);
   const list = apps ?? null;
+  // One app's name (or, for another way of an app, its short label), when it was changed, and its More menu.
+  const appBody = (a: ProjectInfo, label?: string) => (
+    <>
+      {renaming === a.id ? (
+        <RenameField name={appName(a)} onDone={(name) => {
+          setRenaming(null);
+          if (name && name !== a.name) onRenameApp?.(a.id, name);
+        }} />
+      ) : (
+        <button type="button" class="bd-app-open" onClick={() => onOpenApp?.(a.id)} {...(label ? { "aria-label": `Open ${appName(a)}` } : {})}>
+          <span class="bd-app-mark" aria-hidden="true">{appName(a).charAt(0).toUpperCase()}</span>
+          <span class="bd-app-text">
+            <span class="bd-app-name ell">{label ?? appName(a)}</span>
+            <span class="bd-app-when muted small">{editedAgo(a.updatedAt)}</span>
+          </span>
+        </button>
+      )}
+      {(onRenameApp || onDeleteApp) && renaming !== a.id && (
+        <IconButton icon="more" label={`More for ${appName(a)}`} haspopup="menu" expanded={menu?.id === a.id}
+          onClick={(e) => {
+            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            setMenu(menu?.id === a.id ? null : { id: a.id, x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
+          }} />
+      )}
+    </>
+  );
   return (
     <section class="bd-apps" aria-labelledby="bd-apps-h">
       <h2 id="bd-apps-h" class="bd-apps-h">Your apps</h2>
@@ -157,9 +188,10 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
           : "Apps you make are kept here, so you can come back and change them any time."}</p>
       ) : (
         <ul class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"}>
-          {list.map((a) => {
+          {(ways ? groupWays(list) : list.map((app) => ({ app, ways: [] as ProjectInfo[] }))).map(({ app: a, ways: copies }) => {
             const pic = pictures?.[a.id];
-            return (
+            const shown = family === a.id && copies.length > 0;
+            return [
             <li key={a.id} class={pic ? "bd-app has-pic" : "bd-app"} style={pic?.accent ? { "--app-accent": pic.accent } : undefined}>
               {/* The picture is only a look at the app: the Open button below stretches over it, so a press anywhere opens. */}
               {pic && (
@@ -167,29 +199,22 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
                   <iframe title={`A look at ${appName(a)}`} tabIndex={-1} sandbox="" srcDoc={pic.doc} loading="lazy" referrerpolicy="no-referrer" />
                 </span>
               )}
-              {renaming === a.id ? (
-                <RenameField name={appName(a)} onDone={(name) => {
-                  setRenaming(null);
-                  if (name && name !== a.name) onRenameApp?.(a.id, name);
-                }} />
-              ) : (
-                <button type="button" class="bd-app-open" onClick={() => onOpenApp?.(a.id)}>
-                  <span class="bd-app-mark" aria-hidden="true">{appName(a).charAt(0).toUpperCase()}</span>
-                  <span class="bd-app-text">
-                    <span class="bd-app-name ell">{appName(a)}</span>
-                    <span class="bd-app-when muted small">{editedAgo(a.updatedAt)}</span>
-                  </span>
+              {appBody(a)}
+              {copies.length > 0 && (
+                <button type="button" class="bd-app-ways-btn" aria-expanded={shown} aria-controls={`bd-ways-${a.id}`}
+                  onClick={() => setFamily(shown ? null : a.id)}>
+                  <Icon name="layers" size={12} />{waysCount(copies.length)}
                 </button>
               )}
-              {(onRenameApp || onDeleteApp) && renaming !== a.id && (
-                <IconButton icon="more" label={`More for ${appName(a)}`} haspopup="menu" expanded={menu?.id === a.id}
-                  onClick={(e) => {
-                    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                    setMenu(menu?.id === a.id ? null : { id: a.id, x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
-                  }} />
-              )}
-            </li>
-            );
+            </li>,
+            shown && (
+              <li key={`${a.id}-ways`} class="bd-app-ways" id={`bd-ways-${a.id}`}>
+                <ul aria-label={`Other ways of ${appName(a)}`}>
+                  {copies.map((w) => <li key={w.id} class="bd-app is-way">{appBody(w, wayLabel(w))}</li>)}
+                </ul>
+              </li>
+            ),
+            ];
           })}
         </ul>
       )}

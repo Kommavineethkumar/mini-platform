@@ -32,12 +32,15 @@ import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/anot
 import { AnotherDialog } from "./AnotherDialog";
 import { MAX_NOTES, cleanNotes, hasNote, notesLine, notesOn, standingNote } from "../core/appnotes";
 import { NotesDialog } from "./NotesDialog";
+import { waysOn } from "../core/ways";
 import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { StartScreen, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
+import { FeedbackHome, useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
+import { changeRequest, type HomeNote } from "../core/feedback";
 import { canGoTo, canRedo, canUndo, commit, goTo, redo, undo, withApp } from "../core/app/history";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
@@ -196,6 +199,11 @@ export interface Host {
    * is there now"), and the frame's on-screen state, so it is asked only while the trail is on screen. Absent outside Mini.
    */
   trailHere?: { source: () => TrailHereSource | null; onActive?: (cb: (active: boolean) => void) => () => void };
+  /**
+   * Feedback comes home (Trail, Labs; core/feedback.ts): what people said about this app on a board or in a review session,
+   * asked of Canvas and Creative over `work.feedback` while the working screen is on screen. Absent outside Mini.
+   */
+  feedback?: FeedbackHost;
   /** Ask Mini (`mini.request`): which apps are installed, before a hand-off opens one. Absent outside Mini. */
   request?: (method: string, path: string) => Promise<unknown>;
 }
@@ -300,6 +308,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const notesLabNow = useRef(notesLab);
   const [notesOpen, setNotesOpen] = useState(false);
   const [notesSkipped, setNotesSkipped] = useState<string | null>(null);
+  // Labs: Other ways kept together. Off unless the Builder setting `labsOtherWays` is on.
+  const [waysLab, setWaysLab] = useState(() => { try { return waysOn(host.settings?.()); } catch { return false; } });
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
@@ -334,6 +344,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setTrailLab(trailLabNow.current);
     const another = anotherOn(s); setAnotherLab(another); if (!another) setAnotherAt(null);
     setPicturesLab(picturesOn(s));
+    setWaysLab(waysOn(s));
     notesLabNow.current = notesOn(s);
     setNotesLab(notesLabNow.current);
     if (!notesLabNow.current) setNotesOpen(false);
@@ -979,6 +990,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const hereSource = useMemo(() => (trailLab ? host.trailHere?.source() ?? null : null), [trailLab, host.trailHere]);
   const shownTrail = atStart ? (arrival && !arrival.quiet ? arrivalTrail : null) : keptTrail.length ? keptTrail : null;
   const shownHere = useTrailHere(shownTrail, hereSource, { onActive: host.trailHere?.onActive });
+  // Feedback comes home (Labs, Trail): notes left on this app's board frames or in its review session, on its working screen.
+  const feedbackHome = useFeedbackHome(working && !atStart ? draft.projectId : null, trailLab, host.feedback);
+  // Keep unsent chat edits only in this Builder view, separate for each project, including edits to feedback.
+  const unsentAsks = useRef(new Map<string, string>());
+  const project = draft.projectId;
+  const [fillAsk, setFillAsk] = useState<{ project: string; ask: string; key: number }>();
+  // Change this is a one-shot handoff, never a default to replay when a chat mounts again.
+  useEffect(() => { if (fillAsk) setFillAsk(undefined); }, [fillAsk]);
 
   if (atStart) {
     const view = host.openView;
@@ -997,7 +1016,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}
-          apps={apps} notice={appsNotice} {...(picturesLab ? { pictures } : {})} onOpenApp={(id) => { void openApp(id); }}
+          apps={apps} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { void openApp(id); }}
           onRenameApp={(id, name) => { void renameApp(id, name); }} onDeleteApp={(id) => { void deleteApp(id); }}
           onTemplate={openTemplates} />
       </div>
@@ -1020,6 +1039,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Trail (Labs, core/trail.ts): the path this app's work came by, one quiet line under the header. */}
         {keptTrail.length > 0 && <div class="bd-trail-line">{trailView(keptTrail, activeTitle, shownHere)}</div>}
+        {/* Feedback comes home (Labs, Trail): what came back from the board or the review session, one quiet line. */}
+        <FeedbackHome notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
+          onChange={(n) => { if (project) setFillAsk((f) => ({ project, ask: changeRequest(n), key: (f?.key ?? 0) + 1 })); }}
+          {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})} />
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."
@@ -1039,7 +1062,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           </Banner>
         ) : null}
         <div class="bd-work">
-          <Thread turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
+          <Thread key={project} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
             onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
@@ -1048,7 +1071,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {...(notesLab ? { notes: {
               line: notesLine(draft.notes), count: draft.notes?.length ?? 0, onOpen: () => setNotesOpen(true),
               ...(offeredNote && lastTurn ? { offer: { note: offeredNote, onKeep: () => keepNotes([...(draft.notes ?? []), offeredNote]), onSkip: () => setNotesSkipped(lastTurn.id) } } : {}),
-            } } : {})} />
+            } } : {})}
+            {...(project ? { composer: { initial: unsentAsks.current.get(project) ?? "", keep: (value: string) => {
+              if (value) unsentAsks.current.set(project, value); else unsentAsks.current.delete(project);
+            } } } : {})}
+            {...(trailLab && fillAsk && fillAsk.project === project ? { fill: fillAsk } : {})} />
           {!narrow && (
             // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
             <div class="bd-work-split" role="separator" aria-orientation="vertical" aria-label="Chat width" tabIndex={0}

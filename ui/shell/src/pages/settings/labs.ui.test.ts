@@ -152,6 +152,7 @@ describe("Settings › Labs", () => {
     ["apppics", BUILDER_APP, "labsAppPictures"],
     ["tallies", CANVAS_APP, "labsTallies"],
     ["appnotes", BUILDER_APP, "labsAppNotes"],
+    ["otherways", BUILDER_APP, "labsOtherWays"],
     ["gaps", CANVAS_APP, "labsGaps"],
   ] as const)("keeps the %s switch in its owning app across visits", async (id, owner, key) => {
     apps.value = [app(BUILDER_APP), app(CANVAS_APP), app(CREATIVE_APP)];

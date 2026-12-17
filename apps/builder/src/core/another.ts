@@ -63,6 +63,8 @@ export function anotherDraft(from: Draft, fresh: Pick<Draft, "projectId" | "id">
   return {
     ...from,
     ...(fresh.projectId ? { projectId: fresh.projectId } : {}),
+    // Copies are made from the first app, so a copy of a copy is kept with the same family in Your apps.
+    ...(from.copyOf ?? from.projectId ? { copyOf: from.copyOf ?? from.projectId } : {}),
     id: fresh.id,
     name: anotherName(from.name, direction),
     app,

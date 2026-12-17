@@ -1,0 +1,155 @@
+// @vitest-environment happy-dom
+// Feedback comes home (Trail, Labs): Creative answers `work.feedback.creative` with the cards of a review session a Builder app
+// started: each card's words and when, never who wrote it, a vote, a count or the vote order, so hidden votes stay hidden. Read
+// without joining the session. Off, nothing answers. The rooms are real (personal scope); the link is faked.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { personalCollabScope, type CollabScope } from "@mini/types";
+import type { TrailEntry } from "@mini/kit";
+
+const mocks = vi.hoisted(() => ({ link: undefined as unknown }));
+vi.mock("@mini/sdk", async (actual) => {
+  const real = await actual<typeof import("@mini/sdk")>();
+  return { ...real, mini: new Proxy(real.mini, { get: (t, k) => (k === "link" ? mocks.link : Reflect.get(t, k)) }) };
+});
+import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { readSessionFeedback, sessionNotes, sessionsFrom, useServeSessionFeedback } from "../src/feedbackLink";
+import { roomOf, validItem, type Item, type SessionInfo } from "../src/model";
+import { keepOpenRoom, TRAIL_BOOK_KEY } from "../src/trail";
+
+const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
+function fakeKv() {
+  const store = new Map<string, unknown>();
+  return {
+    store,
+    async get(key: string) { const v = store.get(key); return v === undefined ? undefined : copy(v); },
+    async set(key: string, value: unknown) { store.set(key, copy(value)); },
+    async delete(key: string) { store.delete(key); },
+    async list(prefix = "") { return [...store.keys()].filter((k) => k.startsWith(prefix)); },
+  };
+}
+function fakeCollab(scope: CollabScope) {
+  const kv = fakeKv();
+  const opened: { name: string; opts: CollabRoomOptions<unknown> }[] = [];
+  const closed: string[] = [];
+  const host: CollabHost = { kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.creative" };
+  const collab: MiniCollab = {
+    scope: () => host.scope(), onScope: host.onScope, setMode: vi.fn(),
+    room: (async (name: string, opts: CollabRoomOptions<unknown> = {}) => {
+      opened.push({ name, opts });
+      const r = await createCollabRoom(host, name, opts);
+      const close = r.close.bind(r);
+      r.close = () => { closed.push(name); close(); };
+      return r;
+    }) as MiniCollab["room"],
+  };
+  return { collab, opened, closed };
+}
+const SCOPE = personalCollabScope("local:ws_1", { workspace: "My space" });
+const ASHA = { id: "u_asha", name: "Asha Rao" };
+const BEN = { id: "u_ben", name: "Ben Ito" };
+
+const started = (session: string, project = "p1"): TrailEntry => ({ key: session, trail: [{ from: "builder", title: "Launch tracker", at: 1, back: { project } }] });
+const card = (text: string, at: number, by = ASHA, lane = "change"): Item => ({ t: "card", text, lane, by, at });
+const ITEMS: { id: string; value: Item }[] = [
+  { id: "c1", value: card("Make the list sort by date", 10) },
+  { id: "c2", value: card("Works well on a phone", 20, BEN, "good") },
+  { id: "v:c1:u_ben", value: { t: "vote", card: "c1", by: BEN, at: 30 } },
+  { id: "v:c1:u_asha", value: { t: "vote", card: "c1", by: ASHA, at: 31 } },
+  { id: "r:c2:u_asha:love", value: { t: "react", card: "c2", kind: "love", by: ASHA, at: 32 } },
+];
+const LISTED: Record<string, SessionInfo> = { s1: { title: "Review: Launch tracker", kind: "review", by: ASHA, at: 1 } };
+
+describe("sessionNotes: the cards, as everyone in the session sees them", () => {
+  it("gives each card's words and when; never who, a vote, a reaction or an id", () => {
+    const notes = sessionNotes("s1", ITEMS);
+    expect(notes.map((n) => [n.text, n.at])).toEqual([["Make the list sort by date", 10], ["Works well on a phone", 20]]);
+    const json = JSON.stringify(notes);
+    for (const leak of ["Asha", "Ben", "u_", "vote", "love", "c1", "change"]) expect(json).not.toContain(leak);
+  });
+
+  it("is the same whether the votes are hidden or shown: nothing of the votes is read", () => {
+    const hidden = [...ITEMS, { id: "rules", value: { t: "rules", votes: 3, hidden: true, by: ASHA, at: 2 } as Item }];
+    const shown = [...ITEMS, { id: "rules", value: { t: "rules", votes: 3, hidden: false, by: ASHA, at: 2 } as Item }];
+    expect(sessionNotes("s1", hidden)).toEqual(sessionNotes("s1", shown));
+  });
+
+  it("finds the sessions started from that project only", () => {
+    expect(sessionsFrom([started("s1"), started("s2", "p2"), { key: "s3", trail: [{ from: "canvas", title: "B", at: 1 }] }], "p1")).toEqual(["s1"]);
+  });
+});
+
+describe("readSessionFeedback: reading without being seen", () => {
+  const seed = async (f: ReturnType<typeof fakeCollab>) => {
+    const r = await f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+    await r.batch(ITEMS.map((e) => ({ op: "set" as const, id: e.id, value: e.value, ifSeq: 0 })));
+    r.close();
+    f.opened.length = 0; f.closed.length = 0;
+  };
+
+  it("opens the session's room with presence off, reads its cards, closes it, and names the session as the way back", async () => {
+    const f = fakeCollab(SCOPE);
+    await seed(f);
+    const kv = fakeKv();
+    await kv.set(TRAIL_BOOK_KEY, [started("s1")]);
+    const out = await readSessionFeedback("p1", { collab: f.collab, kv: kv as never, listed: (s) => LISTED[s] });
+    expect(out?.notes.map((n) => n.text)).toEqual(["Works well on a phone", "Make the list sort by date"]);
+    expect(out?.place).toEqual({ title: "Review: Launch tracker", back: { session: "s1", title: "Review: Launch tracker", kind: "review" } });
+    expect(f.opened).toEqual([{ name: roomOf("s1"), opts: expect.objectContaining({ presenceMs: 0 }) }]);
+    expect(f.closed).toEqual([roomOf("s1")]);
+  });
+
+  it("uses the room a session screen already has open, without opening another", async () => {
+    const f = fakeCollab(SCOPE);
+    await seed(f);
+    const kv = fakeKv();
+    await kv.set(TRAIL_BOOK_KEY, [started("s1")]);
+    const out = await readSessionFeedback("p1", { collab: f.collab, kv: kv as never, listed: (s) => LISTED[s], openEntries: () => ITEMS.slice(0, 1) });
+    expect(out?.notes.map((n) => n.text)).toEqual(["Make the list sort by date"]);
+    expect(f.opened).toEqual([]);
+  });
+
+  it("answers nothing for another project, or a session not listed in this workspace", async () => {
+    const f = fakeCollab(SCOPE);
+    const kv = fakeKv();
+    await kv.set(TRAIL_BOOK_KEY, [started("s1")]);
+    expect(await readSessionFeedback("p2", { collab: f.collab, kv: kv as never, listed: (s) => LISTED[s] })).toBeNull();
+    expect(await readSessionFeedback("p1", { collab: f.collab, kv: kv as never, listed: () => undefined })).toBeNull();
+    expect(f.opened).toEqual([]);
+  });
+});
+
+describe("work.feedback.creative (Labs, Trail)", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  afterEach(() => { render(null, root); mocks.link = undefined; });
+  function fakeLink() {
+    const served = new Map<string, { onCall?: (name: string, args: unknown, from: { appId: string }) => unknown }>();
+    return { served, link: { provide: (id: string, opts: { onCall?: (name: string, args: unknown, from: { appId: string }) => unknown }) => { served.set(id, opts); return { publish() {}, signal() {}, close: () => { served.delete(id); } }; } } };
+  }
+  const Serve = ({ on, pane }: { on: boolean; pane: Parameters<typeof useServeSessionFeedback>[1] }) => { useServeSessionFeedback(on, pane); return null; };
+
+  it("serves while the lab is on, and answers with the cards of a session open here", async () => {
+    const l = fakeLink();
+    mocks.link = l.link;
+    const f = fakeCollab(SCOPE);
+    const kv = fakeKv();
+    await kv.set(TRAIL_BOOK_KEY, [started("s1")]);
+    const open = { status: "live", presence: () => [], scope: { self: null }, entries: () => ITEMS };
+    const drop = keepOpenRoom("s1", open as never);
+    await act(async () => { render(h(Serve, { on: true, pane: () => ({ collab: f.collab, kv: kv as never, listed: (s: string) => LISTED[s] }) }), root); });
+    const served = l.served.get("work.feedback.creative");
+    const out = (await served?.onCall?.("notes", { project: "p1" }, { appId: "dev.mini.builder" })) as { notes: { text: string }[] };
+    expect(out.notes.map((n) => n.text)).toEqual(["Works well on a phone", "Make the list sort by date"]);
+    expect(f.opened).toEqual([]);
+    drop();
+  });
+
+  it("with the lab off, serves nothing", async () => {
+    const l = fakeLink();
+    mocks.link = l.link;
+    await act(async () => { render(h(Serve, { on: false, pane: () => ({ collab: undefined, kv: undefined, listed: () => undefined }) }), root); });
+    expect(l.served.size).toBe(0);
+  });
+});
