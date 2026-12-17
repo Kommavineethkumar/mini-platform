@@ -72,6 +72,46 @@ export function labKeyOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" |
   return null;
 }
 
+// Run keys: the shell's own keys that run a command (a workspace jump, Make a stack, full screen) and mean nothing while an
+// app frame has the keyboard. Like the lab keys above, the shell says which of them it keeps in a frame right now
+// (`shell.runkeys {keys}`) and the runtime forwards only those, by name: `shell.run {key}`. They are the platform's default
+// keys; a key the person moved is the shell's to hear only while the shell's own window has the keyboard.
+
+const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
+/** Mac: Ctrl+1..9 (jump) and Ctrl+⌘N (stack). Windows and Linux: Alt+1..9, Ctrl+Shift+S and F11. Names are the registry's chord text. */
+export const RUN_KEYS = [
+  ...DIGITS.map((n) => `Ctrl+${n}` as const), "Ctrl+Mod+N",
+  ...DIGITS.map((n) => `Alt+${n}` as const), "Mod+Shift+S", "F11",
+] as const;
+export type RunKey = (typeof RUN_KEYS)[number];
+export const isRunKey = (v: unknown): v is RunKey => typeof v === "string" && (RUN_KEYS as readonly string[]).includes(v);
+
+/**
+ * Which run key `e` is on this platform, or null. By the physical key (`code`) so the layout and Shift do not change it.
+ * Ctrl+Alt is AltGr on Windows, so a digit with Ctrl and Alt together is never a jump.
+ */
+export function runKeyOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, mac: boolean): RunKey | null {
+  const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
+  if (mac) {
+    if (e.altKey || e.shiftKey || !e.ctrlKey) return null;
+    if (digit && !e.metaKey) return `Ctrl+${digit}` as RunKey;
+    return e.metaKey && e.code === "KeyN" ? "Ctrl+Mod+N" : null;
+  }
+  if (e.metaKey) return null;
+  if (digit && e.altKey && !e.ctrlKey && !e.shiftKey) return `Alt+${digit}` as RunKey;
+  if (e.code === "KeyS" && e.ctrlKey && e.shiftKey && !e.altKey) return "Mod+Shift+S";
+  return e.code === "F11" && !e.ctrlKey && !e.altKey && !e.shiftKey ? "F11" : null;
+}
+
+// Recent tabs (the Browser's Ctrl+Tab list): the Browser's own window reads Ctrl+Tab, Control let go and Escape. When the
+// keyboard is in the shell or on a native page the shell says what happened instead: `shell.recents {act}`, and the runtime
+// replays it as those same key events in that frame.
+
+/** `next` (Ctrl+Tab), `back` (Ctrl+Shift+Tab), `release` (Control let go: land on the highlighted tab), `cancel` (close the list). */
+export const RECENT_ACTS = ["next", "back", "release", "cancel"] as const;
+export type RecentAct = (typeof RECENT_ACTS)[number];
+export const isRecentAct = (v: unknown): v is RecentAct => typeof v === "string" && (RECENT_ACTS as readonly string[]).includes(v);
+
 // Glide (the shell's lab `labs.glide`): hold Control and tap Tab to glide between the open views. Unlike the combos
 // above it is a held chord, and it belongs to the shell only while the lab is on: the shell says so with `shell.chords`,
 // and only then does a frame's runtime listen for it (sdk/js/src/shellKeys.ts `installGlideKeys`) and forward what

@@ -49,7 +49,7 @@ export * from "./bot";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
-import type { ChromeAct, DismissBy, GlideAct, ShellKey, LabKey } from "./shellKeys";
+import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
@@ -917,6 +917,13 @@ export type BridgeMessage =
   | { mini: 1; type: "shell.keys"; keys: LabKey[] }
   // One of those lab keys (./shellKeys `labKeyOf`) pressed while this frame had keyboard focus and not taken by the app: its name only.
   | { mini: 1; type: "shell.labkey"; combo: LabKey }
+  // Shell → app: which run keys (./shellKeys `RUN_KEYS`: a workspace jump, Make a stack, full screen) the shell keeps in this frame right
+  // now, less any this app uses itself. Sent after `init` and whenever the list changes (an empty list: none).
+  | { mini: 1; type: "shell.runkeys"; keys: RunKey[] }
+  // One of those run keys (./shellKeys `runKeyOf`) pressed while this frame had keyboard focus and not taken by the app: its name only.
+  | { mini: 1; type: "shell.run"; key: RunKey }
+  // Shell → the Browser: a step of its Ctrl+Tab list pressed where the Browser's own window does not hear it (the shell, a native page).
+  | { mini: 1; type: "shell.recents"; act: RecentAct }
   // The Glide chord (./shellKeys `isGlideChord`) while this frame had keyboard focus: a Tab, a Shift+Tab, or Control let go.
   | { mini: 1; type: "shell.glide"; act: GlideAct }
   // Shell → app: Chrome on demand (the lab `labs.chromeond`) wants to hear when the person types or reads in this frame;
