@@ -37,6 +37,13 @@ export const STRIP_CHOICES: readonly { value: TabStrip; label: string }[] = [
   { value: "never", label: "Sidebar" },
 ];
 
+/** The line under Tab layout: it describes the option that is chosen, not the default. */
+export const STRIP_HINTS: Readonly<Record<TabStrip, string>> = {
+  auto: "Automatic moves tabs to the top when the sidebar is closed.",
+  always: "Tabs stay in the top bar.",
+  never: "Tabs stay in the sidebar.",
+};
+
 /** The counts the sidebar's Tidy line may wait for (state/tidyOffer.ts); Off keeps it away. */
 export const OFFER_CHOICES: readonly { value: string; label: string }[] = [
   { value: "0", label: "Off" },

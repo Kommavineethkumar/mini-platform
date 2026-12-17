@@ -632,6 +632,7 @@ export function digestActivity(rows: ActivityRow[], from: number, to: number, tz
 
 // ---------------------------------------------------------------- schedules
 
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const DAY_NAMES: [RegExp, number][] = [[/^sun(day)?s?$/, 0], [/^mon(day)?s?$/, 1], [/^tue(s(day)?)?s?$/, 2], [/^wed(nesday)?s?$/, 3], [/^thu(r(s(day)?)?)?s?$/, 4], [/^fri(day)?s?$/, 5], [/^sat(urday)?s?$/, 6]];
@@ -917,6 +918,9 @@ export function formatWhen(ms: number, tz: number, now: number, zone?: string): 
   if (p.y === today.y && p.m === today.m && p.d === today.d) return `Today ${hm}`;
   const tm = civilAdd(today, 1); // the next calendar day, not 24 hours on: a day the clocks go back is 25 hours long
   if (p.y === tm.y && p.m === tm.m && p.d === tm.d) return `Tomorrow ${hm}`;
+  // A weekday name alone is only clear inside the coming week; a week or more ahead it says which date, or "Sun" three times looks like one run.
+  const days = Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(today.y, today.m - 1, today.d)) / 86_400_000);
+  if (days >= 7) return `${DAY_SHORT[p.wd]} ${p.d} ${MONTH_SHORT[p.m - 1]} ${hm}`;
   return `${DAY_SHORT[p.wd]} ${hm}`;
 }
 

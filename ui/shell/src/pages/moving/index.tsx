@@ -21,12 +21,27 @@ const RULE: Record<Box["kind"], string> = {
   cookies: "Stay behind. Only the sites you pick bring their own cookies.",
 };
 
+/**
+ * Move in goes disabled the moment it is pressed and stays so once the box is unpacked, which would drop a keyboard
+ * person's place onto the page. When the press held focus, it moves to the first Undo (the next thing to do) or, with
+ * none, to the result line, which says what happened.
+ */
+async function moveInKeepingFocus(e: MouseEvent, boxes: HTMLElement | null, result: HTMLElement | null) {
+  const pressed = e.currentTarget as HTMLElement;
+  const held = document.activeElement === pressed;
+  await moveIn();
+  const now = document.activeElement;
+  if (!held && now && now !== document.body) return;
+  (boxes?.querySelector<HTMLElement>(".mv-undo:not(:disabled)") ?? result)?.focus();
+}
+
 export function MovingPage(props: PageProps) {
   const ws = activeWorkspaceId.value;
   const enabled = labMoving.value;
   useEffect(() => enabled ? openMoving() : undefined, [ws, enabled]);
   // Another browser or file picked to move in from: its boxes settle into place (never on the page's first paint).
   const boxes = useRef<HTMLUListElement>(null);
+  const result = useRef<HTMLSpanElement>(null);
   useSettleSm(boxes, move.value.source);
 
   if (!enabled) {
@@ -57,8 +72,8 @@ export function MovingPage(props: PageProps) {
       </ul>
       {going && <ProgressLine label="Moving boxes" />}
       <div class="mv-foot">
-        <span class="mv-sum" role="status" aria-live="polite">{summary(m)}</span>
-        <Button kind="primary" icon="box" disabled={!ready || busy} onClick={() => void moveIn()}>{going ? "Moving…" : "Move in"}</Button>
+        <span ref={result} class="mv-sum" role="status" aria-live="polite" tabIndex={-1}>{summary(m)}</span>
+        <Button kind="primary" icon="box" disabled={!ready || busy} onClick={(e) => void moveInKeepingFocus(e, boxes.current, result.current)}>{going ? "Moving…" : "Move in"}</Button>
       </div>
       {how && <p class="mv-fine"><Icon name="info" size={13} /> {how}</p>}
     </Body></Page>
@@ -96,7 +111,7 @@ function BoxCard({ b, busy }: { b: Box; busy: boolean }) {
           </>
         )}
         {packed && b.kind === "cookies" && <CookieSites b={b} busy={busy} />}
-        {undo && <Button size="sm" kind="ghost" disabled={busy} onClick={() => void undoMoved(b.kind)}>{undo}</Button>}
+        {undo && <Button size="sm" kind="ghost" class="mv-undo" disabled={busy} onClick={() => void undoMoved(b.kind)}>{undo}</Button>}
       </div>
     </li>
   );
