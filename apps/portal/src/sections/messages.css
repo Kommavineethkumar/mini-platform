@@ -46,7 +46,7 @@
 .msg-host { color: var(--muted); font-size: var(--fs-meta); }
 .msg-via { color: var(--agent-ink); background: var(--agent-wash); border-radius: var(--c-badge-r, var(--r-pill)); padding: 1px var(--sp-15); }
 .msg-state { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
-.msg-subject { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.msg-subject { font-weight: var(--fw-semibold); font-size: var(--fs-body); overflow-wrap: anywhere; }
 .msg-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 1.45; user-select: text; }
 .msg-mention { display: inline; font: inherit; padding: 0 3px; border-radius: var(--r-xs); border: 0; color: var(--progress-ink); background: var(--progress-wash); }
 button.msg-mention { cursor: pointer; }

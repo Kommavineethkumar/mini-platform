@@ -49,3 +49,10 @@ it("gives every count one neutral pill style, never a solid accent fill", () => 
     expect(own).not.toMatch(/background:\s*var\(--accent/);
   }
 });
+
+it("wraps long Mail subjects without clipping the thread reader", () => {
+  const messages = readFileSync(new URL("./sections/messages.css", import.meta.url), "utf8");
+  const subject = messages.match(/\.msg-subject\s*\{([^}]*)\}/)?.[1] ?? "";
+  expect(subject).toContain("overflow-wrap: anywhere");
+  expect(subject).not.toMatch(/white-space:\s*nowrap|text-overflow:\s*ellipsis/);
+});
