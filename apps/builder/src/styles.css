@@ -152,6 +152,27 @@ button.bd-work-name:hover { background: var(--hover); }
 /* Trail (Labs, core/trail.ts): where this app's work has been, one quiet line under the header; the same in Start's note. */
 .bd-working > .bd-trail-line { flex: none; min-width: 0; padding: var(--sp-1) var(--sp-3) 0; }
 .bd-start-origin .bd-trail { min-width: 0; overflow: hidden; }
+/* Feedback comes home (Labs, Trail; ui/FeedbackHome.tsx): what came back from a board or a review session, one quiet line under
+   the trail that opens a short list. New notes step in a beat apart, like Doorway's arrivals; with reduced motion they appear. */
+.bd-working > .bd-feedback { flex: none; min-width: 0; padding: var(--sp-1) var(--sp-3) 0; }
+.bd-feedback-line { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: default; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.bd-feedback-line:hover, .bd-feedback-line[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.bd-feedback-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.bd-feedback-marks { display: inline-flex; flex: none; gap: var(--sp-05); }
+.bd-feedback-mark { display: inline-flex; }
+.bd-feedback-list { display: grid; gap: var(--sp-1); max-height: 40vh; overflow: auto; margin: var(--sp-1) 0 0; padding: 0; list-style: none; }
+.bd-feedback-item { display: grid; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--r-in); background: var(--fill2); }
+.bd-feedback-text { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.bd-feedback-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.bd-feedback-from { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 18em; min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--hover); color: inherit; font: inherit; }
+button.bd-feedback-from { cursor: default; }
+button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
+.bd-feedback-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.bd-feedback-item[data-arriving], .bd-feedback-mark[data-arriving] { opacity: 1; transition: opacity var(--dur-slow) var(--ease) calc(var(--fb-i, 0) * var(--dur-base)); }
+@starting-style { .bd-feedback-item[data-arriving], .bd-feedback-mark[data-arriving] { opacity: 0; } }
+:root[data-motion="reduced"] .bd-feedback [data-arriving], :root[data-frame-hidden] .bd-feedback [data-arriving] { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-feedback [data-arriving] { transition: none; } }
+@media (forced-colors: active) { .bd-feedback-line, .bd-feedback-from, .bd-feedback-item { border: 1px solid CanvasText; } }
 .bd-work { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--bd-thread-w) auto minmax(0, 1fr); }
 .bd-work > .bd-thread { min-height: 0; }
 .bd-work-split { width: var(--sp-15); cursor: col-resize; background: var(--hair); background-clip: content-box; padding: 0 var(--sp-05); box-sizing: border-box; touch-action: none; }

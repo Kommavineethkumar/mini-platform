@@ -156,6 +156,16 @@ link); Canvas, Creative and Builder consume both, `optional`. One call, `here` w
 at most three presence colours and never a name or id. No provider, `down`, an error or a timeout all read as nobody.
 `ui/shell/src/state/workHereMixed.test.ts` runs the real broker with the real provider helper and parser.
 
+## `work.feedback`: a frame link for what people said about work Builder sent out
+
+Status: v1, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
+shapes and parsers are `@mini/sdk` `workFeedback.ts`. Canvas provides `work.feedback.canvas`, Creative `work.feedback.creative`
+(one id per provider, as for `work.here`); Builder consumes both, `optional`. One call, `notes` with `{ project }`; the answer is
+`{ notes: [{ id, text, part?, at, resolved? }], place: { title, back } }`, text only, at most 50 notes and 8 KB. Providers read
+their own stored rooms with presence off, so nobody is put in a room to be asked; a slow read answers with the last answer.
+No provider, `down`, an error or a timeout all read as nothing came back.
+`ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
+
 ## Adding an integration
 
 1. Write the interface down: state shape (snapshot, small), calls, signal if any, features. Put the pure parsing in `@mini/sdk` so provider, consumer and tests import one copy.

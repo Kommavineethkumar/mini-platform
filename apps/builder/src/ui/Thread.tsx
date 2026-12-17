@@ -50,6 +50,11 @@ export interface ThreadProps {
   onAnother?: () => void;
   /** App notes (Labs): the quiet line above the box, and a note offered from the last ask. Absent: the lab is off. */
   notes?: ThreadNotes;
+  /**
+   * Words to put in the box, for the person to read, edit and send (Feedback comes home's Change this). A new `key` fills it
+   * again; nothing is sent until they send it.
+   */
+  fill?: { ask: string; key: number };
 }
 
 /** App notes (Labs) as the chat shows them. */
@@ -115,7 +120,7 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk }: ThreadProps) {
   const [text, setText] = useState("");
   const send = () => {
     const ask = text.trim();
@@ -164,6 +169,18 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     setFilled(idea);
     boxRef.current?.querySelector("textarea")?.focus();
   };
+  // Words handed in from outside the chat (a note that came back): they replace the box's words and wait for Send.
+  const fillKey = fillAsk?.key;
+  const fillRef = useRef(fillAsk);
+  fillRef.current = fillAsk;
+  useEffect(() => {
+    const fillAsk = fillRef.current;
+    if (fillKey === undefined || !fillAsk) return;
+    setText(fillAsk.ask);
+    setFilled(null);
+    boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
+    // Only a new key fills the box again; the words in it are the person's from then on.
+  }, [fillKey, boxRef]);
   return (
     <section class="bd-thread" aria-label="Chat">
       <div class="bd-thread-log" role="log" aria-live="polite" ref={logRef}>

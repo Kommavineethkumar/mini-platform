@@ -10,6 +10,7 @@ import { newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, ty
 import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
 import { StartOffer } from "./StartOffer";
 import { readBook, sessionTrail, TRAIL_BOOK_KEY, trailLab, useServeSessionHere, useStopsHere } from "./trail";
+import { useServeSessionFeedback } from "./feedbackLink";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
@@ -149,6 +150,9 @@ export function App() {
   const offerTrail = trailOn && offer?.trail && offer.trail.length > 1 ? offer.trail : null;
   // Trail (Labs): Creative says who is in the sessions it has open, and the offer's trail asks who is at its stops now.
   useServeSessionHere(trailOn);
+  // Feedback comes home (Labs, Trail): the cards of a review session a Builder app started go back to that app over
+  // `work.feedback.creative` (feedbackLink.ts), read without joining the session. Off, nothing answers.
+  useServeSessionFeedback(trailOn, () => ({ collab: mini.collab, kv: mini.kv, listed: (s) => index.room?.get(s)?.value }));
   const offerHere = useStopsHere(offerTrail, trailOn);
   const offerSheet = offer && (
     <StartOffer key={offer.id} offer={offer} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} busy={offerBusy} onStart={(o) => { void startOffered(o); }}

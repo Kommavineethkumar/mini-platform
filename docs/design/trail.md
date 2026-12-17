@@ -98,6 +98,51 @@ the room itself). `sdk/js/src/workHere.ts` holds the parsers, the provider helpe
 - **No new permission.** A link needs no capability; the manifests declare it under `provides` and `consumes`
   (`optional`), as every link must. The Agent gains nothing.
 
+## Feedback comes home
+
+Part of the same lab, with no switch of its own. Work that left Builder comes back with what people said about it. A person
+sends an app from Builder to Canvas ("Send to…", Put on a board: a frame for its headings, buttons and fields) or to Creative
+(Get feedback in a session: a Review session). People comment on those frames, or add cards to the session. Back in Builder, on
+that app's working screen, one quiet line under the trail says what came back: "4 notes came back: 3 from the board, 1 from the
+review session". Pressing it opens a short list. Each note shows its words, where it came from (a chip, "Canvas · Launch
+tracker" or "Creative · Review: Launch tracker", that opens it there through the re-checked way back) and, for the board, the
+part it is on (the sticky's or frame's words, "On Sign up"). Each note has one primary action, **Change this**, which puts a
+plain change request in the chat box ("On “Sign up”: make it say Join free") and waits: the model runs only when the person
+sends it. **Done** ticks a note off for this app on this device, so it does not come back; **Not now** sets it aside until
+Builder is opened again. A thread resolved on the board does not come back either. New notes step in a beat apart, the way
+people arrive through a Doorway; with reduced motion, or in a hidden frame, they simply appear. Escape closes the list and gives
+the line the focus back; after Done or Not now the next note keeps the focus.
+
+**How it asks.** A frame link, `work.feedback` v1, relayed by the shell, with one id per provider as for `work.here`: Canvas
+serves `work.feedback.canvas`, Creative `work.feedback.creative`; Builder consumes both (`optional`). The one call is `notes`
+with `{ project }`, the Builder project the hand-off's `back` named, read again by the provider. The answer is
+`{ notes: [{ id, text, part?, at, resolved? }], place: { title, back } }`: at most 50 notes, text cut to 500 characters, a
+part's label to 80, and the whole answer within the link's 8 KB state size (`LINK_LIMITS.stateChars`; the newest notes that
+fit). `id` is an opaque hash of where the note is kept, never a room entry's id. `sdk/js/src/workFeedback.ts` holds the parsers,
+the provider helper (`serveWorkFeedback`) and the consumer source (`workFeedbackSource`).
+
+- **What each provider reads.** Trail's book on its own device tells it what came from that project: Canvas the arrivals on
+  the shared board of the current workspace whose sender was that Builder project (and the frames they put down), Creative the
+  sessions started from it that are listed in this workspace (the newest three). Canvas reads the board's comments room;
+  Creative each session's room. Neither needs the room on screen: a provider uses the room its pane already has open, or opens
+  one just to read it with presence off (`presenceMs: 0`) and closes it, so reading never shows the person on the board or in
+  the session. A copy board has no comments, so it is never read.
+- **Only text.** Canvas sends each comment thread's words, the words of the sticky or frame it is pinned to, when it was
+  written and whether it was resolved; never who wrote it, a reply, a person's or a thread's id. Creative sends each card's
+  words and when it was written; never who wrote it, a vote, a count of votes, the vote order or a reaction, so a session whose
+  votes are hidden gives away nothing a veil hides. The place is the name the work had there and its way back (Canvas: a link
+  to the arrival's frames; Creative: the session), which Builder checks again with `readBack` before its chip opens anything.
+- **Gently.** Builder asks only while the lab is on and the app's working screen is on screen: when it opens, when the window
+  gets focus, and every 60 s while it has focus. Off screen it asks nothing and closes its links. Each ask waits at most 2.5 s;
+  a provider that reads a stored room more slowly answers with its last answer and keeps the new one for the next ask. No
+  provider, an error or a timeout reads as nothing came back, without a word on screen.
+- **Kept.** Builder keeps only the notes ticked off: `mini.builder.feedback.v1`, by project, the newest 40 apps and 200 notes
+  each. Nothing a provider answers is stored.
+- **Lab off.** An app whose `labsTrail` is off neither serves the link nor asks. The arrivals and sessions a provider can find
+  are the ones kept with Trail on, so an app sent while Canvas's or Creative's lab was off brings nothing back.
+- **No new permission.** A link needs no capability; the manifests declare it under `provides` and `consumes`. The Agent gains
+  nothing: it neither serves nor asks, and Change this only fills the box.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -109,9 +154,13 @@ the room itself). `sdk/js/src/workHere.ts` holds the parsers, the provider helpe
 ## Files
 
 `ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`; `apps/canvas/src/trail.ts`,
-`apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; `sdk/js/src/workHere.ts` (the `work.here` link); the Labs
+`apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; `sdk/js/src/workHere.ts` (the `work.here` link);
+`sdk/js/src/workFeedback.ts` (the `work.feedback` link), `apps/canvas/src/feedbackLink.ts`, `apps/creative/src/feedbackLink.ts`,
+`apps/builder/src/core/feedback.ts` and `ui/FeedbackHome.tsx` (Feedback comes home); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
-`apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker).
+`apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
+for Feedback comes home `sdk/js/test/workFeedback.test.ts`, `apps/canvas/test/feedbackLink.test.tsx`,
+`apps/creative/test/feedbackLink.test.tsx`, `apps/builder/test/feedback.test.tsx` and `ui/shell/src/state/workFeedbackMixed.test.ts`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

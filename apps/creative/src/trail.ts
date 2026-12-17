@@ -56,6 +56,16 @@ export function keepOpenRoom(session: string, room: HereRoom): () => void {
 }
 
 /**
+ * The entries of a session's room when a session screen here has it open (Feedback comes home reads its cards from it rather
+ * than opening the room a second time). Null otherwise, or while it is still loading.
+ */
+export function openRoomEntries(session: string): { id: string; value: unknown }[] | null {
+  const r = openRooms.get(session) as (HereRoom & { entries?: () => { id: string; value: unknown }[] }) | undefined;
+  if (!r || typeof r.entries !== "function" || r.status === "loading" || r.status === "closed" || r.status === "access-removed") return null;
+  try { return r.entries(); } catch { return null; }
+}
+
+/**
  * Who else is in this stop's session now (`work.here.creative`), from the presence of the session's room when this Creative
  * has it open. The way back is read again by Creative's own rule first. Null (nobody, as far as anyone asking can tell) for a
  * way back Creative would not open and for a session not open here: Creative never opens a room just to look, which would put

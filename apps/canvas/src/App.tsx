@@ -78,6 +78,7 @@ import {
 import { boundsOfAll } from "./fit";
 import { linkParams } from "./links";
 import { boardHere, boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
+import { useServeBoardFeedback } from "./feedbackLink";
 
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -320,6 +321,12 @@ export function App() {
   // A copy board has no comments or versions of its own: the shared board's would point at its shapes, not the copy's.
   const feedback = useFeedbackRoom(collab, copyBoard ? null : room);
   const fs = useCollabRoom<Note, never>(feedback.room);
+  // Feedback comes home (Labs, Trail): the comments on what a Builder app put on the shared board go back to that app over
+  // `work.feedback.canvas` (feedbackLink.ts), read without joining any room's presence. Off, nothing answers.
+  useServeBoardFeedback(trailOn, () => ({
+    collab: collabApi(), kv: kvApi(), feedbackRoom: feedback.room,
+    doc: !copyBoard && roomRef.current && roomRef.current.status !== "loading" ? store.current.doc : null,
+  }));
   const views = useMemo(
     () => threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame"),
     [fs.entries, rs.entries],
