@@ -92,6 +92,28 @@ describe("palette ranking", () => {
     expect(pinCommandTitleMatch(part, "box")).toBe(part);
   });
 
+  it("leads with the one command a single word names in its title or keywords (\"slow\", \"lag\")", () => {
+    const items: PaletteItem[] = [
+      // Actions whose long descriptions match any short word by letters, as in the running app.
+      { id: "action:dashboard.widgets.read", kind: "action", title: "Read Dashboard widgets", sub: "The first few widgets your Dashboard last showed", keywords: ["stale", "showed", "widgets", "slow down"] },
+      { id: "action:browser.open", kind: "action", title: "Open in Browser", sub: "Opens a link, then waits for the page to load", keywords: ["slowly", "plain", "web"] },
+      { id: "command:diagnostics.slowMoment", kind: "view", title: "Record a slow moment", sub: "Save 30 seconds of Mini's processor and memory use as a file for support", keywords: ["slow", "lag", "performance", "support"] },
+      { id: "command:theme.a", kind: "view", title: "Soften colours", keywords: ["theme"] },
+      { id: "command:theme.b", kind: "view", title: "Strengthen colours", keywords: ["theme"] },
+    ];
+    const first = (q: string) => pinCommandTitleMatch(groupByKind(rankItems(items, q)), q).flatMap((g) => g.items)[0]?.id;
+    // (without the pin the Actions section leads)
+    expect(groupByKind(rankItems(items, "slow")).flatMap((g) => g.items)[0]?.kind).toBe("action");
+    for (const q of ["slow", "Slow", "lag", "support", "performance"]) expect(first(q)).toBe("command:diagnostics.slowMoment");
+    // Two commands share the word, so neither is the one it names.
+    const shared = groupByKind(rankItems(items, "theme"));
+    expect(pinCommandTitleMatch(shared, "theme")).toBe(shared);
+    // Too short, or a fragment of a word, keeps the usual order.
+    const frag = groupByKind(rankItems(items, "perf"));
+    expect(pinCommandTitleMatch(frag, "perf")).toBe(frag);
+    expect(first("la")).not.toBe("command:diagnostics.slowMoment");
+  });
+
   describe("opens the app or command the query names (C-17)", () => {
     // Shaped like the audit's running app: actions whose titles start with or contain the app's name.
     const items: PaletteItem[] = [
