@@ -38,3 +38,7 @@ describe("mention select size", () => {
 it("keeps long archived mail subjects readable within the conversation log", () => {
   expect(css).toMatch(/\.tb-in-subject \{[^}]*overflow-wrap: anywhere;/);
 });
+
+it("keeps long delivery-notice destinations readable within the note", () => {
+  expect(css).toMatch(/\.tb-in-notice \{[^}]*overflow-wrap: anywhere;/);
+});
