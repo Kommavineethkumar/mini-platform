@@ -333,7 +333,7 @@ export function FeedbackPanel(p: FeedbackProps) {
     return () => { if (ref.current === requestClose) ref.current = undefined; };
   });
   const [, repaintResolution] = useState(0);
-  const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean) => {
+  const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean, source: EventTarget | null) => {
     if (!canSend() || !room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
     const pending = resolving.current.get(room) ?? new Set<ThreadId>();
     if (pending.has(v.id)) return;
@@ -346,6 +346,10 @@ export function FeedbackPanel(p: FeedbackProps) {
         setProblem("This thread changed. Review its current state before resolving or reopening it.");
         return;
       }
+      // The initiating button is disabled during confirmation; leave focus on its own thread.
+      const row = source instanceof HTMLButtonElement ? source.closest<HTMLLIElement>("li.fb-thread") : null;
+      const doc = row?.ownerDocument;
+      if (row?.isConnected && doc?.hasFocus() && doc.activeElement === source) row.focus({ preventScroll: true });
       // Use exactly the revision rendered with the button, not a merge against a newer copy.
       repaintResolution(n => n + 1);
       await room.update(v.id, { ...v.value, ...resolution(done ? me : null, Date.now()) }, { ifSeq: seq });
@@ -458,7 +462,7 @@ export function FeedbackPanel(p: FeedbackProps) {
                     }
                   }
                 }}
-                onResolve={(done) => setResolved(v, revisions.get(v.id)?.seq, done)} onShow={source => showComments(v.value.frame, source)} />
+                onResolve={(done, source) => setResolved(v, revisions.get(v.id)?.seq, done, source)} onShow={source => showComments(v.value.frame, source)} />
             ))}
           </ol>
         </div>
@@ -664,7 +668,7 @@ function ThreadItem(p: {
   localDraft: { text: string } | undefined;
   localSend: ReplySend | undefined;
   onLocalDraft(text: string): void;
-  canCheckReply(): boolean; canSend(): boolean; onReplying(on: boolean): void; onReply(text: string): Promise<void>; onResolve(done: boolean): Promise<void>; onShow(source: EventTarget | null): void;
+  canCheckReply(): boolean; canSend(): boolean; onReplying(on: boolean): void; onReply(text: string): Promise<void>; onResolve(done: boolean, source: EventTarget | null): Promise<void>; onShow(source: EventTarget | null): void;
 }) {
   const { view: v } = p;
   const row = useRef<HTMLLIElement>(null);
@@ -753,7 +757,7 @@ function ThreadItem(p: {
         <div class="fb-actions">
           {!p.readOnly && !v.value.resolved && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="flush fb-reply-trigger" disabled={p.resolutionPending || p.roomFull} onClick={() => p.onReplying(true)}>Reply</Button>}
           {/* Reply is the row's one visible action; Resolve shows on hover or focus. Reopen, on a resolved thread, is always shown. */}
-          {!p.readOnly && <Button size="sm" kind="ghost" class={v.value.resolved ? "fb-resolve" : "fb-resolve fb-quiet"} disabled={!p.resolutionReady || p.resolutionPending} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>}
+          {!p.readOnly && <Button size="sm" kind="ghost" class={v.value.resolved ? "fb-resolve" : "fb-resolve fb-quiet"} disabled={!p.resolutionReady || p.resolutionPending} onClick={event => void p.onResolve(!v.value.resolved, event.currentTarget)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>}
           {offerCheck && <Button size="sm" kind="ghost" class="flush fb-check-reply" aria-expanded={checkingCopy} onClick={() => {
             if (checkingCopy) setChecked(undefined);
             else if (p.canCheckReply() && editorKey && p.localReply) setChecked({ room: p.localReply.room, key: editorKey });

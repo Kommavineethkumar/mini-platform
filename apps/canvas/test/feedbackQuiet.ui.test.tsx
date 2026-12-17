@@ -78,3 +78,40 @@ it("moves the bots hint into the strip's title while bots are listed, and keeps 
   act(() => { render(<BoardBotsBar view={view} readOnly />, el); });
   expect(el.querySelector(".chat-note")?.textContent).toContain("view only");
 });
+
+it.each([
+  { action: "Resolve", foreground: true },
+  { action: "Reopen", foreground: true },
+  { action: "Resolve", foreground: false },
+] as const)("keeps the exact Canvas thread position while $action waits (owned: $foreground)", async ({ action, foreground }) => {
+  const open = newThread(FRAME, ME, "First pass", 1);
+  const head = action === "Resolve" ? open : { ...open, ...resolution(ME, 2) };
+  const { el, room } = mount(head);
+  const control = buttonIn(el, action);
+  const row = control?.closest<HTMLLIElement>("li.fb-thread");
+  if (!control || !row) throw new Error("Missing Canvas thread resolution control");
+  const outside = document.createElement("button");
+  outside.type = "button";
+  outside.textContent = "Outside control";
+  el.prepend(outside);
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  const update = vi.mocked(room.update);
+  update.mockImplementationOnce(async (id, value) => {
+    await waiting;
+    return { id, value, seq: 2, by: ME.id, at: 3 };
+  });
+  (foreground ? control : outside).focus();
+  await act(() => control.click());
+  expect(control.disabled).toBe(true);
+  expect(document.activeElement).toBe(foreground ? row : outside);
+  control.click();
+  expect(update).toHaveBeenCalledExactlyOnceWith(T,
+    expect.objectContaining({ text: head.text, frame: FRAME, resolved: action === "Resolve" ? expect.objectContaining({ by: ME }) : null }),
+    { ifSeq: 1 });
+  outside.focus();
+  await act(() => release());
+  await vi.waitFor(() => expect(control.disabled).toBe(false));
+  expect(document.activeElement).toBe(outside);
+  expect(update).toHaveBeenCalledOnce();
+});
