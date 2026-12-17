@@ -884,3 +884,5 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .dl-chip[aria-pressed="true"] { background: var(--fill2); color: var(--ink); font-weight: var(--fw-medium); }
 .dl-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .dl-chip-n { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Downloads: day headings once the list spans more than one day. */
+.dl-day { margin: var(--sp-2) 0 var(--sp-05); padding: 0 var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }

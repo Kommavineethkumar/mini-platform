@@ -1,3 +1,4 @@
+import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, Icon, IconButton, useAutoChunk } from "@mini/kit";
 import { canOpenInReader, canRetry, inProgress, statusLine, type Download } from "../core/downloads";
@@ -11,6 +12,7 @@ import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
+import { fileSize, groupByDay } from "../core/downloadDays";
 import { DOWNLOAD_FILTERS, downloadFilterCounts, emptyFilterTitle, filterDownloads, type DownloadFilter } from "../core/downloadKinds";
 
 /** The search and kind chips show once the list is long enough to need them. */
@@ -199,6 +201,9 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     }
   };
   const now = Date.now();
+  // Day headings ("Today", "Yesterday", a date) only once the list spans more than one day.
+  const days = groupByDay(visible, now);
+  const dayOf = new Map(days.length > 1 ? days.map(g => [g.rows[0]?.id, g.day] as const) : []);
   return (
     <Popup label="Downloads" x={x} y={y} width={340} onClose={close}>
       <div class="dl-head">
@@ -232,8 +237,12 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           ? Math.max(0, Math.min(100, Math.floor(100 * d.receivedBytes / d.totalBytes))) : undefined;
         const origin = d.private ? undefined : downloadOriginOf(d.id);
         const retryable = d.state === "failed" && canRetry(d, tabs.value.tabs.find(t => t.id === d.tabId), d.tabId ? pages.value[d.tabId] : undefined) && !blockFor(d.url);
+        const day = dayOf.get(d.id);
+        const size = d.state === "completed" && !d.blocked ? fileSize(d.totalBytes) : undefined;
         return (
-        <fieldset class="dl-row" key={d.id} tabIndex={-1} aria-label={d.name}
+        <Fragment key={d.id}>
+        {day && <h3 class="dl-day">{day}</h3>}
+        <fieldset class="dl-row" tabIndex={-1} aria-label={d.name}
           onFocusCapture={(e) => {
             const trigger = e.target;
             if (d.state === "started" && trigger instanceof HTMLButtonElement && trigger.classList.contains("dl-cancel")) {
@@ -248,7 +257,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : "file"} size={16} /></span>
           <div class="dl-main">
             <div class="dl-name" title={d.name}>{d.name}</div>
-            <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{d.private ? " · Private" : ""}</div>
+            <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{size ? ` · ${size}` : ""}{d.private ? " · Private" : ""}</div>
             {origin && <div class="dl-sub dl-from" data-download-from="">{downloadOriginLine(origin)}</div>}
             {canOpenInReader(d) && <Button size="sm" kind="ghost" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
             {retryable && <Button size="sm" kind="ghost" disabled={retrying.has(d.id) || (!!d.wvId && retryingViews.has(d.wvId))} onClick={(e) => retryFrom(d, e)}>{retrying.has(d.id) ? "Trying again…" : "Try again"}</Button>}
@@ -267,6 +276,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           <IconButton icon="x" disabled={cancelling.includes(d.id)} label={`${d.state === "started" ? "Cancel and remove" : "Remove"} ${d.name} from the list`} size={13} onClick={(e) => removeFrom(d, e)} />
           </span>
         </fieldset>
+        </Fragment>
         );
       })}
       {chunk.hasMore && <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />}

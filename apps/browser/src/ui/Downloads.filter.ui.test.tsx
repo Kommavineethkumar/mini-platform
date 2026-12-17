@@ -74,3 +74,24 @@ describe("searching and filtering downloads", () => {
     expect(document.activeElement).toBe(document.body.querySelector(".dl-search"));
   });
 });
+
+describe("days and sizes in the Downloads list", () => {
+  it("heads each day once the list spans more than one, and shows a finished file's size", async () => {
+    const now = Date.now();
+    live.downloads.value = [
+      { ...row("a.pdf", 1), startedAt: now - 1000, endedAt: now, totalBytes: 2_400_000 },
+      { ...row("b.png", 2), startedAt: now - 86_400_000 * 3, endedAt: now - 86_400_000 * 3 },
+    ];
+    await mount();
+    const heads = [...document.body.querySelectorAll(".dl-day")].map((n) => n.textContent);
+    expect(heads).toHaveLength(2);
+    expect(heads[0]).toBe("Today");
+    expect(document.body.querySelector(".dl-sub")?.textContent).toContain("2.4 MB");
+  });
+
+  it("leaves headings out when everything is from one day", async () => {
+    live.downloads.value = [row("a.pdf", 1), row("b.png", 2)].map((d) => ({ ...d, startedAt: Date.now(), endedAt: Date.now() }));
+    await mount();
+    expect(document.body.querySelector(".dl-day")).toBeNull();
+  });
+});
