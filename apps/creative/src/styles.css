@@ -31,7 +31,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .title-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .creative-app .title-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
 .creative-app .title-input { min-width: 12em; max-width: 32em; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
-.creative-app .title-changed { flex-basis: 100%; font-size: var(--fs-sm); color: var(--danger-ink); }
+.creative-app .title-changed { flex-basis: 100%; font-size: var(--fs-sm); color: var(--danger-ink); text-wrap: pretty; }
 .creative-app .save-word:empty { display: none; }
 .creative-app .save-state { flex: none; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .save-state[data-state="failed"], .creative-app .save-state[data-state="offline"] { color: var(--warn-ink); }
@@ -72,7 +72,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (prefers-reduced-motion: reduce) { .creative-undo, .creative-undo-slot, .creative-offline, .creative-offline-slot, .creative-error-slot { animation: none; } .creative-notice-exit { display: none; animation: none; } }
 :root[data-motion="reduced"] .creative-undo, :root[data-motion="reduced"] .creative-undo-slot, :root[data-motion="reduced"] .creative-offline, :root[data-motion="reduced"] .creative-offline-slot, :root[data-motion="reduced"] .creative-error-slot { animation: none; }
 :root[data-motion="reduced"] .creative-notice-exit { display: none; animation: none; }
-.creative-app .hint { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .hint { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); text-wrap: pretty; }
 
 /* ---------------------------------------------------------------- the list of sessions */
 .creative-app.home { overflow-y: auto; --home-measure: 112ch; }
