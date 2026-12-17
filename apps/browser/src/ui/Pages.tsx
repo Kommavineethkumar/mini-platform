@@ -6,7 +6,11 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "pr
 import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, PageHead, Pill, Segmented, Select, inShell, textPx } from "@mini/kit";
 import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, type BookmarkImport } from "../core/bookmarkImport";
-import { ImportPreviewDialog } from "./ImportPreview";
+import { ImportPreviewDialog, ImportTabsDialog } from "./ImportPreview";
+import { TAB_IMPORT_MAX, parseTabFile, selectTabs, type TabImport } from "../core/tabImport";
+import { CLOSE_UNDO_MS } from "../closeUndo";
+import { closeImportedTabs, openImportedTabs } from "../tabActions";
+import { quietToast } from "../live";
 import { RenameField, type RenameResult } from "./RenameField";
 import { createPortal } from "preact/compat";
 import { Fragment } from "preact";
@@ -17,7 +21,7 @@ import { OPEN_ALL_CAP, bookmarkUrlKey, findBookmark, folderUrls, readBookmarkOrd
 import { hostOf, parseInput } from "../core/url";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
-import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, uid } from "../state";
+import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, tabs, uid } from "../state";
 import { Popup, SiteBadge, SiteTile, anchorBelow } from "./common";
 import { copyText } from "../clipboard";
 import { StartWidgets } from "./StartWidgets";
@@ -288,13 +292,14 @@ function PrivateNote() {
  * "Import bookmarks…": pick an exported bookmarks file (Safari, Chrome, Arc, Edge, Firefox), see its folders and untick
  * any to leave out (ImportPreview.tsx, flow ONB-18), then merge in what is ticked. Read here as text; nothing is sent.
  */
-export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookmarks…" }: { size?: "" | "sm"; kind?: "" | "ghost" | "primary"; label?: string }) {
+export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookmarks or tabs…" }: { size?: "" | "sm"; kind?: "" | "ghost" | "primary"; label?: string }) {
   const input = useRef<HTMLInputElement>(null);
   type Pick = { workspace: string | undefined };
   const activePick = useRef<Pick>();
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ file: string; imp: BookmarkImport; pick: Pick } | null>(null);
+  const [tabPreview, setTabPreview] = useState<{ file: string; imp: TabImport; pick: Pick } | null>(null);
   // Keep the workspace from the file pick through the preview; a new workspace requires a fresh pick.
   const previewing = useRef(false);
   const current = (pick: Pick) => activePick.current === pick && mini.context?.workspace === pick.workspace;
@@ -303,6 +308,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     activePick.current = undefined;
     previewing.current = false;
     setPreview(null);
+    setTabPreview(null);
     setBusy(false);
     setStatus(message);
     if (input.current) input.current.value = "";
@@ -327,7 +333,18 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
       if (!current(pick)) { changed(pick); return; }
       // No cap yet: the preview counts every new bookmark, and the cap applies to what is left ticked (selectImport).
       const imp = parseBookmarkFile(html, { existing: bookmarks.value.items.map((b) => b.url), max: Number.POSITIVE_INFINITY });
-      if (!imp.recognized) { setStatus("No bookmarks found in that file"); return; }
+      if (!imp.recognized) {
+        // Not a bookmarks file: it may be open tabs (Arc's sidebar file, a tab list, or a list of addresses).
+        const found = parseTabFile(html, { existing: tabs.value.tabs.map((t) => t.url), max: Number.POSITIVE_INFINITY });
+        if (found.recognized && found.tabs.length) {
+          setStatus("");
+          previewing.current = true;
+          setTabPreview({ file: file.name || "tabs", imp: found, pick });
+        } else {
+          setStatus(found.recognized && found.skipped.duplicate ? "Those tabs are already open" : "No bookmarks or tabs found in that file");
+        }
+        return;
+      }
       if (!imp.items.length) { setStatus(importSummary(0, 0, imp.skipped.duplicate, 0)); return; }
       setStatus("");
       previewing.current = true;
@@ -349,17 +366,49 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     if (!current(pick)) { changed(pick); return; }
     finishPick(pick, importSummary(added, foldersAdded, imp.skipped.duplicate + imp.items.length - added, imp.skipped.overCap));
   };
+  const doImportTabs = async (pick: Pick, imp: TabImport, choice: { pinned: boolean; other: boolean }) => {
+    if (!current(pick)) { changed(pick); return; }
+    const { tabs: chosen, overCap } = selectTabs(imp, choice);
+    const { ids } = await openImportedTabs(chosen);
+    if (!current(pick)) { changed(pick); return; }
+    if (!ids.length) {
+      finishPick(pick, "No tabs were opened");
+      mini.ui.toastError("Browser couldn’t open those tabs just now. Nothing was opened.");
+      return;
+    }
+    const summary = tabImportSummary(ids.length, imp.skipped.duplicate, overCap);
+    finishPick(pick, summary);
+    quietToast(summary, {
+      label: "Undo",
+      run: () => {
+        void closeImportedTabs(ids).then((r) => {
+          if (!r.closed.length) mini.ui.toastError("Those tabs can’t be closed now. They may already be closed.");
+        }, () => mini.ui.toastError("Those tabs can’t be closed now. They may already be closed."));
+      },
+    }, CLOSE_UNDO_MS);
+  };
   return (
     <span class="imp">
-      <Button size={size} kind={kind} icon="upload" disabled={busy || !!preview} onClick={() => input.current?.click()}>{label}</Button>
-      <input ref={input} type="file" accept=".html,.htm,.json,text/html,application/json" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
+      <Button size={size} kind={kind} icon="upload" disabled={busy || !!preview || !!tabPreview} onClick={() => input.current?.click()}>{label}</Button>
+      <input ref={input} type="file" accept=".html,.htm,.json,.txt,text/html,application/json,text/plain" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
       <span class="imp-status" role="status" aria-live="polite">{busy ? "Reading the file…" : status}</span>
       {/* On the page's body, not in here: a header can be a containing block that would trap a fixed dialog. */}
       {preview && createPortal(<ImportPreviewDialog file={preview.file} imp={preview.imp} onImport={(imp) => doImport(preview.pick, imp)} onClose={() => {
         if (current(preview.pick)) finishPick(preview.pick, "Nothing imported"); else changed(preview.pick);
       }} />, document.body)}
+      {tabPreview && createPortal(<ImportTabsDialog file={tabPreview.file} imp={tabPreview.imp} onImport={(choice) => doImportTabs(tabPreview.pick, tabPreview.imp, choice)} onClose={() => {
+        if (current(tabPreview.pick)) finishPick(tabPreview.pick, "Nothing imported"); else changed(tabPreview.pick);
+      }} />, document.body)}
     </span>
   );
+}
+
+export function tabImportSummary(opened: number, already: number, overCap: number): string {
+  const n = (k: number, w: string) => `${k.toLocaleString()} ${w}${k === 1 ? "" : "s"}`;
+  let s = `Opened ${n(opened, "tab")}`;
+  if (already) s += ` · ${already.toLocaleString()} ${already === 1 ? "was" : "were"} already open`;
+  if (overCap) s += ` · ${overCap.toLocaleString()} more skipped (limit ${TAB_IMPORT_MAX.toLocaleString()})`;
+  return s;
 }
 
 export function importSummary(added: number, folders: number, duplicates: number, overCap: number): string {

@@ -23,7 +23,7 @@ vi.mock("../mini", () => ({
       return () => { frameContextListeners.delete(receive); };
     },
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
-    ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async (capability?: string, op?: string, args?: { key: string; expected: { value?: unknown }; replacement: { value?: unknown } }) => {
+    ui: { toast: vi.fn(), toastError: vi.fn(), openView: vi.fn() }, cap: vi.fn(async (capability?: string, op?: string, args?: { key: string; expected: { value?: unknown }; replacement: { value?: unknown } }) => {
       if (useAtomicBookmarks && capability === "storage.kv" && op === "compareExchange" && args?.key === "browser.bookmarks") {
         if (JSON.stringify(store.get(args.key)) !== JSON.stringify(args.expected.value)) return { swapped: false };
         store.set(args.key, structuredClone(args.replacement.value));
@@ -508,7 +508,7 @@ describe("StartPage", () => {
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeTruthy();
     expect(byLabel("Open Wikipedia")).toBeTruthy();
     expect(byLabel("Add GitHub to bookmarks")).toBeTruthy();
-    expect(btn("Import bookmarks…")).toBeTruthy();
+    expect(btn("Import bookmarks or tabs…")).toBeTruthy();
     expect(q('[role="status"][aria-live="polite"]')).toBeTruthy();
     await act(() => { byLabel("Open Wikipedia")!.click(); });
     expect(onOpen).toHaveBeenCalledWith("https://en.wikipedia.org/");
@@ -791,7 +791,7 @@ describe("StartPage", () => {
     await mount();
     expect(root.querySelector('section[aria-label="Recently visited"]')!.textContent).toContain("A site");
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
-    expect(btn("Import bookmarks…")).toBeUndefined();
+    expect(btn("Import bookmarks or tabs…")).toBeUndefined();
   });
 
   it("does not retarget a Start recent tile when a newer visit reorders the list", async () => {
@@ -914,7 +914,7 @@ describe("StartPage", () => {
   it("imports a bookmarks file and announces the count", async () => {
     await mount();
     const input = q<HTMLInputElement>('input[type="file"]')!;
-    expect(input.accept).toBe(".html,.htm,.json,text/html,application/json");
+    expect(input.accept).toBe(".html,.htm,.json,.txt,text/html,application/json,text/plain");
     const file = new File([CHROME], "bookmarks.html", { type: "text/html" });
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -935,7 +935,7 @@ describe("StartPage", () => {
     };
     await choose('{"hello":"world"}', "notes.json");
     await flush();
-    expect(q(".imp-status")?.textContent).toBe("No bookmarks found in that file");
+    expect(q(".imp-status")?.textContent).toBe("No bookmarks or tabs found in that file");
     const chrome = JSON.stringify({ roots: { bookmark_bar: { type: "folder", name: "Bookmarks bar", children: [
       { type: "url", name: "Chrome one", url: "https://chrome-one.example/" },
       { type: "folder", name: "Trips", children: [{ type: "url", name: "Chrome two", url: "https://chrome-two.example/" }] },
@@ -979,7 +979,7 @@ describe("StartPage", () => {
     Object.defineProperty(input, "files", { value: [new File(["<p>hi</p>"], "x.html")], configurable: true });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await flush();
-    expect(q(".imp-status")!.textContent).toBe("No bookmarks found in that file");
+    expect(q(".imp-status")!.textContent).toBe("No bookmarks or tabs found in that file");
     expect(S.bookmarks.value.items).toEqual([]);
   });
 
@@ -995,7 +995,7 @@ describe("StartPage", () => {
     expect(shield.textContent).toContain("Kept from the agent");
     expect(q("form.start-search.private")).toBeTruthy();
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
-    expect(btn("Import bookmarks…")).toBeUndefined();
+    expect(btn("Import bookmarks or tabs…")).toBeUndefined();
     await type("example.org");
     expect(onOpen).toHaveBeenCalledWith("https://example.org/");
   });
@@ -1527,9 +1527,9 @@ describe("StartPage", () => {
     });
   });
 
-  it("puts Import bookmarks… in the Bookmarks page header", async () => {
+  it("puts Import bookmarks or tabs… in the Bookmarks page header", async () => {
     await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
-    expect(btn("Import bookmarks…")).toBeTruthy();
+    expect(btn("Import bookmarks or tabs…")).toBeTruthy();
   });
 });
 
@@ -1559,7 +1559,7 @@ it("finishes the selected bookmarks import before accepting another file", async
     await act(() => { pick(first); pick(second); });
     expect(readFirst).toHaveBeenCalledTimes(1);
     expect(readSecond).not.toHaveBeenCalled();
-    expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    expect(btn("Import bookmarks or tabs…")?.disabled).toBe(true);
     expect(q(".imp-status")?.textContent).toBe("Reading the file…");
     expect(S.bookmarks.value.items).toEqual([]);
   } finally { await act(async () => { finish(CHROME); await held; }); }
@@ -1646,7 +1646,7 @@ it("does not overwrite saved bookmarks from the cached list when storage cannot 
     await vi.waitFor(() => expect(preview()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t confirm the bookmark import"));
     expect(store.get(key)).toEqual(saved);
     expect(recipes.checked).toBe(false);
-    expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    expect(btn("Import bookmarks or tabs…")?.disabled).toBe(true);
     spy.mockRestore();
     await importNow();
     expect(preview()).toBeNull();
@@ -3272,5 +3272,102 @@ describe("Clear browsing data on the History page (PAR10)", () => {
         await act(() => { render(null, root); });
       }
     } finally { request.mockRestore(); }
+  });
+});
+
+// ---------------------------------------------------------------- importing open tabs
+
+const live = await import("../live");
+const tabsMod = await import("../core/tabs");
+const arcFile = (urls: { pinned: string[]; other: string[] }) => JSON.stringify({ sidebar: { containers: [{
+  topAppsContainerIDs: ["fav"],
+  spaces: [{ id: "s", containerIDs: ["unpinned", "unpin"] }],
+  items: [
+    ...urls.pinned.flatMap((u, i) => [`f${i}`, { id: `f${i}`, parentID: "fav", data: { tab: { savedURL: u, savedTitle: `Pinned ${i}` } } }]),
+    ...urls.other.flatMap((u, i) => [`u${i}`, { id: `u${i}`, parentID: "unpin", data: { tab: { savedURL: u, savedTitle: `Other ${i}` } } }]),
+  ],
+} ] } });
+const ARC = arcFile({ pinned: ["https://pin-a.example/", "https://pin-b.example/"], other: ["https://other-a.example/"] });
+
+describe("Import bookmarks or tabs…: open tabs", () => {
+  const pickFile = async (text: string, name = "StorableSidebar.json") => {
+    const input = must(q<HTMLInputElement>('input[type="file"]'), "the file input");
+    Object.defineProperty(input, "files", { value: [new File([text], name, { type: "application/json" })], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+  };
+  const tick = async (name: string) => {
+    const box = must([...must(preview(), "the window").querySelectorAll<HTMLLabelElement>("label.mini-check")].find((l) => l.textContent?.startsWith(`${name} `))?.querySelector("input"), name);
+    await act(async () => { box.click(); });
+  };
+  const urls = () => S.tabs.value.tabs.map((t) => t.url);
+  beforeEach(() => {
+    S.tabs.value = tabsMod.emptyTabs();
+    live.toasts.value = [];
+  });
+
+  it("Import bookmarks or tabs… opens the tabs window for an Arc file and opens the ticked tabs on Import", async () => {
+    await mount();
+    await pickFile(ARC);
+    await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    expect(preview()?.getAttribute("aria-label")).toBe("Import from “StorableSidebar.json”");
+    expect(preview()?.textContent).toContain("Pinned tabs (2)");
+    expect(preview()?.textContent).toContain("Other open tabs (1)");
+    await importNow();
+    await vi.waitFor(() => expect(preview()).toBeNull());
+    expect(urls()).toEqual(["https://pin-a.example/", "https://pin-b.example/"]);
+    expect(S.tabs.value.tabs.every((t) => t.pinned && t.sleeping)).toBe(true);
+    expect(q(".imp-status")?.textContent).toBe("Opened 2 tabs");
+    expect(live.toasts.value.at(-1)?.text).toBe("Opened 2 tabs");
+    expect(live.toasts.value.at(-1)?.action?.label).toBe("Undo");
+  });
+
+  it("a bookmarks file still opens the folder window (unchanged)", async () => {
+    await mount();
+    await pickFile(CHROME, "bookmarks.html");
+    await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    expect(preview()?.querySelector(".imp-tree")?.getAttribute("aria-label")).toBe("Folders in the file");
+    expect(preview()?.textContent).not.toContain("Pinned tabs");
+  });
+
+  it('an unrecognised file says "No bookmarks or tabs found in that file"', async () => {
+    await mount();
+    await pickFile("just some words\nand more words", "notes.txt");
+    expect(q(".imp-status")?.textContent).toBe("No bookmarks or tabs found in that file");
+    expect(preview()).toBeNull();
+  });
+
+  it('all tabs already open says "Those tabs are already open"', async () => {
+    S.tabs.value = { ...tabsMod.emptyTabs(), tabs: [{ id: "x", url: "https://other-a.example/", title: "", group: null, pinned: false, private: false, agent: false, lastActive: 1, openedAt: 1 }] };
+    await mount();
+    await pickFile("https://other-a.example/\n", "list.txt");
+    expect(q(".imp-status")?.textContent).toBe("Those tabs are already open");
+    expect(preview()).toBeNull();
+  });
+
+  it("Undo in the toast closes exactly the imported tabs", async () => {
+    const mine = await (await import("../tabActions")).openTab("https://mine.example/");
+    await mount();
+    await pickFile(ARC);
+    await tick("Other open tabs");
+    await importNow();
+    await vi.waitFor(() => expect(urls()).toHaveLength(4));
+    await vi.waitFor(() => expect(live.toasts.value.at(-1)?.action).toBeTruthy());
+    const undo = must(live.toasts.value.at(-1)?.action, "Undo");
+    await act(async () => { undo.run(); });
+    await vi.waitFor(() => expect(urls()).toEqual(["https://mine.example/"]));
+    expect(S.tabs.value.tabs[0]?.id).toBe(mine);
+  });
+
+  it("a workspace change between choosing the file and pressing Import opens nothing", async () => {
+    context.workspace = "one";
+    await mount();
+    await pickFile(ARC);
+    await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    context.workspace = "two"; announceFrameContext();
+    await flush();
+    expect(preview()).toBeNull();
+    expect(urls()).toEqual([]);
+    expect(q(".imp-status")?.textContent).toBe("The bookmarks workspace changed. Choose the bookmark file again.");
   });
 });
