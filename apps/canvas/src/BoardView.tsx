@@ -2,6 +2,7 @@
 // holds board state or talks to the room; it is the markup and the few helpers only the markup uses.
 import { PeerSay } from "./SayBubble";
 import { LaserLayer, type LaserHandle } from "./LaserLayer";
+import { EdgeMarks } from "./EdgeTabs";
 import { Component, Fragment, type ComponentChildren, type JSX, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
 import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
@@ -91,6 +92,8 @@ export interface BoardViewProps {
   peerSays?: boolean;
   /** Laser (Labs): everyone's trails, drawn while its switch is on; `on` while mine is in hand, with a way to put it down. */
   laser?: { handle: { current: LaserHandle | null }; selfHue: number; on: boolean; stop(): void } | null;
+  /** Edge marks (Labs): tabs on the edge of the view for teammates out of it; `go` takes the view to a board point. */
+  edges?: { go(at: { x: number; y: number }): void } | null;
   setIncomplete(value: null): void;
   annotPinsRef: RefObject<HTMLDivElement>;
   annotateKey: string | undefined;
@@ -279,7 +282,7 @@ export function editorStyle(kind: string, text: string, box: Rect, h: number, vp
 }
 
 export function BoardView(p: BoardViewProps): JSX.Element {
-  const { incomplete, setIncomplete, textConflicts, pour, cursorSay, peerSays, laser } = p;
+  const { incomplete, setIncomplete, textConflicts, pour, cursorSay, peerSays, laser, edges } = p;
   const {
     annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
@@ -733,6 +736,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           })}
           {cursorSay}
           {laser && <LaserLayer peers={rs.peers} selfHue={laser.selfHue} vp={vp} boundsOf={(id) => store.current.bounds(id as ShapeId)} handle={laser.handle} />}
+          {edges && rs.peers.length > 0 && !nav.presenting && (
+            <EdgeMarks peers={rs.peers} vp={vp} w={stageRef.current?.clientWidth ?? 0} h={stageRef.current?.clientHeight ?? 0} go={edges.go} />
+          )}
           {laser?.on && (
             <div class="laser-pill" role="status">
               <span>Laser on. Drag to point; draw a loop to ring shapes.</span>

@@ -1000,6 +1000,18 @@ When it is on, you can point at things on the board for everyone without changin
 - Press `K` again, `Escape`, or `Stop` on the note to put it down.
 - Nothing is kept. Two fingers still pinch to zoom.
 
+## Edge marks
+
+Edge marks is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Edge marks`; the Canvas also lists it under its own settings as `Labs: Edge marks`.
+
+When it is on and someone else is on the board with you:
+
+- A teammate whose pointer is outside your view shows as a small round tab in their colour on the edge of the board, with their initial and an arrow pointing their way.
+- Press the tab, or tab to it and press Enter, and the view glides to their pointer at the zoom you have now. Screen readers hear "Go to" and their name.
+- A tab gently pulses while its person is pointing with the laser, saying something by their pointer, or moving shapes. With reduced motion on it shows a steady ring instead.
+- Tabs that would overlap move apart along the edge. While you present, the tabs are hidden.
+- Nothing is kept; it uses the presence the board already shares.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.
