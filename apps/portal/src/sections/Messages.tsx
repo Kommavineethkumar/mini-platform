@@ -508,6 +508,17 @@ function Thread({ id, summary, msgs, me, receiptTarget, names, learn, directory,
     return readPage;
   };
 
+  const pressOlder = (event: MouseEvent) => {
+    const el = log.current, button = event.currentTarget;
+    const doc = el?.ownerDocument;
+    // The action button disables and may disappear. Keep keyboard users in this log before that happens.
+    if (event.detail === 0 && el?.isConnected && handle.current && button instanceof HTMLButtonElement &&
+        el.contains(button) && doc?.activeElement === button && doc.hasFocus()) {
+      el.focus({ preventScroll: true });
+    }
+    void loadOlder(true);
+  };
+
   const [linkAttempt, setLinkAttempt] = useState(0);
   const [linkFailure, setLinkFailure] = useState<{ focus: string; handle: ConversationHandle; reason: "read-error" | "more" }>();
   const retryableLink = useRef<typeof linkFailure>();
@@ -647,7 +658,7 @@ function Thread({ id, summary, msgs, me, receiptTarget, names, learn, directory,
           <div class="msg-more">
             <AutoChunkSentinel enabled={!older && !olderFailed} root={log.current} rootMargin="320px 0px" onReach={loadOlder} />
             {olderFailed && <p role="status">Could not load earlier messages.</p>}
-            <Button size="sm" disabled={older} onClick={() => void loadOlder(true)}>
+            <Button size="sm" disabled={older} onClick={pressOlder}>
               {older ? "Loading…" : olderFailed ? "Retry earlier messages" : "Show earlier messages"}
             </Button>
           </div>

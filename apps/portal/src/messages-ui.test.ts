@@ -659,6 +659,43 @@ describe("a thread", () => {
     expect(world.calls.some(([kind]) => kind === "send")).toBe(false);
   });
 
+  it.each(["keyboard", "other control", "background", "pointer"] as const)("only keeps the history log focused for an owned keyboard retry: %s", async input => {
+    const ownsFocus = vi.spyOn(document, "hasFocus").mockReturnValue(input !== "background");
+    let unblock!: () => void;
+    const waiting = new Promise<void>(resolve => { unblock = resolve; });
+    try {
+      world.linkHistoryFailure = true;
+      await mount();
+      await open(/^Channel: design/);
+      await act(() => button(/^Show earlier messages$/).click());
+      await settle();
+      const retry = must(button(/^Retry earlier messages$/));
+      const log = must(root.querySelector<HTMLElement>('[role="log"]'));
+      const composer = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+      world.linkHistoryFailure = false;
+      world.linkHistoryGate = waiting;
+      const focus = vi.spyOn(log, "focus");
+      if (input === "other control") composer.focus();
+      else retry.focus();
+      await act(() => { retry.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: input === "pointer" ? 1 : 0 })); });
+      if (input === "keyboard") {
+        expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+        expect(document.activeElement).toBe(log);
+        composer.focus();
+      } else expect(focus).not.toHaveBeenCalled();
+      await act(async () => unblock());
+      await settle();
+      expect(items()[0]).toBe("message 1");
+      expect(world.calls.filter(([kind,id,since,limit]) => kind === "history" && id === "c1" && since === 0 && limit === 10))
+        .toEqual([["history", "c1", 0, 10], ["history", "c1", 0, 10]]);
+      if (input === "keyboard" || input === "other control") expect(document.activeElement).toBe(composer);
+      expect(world.calls.filter(([kind]) => kind === "send")).toEqual([]);
+    } finally {
+      unblock();
+      ownsFocus.mockRestore();
+    }
+  });
+
   it("shows the portal's notice as its own line, never as a person, and a remote sender's host", async () => {
     await mount();
     await open(/^Mail: Launch notes/);
