@@ -1124,7 +1124,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const params = withTrail<{ handoff: object }>(made, trailLab ? trailFor(trailBook, d.projectId) : null);
     const sent = await sendTo(to, params as unknown as Record<string, unknown>, { request: host.request ?? (async () => null), openView: (o) => open(o) });
     setSendNote(sent.ok ? null : sent.message);
-    if (sent.ok) boardInStep.sent(d.projectId, outlineNow(summary), to);
+    if (sent.ok) boardInStep.sent(d.projectId, outlineNow(summary), to, to === "canvas" && trailLab ? screenOf(summary) : null);
   };
   const renameApp = async (id: string, name: string) => {
     setAppsNotice(undefined);

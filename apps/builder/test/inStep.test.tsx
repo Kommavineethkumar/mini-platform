@@ -17,7 +17,7 @@ import { draftOf } from "../src/core/blueprints";
 import { canvasOutline, toCanvas } from "../src/core/handoff";
 import {
   ABSENT_WORDS, BEHIND_WORDS, behindShort, behindWords, BOARD_UPDATED_MS, BOARDS_LIMITS, boardBehind, BOTH_BEHIND_WORDS, inStepSaid, keepSent, outlineNow, readBoards, REFUSED_WORDS,
-  SESSION_ABSENT_WORDS, SESSION_BEHIND_WORDS, SESSION_REFUSED_WORDS, sentFor, sessionToldWords, storedBoards, updatedWords,
+  screenBehind, SESSION_ABSENT_WORDS, SESSION_BEHIND_WORDS, SESSION_REFUSED_WORDS, sentFor, sentScreenFor, sessionToldWords, storedBoards, updatedWords,
 } from "../src/core/inStep";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
@@ -28,6 +28,8 @@ const header: AppHeader = { name: "Tally", description: "Count things.", icon: "
 const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Tally</title></head><body><main><h1>Tally</h1><button>Add one</button></main></body></html>`;
 const NOW: WorkOutline = { title: "Tally", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one"] }] };
 const OLD: WorkOutline = { title: "Tally", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one", "Reset"] }] };
+/** The app's parts in page order now, as a board drawn as a sketch of the screen was sent them. */
+const SCREEN_NOW: WorkScreenPart[] = [{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }];
 
 describe("Keeping the board in step, as Builder reads it", () => {
   it("what the app would put on a board now is what Put on a board sends", () => {
@@ -113,7 +115,7 @@ const line = () => strip()?.querySelector<HTMLElement>(".bd-around-side") ?? nul
 const updateButton = () => [...(line()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Update");
 
 type Update = (project: string, outline: WorkOutline, app?: "canvas" | "creative", screen?: readonly WorkScreenPart[] | null) => Promise<WorkBoardUpdate>;
-function fakeHost(o: { settings?: Record<string, unknown>; kept?: unknown; sessions?: unknown; update?: Update | null } = {}) {
+function fakeHost(o: { settings?: Record<string, unknown>; kept?: unknown; sessions?: unknown; update?: Update | null; screens?: (() => Promise<boolean>) | null } = {}) {
   const stored: unknown[] = [];
   const told: unknown[] = [];
   const rest = vi.fn();
@@ -125,7 +127,7 @@ function fakeHost(o: { settings?: Record<string, unknown>; kept?: unknown; sessi
     openView: (x) => { opened.push(x); },
     request: async () => [{ id: "dev.mini.canvas", enabled: true }, { id: "dev.mini.creative", enabled: true }],
     feedback: {
-      source: () => ({ ask: async () => ({ canvas: null, creative: null }), rest, ...(update ? { update } : {}) }),
+      source: () => ({ ask: async () => ({ canvas: null, creative: null }), rest, ...(update ? { update } : {}), ...(o.screens ? { screens: o.screens } : {}) }),
       boards: { get: async () => o.kept, set: async (v) => { stored.push(JSON.parse(JSON.stringify(v))); } },
       sessions: { get: async () => o.sessions, set: async (v) => { told.push(JSON.parse(JSON.stringify(v))); } },
     },
@@ -136,7 +138,7 @@ const mount = async (f: ReturnType<typeof fakeHost>) => {
   await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
   await settle();
 };
-const sentBefore = (outline: WorkOutline) => storedBoards([{ project: PROJECT, outline }]);
+const sentBefore = (outline: WorkOutline, screen?: WorkScreenPart[]) => storedBoards([{ project: PROJECT, outline, ...(screen ? { screen } : {}) }]);
 
 describe("Keeping the board in step on the working screen (Labs, Trail)", () => {
   it("shows one line with Update only when the app was put on a board and changed since", async () => {
@@ -173,7 +175,7 @@ describe("Keeping the board in step on the working screen (Labs, Trail)", () => 
     expect(f.update).toHaveBeenCalledTimes(1);
     expect(f.rest).toHaveBeenCalled();
     expect(line()?.textContent).toBe("Board updated: 3 new, 1 not in the app now.");
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW));
+    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
     await act(async () => { vi.advanceTimersByTime(BOARD_UPDATED_MS + 10); });
     expect(line()?.textContent).toBe("");
   });
@@ -208,8 +210,61 @@ describe("Keeping the board in step on the working screen (Labs, Trail)", () => 
     await act(async () => { board?.click(); });
     await settle();
     expect((f.opened.at(-1) as { app: string }).app).toBe("dev.mini.canvas");
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW));
+    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
     expect(line()?.textContent).toBe("");
+  });
+});
+
+describe("A sketch of the screen: a change of page order alone (Labs, Trail)", () => {
+  const REORDERED: WorkScreenPart[] = [{ k: "button", t: "Add one" }, { k: "heading", t: "Tally" }];
+
+  it("keeps the page order sent to a board beside the outline, and reads it back; a change of order, kind or words is behind", () => {
+    const book = keepSent([], PROJECT, NOW, SCREEN_NOW);
+    expect(sentScreenFor(book, PROJECT)).toEqual(SCREEN_NOW);
+    expect(readBoards(storedBoards(book))).toEqual(book);
+    expect(Object.keys(book[0] ?? {})).toEqual(["project", "outline", "screen"]);
+    // A bad screen is no screen; the outline still reads.
+    expect(readBoards({ v: 1, projects: [{ project: PROJECT, outline: NOW, screen: "x" }] })).toEqual([{ project: PROJECT, outline: NOW }]);
+    expect(keepSent([], PROJECT, NOW, [])).toEqual([{ project: PROJECT, outline: NOW }]);
+    expect(screenBehind(SCREEN_NOW, SCREEN_NOW)).toBe(false);
+    expect(screenBehind(SCREEN_NOW, REORDERED)).toBe(true);
+    expect(screenBehind(SCREEN_NOW, [{ k: "field", t: "Tally" }, { k: "button", t: "Add one" }])).toBe(true);
+    // Nothing sent, or nothing now: not behind on the page order.
+    expect(screenBehind(null, SCREEN_NOW)).toBe(false);
+    expect(screenBehind(SCREEN_NOW, null)).toBe(false);
+  });
+
+  it("offers Update for a reorder only when the board's Canvas takes the page order; the update carries it", async () => {
+    const screens = vi.fn(async () => true);
+    const f = fakeHost({ kept: sentBefore(NOW, REORDERED), screens });
+    await mount(f);
+    expect(screens).toHaveBeenCalled();
+    expect(f.rest).toHaveBeenCalled();
+    expect(line()?.textContent).toBe(`${behindShort(["canvas"])}Update`);
+    await act(async () => { updateButton()?.click(); });
+    await settle();
+    expect(f.update).toHaveBeenCalledWith(PROJECT, NOW, "canvas", SCREEN_NOW);
+    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+  });
+
+  it("an older Canvas, one that is not open, or a board sent without the page order: a reorder is not behind", async () => {
+    for (const o of [{ kept: sentBefore(NOW, REORDERED), screens: async () => false }, { kept: sentBefore(NOW, REORDERED), screens: null }, { kept: sentBefore(NOW), screens: async () => true }]) {
+      render(null, root);
+      const f = fakeHost(o);
+      await mount(f);
+      expect(line()?.textContent).toBe("");
+      expect(f.update).not.toHaveBeenCalled();
+    }
+    // Canvas opened since it said no: asked again when the window gets focus.
+    render(null, root);
+    let yes = false;
+    const f = fakeHost({ kept: sentBefore(NOW, REORDERED), screens: async () => yes });
+    await mount(f);
+    expect(line()?.textContent).toBe("");
+    yes = true;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    expect(line()?.textContent).toBe(`${behindShort(["canvas"])}Update`);
   });
 });
 
@@ -232,7 +287,7 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     expect(update.mock.calls.find((c) => c[2] === "creative")).toHaveLength(3);
     expect(update.mock.calls.find((c) => c[2] === "canvas")?.[3]).toEqual([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }]);
     expect(line()?.textContent).toBe("Updated: board 3 new, 1 not in the app now; session told.");
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW));
+    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
     expect(f.told.at(-1)).toEqual(sentBefore(NOW));
     await act(async () => { vi.advanceTimersByTime(BOARD_UPDATED_MS + 10); });
     expect(line()?.textContent).toBe("");
@@ -260,7 +315,7 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     await settle();
     expect(line()?.textContent).toBe(`Board updated: 1 new. ${SESSION_ABSENT_WORDS}Update`);
     expect(updateButton()?.getAttribute("aria-label")).toBe("Update the review session");
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW));
+    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
     expect(f.told).toEqual([]);
     // Another try asks only the session.
     update.mockClear();

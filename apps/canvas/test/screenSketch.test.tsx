@@ -212,7 +212,9 @@ describe("keeping the sketch in step", () => {
       const { y: _a, ...now } = after.get(id) as BoxShape;
       expect(now).toEqual(was);
     }
-    expect(p.record.sketch?.parts.map(([, , w]) => w)).toEqual(["Launches", "Launch name", "Sign up", "Log in", "Date", "Export"]);
+    // The new baseline is the app's page order, then the part dimmed as not in the app now.
+    expect(p.record.sketch?.parts.map(([, , w]) => w)).toEqual(["Launches", "Launch name", "Date", "Sign up", "Export", "Log in"]);
+    expect(p.record.sketch?.gone).toEqual([logIn]);
     // One change: its inverse puts the board back exactly.
     const t = transact(a.doc, p.ops);
     expect(transact(t.doc, t.inverse).doc).toEqual(a.doc);

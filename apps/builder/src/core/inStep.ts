@@ -6,8 +6,12 @@
 // `work.feedback.canvas` to bring the board up to date in place, and Creative over `work.feedback.creative` to tell the newest
 // review session what changed (`update`, @mini/sdk workFeedback.ts 1.2), each only where the app was sent and is behind.
 //
+// A sketch of the screen (1.4): a board is also behind when only the page order (or a part's kind) changed, since the sketch
+// shows the parts in that order; that is counted only for a board whose Canvas says it takes the page order (`screen`), so an
+// older Canvas, which draws stickies by kind, is not offered an Update that would change nothing.
+//
 // Pure: the books of what was sent, the outline the app would send now, and the words of the line.
-import { fitWorkOutline, parseWorkOutline, sameWorkOutline, type WorkBoardUpdate, type WorkOutline } from "@mini/sdk";
+import { fitWorkOutline, parseWorkOutline, readWorkScreen, sameWorkOutline, type WorkBoardUpdate, type WorkOutline, type WorkScreen, type WorkScreenPart } from "@mini/sdk";
 import { canvasOutline, type AppSummary } from "./handoff";
 
 /** Where this device keeps what was last put on a board, per app (project). */
@@ -22,7 +26,8 @@ export const BOARDS_LIMITS = { projects: 20 } as const;
 /** How long "Board updated: …" stays. */
 export const BOARD_UPDATED_MS = 5000;
 
-export type BoardsBook = { project: string; outline: WorkOutline }[];
+/** What was last sent to a place, per app: the outline, and for a board the parts in page order when they went along. */
+export type BoardsBook = { project: string; outline: WorkOutline; screen?: WorkScreen }[];
 
 const PROJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 
@@ -33,22 +38,27 @@ export const outlineNow = (a: Pick<AppSummary, "name" | "parts">): WorkOutline =
 export function readBoards(stored: unknown): BoardsBook {
   const o = stored as { v?: unknown; projects?: unknown } | null;
   if (!o || typeof o !== "object" || o.v !== 1 || !Array.isArray(o.projects)) return [];
-  const by = new Map<string, WorkOutline>();
+  const by = new Map<string, { outline: WorkOutline; screen?: WorkScreen }>();
   for (const e of o.projects) {
-    const x = e as { project?: unknown; outline?: unknown } | null;
+    const x = e as { project?: unknown; outline?: unknown; screen?: unknown } | null;
     if (!x || typeof x.project !== "string" || !PROJECT.test(x.project)) continue;
     const outline = parseWorkOutline(x.outline);
     if (!outline) continue;
+    const screen = x.screen === undefined ? null : readWorkScreen(x.screen);
     by.delete(x.project);
-    by.set(x.project, outline);
+    by.set(x.project, { outline, ...(screen ? { screen } : {}) });
   }
-  return [...by].map(([project, outline]) => ({ project, outline })).slice(-BOARDS_LIMITS.projects);
+  return [...by].map(([project, v]) => ({ project, ...v })).slice(-BOARDS_LIMITS.projects);
 }
 
-/** The book with `outline` as what is on the board for `project` now; that app becomes the newest. */
-export function keepSent(book: BoardsBook, project: string, outline: WorkOutline): BoardsBook {
+/**
+ * The book with `outline` (and, for a board drawn as a sketch, `screen`, the parts in page order) as what is in the place for
+ * `project` now; that app becomes the newest.
+ */
+export function keepSent(book: BoardsBook, project: string, outline: WorkOutline, screen?: readonly WorkScreenPart[] | null): BoardsBook {
   if (!PROJECT.test(project)) return book;
-  return [...book.filter((e) => e.project !== project), { project, outline: fitWorkOutline(outline) }].slice(-BOARDS_LIMITS.projects);
+  const parts = screen?.length ? readWorkScreen(screen) : null;
+  return [...book.filter((e) => e.project !== project), { project, outline: fitWorkOutline(outline), ...(parts ? { screen: parts } : {}) }].slice(-BOARDS_LIMITS.projects);
 }
 
 export const storedBoards = (book: BoardsBook) => ({ v: 1 as const, projects: book });
@@ -57,6 +67,19 @@ export const sentFor = (book: BoardsBook, project: string | null | undefined): W
 
 /** True when the app was put on a board and what it would show now differs from what was sent. */
 export const boardBehind = (sent: WorkOutline | null, now: WorkOutline | null): boolean => !!sent && !!now && !sameWorkOutline(sent, now);
+
+/** The parts in page order last sent to a board for `project`, when they went along. */
+export const sentScreenFor = (book: BoardsBook, project: string | null | undefined): WorkScreen | null =>
+  (project ? book.find((e) => e.project === project)?.screen ?? null : null);
+/**
+ * True when a board was sent the parts in page order and the app's now differ (an order, a kind or words). Counted only for a
+ * board whose Canvas takes the page order: on any other, what a board shows is the outline.
+ */
+export const screenBehind = (sent: readonly WorkScreenPart[] | null | undefined, now: readonly WorkScreenPart[] | null | undefined): boolean => {
+  if (!sent?.length || !now?.length) return false;
+  const read = readWorkScreen(now);
+  return !!read && JSON.stringify(sent) !== JSON.stringify(read);
+};
 
 export const BEHIND_WORDS = "The board shows an older version.";
 export const SESSION_BEHIND_WORDS = "The review session shows an older version.";

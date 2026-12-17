@@ -31,8 +31,15 @@ export const INSTEP_KEY = "mini.canvas.instep.v1";
 /** The newest this many arrivals are kept, each with at most this many stickies, frames and names. */
 export const INSTEP_LIMITS = { arrivals: 20, notes: 200, frames: 16, heads: 8, words: 600, sketch: 120 } as const;
 
-/** A sketch of the screen (screenSketch.ts): its frame, and each part Canvas put in it with its kind and words, in the order drawn. */
-export interface SketchRecord { frame: string; parts: [id: string, k: WorkScreenKind, words: string][] }
+/**
+ * A sketch of the screen (screenSketch.ts): its frame, and each part Canvas put in it with its kind and words, in the app's page
+ * order as drawn (or as the last update said it). `gone` holds the parts Update dimmed as not in the app now, so a change people
+ * draw on one is not news (sketchChanges.ts). `board` is the order, top to bottom, that Update last left the parts in on the
+ * board, kept only when it is not the app's (Update does not reorder a column people moved, or one with their shapes in it);
+ * `moved` the parts people had moved then that the app had not taken up, so their move stays news. All are the app's own words
+ * and ids, never a person.
+ */
+export interface SketchRecord { frame: string; parts: [id: string, k: WorkScreenKind, words: string][]; gone?: string[]; board?: string[]; moved?: string[] }
 
 /**
  * What one arrival from Builder put down: its name's text shape (with every name Canvas put there), its frames by group, and its
@@ -61,7 +68,64 @@ function readSketch(v: unknown): SketchRecord | undefined {
   if (!o || typeof o.frame !== "string" || !ID.test(o.frame) || !Array.isArray(o.parts)) return undefined;
   const parts = o.parts.flatMap((p): SketchRecord["parts"] =>
     (Array.isArray(p) && p.length === 3 && typeof p[0] === "string" && ID.test(p[0]) && screenKind(p[1]) && typeof p[2] === "string" ? [[p[0], p[1], words(p[2])]] : [])).slice(-INSTEP_LIMITS.sketch);
-  return parts.length ? { frame: o.frame, parts } : undefined;
+  if (!parts.length) return undefined;
+  const ids = new Set(parts.map(([id]) => id));
+  const some = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((id): id is string => typeof id === "string" && ids.has(id)))] : []);
+  const gone = some(o.gone), moved = some(o.moved), board = some(o.board);
+  // The board's order is every part once, or nothing (the app's order then stands for it).
+  const order = board.length === parts.length && Array.isArray(o.board) && o.board.length === board.length && board.some((id, i) => id !== parts[i]?.[0]);
+  return { frame: o.frame, parts, ...(gone.length ? { gone } : {}), ...(order ? { board } : {}), ...(moved.length ? { moved } : {}) };
+}
+
+// ------------------------------------------------------------------ the order of a sketch's parts
+
+/** One of a sketch's parts where it sits on the board now (in a list read top to bottom) and when people last edited it. */
+export interface PlacedPart { id: string; at: number }
+
+/**
+ * The parts to keep in place: the longest run of `cur` (the board's order) still in the order `rank` gives. Of runs as long, the
+ * one that keeps fewest of `lean` (parts known to have moved), then the one edited longest ago, so the parts edited last move.
+ */
+function keptRun(cur: readonly PlacedPart[], rank: ReadonlyMap<string, number>, lean: ReadonlySet<string> = new Set()): Set<string> {
+  const list = cur.flatMap((p) => { const i = rank.get(p.id); return i === undefined ? [] : [{ ...p, i, l: lean.has(p.id) ? 1 : 0 }]; });
+  type Best = { len: number; l: number; sum: number; prev: number };
+  const better = (a: Best, b: Best | undefined) => !b || a.len > b.len || (a.len === b.len && (a.l < b.l || (a.l === b.l && a.sum < b.sum)));
+  const best: Best[] = list.map((p) => ({ len: 1, l: p.l, sum: p.at, prev: -1 }));
+  list.forEach((p, i) => {
+    for (let j = 0; j < i; j++) {
+      const o = list[j], b = best[j];
+      if (!o || !b || o.i >= p.i) continue;
+      const c = { len: b.len + 1, l: b.l + p.l, sum: b.sum + p.at, prev: j };
+      if (better(c, best[i])) best[i] = c;
+    }
+  });
+  let end = -1;
+  best.forEach((b, i) => { if (better(b, best[end])) end = i; });
+  const keep = new Set<string>();
+  for (let i = end; i >= 0; i = best[i]?.prev ?? -1) { const p = list[i]; if (p) keep.add(p.id); }
+  return keep;
+}
+
+/**
+ * The parts people moved: those of `cur` (the board's order now) outside the longest run still in `board` (the order the board
+ * was last left in, by Canvas or Update), and those `moved` says people had moved before then.
+ */
+export function peopleMoved(cur: readonly PlacedPart[], board: readonly string[], moved: readonly string[] = []): Set<string> {
+  const rank = new Map(board.map((id, i) => [id, i]));
+  const keep = keptRun(cur, rank);
+  const here = new Set(cur.map((p) => p.id));
+  return new Set([...cur.filter((p) => rank.has(p.id) && !keep.has(p.id)).map((p) => p.id), ...moved.filter((id) => here.has(id))]);
+}
+
+/**
+ * Of the parts `people` moved, those the app has not taken up: outside the longest run of `cur` still in `app` (the app's page
+ * order), the parts people moved being the ones that leave it first. A part out of the app's order only because the board did
+ * not follow the app is not one; nor is a part people moved to where the app now has it. In the board's order.
+ */
+export function notTakenUp(cur: readonly PlacedPart[], app: readonly string[], people: ReadonlySet<string>): string[] {
+  if (!people.size) return [];
+  const keep = keptRun(cur, new Map(app.map((id, i) => [id, i])), people);
+  return cur.filter((p) => people.has(p.id) && app.includes(p.id) && !keep.has(p.id)).map((p) => p.id);
 }
 
 /** The records as stored, read strictly: well-formed entries only, each key once (the last kept), the newest last. */

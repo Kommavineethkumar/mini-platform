@@ -570,4 +570,15 @@ describe("1.4, a sketch of the screen: `screen` on `update`", () => {
     await workFeedbackSource(plain.link).update("p1", OUTLINE, "canvas", []);
     expect(plain.calls.map((c) => Object.keys(c[1] as object))).toEqual([["project", "outline"], ["project", "outline"]]);
   });
+  it("says whether the board's Canvas takes the page order, without calling anything; an older, absent or silent one does not", async () => {
+    const f = fakeConsume({ peer: BOARD });
+    expect(await workFeedbackSource(f.link).screens()).toBe(true);
+    expect(f.opened).toEqual([`${WORK_FEEDBACK_LINKS.canvas} ${WORK_FEEDBACK_RANGE}`]);
+    expect(f.calls).toEqual([]);
+    expect(await workFeedbackSource(fakeConsume({ peer: { ...BOARD, version: "1.3.0", features: ["answered", "update", "ask"] } }).link).screens("canvas")).toBe(false);
+    expect(await workFeedbackSource(fakeConsume({ status: "down" }).link).screens()).toBe(false);
+    expect(await workFeedbackSource(fakeConsume({ silent: true }).link, { timeoutMs: 5 }).screens()).toBe(false);
+    expect(await workFeedbackSource(null).screens()).toBe(false);
+    expect(await workFeedbackSource(f.link).screens("agent" as never)).toBe(false);
+  });
 });
