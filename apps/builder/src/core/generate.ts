@@ -58,11 +58,10 @@ export function definesHandler(worker: string, id: string): boolean {
  */
 export function appCapabilities(app: AppDraft): CapDraft[] {
   const derived = deriveCaps(app.html, app.header.permissions, []);
-  // `net.fetch` names exactly the sites the code names (app/reach.ts): never a wildcard, so the install review lists each one.
+  // An explicit declaration bounds both spellings of the API and keeps the author's reason.
   const declared = usesCapabilities(effectiveUses(app.html, app.header.uses));
-  const sites = [...new Set([...derived.sites, ...(declared.find((c) => c.id === "net.fetch")?.hosts ?? [])])];
-  const own = derived.caps.map((id) => ({ id, reason: reachReason(id, sites) ?? defaultReason(id), ...(id === "net.fetch" ? { hosts: sites } : {}) }));
-  return [...own, ...declared.filter((use) => !own.some((c) => c.id === use.id))];
+  const own = derived.caps.filter((id) => !declared.some((use) => use.id === id));
+  return [...own.map((id) => ({ id, reason: reachReason(id, derived.sites) ?? defaultReason(id), ...(id === "net.fetch" ? { hosts: derived.sites } : {}) })), ...declared];
 }
 
 /** The manifest for a draft, as the object that goes into manifest.json. */

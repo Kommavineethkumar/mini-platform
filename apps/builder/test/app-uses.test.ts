@@ -6,6 +6,7 @@ import { type ModelOptions, runTurn, type TurnRequest } from "../src/core/app/en
 import { parseReply } from "../src/core/app/format";
 import { reviveApp } from "../src/core/app/history";
 import { briefSystemPrompt, EDIT_INSTRUCTION, type PromptMessage, systemPrompt } from "../src/core/app/prompt";
+import { ASK_MAX_TOKENS } from "../src/core/app/reach";
 import { appBootSource } from "../src/core/app/runtime";
 import {
   addedUses,
@@ -267,7 +268,7 @@ describe("runTurn with capabilities", () => {
     const caps = appCapabilities(app as NonNullable<typeof app>);
     expect(caps).toEqual([{ id: "net.fetch", reason: "Get the forecast for the place you type.", hosts: ["api.open-meteo.com"] }]);
     const mixed = { ...app!, html: page(`${WEATHER_SCRIPT}\nmini.fetch("https://example.org/data");`) };
-    expect(appCapabilities(mixed).map((c) => c.hosts)).toEqual([["example.org", "api.open-meteo.com"]]);
+    expect(appCapabilities(mixed)).toEqual(caps);
     const shown = review(caps[0] as CapDraft);
     expect(shown.sentence).toBe("Send and receive data with api.open-meteo.com");
     expect(shown.sensitive).toBe(false);
@@ -394,7 +395,7 @@ describe("runTurn with capabilities", () => {
 
 describe("the preview never reaches outside the app", () => {
   type Mb = {
-    kv(host: unknown, opts: { notify: boolean; uses: string[] }): unknown;
+    kv(host: unknown, opts: { notify: boolean; uses: string[]; reach?: unknown }): unknown;
     memory(seed?: Record<string, unknown>): { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown> };
     start(fn: (local: unknown, session: unknown, mini: Record<string, never>) => unknown): Promise<void>;
   };
@@ -404,7 +405,8 @@ describe("the preview never reaches outside the app", () => {
     const win = { document: { addEventListener: listeners, readyState: "complete" }, addEventListener: listeners, parent: { postMessage: listeners } } as unknown as Record<string, unknown>;
     new Function("window", appBootSource())(win);
     const mb = win.__mb as Mb;
-    mb.kv(host ?? mb.memory(), { notify: false, uses });
+    const reach = host ? { sites: ["api.open-meteo.com"], ask: true, live: true } : undefined;
+    mb.kv(host ?? mb.memory(), { notify: false, uses, reach });
     // biome-ignore lint/suspicious/noExplicitAny: the generated app's own untyped `mini`
     let mini: any;
     await mb.start((_l, _s, m) => {
@@ -446,6 +448,9 @@ describe("the preview never reaches outside the app", () => {
       },
     };
     const mini = await boot([...APP_USES], host);
+    expect(mini.net.fetch).toBe(mini.fetch);
+    await expect(mini.net.fetch("https://example.org/data")).rejects.toThrow("may not reach");
+    await expect(mini.model.ask({ prompt: "  " })).rejects.toThrow("needs a question");
     const r = await mini.net.fetch("https://api.open-meteo.com/v1/forecast");
     expect([r.ok, r.status, await r.json()]).toEqual([true, 200, { t: 21 }]);
     expect(await mini.fs.list()).toEqual([{ name: "a.md", kind: "file", size: 3, mtime: 1 }]);
@@ -456,7 +461,7 @@ describe("the preview never reaches outside the app", () => {
       ["net.fetch", "request", { method: "GET", url: "https://api.open-meteo.com/v1/forecast", headers: {} }],
       ["host.fs", "list", { path: "." }],
       ["host.fs", "read", { path: "a.md" }],
-      ["model", "complete", { messages: [{ role: "user", content: "Summarise" }], maxTokens: 4000, stream: false, system: "Be brief." }],
+      ["model", "complete", { messages: [{ role: "user", content: "Summarise" }], maxTokens: ASK_MAX_TOKENS, stream: false, system: "Be brief." }],
       ["activity.read", "list", { limit: 100 }],
     ]);
   });

@@ -315,7 +315,7 @@ function bootReach(win: Window & { __mbReach?: unknown }, config: ReachConfig) {
     if (opts.ask) {
       const mayAsk = limiter(config.askPerMinute);
       let open = 0;
-      out.ask = async (question: unknown, more?: { system?: unknown } | null) => {
+      out.ask = async (question: unknown, more?: { system?: unknown; maxTokens?: unknown } | null) => {
         const prompt = typeof question === "string" ? question.trim() : "";
         if (!prompt) throw new Error("mini.ask needs a question in words.");
         if (prompt.length > config.promptMax) throw new Error("That is too much text to ask the AI model at once.");
@@ -331,7 +331,7 @@ function bootReach(win: Window & { __mbReach?: unknown }, config: ReachConfig) {
           const res = (await (host as ReachHost).cap("model", "complete", {
             ...(system ? { system } : {}),
             messages: [{ role: "user", content: prompt }],
-            maxTokens: config.askTokens,
+            maxTokens: typeof more?.maxTokens === "number" && more.maxTokens >= 1 ? Math.min(Math.floor(more.maxTokens), config.askTokens) : config.askTokens,
             stream: false,
           })) as { text?: unknown } | null;
           const text = typeof res?.text === "string" ? res.text.trim() : "";

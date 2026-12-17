@@ -302,39 +302,26 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     await ready;
     patch();
     const h = host;
-    const more = (win as { __mbReach?: (host: typeof h, reach: unknown) => object }).__mbReach?.(h, reach);
+    type ReachApi = {
+      fetch?: (address: unknown, init?: unknown) => Promise<unknown>;
+      ask?: (prompt: unknown, options?: { system?: unknown; maxTokens?: unknown }) => Promise<string>;
+    };
+    const more = (win as { __mbReach?: (host: typeof h, reach: unknown) => ReachApi }).__mbReach?.(h, reach);
+    // Installed aliases share the same host checks and rate limits. Declared calls stay offline in preview,
+    // even when the legacy mini.ask preview bridge is enabled.
+    const live = (reach as { live?: boolean } | undefined)?.live === true;
     const api: Record<string, unknown> = {};
     if (h && uses.includes("net.fetch")) {
       api.net = Object.freeze({
-        fetch: async (url: unknown, init?: { method?: unknown; headers?: unknown; body?: unknown }) => {
-          const args: Record<string, unknown> = { method: String(init?.method ?? "GET"), url: String(url), headers: init?.headers && typeof init.headers === "object" ? init.headers : {} };
-          if (init?.body !== undefined && init.body !== null) args.body = typeof init.body === "string" ? init.body : JSON.stringify(init.body);
-          const r = ((await h.cap("net.fetch", "request", args)) ?? {}) as { status?: unknown; headers?: unknown; body?: unknown; bodyBase64?: unknown };
-          const status = typeof r.status === "number" ? r.status : 0;
-          const text = () => {
-            if (typeof r.body === "string") return r.body;
-            if (typeof r.bodyBase64 !== "string") return "";
-            return new TextDecoder().decode(Uint8Array.from(atob(r.bodyBase64), (c) => c.charCodeAt(0)));
-          };
-          return Object.freeze({
-            status,
-            ok: status >= 200 && status < 300,
-            headers: r.headers && typeof r.headers === "object" ? r.headers : {},
-            text: async () => text(),
-            json: async () => JSON.parse(text()) as unknown,
-          });
-        },
+        fetch: live && more?.fetch ? more.fetch : async () => { throw new Error(config.notes["net.fetch"]); },
       });
     }
     if (h && uses.includes("model")) {
       api.model = Object.freeze({
         ask: async (input: unknown) => {
+          if (!live || !more?.ask) throw new Error(config.notes.model);
           const o = (input && typeof input === "object" ? input : { prompt: input }) as { system?: unknown; prompt?: unknown; maxTokens?: unknown };
-          const max = typeof o.maxTokens === "number" && o.maxTokens > 0 ? Math.min(Math.floor(o.maxTokens), 4000) : 1000;
-          const args: Record<string, unknown> = { messages: [{ role: "user", content: String(o.prompt ?? "") }], maxTokens: max, stream: false };
-          if (typeof o.system === "string" && o.system) args.system = o.system;
-          const r = (await h.cap("model", "complete", args)) as { text?: unknown } | null;
-          return typeof r?.text === "string" ? r.text : "";
+          return more.ask(o.prompt, o);
         },
       });
     }
