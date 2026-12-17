@@ -28954,3 +28954,23 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Task:** Separate the state of this workspace’s schedule from package-managed background checks. Show loading, unconfirmed or refused, confirmed absent, and confirmed present only from supported, scoped data. Use the existing declared workspace schedule operations for an explicit stop request, require exact confirmation, and keep the current workspace control separate from the package-managed switch. Never silently change package management, manually run a check, hide an unknown outcome behind Off, or infer that background checks stopped from a workspace-only receipt.
 
 **Acceptance:** Mount the real generated no-code template with fake schedule replies: pending, refused, malformed, exact absent or present, lost stop confirmation, and a same-name schedule in another workspace. Confirm a single deliberate stop touches only the named workspace schedule and a still-enabled package tick remains visibly separate. Verify no implicit job starts, no grant expansion, unchanged unrelated controls, and the required saved, installed and preview output compatibility checks before merging.
+
+## Prompt 3443: Wait for confirmation before saying a generated Canvas diagram was added
+
+**Status:** Proposed, not implemented. Keep the normal Canvas shared-placement acceptance gate.
+
+**Why:** On `7847296e`, the actual Generate → Insert flow showed Added while placement was still held. A separate simulated teammate saw five confirmed entries after acceptance and none after complete refusal; the same initial success appeared in both cases. Prompt 3116 covered explicit Import Mermaid, not a generated preview. Prompts 1166–1167 cover the originating board and duplicate/dismissal controls.
+
+**Task:** Reuse the exact placement confirmation already used by Import Mermaid for a deliberate generated Insert. Keep the preview private while waiting. Announce Added, select the insertion and complete the dialog only when a full exact receipt confirms the same attempt on the originating board. Distinguish a definite refusal or not-started result from partial, missing or unknown confirmation; for uncertain outcomes offer an explicit Close and check board, not a blind retry. Preserve the existing placement, one-step Undo, scope checks and model behavior. Do not auto-retry, transfer a preview to another board, revive an old dialog after a scope change, or expose any further raw model or tool content.
+
+**Acceptance:** In the actual Canvas UI with two simulated members, test held→accepted, held→refused, partial or lost receipt, duplicate press, board/account replacement, access loss and return. The second member sees only confirmed document changes. The first member never sees early success, can still inspect the private preview, and can Undo one confirmed placement. Preserve personal-board insertion and the existing manual Import and Refine flows. Record renderer, installed and live coverage separately.
+
+## Prompt 3444: Refresh Work Here presence on each foreground visit
+
+**Status:** Proposed, not implemented. Shared Kit and Builder compatibility gates still apply.
+
+**Why:** In exact Kit/SDK fixtures on `f5b3d3da`, both Canvas→Creative and Creative→Canvas Work Here chips waited on an old request after hide→return. When that request completed, the chip showed a stale count as “now” until the next 20-second poll. The separate Canvas provider fix for an explicitly offline board does not cover this active-pane transition.
+
+**Task:** Scope visible presence and observation of an in-flight Work Here read to the exact foreground visit and existing typed stop. After reactivation, start one ordinary existing read; do not reuse an older visit's result or let it release the new visit's in-flight marker. Until a positive current result, keep the normal Open action without stale count, hues, or “Join now” copy. Keep existing read cadence, per-visit duplicate suppression, route and grants. No hidden-pane reads, new presence data, writes, new provider, or persistence.
+
+**Acceptance:** Mount both actual first-party chip consumers with an already requested read. Hide and show the same stop while it is pending; verify old-before-new and old-after-new success/empty/failure cannot replace the new visit. Also hide a previously confirmed badge and ensure the current read alone can reinstate it. No read while hidden, one existing read per reactivation, unchanged ordinary poll and reduced-motion behavior, unchanged exact click destination. Before merging, run shared Kit checks and Builder's installed/preview output compatibility gate; do not treat the two offline fixtures as a packaged compatibility result.
