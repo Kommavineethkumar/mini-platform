@@ -10,12 +10,16 @@ import { REPO } from "./build.mjs";
 
 const read = (path) => readFileSync(join(REPO, path), "utf8");
 /** Every occurrence of `<key>name</key><string>value</string>` as the list of values. */
-const plistStrings = (text, key) => [...text.matchAll(new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`, "g"))].map((m) => m[1]);
+const plistStrings = (text, key) => [...text.replace(/<!--[\s\S]*?-->/g, "").matchAll(new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`, "g"))].map((m) => m[1]);
 
 test("the plist names the glass icon and keeps the flat icon file as the fallback", () => {
   const plist = read("packaging/macos/Info.plist.in");
   assert.deepEqual(plistStrings(plist, "CFBundleIconName"), ["Mini"]);
   assert.deepEqual(plistStrings(plist, "CFBundleIconFile"), ["Mini"]);
+});
+
+test("a key that is only commented out does not count as wired", () => {
+  assert.deepEqual(plistStrings("<!-- <key>CFBundleIconName</key><string>Mini</string> -->", "CFBundleIconName"), []);
 });
 
 test("packaging copies Assets.car and Mini.icns into the bundle's Resources", () => {
