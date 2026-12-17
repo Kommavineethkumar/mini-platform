@@ -3,6 +3,7 @@
 // teammates' live drags, a connector end on its way somewhere else; and, for the picture only, shapes still gliding to
 // where Align, Distribute or Tidy put them (`glide`). Comment markers follow the same picture.
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { measure } from "./measure";
 import { frameHidden, reducedMotion } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
 import { liveDrag, type CanvasRoom } from "./collab";
@@ -87,6 +88,9 @@ export interface DrawLoopHost {
   /** Borrow a look (Labs): the shape lending its look while Alt is held over it; the selection is drawn wearing it. */
   borrowRef?: { current: boolean };
   borrowHot?: { current: ShapeId | null };
+  /** Measure spacing (Labs, measure.ts): while Alt is held, the shape the pointer is over (if any) to measure to. */
+  measureRef?: { current: boolean };
+  measureHot?: { current: { over: ShapeId | null } | null };
   /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
   sayFlow?: (text: string) => void;
 }
@@ -690,6 +694,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     // Borrow a look (Labs): a dashed ring round the shape lending its look.
     const lender = !flat && host.borrowRef?.current && m.kind === "idle" ? host.borrowHot?.current ?? null : null;
     const lendBox = lender && layout.doc.has(lender) ? layout.bounds(lender) : undefined;
+    // Measure spacing (Labs): the spaces round the selection while Alt is held.
+    const measuring = !flat && host.measureRef?.current && m.kind === "idle" && host.measureHot?.current ? measure(layout, selRef.current, host.measureHot.current.over) : null;
     const sprouting = flat || !host.sproutRef?.current || m.kind !== "idle" || roomRef.current?.readOnly ? null : sproutFor(layout, selRef.current, shown().zoom);
     const sproutHot = sprouting && host.sproutHot?.current && sprouting.buttons.some((b) => b.dir === host.sproutHot?.current) ? host.sproutHot.current : null;
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
@@ -717,6 +723,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(counting.list?.size ? { tallies: counting.list } : {}),
       ...(turnHint ? { turnHint } : {}),
       ...(lendBox ? { lender: lendBox } : {}),
+      ...(measuring?.guides.length ? { measure: measuring.guides } : {}),
       ...(sprouting ? { sprout: { buttons: sprouting.buttons, hot: sproutHot, ghost: sproutHot ? sproutGhost(layout, sprouting.from, sproutHot) : null } } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),

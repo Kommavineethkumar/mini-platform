@@ -412,3 +412,36 @@ describe("usePointerInput", () => {
     });
   });
 });
+
+describe("measure spacing (Labs)", () => {
+  const alt = (type: "keydown" | "keyup") => act(() => { window.dispatchEvent(new KeyboardEvent(type, { key: "Alt" })); });
+
+  it("holding Alt with a shape selected measures, says so once, follows the pointer and ends when let go", () => {
+    const hot: { current: { over: ShapeId | null } | null } = { current: null }, said = vi.fn();
+    Object.assign(host, { measureRef: { current: true }, measureHot: hot, sayMeasure: said });
+    host.selRef.current = [R];
+    alt("keydown");
+    expect(hot.current).toEqual({ over: null });
+    expect(said).toHaveBeenCalledTimes(1);
+    alt("keydown"); // a held key repeats: it is said once
+    expect(said).toHaveBeenCalledTimes(1);
+    act(() => { api.onPointerMove(at(350, 350, { altKey: true })); });
+    expect(hot.current).toEqual({ over: F });
+    alt("keyup");
+    expect(hot.current).toBeNull();
+  });
+
+  it("with the switch off, or nothing selected, Alt measures nothing", () => {
+    const hot: { current: { over: ShapeId | null } | null } = { current: null }, said = vi.fn();
+    Object.assign(host, { measureRef: { current: false }, measureHot: hot, sayMeasure: said });
+    host.selRef.current = [R];
+    alt("keydown");
+    expect(hot.current).toBeNull();
+    alt("keyup");
+    host.measureRef = { current: true };
+    host.selRef.current = [];
+    alt("keydown");
+    expect(hot.current).toBeNull();
+    expect(said).not.toHaveBeenCalled();
+  });
+});

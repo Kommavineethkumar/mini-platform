@@ -220,6 +220,13 @@
       "default": false
     },
     {
+      "key": "labsMeasure",
+      "type": "boolean",
+      "title": "Labs: Measure spacing",
+      "description": "See the spacing round what you have selected. Hold Alt (Option on a Mac) and a line on each side shows how far it is to the nearest shape or to the edge of its frame; point at another shape to measure to that one. Sides that match turn green, so a centred card reads as centred. Nothing on the board changes. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTurn",
       "type": "boolean",
       "title": "Labs: Turn by a corner",

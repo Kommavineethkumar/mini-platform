@@ -1,6 +1,7 @@
 // Pointer input: what a press, a move and a double-click on the canvas do. Each becomes an `Input` for the tool
 // machine (tools.ts), whose effects are applied here; the cursor and a drag in flight are sent to teammates.
 import { useEffect, useRef } from "preact/hooks";
+import { measure, measureWords } from "./measure";
 import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
 import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
 import { aimPort } from "./ports";
@@ -128,6 +129,10 @@ export interface PointerHost {
   borrowRef?: { readonly current: boolean };
   borrowHot?: { current: ShapeId | null };
   borrow?(from: ShapeId): void;
+  /** Measure spacing (Labs, measure.ts): while Alt is held with shapes selected, the spacing round them is shown. */
+  measureRef?: { readonly current: boolean };
+  measureHot?: { current: { over: ShapeId | null } | null };
+  sayMeasure?(text: string): void;
   /** Laser (Labs, laser.ts): while on, a drag draws a fading trail for everyone instead of selecting; it changes nothing. */
   laserRef?: { readonly current: boolean };
   /** My trail as my presence sends it, so the board shows it to me at once. */
@@ -678,6 +683,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     hoverAt.current = at;
     const borrowing = now.kind === "idle" ? borrowUnder(at, e.altKey) : null;
     setBorrowHot(borrowing);
+    setMeasureHot(at, e.altKey);
     const turning = now.kind === "idle" && !grip && !sprouting ? turnUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
     setTurnHot(turning);
     const cursor = hostRef.current.laserRef?.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" ? "grabbing" : borrowing ? "copy" : sprouting ? "pointer" : turning ? "grab" : "";
@@ -712,6 +718,22 @@ export function usePointerInput(host: PointerHost): PointerApi {
     borrowHot.current = id;
     invalidate();
   };
+  /** Measure spacing (Labs): whether holding Alt now measures (the switch on, the select tool idle, shapes selected). */
+  const measuring = (alt: boolean): boolean => {
+    const { measureRef, toolRef, mode, selRef } = hostRef.current;
+    return alt && !!measureRef?.current && toolRef.current === "select" && mode.current.kind === "idle" && selRef.current.length > 0;
+  };
+  /** Measure spacing (Labs): start, move or end a measure, with the shape under canvas point `at` to measure to. */
+  const setMeasureHot = (at: Pt | null, alt: boolean, announce = false) => {
+    const { measureHot, invalidate, store, vpRef, selRef, sayMeasure } = hostRef.current;
+    if (!measureHot) return;
+    const was = measureHot.current;
+    const next = measuring(alt) ? { over: at ? hitTest(store.current, at.x, at.y, 3 / vpRef.current.zoom) : null } : null;
+    if (was === null ? next === null : next !== null && next.over === was.over) return;
+    measureHot.current = next;
+    invalidate();
+    if (announce && next && !was) { const got = measure(store.current, selRef.current, next.over); if (got) sayMeasure?.(measureWords(got.spans)); }
+  };
   /** Where the pointer last hovered on the board: pressing or letting go of Alt there starts or ends a borrow at once. */
   const hoverAt = useRef<Pt | null>(null);
   useEffect(() => {
@@ -719,8 +741,9 @@ export function usePointerInput(host: PointerHost): PointerApi {
       if (e.key !== "Alt") return;
       const at = hoverAt.current;
       setBorrowHot(e.type === "keydown" && at ? borrowUnder(at, true) : null);
+      setMeasureHot(at, e.type === "keydown", true);
     };
-    const off = () => setBorrowHot(null);
+    const off = () => { setBorrowHot(null); setMeasureHot(null, false); };
     window.addEventListener("keydown", onAlt);
     window.addEventListener("keyup", onAlt);
     window.addEventListener("blur", off);

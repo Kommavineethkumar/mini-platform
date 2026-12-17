@@ -1092,6 +1092,17 @@ Board timer is a Labs feature and is off by default. Turn it on in Settings › 
 - When the time is up the clock says so for a few seconds, then goes. Nothing is kept on the board: the timer travels with your presence, so it also goes if you leave the board. Each person's clock counts by their own computer's time, so two clocks can differ by a second or two.
 - A screen reader hears when a timer starts, when under a minute is left and when the time is up.
 
+## Measure spacing
+
+Measure spacing is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Measure spacing`; the Canvas also lists it under its own settings as `Labs: Measure spacing`.
+
+- Select one or more shapes in the same frame (or on the open board) and hold `Alt` (`Option` on a Mac). A line on each side shows the space to the nearest shape beside it, with its size in the middle. Where nothing is beside it, the line goes to the inside edge of the frame it is in.
+- Keep holding `Alt` and point at another shape to measure to that one instead, or at the frame to see the space to each of its edges.
+- When the spaces on opposite sides match, both lines turn green, so a card that is centred reads as centred.
+- The numbers are in the frame's own units, the same ones the grid and Inspect use. Let go of `Alt` and the lines go. Nothing on the board changes, and nothing is printed or exported.
+- A screen reader hears the spaces when you press `Alt`, for example "Left 24, right 24, centred across. Top 16."
+- With Borrow a look on too, pointing at a shape while holding `Alt` also shows its look on your selection, and a click still borrows it.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

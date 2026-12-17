@@ -21,7 +21,11 @@ export type SnapMode = "all" | "grid" | "off";
  * A guide line to draw, in canvas (world) coordinates. With `gap` (Even gaps, Labs) it is not a line but one of the
  * equal spaces a move snapped to, marked end to end, and `gap` is its size in the frame's units, to label it.
  */
-export interface Guide { x1: number; y1: number; x2: number; y2: number; gap?: number }
+export interface Guide {
+  x1: number; y1: number; x2: number; y2: number; gap?: number;
+  /** Measure spacing (Labs): this space matches the one on the opposite side, so it is drawn in the "ok" colour. */
+  even?: boolean;
+}
 
 /** A line a selection can snap to: its coordinate on one axis and how far it reaches on the other. */
 export interface SnapLine { at: number; lo: number; hi: number }
