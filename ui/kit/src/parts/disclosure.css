@@ -16,6 +16,7 @@
   transition: background-color var(--dur-fast) var(--ease);
 }
 .mini-disc-head:hover { background: var(--hover); }
+.mini-disc-head:hover .mini-disc-chev { color: var(--ink2); }
 .mini-disc-head:active { background: var(--press); }
 .mini-disc-head:focus-visible { outline-offset: calc(-1 * var(--bw-strong)); }
 
