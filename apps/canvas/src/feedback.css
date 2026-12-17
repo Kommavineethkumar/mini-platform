@@ -10,3 +10,12 @@
   .canvas-app .fb-quiet, .canvas-app .fb-bot .ib { transition: none; }
 }
 :root[data-motion="reduced"] .canvas-app :is(.fb-quiet, .fb-bot .ib) { transition: none; }
+
+/* Closing the loop (Trail, Labs): "Changed in Builder" under a thread's words. Quiet, not a resolution. Fades in once when it
+   arrives while the thread is on screen (ChangedMark.tsx sets data-arriving only then). */
+.canvas-app .fb-changed { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-05) var(--sp-3); color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.canvas-app .fb-changed > svg { flex: none; }
+.canvas-app .fb-changed[data-arriving] { opacity: 1; transition: opacity var(--dur-slow) var(--ease); }
+@starting-style { .canvas-app .fb-changed[data-arriving] { opacity: 0; } }
+:root[data-motion="reduced"] .canvas-app .fb-changed[data-arriving], :root[data-frame-hidden] .canvas-app .fb-changed[data-arriving] { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .canvas-app .fb-changed[data-arriving] { transition: none; } }

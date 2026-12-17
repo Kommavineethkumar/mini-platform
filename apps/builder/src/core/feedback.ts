@@ -5,6 +5,10 @@
 // this", which never runs the model by itself), be ticked off ("Done", kept on this device per app) or set aside ("Not now",
 // for this visit).
 //
+// Closing the loop: Done also travels back. Builder tells the app the note came from (`answered`), which marks that comment or
+// card "Changed in Builder" for everyone there; the line Done leaves offers Undo for a few seconds, which takes the mark back.
+// A note the app already shows as changed (from this or another device) counts as done here too.
+//
 // Pure: what a note is here, which ones show, the words of the line and of a change request, and the book of notes ticked off.
 import type { WorkFeedback, WorkFeedbackApp, WorkFeedbackBack } from "@mini/sdk";
 import { readBack, type Back } from "./handoff";
@@ -17,6 +21,8 @@ export const FEEDBACK_DONE_LIMITS = { projects: 40, notes: 200 } as const;
 export type FeedbackFrom = WorkFeedbackApp;
 /** Where a note came from in words, for the line ("3 from the board"). */
 export const FROM_WORDS: Readonly<Record<FeedbackFrom, string>> = { canvas: "the board", creative: "the review session" };
+/** The app a note came from, by name. */
+export const FROM_APP: Readonly<Record<FeedbackFrom, string>> = { canvas: "Canvas", creative: "Creative" };
 
 /** A note as Builder shows it. `key` is `<app>:<the provider's opaque id>`. */
 export interface HomeNote {
@@ -31,11 +37,20 @@ export interface HomeNote {
 
 const NOTE_KEY = /^(canvas|creative):[A-Za-z0-9._:-]{1,64}$/;
 
+/** A note's key split back into the app it came from and that app's opaque id, or null for a key Builder did not make. */
+export function noteOf(key: string): { from: FeedbackFrom; id: string } | null {
+  if (!NOTE_KEY.test(key)) return null;
+  const at = key.indexOf(":");
+  return { from: key.slice(0, at) as FeedbackFrom, id: key.slice(at + 1) };
+}
+
 /**
  * The notes to show, newest first: each answer's place re-checked (a way back Builder would not open is left off, the notes
- * stay), resolved notes left out (they were closed where they were written), and those ticked off or set aside left out.
+ * stay), resolved notes left out (they were closed where they were written), those already marked changed there left out
+ * (Done on another device), and those ticked off or set aside left out. `undone` holds notes whose Done was undone on this
+ * visit: they show even while the app still says changed.
  */
-export function homeNotes(back: Partial<WorkFeedbackBack>, hidden: ReadonlySet<string> = new Set()): HomeNote[] {
+export function homeNotes(back: Partial<WorkFeedbackBack>, hidden: ReadonlySet<string> = new Set(), undone: ReadonlySet<string> = new Set()): HomeNote[] {
   const out: HomeNote[] = [];
   const seen = new Set<string>();
   for (const from of ["canvas", "creative"] as const) {
@@ -45,7 +60,7 @@ export function homeNotes(back: Partial<WorkFeedbackBack>, hidden: ReadonlySet<s
     const place = { title: answer.place.title, ...(way ? { back: way } : {}) };
     for (const n of answer.notes) {
       const key = `${from}:${n.id}`;
-      if (n.resolved || hidden.has(key) || seen.has(key)) continue;
+      if (n.resolved || (n.answered && !undone.has(key)) || hidden.has(key) || seen.has(key)) continue;
       seen.add(key);
       out.push({ key, from, text: n.text, ...(n.part ? { part: n.part } : {}), at: n.at, place });
     }
@@ -101,6 +116,23 @@ export function markDone(book: DoneBook, project: string, key: string): DoneBook
   const had = book.find((e) => e.project === project)?.notes ?? [];
   const notes = [...had.filter((k) => k !== key), key].slice(-FEEDBACK_DONE_LIMITS.notes);
   return [...book.filter((e) => e.project !== project), { project, notes }].slice(-FEEDBACK_DONE_LIMITS.projects);
+}
+
+/** The book with `key` no longer ticked off for `project` (Done undone). */
+export function unmarkDone(book: DoneBook, project: string, key: string): DoneBook {
+  const e = book.find((x) => x.project === project);
+  if (!e?.notes.includes(key)) return book;
+  return book.map((x) => (x === e ? { project, notes: x.notes.filter((k) => k !== key) } : x));
+}
+
+/** How long the line Done leaves, with its Undo, stays. */
+export const DONE_UNDO_MS = 5000;
+
+/**
+ * The line Done leaves: "Marked done.", and "Canvas will show it was changed." only once that app said it marked the note.
+ */
+export function doneLine(from: FeedbackFrom, marked: boolean): string {
+  return marked ? `Marked done. ${FROM_APP[from]} will show it was changed.` : "Marked done.";
 }
 
 /** What is stored: a versioned record, so a later shape can be told apart. */

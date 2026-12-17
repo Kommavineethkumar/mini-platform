@@ -7,12 +7,18 @@
 // The shell binds a consumer to one provider per link id, so each providing app has its own id with the same shape:
 // `work.feedback.canvas` (Canvas) and `work.feedback.creative` (Creative). Builder only asks.
 //
+// 1.1 ("Closing the loop") adds a second call, `answered` with `{ project, id, done }`: Builder's Done on a note travels back,
+// and the provider marks that comment or card "Changed in Builder" where everyone there can see it (done: false takes the mark
+// off). The answer is `{ ok }` and nothing else. A note that carries the mark comes back with `answered: true`. A 1.0 provider
+// does not know the call and answers nothing, which Builder reads as not marked: its own Done still holds.
+//
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
 //
 //   // the consumer (Builder), only while the app's working screen is on screen
 //   const source = workFeedbackSource(mini.link);
 //   const back = await source.ask("p1");     // { canvas: WorkFeedback | null, creative: WorkFeedback | null }
+//   const ok = await source.answer("p1", "canvas", note.id, true);  // marked there, or false
 //   source.rest();
 //
 // What leaves the provider is text: each note's words, the label of the part it is on, when, and whether it was resolved; and
@@ -21,14 +27,18 @@
 import type { LinkConsumer, LinkProvider, LinkStatus, MiniLink } from "./link";
 import { LINK_LIMITS } from "./link";
 
-export const WORK_FEEDBACK_VERSION = "1.0.0";
+export const WORK_FEEDBACK_VERSION = "1.1.0";
 export const WORK_FEEDBACK_RANGE = "^1.0.0";
 /** The link each providing app serves. */
 export const WORK_FEEDBACK_LINKS = { canvas: "work.feedback.canvas", creative: "work.feedback.creative" } as const;
 export type WorkFeedbackApp = keyof typeof WORK_FEEDBACK_LINKS;
 export const WORK_FEEDBACK_APPS: readonly WorkFeedbackApp[] = ["canvas", "creative"];
-/** The one call a provider answers. */
+/** The call that reads what came back. */
 export const WORK_FEEDBACK_CALL = "notes";
+/** 1.1: the call that says a note was dealt with in Builder (or, with done: false, that it was not after all). */
+export const WORK_FEEDBACK_ANSWER_CALL = "answered";
+/** The feature a 1.1 provider that marks notes says it has. */
+export const WORK_FEEDBACK_ANSWER_FEATURE = "answered";
 /** How often a consumer asks while the app's working screen is on screen and focused. */
 export const WORK_FEEDBACK_POLL_MS = 60_000;
 /** How long one ask may take (the shell answers a provider's command within the same time). */
@@ -53,6 +63,8 @@ export interface FeedbackNote {
   at: number;
   /** Closed where it was written (a resolved thread). */
   resolved?: boolean;
+  /** 1.1: marked "Changed in Builder" where it was written, from this or another device. */
+  answered?: boolean;
 }
 export interface FeedbackPlace { title: string; back: Record<string, unknown> }
 export interface WorkFeedback { notes: FeedbackNote[]; place: FeedbackPlace }
@@ -69,6 +81,24 @@ export function parseWorkFeedbackAsk(args: unknown): string | null {
   return typeof p === "string" && PROJECT.test(p) ? p : null;
 }
 
+/** What `answered` carries: the Builder project, the note's opaque id, and whether it is done (false takes the mark back). */
+export interface FeedbackAnswer { project: string; id: string; done: boolean }
+
+/**
+ * The `answered` call's args, as a provider reads them: exactly `{ project, id, done }`, a Builder project id, a note id as
+ * `notes` gives them and a boolean. Null otherwise; never throws.
+ */
+export function parseWorkFeedbackAnswer(args: unknown): FeedbackAnswer | null {
+  const o = rec(args);
+  if (!o || Object.keys(o).length !== 3) return null;
+  const { project, id, done } = o;
+  if (typeof project !== "string" || !PROJECT.test(project) || typeof id !== "string" || !NOTE_ID.test(id) || typeof done !== "boolean") return null;
+  return { project, id, done };
+}
+
+/** A provider's reply to `answered`, as the consumer reads it: true only for `{ ok: true }`. */
+export const parseWorkFeedbackAnswered = (v: unknown): boolean => rec(v)?.ok === true;
+
 /** One note, read strictly: unknown keys dropped, words on one line and cut to size. Null when it cannot be used. */
 export function readFeedbackNote(v: unknown): FeedbackNote | null {
   const o = rec(v);
@@ -76,7 +106,10 @@ export function readFeedbackNote(v: unknown): FeedbackNote | null {
   const text = cut(line(o.text), WORK_FEEDBACK_LIMITS.text);
   if (!text || typeof o.at !== "number" || !Number.isFinite(o.at) || o.at < 0) return null;
   const part = typeof o.part === "string" ? cut(line(o.part), WORK_FEEDBACK_LIMITS.part) : "";
-  return { id: o.id, text, ...(part ? { part } : {}), at: Math.round(o.at), ...(o.resolved === true ? { resolved: true } : {}) };
+  return {
+    id: o.id, text, ...(part ? { part } : {}), at: Math.round(o.at),
+    ...(o.resolved === true ? { resolved: true } : {}), ...(o.answered === true ? { answered: true } : {}),
+  };
 }
 
 /**
@@ -131,15 +164,26 @@ export interface ServeOptions {
   now?: () => number;
 }
 
+type NotesAnswer = (project: string) => WorkFeedback | null | Promise<WorkFeedback | null>;
+/** What a 1.1 provider does: read the notes, and mark one (true when it found the note among that project's and marked it). */
+export interface WorkFeedbackHandlers {
+  notes: NotesAnswer;
+  answered?: (a: FeedbackAnswer) => boolean | Promise<boolean>;
+}
+
 /**
  * Serve `work.feedback.<app>`: `answer` gets the Builder project (already checked) and returns what came back for it, or null
  * when this app recorded nothing from that project. Reading may take longer than a call may wait (opening a stored room), so a
  * slow answer is kept for the next call and this call gets the last answer. Close the returned provider when the lab goes off.
+ * Given `{ notes, answered }`, it also answers `answered` with `{ ok }` (and says it has the `answered` feature); a mark that
+ * went through makes the next `notes` read again rather than reuse a kept answer.
  */
 export function serveWorkFeedback(
   link: Pick<MiniLink, "provide">, app: WorkFeedbackApp,
-  answer: (project: string) => WorkFeedback | null | Promise<WorkFeedback | null>, o: ServeOptions = {},
+  handlers: NotesAnswer | WorkFeedbackHandlers, o: ServeOptions = {},
 ): LinkProvider {
+  const answer = typeof handlers === "function" ? handlers : handlers.notes;
+  const mark = typeof handlers === "function" ? undefined : handlers.answered;
   const deadlineMs = o.deadlineMs ?? 2000, freshMs = o.freshMs ?? 5000, now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; value: WorkFeedback | null }>();
   const reading = new Map<string, Promise<WorkFeedback | null>>();
@@ -155,9 +199,22 @@ export function serveWorkFeedback(
     reading.set(project, p);
     return p;
   };
+  const marked = async (args: unknown): Promise<{ ok: boolean }> => {
+    const a = parseWorkFeedbackAnswer(args);
+    if (!a || !mark) return { ok: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), deadlineMs); });
+    const ok = await Promise.race([Promise.resolve().then(() => mark(a)).then((v) => v === true, () => false), late]);
+    clearTimeout(timer);
+    // What was kept for this project no longer says the truth about this note.
+    if (ok) kept.delete(a.project);
+    return { ok };
+  };
   return link.provide(WORK_FEEDBACK_LINKS[app], {
     version: WORK_FEEDBACK_VERSION,
+    ...(mark ? { features: [WORK_FEEDBACK_ANSWER_FEATURE] } : {}),
     onCall: async (name, args) => {
+      if (name === WORK_FEEDBACK_ANSWER_CALL) return marked(args);
       if (name !== WORK_FEEDBACK_CALL) return null;
       const project = parseWorkFeedbackAsk(args);
       if (!project) return null;
@@ -178,6 +235,11 @@ export type WorkFeedbackBack = Record<WorkFeedbackApp, WorkFeedback | null>;
 export interface WorkFeedbackSource {
   /** Ask Canvas and Creative what came back for this Builder project. Never throws. */
   ask(project: string): Promise<WorkFeedbackBack>;
+  /**
+   * 1.1: tell the app a note came from that it was dealt with (`done`), or not after all. True only when that app marked it;
+   * false for no provider, a 1.0 provider, a note it no longer finds, an error or a timeout. Never throws.
+   */
+  answer(project: string, app: WorkFeedbackApp, id: string, done: boolean): Promise<boolean>;
   /** Close the links, until the next ask opens them again. */
   rest(): void;
 }
@@ -218,6 +280,18 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
       if (!PROJECT.test(project)) return { canvas: null, creative: null };
       const [canvas, creative] = await Promise.all([one("canvas", project), one("creative", project)]);
       return { canvas, creative };
+    },
+    async answer(project, app, id, done) {
+      if (!PROJECT.test(project) || !NOTE_ID.test(id) || !WORK_FEEDBACK_APPS.includes(app)) return false;
+      try {
+        const held = consumer(app);
+        if (!held) return false;
+        await held.known;
+        if (held.c.status.state !== "up") return false;
+        return parseWorkFeedbackAnswered(await held.c.call(WORK_FEEDBACK_ANSWER_CALL, { project, id, done: done === true }, timeoutMs));
+      } catch {
+        return false;
+      }
     },
     rest() {
       for (const held of open.values()) { held.off(); try { held.c.close(); } catch { /* the bridge is gone */ } }
