@@ -1992,3 +1992,46 @@ describe("calm inbox", () => {
     expect(host.querySelector(".tb-in-thread-sub")?.textContent).not.toContain("· workspace");
   });
 });
+
+it("hides an older Mail preview while the latest live message is only known by its sequence", async () => {
+  seedTeam();
+  const initial = need(fake.convs[2]);
+  const firstPreview = initial.last as { id: string; seq: number; from: string; at: number; preview: string; subject: string };
+  delete initial.last;
+  const fresh = msg("c3", 2, PRIYA, "Friday instead", 10_000);
+  const nextPreview = { ...firstPreview, id: fresh.id, seq: fresh.seq, at: fresh.at, preview: fresh.body };
+  let hold: ((rows: never[]) => void) | undefined;
+  const mailbox = vi.spyOn(sdk.mini.messages.mail, "inbox")
+    .mockResolvedValueOnce([{ ...initial, last: firstPreview }] as never[])
+    .mockImplementationOnce(() => new Promise(resolve => { hold = resolve; }));
+  const conversations = vi.spyOn(sdk.mini.messages, "conversations");
+  const mail = () => need(rows().find(row => row.dataset.conversation === "c3"));
+  const checkPreview = (body: string, shown: boolean) => {
+    expect.soft(mail().textContent?.includes(body)).toBe(shown);
+    expect.soft(mail().getAttribute("aria-label")?.includes(body)).toBe(shown);
+  };
+  try {
+    await mount(TEAM);
+    checkPreview(firstPreview.preview, true);
+    fake.convs[2] = { ...initial, head: fresh.seq, lastAt: fresh.at };
+    await emitHost("portal.message.created", { account:"acct", orgId:"org1", data:{ conversation:"c3", kind:"mail", seq:fresh.seq } });
+
+    await vi.waitFor(() => expect(hold).toBeTypeOf("function"));
+    checkPreview(firstPreview.preview, false);
+    checkPreview(fresh.body, false);
+    expect(rows()[0]).toBe(mail());
+
+    await act(async () => { need(hold)([{ ...fake.convs[2], last: nextPreview }] as never[]); });
+    await vi.waitFor(() => expect(mail().textContent).toContain(fresh.body));
+    checkPreview(fresh.body, true);
+    checkPreview(firstPreview.preview, false);
+    expect(mailbox).toHaveBeenCalledTimes(2);
+    expect(conversations).toHaveBeenCalledTimes(2);
+    expect(fake.sent).toEqual([]);
+    expect(fake.created).toEqual([]);
+    expect(fake.read).toEqual([]);
+  } finally {
+    mailbox.mockRestore();
+    conversations.mockRestore();
+  }
+});
