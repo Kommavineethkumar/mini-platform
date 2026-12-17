@@ -154,7 +154,7 @@ export function bootWhere(win: Window, cfg: { channel: string; max: number; stop
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
   };
-  const mine = (el: Element) => el.closest("[data-mini-where],[data-mini-point],[data-mini-words],[data-mini-look]") !== null;
+  const mine = (el: Element) => el.closest("[data-mini-watch],[data-mini-where],[data-mini-point],[data-mini-words],[data-mini-look]") !== null;
   let marks: [string, string][] | null = null;
   // A walk asked for before the page had settled: it starts once the page is noted.
   let asked: [string, string][] | null = null;

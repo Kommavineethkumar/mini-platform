@@ -5,6 +5,7 @@ import { Button, Chip, Icon, IconButton, ListRow, MenuItem, Popover, Segmented, 
 import { readPointed, type Pointed } from "../core/point";
 import { beforeLabel, clampSplit, splitKey, type Before } from "../core/compare";
 import { readRetext, type Retext } from "../core/words";
+import { type Claim, readLeave, type WatchPhase } from "../core/watchWork";
 import { type Mark, readMarks, readToured, type Toured } from "../core/whereChanged";
 import type { Look } from "../core/look";
 import type { PreviewAnswer } from "../core/app/reach";
@@ -135,6 +136,16 @@ export interface AppStageProps {
   answer?: PreviewAnswer;
   /** Show where it changed (Labs `labsWhereChanged`). Absent: nothing in the frame notes the app's parts or walks through them. */
   where?: StageWhere;
+  /** Watch it work (Labs `labsWatchWork`). Absent: nothing in the frame shows where a change is landing. */
+  watch?: StageWatch;
+}
+
+/** What the stage needs to show a change landing: the places it is working on, where the turn stands, and Leave it. */
+export interface StageWatch {
+  claims: readonly Claim[];
+  phase: WatchPhase;
+  /** The person pressed Leave it (or Undo) on a place's chip. */
+  onLeave: (id: string) => void;
 }
 
 /** What the stage needs to walk through a change: which walk to make, and where what it found goes. */
@@ -181,7 +192,7 @@ export interface StagePoint {
  * with a label of its width, and Reload. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes, answer, where }: AppStageProps) {
+export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes, answer, where, watch }: AppStageProps) {
   // Answered only while the app as it stands uses the model (which the person allowed when that was added), not by what its header remembers.
   const answers = answer && draft.app && deriveCaps(draft.app.html, [], []).caps.includes("model") ? answer : undefined;
   const [comparing, setComparing] = useState(false);
@@ -209,6 +220,8 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   wordsRef.current = words;
   const whereRef = useRef(where);
   whereRef.current = where;
+  const watchRef = useRef(watch);
+  watchRef.current = watch;
   // Show where it changed: each shown version's parts, by data and page, and which page the frame last loaded.
   const marks = useRef(new Map<string, Mark[]>());
   const shownHtml = useRef<string | undefined>(undefined);
@@ -220,13 +233,20 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   dataRef.current = data;
   const toured = useRef(where?.tour?.key ?? 0);
   const walking = useRef(0);
-    const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || answers ? {
+    const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || answers ? {
     ...(answers ? { answer: answers } : {}),
     point: Boolean(point),
     words: Boolean(words),
     look: Boolean(look),
     where: Boolean(where),
+    watch: Boolean(watch),
     onEvent: (e) => {
+      if (e.type === "watch-leave") {
+        const w = watchRef.current;
+        const id = w ? readLeave(e, w.claims) : null;
+        if (w && id) w.onLeave(id);
+        return;
+      }
       if (e.type === "marks") {
         const got = readMarks(e);
         if (!got || shownHtml.current === undefined) return;
@@ -278,12 +298,22 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
     p.command("tour", { before });
   };
   useEffect(walk, [where?.tour?.key, p.command]);
+  // Watch it work: the places are drawn on the version on show only once it is the current one, so the receipts of a kept
+  // change land on the new page, not on the old one just before it reloads.
+  const watchKey = watch ? `${watch.phase}|${JSON.stringify(watch.claims)}` : "";
+  const sendWatch = () => {
+    const w = watchRef.current;
+    if (!w || shownHtml.current !== htmlNowRef.current) return;
+    p.command("watch", w.claims.length ? { phase: w.phase, claims: w.claims.map((c) => ({ ...c })) } : { phase: "off", claims: [] });
+  };
+  useEffect(sendWatch, [watchKey, p.command]);
   const loaded = () => {
     p.loaded();
     shownHtml.current = htmlNowRef.current;
     shownData.current = dataRef.current;
     sync();
     walk();
+    sendWatch();
     const g = pointRef.current?.glow;
     if (g && g.key !== glowed.current) {
       glowed.current = g.key;
