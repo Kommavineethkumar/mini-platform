@@ -329,6 +329,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .mini-root .md li.task { list-style: none; margin-left: -1.4em; }
 .mini-root .md li.task input { margin: 0 0.5em 0 0; vertical-align: middle; }
 .mini-root .md a { color: var(--link); text-decoration: underline; text-underline-offset: var(--sp-05); }
+.mini-root .md a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 /* Stain (labs, round seventy-nine; stainMarks.ts): a value the Agent wrote here from a web page, as Notes marks it. */
 .mini-root .md .md-stain { background: none; color: inherit; text-decoration: underline dotted var(--warn); text-decoration-thickness: var(--bw-md); text-underline-offset: var(--sp-05); cursor: help; }
 @media (forced-colors: active) { .mini-root .md .md-stain { text-decoration-color: CanvasText; } }
