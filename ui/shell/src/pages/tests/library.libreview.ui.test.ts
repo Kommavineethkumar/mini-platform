@@ -92,6 +92,36 @@ describe("Catalogue sources (LIB-05)", () => {
     press("Try Lab again");
     expect(retry).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["recovered", "offline", "moved"] as const)("keeps the exact catalogue-source retry inside its dialog (%s)", async outcome => {
+    const retry = vi.fn();
+    const leave = vi.fn();
+    const draw = (sourceRows: SourceRow[], busy = false) => render(h(CatalogSourcesDialog, {
+      rows: sourceRows, busy, onRetry: () => { retry(); draw(rows, true); }, onClose: leave, goAccounts: leave,
+    }), root);
+    act(() => draw(rows));
+    await flush();
+    const section = must(document.querySelector('[data-testid="catalog-sources-dialog"]'));
+    const lab = must(section.querySelector<HTMLElement>('li[data-source="portal:lab"]'));
+    const trigger = must(button("Try Lab again"));
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+    await act(() => trigger.click());
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(trigger.disabled).toBe(true);
+    expect(document.activeElement).toBe(lab);
+    expect(section.querySelector('[role="status"]')?.textContent).toBe("Checking catalogue sources…");
+
+    const done = must(button("Done"));
+    if (outcome === "moved") done.focus();
+    await act(() => draw(outcome === "offline" ? rows : rows.map((r) =>
+      r.source === "portal:lab" ? { ...r, state: "online", count: 1, line: "Up to date." } : r)));
+    expect(section.querySelector('[role="status"]')).toBeNull();
+    expect(Boolean(button("Try Lab again"))).toBe(outcome === "offline");
+    expect(document.activeElement).toBe(outcome === "moved" ? done : lab);
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(leave).not.toHaveBeenCalled();
+  });
 });
 
 const offer = (o: Partial<UpdateOffer> = {}): UpdateOffer => ({ appId: "dev.buddy", name: "Terminal Buddy", from: "0.9.2", to: "1.0.0", added: [], policy: "click", locked: false, ...o });
