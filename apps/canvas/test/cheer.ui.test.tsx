@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Quick reactions (Labs, cheer.ts and Cheer.tsx): the switch, what travels in presence, the keys of the row, and that each
+// Quick reactions (Labs, cheer.ts and CheerLayer.tsx): the switch, what travels in presence, the keys of the row, and that each
 // reaction rises once and is gone.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
