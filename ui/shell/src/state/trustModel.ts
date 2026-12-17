@@ -769,6 +769,11 @@ function hostShown(c: ApprovalCard): ApprovalCard {
   };
 }
 
+/** The Where of a web search, which has no site yet. */
+export const SEARCH_WHERE = "Browser · your search engine";
+/** The dialog's line for what kind of action a card is: a search is not "Open site". */
+export const kindLabel = (c: Pick<ApprovalCard, "kind" | "where">, action?: string): string => (c.kind === "site" && c.where.text === SEARCH_WHERE ? "Search the web" : kindTitleFor(c.kind, action));
+
 function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
   const s = seenOf(r);
   const app = s.app ?? (r.action ? r.action.split(".")[0] : undefined);
@@ -855,6 +860,9 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
         // An action on the person's own tabs (tidy them into groups) is about no one site, so nothing is missing from the card.
         where = cell("Browser · your open tabs");
         narrow = true;
+      } else if (wordsOf(r.action ?? "").slice(1).includes("search")) {
+        // A search has no site yet: it goes to the person's own search engine, so that is a place, not a gap.
+        where = cell(SEARCH_WHERE, undefined, {}, 60); narrow = true;
       } else { where = cell("Browser · site not shown", undefined, { unknown: true }); narrow = true; }
       const verbs = wordsOf(r.action ?? "").slice(1);
       const submits = verbs.some((w) => w === "submit" || w === "click" || w === "type" || w === "fill");

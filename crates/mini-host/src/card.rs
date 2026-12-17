@@ -710,6 +710,11 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     where_ = cell("Browser · your open tabs", None, false, 60);
                     narrow = true;
                 }
+                None if verbs.iter().any(|w| w == "search") => {
+                    // A search has no site yet: it goes to the person's own search engine, a place and not a gap.
+                    where_ = cell("Browser · your search engine", None, false, 60);
+                    narrow = true;
+                }
                 None => {
                     where_ = cell("Browser · site not shown", None, true, 60);
                     narrow = true;
@@ -1228,6 +1233,16 @@ mod tests {
         let g = card_for(&browser, &group, json!({ "groups": [] }), Some("run_1"), None, &Own::default());
         assert_eq!(g.undo.text, "Ungroup by hand");
         assert_eq!(c.undo.text, "Can't be undone");
+    }
+
+    #[test]
+    fn a_web_search_names_the_search_engine_not_a_missing_site() {
+        let search = def("browser.search.v1", SideEffect::External, json!({ "query": { "type": "string" } }), json!({ "kind": "site" }));
+        let browser = app("Browser", vec![search.clone()]);
+        let c = card_for(&browser, &search, json!({ "query": "node lts" }), Some("run_1"), None, &Own::default());
+        assert_eq!(c.kind, ActionKind::Site, "{c:?}");
+        assert_eq!(c.r#where.text, "Browser · your search engine");
+        assert_ne!(c.r#where.unknown, Some(true));
     }
 
     #[test]
