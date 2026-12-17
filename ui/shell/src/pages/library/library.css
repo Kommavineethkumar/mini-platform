@@ -359,3 +359,7 @@
 .lib-recent-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-recent-chip:hover { background: var(--hover); }
 .lib-recent-chip:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
+
+/* The details sheet's App ID row (AppDetail.tsx): the ID in the code face, with Copy beside it. */
+.lib-id { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; }
+.lib-id-t { font-family: var(--mono); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; user-select: all; }

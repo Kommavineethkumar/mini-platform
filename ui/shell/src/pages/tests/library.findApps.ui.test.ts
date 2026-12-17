@@ -112,3 +112,17 @@ describe("recently viewed", () => {
     expect(localStorage.getItem("mini.library.recentViewed")).toBeNull();
   });
 });
+
+describe("the details sheet", () => {
+  it("shows the app's ID with a Copy button", async () => {
+    const write = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+    await show();
+    act(() => { [...root.querySelectorAll<HTMLButtonElement>(".lib-open")].find((b) => b.textContent === "Timer")!.click(); });
+    expect(document.body.querySelector(".lib-id-t")?.textContent).toBe("dev.test.timer");
+    const copy = document.body.querySelector<HTMLButtonElement>('button[aria-label="Copy the ID dev.test.timer"]')!;
+    await act(async () => { copy.click(); await Promise.resolve(); });
+    expect(write).toHaveBeenCalledWith("dev.test.timer");
+    expect(copy.textContent).toBe("Copied");
+  });
+});
