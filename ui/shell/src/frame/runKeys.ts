@@ -10,7 +10,7 @@
 // A forwarded key runs the same command the key runs in the shell, under the same rules, and only when the frame that sent it is
 // the one the person is using: on screen, with the keyboard in it, in a window that is in use (`frameHasKeyboard`).
 import { computed, effect } from "@preact/signals";
-import { RUN_KEYS, isRunName, type RunChord, type RunKey } from "@mini/types/shellKeys";
+import { RUN_KEYS, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullScreen";
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
