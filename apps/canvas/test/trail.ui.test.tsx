@@ -34,6 +34,7 @@ import type { Coords } from "../src/collab";
 import { TRAIL_BOOK_KEY } from "../src/trail";
 import { APPS_PATH } from "../src/handoff";
 import { copyOps } from "../src/duplicate";
+import { fakeCollab as fakeTeam, relay, teamScope } from "./teamNet";
 
 function must<T>(v: T | null | undefined, what = "value"): T {
   if (v == null) throw new Error(`missing ${what}`);
@@ -189,6 +190,37 @@ describe("Trail in Canvas (Labs)", () => {
     expect(canvas.onCall?.("here", { back: { go: "abc:1" } }, { appId: "dev.mini.builder" })).toEqual({ count: 0, hues: [], at: expect.any(Number) });
     expect(canvas.onCall?.("here", { back: { go: "not a link" } }, { appId: "dev.mini.builder" })).toBeNull();
     expect(canvas.onCall?.("here", { back: { go: "abc:1", board: "copy-1" } }, { appId: "dev.mini.builder" })).toBeNull();
+  });
+
+  it("does not advertise cached teammates as there now when the open shared board is offline", async () => {
+    const f = fakeLink(), net = relay();
+    mocks.link = f.link;
+    const canvasUser = fakeTeam(teamScope("member"), net);
+    const asha = fakeTeam(teamScope("viewer", { id: "usr_asha", name: "Asha" }), net);
+    // Seed one existing anchor. The subsequent presence reads cannot add or change board entries.
+    const seed = await canvasUser.collab.room<Shape, never>("canvas", { validate: validShape });
+    await seed.batch([{ op: "set", id: "abc:1", value: shape({ text: "Planning" }), ifSeq: 0 }]);
+    seed.close();
+
+    // Open the real Canvas provider and an ordinary distinct teammate on the same SDK room.
+    mocks.collab = canvasUser.collab;
+    await act(async () => { render(<App />, host); });
+    await tick(60);
+    const peer = await asha.collab.room<Shape, never>("canvas", { validate: validShape });
+    try {
+      peer.setPresence({});
+      await tick(150);
+      const provider = must(f.served.get("work.here.canvas"), "shared-board provider");
+      const ask = () => provider.onCall?.("here", { back: { go: "abc:1" } }, { appId: "dev.mini.creative" });
+      const before = copy(net.log);
+      expect(ask()).toMatchObject({ count: 1 });
+      await act(() => net.status("offline"));
+      expect(peer.status).toBe("offline");
+      expect(host.querySelector(".board-offline")?.textContent).toContain("You are offline.");
+      expect(ask()).toBeNull();
+      expect(net.log).toEqual(before);
+      expect(mocks.openView).not.toHaveBeenCalled();
+    } finally { peer.close(); }
   });
 
   it("with the lab off, answers nothing and asks nothing", async () => {

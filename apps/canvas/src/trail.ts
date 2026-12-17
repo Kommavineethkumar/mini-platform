@@ -70,6 +70,7 @@ export function boardHere(back: unknown, open: { room: HereRoom | null; board: s
   const b = checkBack("canvas", back);
   if (!b || b.board !== undefined) return null;
   const r = open.room;
-  if (!r || open.board !== null || r.status === "loading" || r.status === "closed" || r.status === "access-removed") return null;
+  // An explicitly offline room can still hold cached peers; that is not a "now" answer.
+  if (!r || open.board !== null || r.status !== "live") return null;
   return workHereOf(r.freshPresence?.() ?? r.presence(), r.scope.self?.id, now);
 }
