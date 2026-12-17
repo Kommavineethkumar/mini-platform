@@ -198,3 +198,16 @@ export function relativeTime(at: number | null | undefined, now = Date.now()): s
   return date.toLocaleDateString(undefined, new Date(now).getFullYear() === date.getFullYear()
     ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
 }
+
+/** A quiet line under the list: how many folders and files it shows and how much the files hold, like "2 folders · 5 files · 1.2 MB". */
+export function folderSummary(rows: readonly { kind: string; size: number }[]): string {
+  let folders = 0, files = 0, bytes = 0;
+  for (const row of rows) {
+    if (row.kind === "dir") folders++;
+    else { files++; bytes += Number.isFinite(row.size) && row.size > 0 ? row.size : 0; }
+  }
+  const parts: string[] = [];
+  if (folders) parts.push(`${folders} ${folders === 1 ? "folder" : "folders"}`);
+  if (files) parts.push(`${files} ${files === 1 ? "file" : "files"}`, formatBytes(bytes));
+  return parts.join(" · ");
+}

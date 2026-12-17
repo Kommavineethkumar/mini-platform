@@ -386,3 +386,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   color: var(--muted);
 }
 .file-row.selected .file-sub { color: var(--ink2); }
+
+/* A quiet count and size of what the list shows, under the list. */
+.folder-summary {
+  margin: 0;
+  padding: var(--sp-1) var(--sp-3) var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+}
