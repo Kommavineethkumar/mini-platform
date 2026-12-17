@@ -21,7 +21,7 @@ import { quietToast } from "../live";
 import { mini } from "../mini";
 import { kinPageFor, openKin, type KinPageRow } from "../kinPage";
 import { ListFilterField } from "./ListFilterField";
-import { countWords, topSites } from "./highlightSites";
+import { countWords, readingNoteTitle, topSites } from "./highlightSites";
 
 const COLOR_NAMES: Record<HighlightColor, string> = { yellow: "Yellow", blue: "Blue", pink: "Pink", green: "Green" };
 
@@ -473,7 +473,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const readingToNotes = () => {
     if (!visible.current || workspace !== mini.context?.workspace) return;
     const r = readingMarkdown(shown, NOTES_SHEET_MAX - NOTES_TAG.length - 2, { marks: true });
-    if (highlightsToNotes({ title: q.trim() ? `Highlights: ${q.trim()}` : "Highlights from my reading", markdown: forNotes(r.text), private: page.private }) && r.cut)
+    if (highlightsToNotes({ title: readingNoteTitle(q, onSite), markdown: forNotes(r.text), private: page.private }) && r.cut)
       quietToast(`Notes got ${r.count} highlights. ${r.cut} more didn't fit. Search to narrow them down.`);
   };
   return (
