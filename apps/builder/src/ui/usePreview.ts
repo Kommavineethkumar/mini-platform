@@ -176,7 +176,8 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
  * Owns the preview iframe's document and talks to it: rebuilds after a short pause in typing, runs actions, keeps the call log.
  * `kv` is what an html app's storage holds at start (the "With sample data" stage); a change to it rebuilds at once.
  */
-export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, kv?: Record<string, string>) {
+export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, kv?: Record<string, string>,
+  pointer?: { onEvent: (event: Record<string, unknown>) => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const connection = useRef<ReturnType<typeof connectPreview> | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
@@ -201,11 +202,15 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   }, []);
   const swap = (bySave: number | null = null) => { swappedAt.current = performance.now(); swapSaves.current = bySave; setDoc(buildDoc()); };
   const lastSaves = useRef(saves);
-  const kvKey = kv ? JSON.stringify(kv) : "";
+  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer ? "|point" : ""}`;
+  const onPointer = useRef(pointer?.onEvent);
+  onPointer.current = pointer?.onEvent;
   const lastKv = useRef(kvKey);
   const buildDoc = () => {
     const channel = previewChannel();
-    const html = draft.app ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}) }, channel) : buildPreviewDoc(draft, { theme, endpointUp }, channel);
+    const html = draft.app
+      ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}), ...(pointer ? { point: true } : {}) }, channel)
+      : buildPreviewDoc(draft, { theme, endpointUp }, channel);
     return { channel, html };
   };
   const [doc, setDoc] = useState(() => (active ? buildDoc() : { channel: "", html: "" }));
@@ -268,7 +273,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   useLayoutEffect(() => {
     const element = frame.current;
     if (!element || !doc.channel) return;
-    const client = connectPreview(element, doc.channel, ({ type, kind, what, detail, message, title, text }) => {
+    const client = connectPreview(element, doc.channel, ({ type, kind, what, detail, message, title, text, ...rest }) => {
       if (type === "call" && typeof kind === "string" && typeof what === "string") {
         const call = { n: ++seq.current, kind, what, detail };
         setCalls((c) => [...c.slice(-39), call]);
@@ -276,6 +281,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
         setErrors((x) => (x.includes(message) ? x : [...x.slice(-4), message]));
       } else if (type === "title" && typeof title === "string") setTitle(title);
       else if (type === "toast" && typeof text === "string") setToast(text);
+      else if (type === "pointed" || type === "point-off") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
     });
     connection.current = client;
     return () => { connection.current = null; client.dispose(); };
@@ -283,5 +289,12 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
 
   const run = useCallback((action: string, input?: unknown) => connection.current?.run(action, input) ?? Promise.resolve(closed), []);
 
-  return { frame, doc: doc.html, reloadMs, saveReload, loaded, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => setNonce((n) => n + 1) };
+  // A command to the frame's own document (the pointer's `point`, `pins` and `glow`); dropped while there is none.
+  const command = useCallback((type: string, body: Record<string, unknown> = {}) => {
+    const win = frame.current?.contentWindow;
+    if (!win || !doc.channel) return;
+    win.postMessage({ mini_preview_cmd: 1, channel: doc.channel, type, ...body }, "*");
+  }, [doc.channel]);
+
+  return { frame, doc: doc.html, command, reloadMs, saveReload, loaded, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => setNonce((n) => n + 1) };
 }

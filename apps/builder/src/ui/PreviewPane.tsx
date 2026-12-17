@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useState } from "preact/hooks";
-import { Chip, Icon, IconButton, ListRow, Segmented, Tabs } from "@mini/kit";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Chip, Icon, IconButton, ListRow, Segmented, Tabs } from "@mini/kit";
+import { readPointed, type Pointed } from "../core/point";
 import { draftToManifest, skillName } from "../core/generate";
 import { previewSandbox, previewTabs, type PreviewTab } from "../core/preview";
 import type { Draft } from "../core/types";
@@ -100,6 +101,18 @@ export interface AppStageProps {
   sample?: Record<string, string>;
   /** Shown over the app while a change to it runs (BuildProgress.tsx StageBusy). */
   busy?: ComponentChildren;
+  /** Point at your app (Labs `labsPointAt`). Absent: no Point button and no pointer in the frame. */
+  point?: StagePoint;
+}
+
+/** What the stage needs for pointing: whether Point is on, the pins, and what to glow once the new version shows. */
+export interface StagePoint {
+  on: boolean;
+  onToggle: (on: boolean) => void;
+  pins: readonly Pointed[];
+  onPointed: (p: Pointed, add: boolean) => void;
+  /** Places to light once, after the next reload. A new `key` asks again. */
+  glow?: { key: number; paths: readonly string[] };
 }
 
 /**
@@ -107,11 +120,47 @@ export interface AppStageProps {
  * with a label of its width, and Reload. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy }: AppStageProps) {
-  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined);
+export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point }: AppStageProps) {
+  const pointRef = useRef(point);
+  pointRef.current = point;
+  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point ? {
+    onEvent: (e) => {
+      const now = pointRef.current;
+      if (!now) return;
+      if (e.type === "point-off") { now.onToggle(false); return; }
+      const got = readPointed(e);
+      if (got) now.onPointed(got, e.add === true);
+    },
+  } : undefined);
+  const on = point?.on === true;
+  const paths = (point?.pins ?? []).map((x) => x.path);
+  const pathKey = paths.join("\n");
+  // The frame forgets everything on a reload, so the pointer's state is sent again on every load as well as on every change.
+  const sync = () => {
+    if (!point) return;
+    p.command("point", { on });
+    p.command("pins", { paths });
+  };
+  useEffect(sync, [on, pathKey, p.command]);
+  const glowed = useRef(point?.glow?.key ?? 0);
+  const loaded = () => {
+    p.loaded();
+    sync();
+    const g = pointRef.current?.glow;
+    if (g && g.key !== glowed.current) {
+      glowed.current = g.key;
+      p.command("glow", { paths: [...g.paths] });
+    }
+  };
   return (
-    <section class="bd-stage" aria-label="Your app">
+    <section class="bd-stage" aria-label="Your app" data-pointing={on ? "true" : undefined}>
       <div class="bd-stage-bar">
+        {point && (
+          <Button size="sm" kind={on ? "primary" : undefined} icon="cursor" pressed={on} onClick={() => point.onToggle(!on)}
+            title={on ? "Stop pointing (Esc)" : "Point at a part of your app to change it. Shift adds another."}>
+            Point
+          </Button>
+        )}
         <Segmented label="Data" value={data} onChange={onData}
           items={[{ value: "empty", label: "Empty" }, { value: "sample", label: "With sample data" }]} />
         <span class="grow" />
@@ -123,8 +172,9 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
       {busy}
       <div class={`bd-stage-view${width === "wide" ? "" : ` ${width}`}`}>
         {/* Opaque origin, scripts and the app's dialogs only: the app cannot reach Builder or the real Mini. */}
-        <iframe ref={p.frame} title="Your app" sandbox={previewSandbox(draft)} srcDoc={p.doc} class="bd-stage-frame" onLoad={p.loaded} />
+        <iframe ref={p.frame} title="Your app" sandbox={previewSandbox(draft)} srcDoc={p.doc} class="bd-stage-frame" onLoad={loaded} />
       </div>
+      {on && <p class="bd-point-hint" role="status">Click a part of your app to talk about it. Shift adds another; Esc stops.</p>}
       {data === "sample" && sample && Object.keys(sample).length === 0 && (
         <p class="muted small" role="status">The app saved nothing in its test run, so there is no sample data yet.</p>
       )}

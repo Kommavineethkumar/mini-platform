@@ -165,3 +165,31 @@ describe("Thread", () => {
     expect(props.onSend).not.toHaveBeenCalled();
   });
 });
+
+describe("Thread with Point at your app", () => {
+  const pinned = (text: string, path: string) => ({ kind: "button", text, path, html: "<button></button>" });
+
+  it("shows nothing about pointing while the lab is off", () => {
+    show();
+    expect(root.querySelector(".bd-pins")).toBeNull();
+  });
+
+  it("lists pins by number and plain name, offers quick changes, and takes a pin off", async () => {
+    const onUnpin = vi.fn();
+    const props = show({ pins: [pinned("Add habit", "#add")], onUnpin });
+    expect(texts(".bd-pin-n")).toEqual(["1"]);
+    expect(root.querySelector(".bd-pin")?.textContent).toContain("Button: Add habit");
+    expect(box().placeholder).toBe("What should change about it?");
+    await click("Stand out more");
+    expect(props.onSend).toHaveBeenCalledTimes(1);
+    const stopBtn = root.querySelector<HTMLButtonElement>(".bd-pin button");
+    await act(async () => { stopBtn?.click(); });
+    expect(onUnpin).toHaveBeenCalledWith("#add");
+  });
+
+  it("shows only the person's words in the chat, with what they pointed at under them", () => {
+    show({ turns: [turn("a", { ask: "make it green\n\nAbout what I pointed at:\n1. the button “Go”, at #go: <button>Go</button>\nChange only what I pointed at, unless the change needs more." })], head: 0 });
+    expect(texts(".bd-turn-ask")).toEqual(["make it green"]);
+    expect(texts(".bd-turn-about")).toEqual(["About the button “Go”"]);
+  });
+});

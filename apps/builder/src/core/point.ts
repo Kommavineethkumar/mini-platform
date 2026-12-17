@@ -1,0 +1,331 @@
+// Point at your app (Labs, Builder setting `labsPointAt`, off by default; design: docs/design/builder-point.md). On the working
+// screen a Point button turns the live app into something you can point at: what is under the pointer gets a soft outline and
+// its name in plain words ("Button: Add habit"), a click pins it with a number (up to three, Shift adds), and the chat box then
+// asks "What should change about it?" with a few one-press changes that fit the kind of thing pinned. The ask the model gets
+// carries each pin's place in the page, so "make it bigger" lands on the right element, and when the new version shows, the
+// pinned places glow once so the person sees where it changed.
+//
+// Nothing here widens what the app may do: the pointer runs inside the same sandboxed preview frame (opaque origin, no network),
+// it only reads the page and draws an overlay, and while Point is on it swallows clicks so pointing never presses the app's own
+// buttons. Pure helpers below; `bootPointer` is serialised into the preview document by `buildAppDoc` when the lab is on.
+
+/** The Builder setting that turns the lab on. */
+export const POINT_SETTING = "labsPointAt";
+
+export function pointOn(settings: Record<string, unknown> | undefined | null): boolean {
+  return settings?.[POINT_SETTING] === true;
+}
+
+/** How many things can be pinned at once. More than three stops being "this" and becomes a redesign. */
+export const MAX_PINS = 3;
+
+/** One thing the person pointed at, as the frame describes it. */
+export interface Pointed {
+  /** Plain kind: "button", "heading", "list", "text box"… */
+  kind: string;
+  /** The words it shows (or its label), at most 40 characters; may be empty. */
+  text: string;
+  /** Where it is: a CSS path from `body`, so the frame can find it again after a reload. */
+  path: string;
+  /** The start of its markup, so the model can find it in the file. */
+  html: string;
+}
+
+const MAX_TEXT = 40;
+const MAX_HTML = 160;
+
+/** Reads a `pointed` message from the frame; anything malformed is dropped. */
+export function readPointed(data: Record<string, unknown>): Pointed | null {
+  const { kind, text, path, html } = data;
+  if (typeof kind !== "string" || typeof path !== "string" || !kind || !path) return null;
+  if (path.length > 600 || kind.length > 20) return null;
+  return {
+    kind,
+    text: typeof text === "string" ? clip(text.replace(/\s+/g, " ").trim(), MAX_TEXT) : "",
+    path,
+    html: typeof html === "string" ? clip(html.replace(/\s+/g, " ").trim(), MAX_HTML) : "",
+  };
+}
+
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
+/** "the button “Add habit”", or "the list" when it shows no words. */
+export function pointedName(p: Pick<Pointed, "kind" | "text">): string {
+  return p.text ? `the ${p.kind} “${p.text}”` : `the ${p.kind}`;
+}
+
+/** The chip's words: "Button: Add habit". */
+export function pinLabel(p: Pick<Pointed, "kind" | "text">): string {
+  const kind = p.kind.charAt(0).toUpperCase() + p.kind.slice(1);
+  return p.text ? `${kind}: ${p.text}` : kind;
+}
+
+/** Adds a pin, or replaces the pins: Shift (add) keeps the others, up to MAX_PINS; the same place twice takes it off. */
+export function pinNext(pins: readonly Pointed[], p: Pointed, add: boolean): Pointed[] {
+  if (pins.some((x) => x.path === p.path)) return pins.filter((x) => x.path !== p.path);
+  if (!add) return [p];
+  return [...pins, p].slice(-MAX_PINS);
+}
+
+/** The line that starts the part of an ask that says what was pointed at. `splitPointed` looks for it. */
+export const POINTED_HEAD = "About what I pointed at:";
+
+/**
+ * The ask the engine gets: the person's words, then one line per pin with its place and the start of its markup, so the model
+ * edits that element and nothing else. With no pins it is the words alone.
+ */
+export function withPointed(ask: string, pins: readonly Pointed[]): string {
+  const said = ask.trim();
+  if (pins.length === 0) return said;
+  const lines = pins.map((p, i) => `${i + 1}. ${pointedName(p)}, at ${p.path}${p.html ? `: ${p.html}` : ""}`);
+  return `${said}\n\n${POINTED_HEAD}\n${lines.join("\n")}\nChange only what I pointed at, unless the change needs more.`;
+}
+
+/** One pin line: its name (quoted words may hold commas), then its path, then the start of its markup. */
+const LINE = /^\d+\. (the [^“,]*?(?: “[^”]*”)?), at (.+?)(?:: <.*)?$/;
+
+/** The person's words and the names of what they pointed at, for the chat (it shows names, not paths or markup). */
+export function splitPointed(ask: string): { said: string; pointed: string[] } {
+  const at = ask.indexOf(`\n\n${POINTED_HEAD}\n`);
+  if (at < 0) return { said: ask, pointed: [] };
+  const said = ask.slice(0, at);
+  const rest = ask.slice(at + POINTED_HEAD.length + 3).split("\n");
+  const pointed = rest
+    .map((l) => LINE.exec(l)?.[1])
+    .filter((x): x is string => Boolean(x));
+  return { said, pointed };
+}
+
+/** The paths an ask pointed at, so the frame can glow them once the new version shows. */
+export function pointedPaths(ask: string): string[] {
+  const at = ask.indexOf(`\n\n${POINTED_HEAD}\n`);
+  if (at < 0) return [];
+  return ask.slice(at).split("\n")
+    .map((l) => LINE.exec(l)?.[2])
+    .filter((x): x is string => Boolean(x));
+}
+
+/** A one-press change for what is pinned: the chip's words and the ask it sends. */
+export interface Tweak { label: string; ask: string }
+
+const COMMON: Tweak[] = [
+  { label: "Bigger", ask: "Make it bigger." },
+  { label: "More room", ask: "Give it more space around it." },
+  { label: "Remove", ask: "Remove it." },
+];
+
+/** A few changes that fit the kind of thing pinned, most likely first. Three or four, so they fit one row. */
+export function tweaksFor(kind: string): Tweak[] {
+  switch (kind) {
+    case "button":
+    case "link":
+      return [
+        { label: "Stand out more", ask: "Make it stand out more, as the main thing to press." },
+        { label: "Quieter", ask: "Make it quieter, so it does not compete with the main action." },
+        { label: "Clearer words", ask: "Give it clearer, shorter words." },
+        { label: "Remove", ask: "Remove it." },
+      ];
+    case "heading":
+    case "text":
+    case "label":
+      return [
+        { label: "Bigger", ask: "Make it bigger." },
+        { label: "Friendlier words", ask: "Rewrite the words to sound friendlier and plainer." },
+        { label: "Shorter", ask: "Make the words shorter." },
+        { label: "Remove", ask: "Remove it." },
+      ];
+    case "list":
+    case "row":
+    case "table":
+      return [
+        { label: "Roomier", ask: "Make the rows roomier and easier to scan." },
+        { label: "Add sorting", ask: "Add a way to sort it." },
+        { label: "Add a search", ask: "Add a search box that filters it." },
+        { label: "Empty state", ask: "Show a friendly message when it is empty." },
+      ];
+    case "text box":
+    case "choice":
+    case "form":
+      return [
+        { label: "Clearer label", ask: "Give it a clearer label and a helpful example." },
+        { label: "Check what's typed", ask: "Check what is typed and say plainly when it is not right." },
+        { label: "Remember it", ask: "Remember what was entered the next time the app opens." },
+      ];
+    case "picture":
+    case "drawing":
+      return [
+        { label: "Bigger", ask: "Make it bigger." },
+        { label: "Rounder corners", ask: "Give it rounder corners and a soft shadow." },
+        { label: "Remove", ask: "Remove it." },
+      ];
+    default:
+      return COMMON;
+  }
+}
+
+/**
+ * Serialised into an html app's preview (`buildAppDoc` with `point`): listens for `point` (on/off), `pins` (paths to number) and
+ * `glow` (paths to light once), and posts `pointed` (what was clicked, and whether Shift was held) and `point-off` (Escape). It
+ * must not close over anything: it runs from its source text inside the frame.
+ */
+export function bootPointer(win: Window, cfg: { channel: string }) {
+  const doc = win.document;
+  const post = (m: Record<string, unknown>) => {
+    try { win.parent.postMessage({ miniPreview: 1, channel: cfg.channel, payload: JSON.stringify(m) }, "*"); } catch { /* detached */ }
+  };
+  const KIND: Record<string, string> = {
+    button: "button", a: "link", input: "text box", textarea: "text box", select: "choice", img: "picture", svg: "picture",
+    canvas: "drawing", h1: "heading", h2: "heading", h3: "heading", h4: "heading", h5: "heading", h6: "heading", p: "text",
+    span: "text", label: "label", li: "row", tr: "row", ul: "list", ol: "list", table: "table", form: "form", nav: "menu",
+    header: "header", footer: "footer", dialog: "dialog",
+  };
+  const kindOf = (el: Element): string => {
+    const role = el.getAttribute("role");
+    if (role === "button") return "button";
+    const tag = el.tagName.toLowerCase();
+    if (tag === "input") {
+      const t = (el as HTMLInputElement).type;
+      if (t === "checkbox") return "tick box";
+      if (t === "range") return "slider";
+      if (t === "button" || t === "submit") return "button";
+    }
+    return KIND[tag] ?? "area";
+  };
+  const wordsOf = (el: Element): string => {
+    const aria = el.getAttribute("aria-label") || el.getAttribute("alt") || el.getAttribute("title");
+    if (aria) return aria;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "input" || tag === "textarea") {
+      const i = el as HTMLInputElement;
+      return i.placeholder || (i.type === "submit" || i.type === "button" ? i.value : "");
+    }
+    const t = (el.textContent || "").replace(/\s+/g, " ").trim();
+    return t.length > 40 ? `${t.slice(0, 39)}…` : t;
+  };
+  const pathOf = (el: Element): string => {
+    const parts: string[] = [];
+    let node: Element | null = el;
+    while (node && node !== doc.body && node !== doc.documentElement && parts.length < 14) {
+      const tag = node.tagName.toLowerCase();
+      if (node.id && /^[A-Za-z][\w-]*$/.test(node.id)) { parts.unshift(`#${node.id}`); return parts.join(" > "); }
+      const parent: Element | null = node.parentElement;
+      const same = parent ? Array.from(parent.children).filter((c) => c.tagName === node?.tagName) : [];
+      parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(node) + 1})` : tag);
+      node = parent;
+    }
+    return `body > ${parts.join(" > ")}`;
+  };
+  const find = (path: string): Element | null => { try { return doc.querySelector(path); } catch { return null; } };
+  const pick = (t: EventTarget | null): Element | null => {
+    if (!(t instanceof Element)) return null;
+    const own = t.closest("button,a,input,select,textarea,[role=button],label,li,h1,h2,h3,h4,h5,h6,img,svg");
+    const el = own ?? t;
+    if (el === doc.body || el === doc.documentElement || el.closest("[data-mini-point]")) return null;
+    return el;
+  };
+
+  let on = false;
+  let layer: HTMLElement | null = null;
+  let hover: HTMLElement | null = null;
+  let tag: HTMLElement | null = null;
+  let pins: string[] = [];
+  const box = (style: string) => {
+    const d = doc.createElement("div");
+    d.setAttribute("data-mini-point", "");
+    d.setAttribute("aria-hidden", "true");
+    d.style.cssText = style;
+    return d;
+  };
+  const ensure = () => {
+    if (layer?.isConnected) return layer;
+    layer = box("position:fixed;inset:0;pointer-events:none;z-index:2147483647;"); // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
+    hover = box("position:fixed;display:none;border:2px solid var(--accent,#4f6bed);border-radius:6px;background:color-mix(in srgb,var(--accent,#4f6bed) 8%,transparent);transition:left .12s,top .12s,width .12s,height .12s;"); // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
+    tag = box("position:fixed;display:none;font:600 11px/1.6 system-ui,sans-serif;padding:0 7px;border-radius:999px;background:var(--accent,#4f6bed);color:var(--on-accent,#fff);white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis;"); // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
+    layer.append(hover, tag);
+    doc.documentElement.append(layer);
+    return layer;
+  };
+  const place = (d: HTMLElement, r: DOMRect, pad = 3) => {
+    d.style.left = `${r.left - pad}px`; d.style.top = `${r.top - pad}px`;
+    d.style.width = `${r.width + pad * 2}px`; d.style.height = `${r.height + pad * 2}px`;
+  };
+  const drawPins = () => {
+    const l = ensure();
+    for (const old of Array.from(l.querySelectorAll("[data-pin]"))) old.remove();
+    pins.forEach((p, i) => {
+      const el = find(p);
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const ring = box("position:fixed;border:2px solid var(--accent,#4f6bed);border-radius:6px;"); // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
+      ring.setAttribute("data-pin", "");
+      place(ring, r);
+      const n = box(`position:fixed;left:${r.left - 10}px;top:${r.top - 10}px;width:18px;height:18px;border-radius:50%;background:var(--accent,#4f6bed);color:var(--on-accent,#fff);font:700 11px/18px system-ui,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.25);`); // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
+      n.setAttribute("data-pin", "");
+      n.textContent = String(i + 1);
+      l.append(ring, n);
+    });
+  };
+  const still = () => win.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const glow = (paths: string[]) => {
+    const l = ensure();
+    for (const p of paths) {
+      const el = find(p);
+      if (!el) continue;
+      const g = box("position:fixed;border-radius:8px;box-shadow:0 0 0 3px var(--accent,#4f6bed),0 0 18px 4px color-mix(in srgb,var(--accent,#4f6bed) 45%,transparent);opacity:1;transition:opacity 1.4s ease-out;"); // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
+      place(g, el.getBoundingClientRect(), 4);
+      l.append(g);
+      win.setTimeout(() => { g.style.opacity = "0"; }, still() ? 900 : 200);
+      win.setTimeout(() => g.remove(), still() ? 1000 : 1700);
+    }
+  };
+
+  const move = (e: PointerEvent) => {
+    if (!on) return;
+    const el = pick(e.target);
+    ensure();
+    if (!el || !hover || !tag) { if (hover) hover.style.display = "none"; if (tag) tag.style.display = "none"; return; }
+    const r = el.getBoundingClientRect();
+    place(hover, r);
+    hover.style.display = "block";
+    const k = kindOf(el);
+    const w = wordsOf(el);
+    tag.textContent = `${k.charAt(0).toUpperCase()}${k.slice(1)}${w ? `: ${w}` : ""}`;
+    tag.style.left = `${Math.max(4, r.left - 3)}px`;
+    tag.style.top = `${r.top > 26 ? r.top - 24 : r.bottom + 6}px`;
+    tag.style.display = "block";
+  };
+  const swallow = (e: Event) => { if (on) { e.preventDefault(); e.stopPropagation(); } };
+  const click = (e: MouseEvent) => {
+    if (!on) return;
+    e.preventDefault(); e.stopPropagation();
+    const el = pick(e.target);
+    if (!el) return;
+    const html = el.outerHTML.slice(0, 200);
+    post({ type: "pointed", kind: kindOf(el), text: wordsOf(el), path: pathOf(el), html, add: e.shiftKey });
+  };
+  const key = (e: KeyboardEvent) => {
+    if (on && e.key === "Escape") { e.preventDefault(); post({ type: "point-off" }); }
+  };
+  win.addEventListener("pointermove", move, true);
+  for (const t of ["pointerdown", "pointerup", "mousedown", "mouseup", "submit", "dblclick", "contextmenu"]) win.addEventListener(t, swallow, true);
+  win.addEventListener("click", click, true);
+  win.addEventListener("keydown", key, true);
+  win.addEventListener("scroll", () => { if (pins.length) drawPins(); if (hover) hover.style.display = "none"; if (tag) tag.style.display = "none"; }, true);
+  win.addEventListener("resize", () => { if (pins.length) drawPins(); });
+  win.addEventListener("message", (e: MessageEvent) => {
+    const d = e.data;
+    if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel) return;
+    if (d.type === "point") {
+      on = d.on === true;
+      doc.documentElement.style.cursor = on ? "crosshair" : "";
+      if (!on && hover && tag) { hover.style.display = "none"; tag.style.display = "none"; }
+    } else if (d.type === "pins" && Array.isArray(d.paths)) {
+      pins = d.paths.filter((p: unknown): p is string => typeof p === "string").slice(0, 3);
+      drawPins();
+    } else if (d.type === "glow" && Array.isArray(d.paths)) {
+      const paths = d.paths.filter((p: unknown): p is string => typeof p === "string").slice(0, 3);
+      if (doc.readyState === "complete") glow(paths);
+      else win.addEventListener("load", () => glow(paths), { once: true });
+    }
+  });
+}
