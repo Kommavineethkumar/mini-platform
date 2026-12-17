@@ -54,6 +54,7 @@ import { dropletLab } from "./SelectionDroplet";
 import { flowLab } from "./flow";
 import { lanternLab } from "./lantern";
 import { loopsLab } from "./loops";
+import { talliesLab } from "./tallies";
 import { portsLab } from "./ports";
 import { sentKey } from "./agentReplies";
 import { boardPicture } from "./boardPicture";
@@ -244,6 +245,7 @@ export function App() {
   const lanternRef = useRef((() => { try { return lanternLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const portsRef = useRef((() => { try { return portsLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const loopsRef = useRef((() => { try { return loopsLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
+  const talliesRef = useRef((() => { try { return talliesLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
   const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -378,12 +380,13 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
-    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef,
+    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = portsLab(s); if (on !== portsRef.current) { portsRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = loopsLab(s); if (on !== loopsRef.current) { loopsRef.current = on; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = talliesLab(s); if (on !== talliesRef.current) { talliesRef.current = on; invalidate(); } }), []);
 
   const setSelection = (ids: ShapeId[]) => {
     selRef.current = ids;

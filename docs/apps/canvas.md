@@ -916,6 +916,17 @@ When it is on, a line in a diagram that goes back to an earlier step is drawn di
 - It changes only how the line is drawn. Nothing is written to the board, and it is never printed or exported.
 - A line with a label keeps its label in place of the turning arrow.
 
+## Frame tallies
+
+Frame tallies is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Frame tallies`; the Canvas also lists it under its own settings as `Labs: Frame tallies`.
+
+When it is on, every frame's name on the board is followed by a small count of the things inside it, the way a column on a planning board says how many cards it holds.
+
+- Shapes and sticky notes count, also inside a frame within the frame. Frames and text labels do not.
+- When the things inside are coloured in more than one way, a thin bar after the count shows each colour's share. A frame of green "done" notes and orange "doing" notes reads as a progress bar at a glance.
+- When the count changes, by you or by someone else on the board, it gives one small pulse in the accent colour, so a change made far away is still noticed. With reduced motion it does not pulse.
+- It changes only how the frame's name is drawn. Nothing is written to the board, and it is never printed or exported.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

@@ -7,6 +7,7 @@ import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
 import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
 import { PORT_DOT, PORT_DOT_ON, type PortMark } from "./ports";
+import { TALLY_BAR, TALLY_GAP, TALLY_SIZE, type ShownTally } from "./tallies";
 import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
@@ -54,6 +55,8 @@ export interface Scene {
   grid?: boolean;
   /** Loops (Labs): the connectors that go back to an earlier step, drawn quieter and dashed with a turning-arrow mark. */
   loops?: ReadonlySet<ShapeId>;
+  /** Frame tallies (Labs): what each frame holds, drawn after its name (tallies.ts). */
+  tallies?: ReadonlyMap<ShapeId, ShownTally>;
   /** The lit grid (Labs): lights that brighten the grid's dots around your pointer and each collaborator's selection. */
   lanterns?: readonly Lantern[];
   /** Side dots (Labs): the dots a line in hand can land on, `on` easing from 0 to 1 as a taken one grows in. */
@@ -361,7 +364,7 @@ export function hairline(css: number, zoom: number, dpr: number): number {
  * Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. `up` (0..1)
  * puts a soft shadow under its fill, deeper the higher it is lifted; below 0 (the default) it is drawn flat.
  */
-function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1) {
+function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally) {
   const plain = isTranslation(m);
   const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = Math.max(pxW, pxH);
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
@@ -410,7 +413,9 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
     g.fillStyle = pal.muted;
     g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
-    g.fillText(s.text || FRAME_LABEL.fallback, box.x, box.y - FRAME_LABEL.gap / zoom);
+    const name = s.text || FRAME_LABEL.fallback;
+    g.fillText(name, box.x, box.y - FRAME_LABEL.gap / zoom);
+    if (tally) drawTally(g, tally, box.x + cachedTextWidth(g, name), box.y - FRAME_LABEL.gap / zoom, pal, zoom);
   }
   if (s.kind === "cylinder" && s.stroke !== "none") {
     // The front half of the top cap: what makes it read as a cylinder and not a rounded box.
@@ -422,6 +427,41 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
     label(g, s.text, box, pal);
   }
   if (!plain) g.restore();
+}
+
+/**
+ * Frame tallies (Labs): after a frame's name (ending at `x`, its baseline at `y`), the number of things inside it in
+ * the name's own quiet colour, and, when they are coloured in more than one way, a thin bar split by each colour's
+ * share. A pulse, just after the count changed, draws it a little larger in the accent colour.
+ */
+function drawTally(g: CanvasRenderingContext2D, t: ShownTally, x: number, y: number, pal: Palette, zoom: number) {
+  const k = 1 / zoom, grow = 1 + 0.18 * t.pulse;
+  const text = String(t.total);
+  g.save();
+  g.font = `${(TALLY_SIZE * grow) / zoom}px ${pal.font}`;
+  g.textBaseline = "bottom";
+  g.fillStyle = t.pulse > 0 ? pal.accent : pal.muted;
+  g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * (0.75 + 0.25 * t.pulse);
+  const at = x + TALLY_GAP * k;
+  g.fillText(text, at, y);
+  const colours = t.parts.filter((p) => p.fill !== "none");
+  if (colours.length > 1) {
+    const bx = at + cachedTextWidth(g, text) + 6 * k, by = y - (TALLY_SIZE * 0.5 + TALLY_BAR.h / 2) * k;
+    const w = TALLY_BAR.w * k, h = TALLY_BAR.h * k, sum = colours.reduce((a, p) => a + p.n, 0);
+    g.save();
+    g.beginPath();
+    if (typeof g.roundRect === "function") g.roundRect(bx, by, w, h, h / 2); else g.rect(bx, by, w, h);
+    g.clip();
+    let from = bx;
+    for (const p of colours) {
+      const part = (w * p.n) / sum;
+      g.fillStyle = p.fill === "neutral" ? pal.muted : pal.fills[p.fill].stroke || pal.muted;
+      g.fillRect(from, by, part, h);
+      from += part;
+    }
+    g.restore();
+  }
+  g.restore();
 }
 
 /** How far inside its top-left corner a placeholder's label starts. */
@@ -804,11 +844,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     if (a) {
       g.save();
       g.globalAlpha = a.alpha * dim;
-      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up);
+      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id));
       g.restore();
       return;
     }
-    drawShape(g, s, m, pal, zoom, id === editing, dpr, up);
+    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id));
   };
   for (const id of list) {
     const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
