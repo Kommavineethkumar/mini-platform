@@ -5,6 +5,7 @@ import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
 import { STARTERS } from "../core/examples";
 import type { ProjectInfo } from "../core/persist";
+import type { AppPicture } from "../core/pictures";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
 import { useEnterSend } from "./useEnterSend";
@@ -39,6 +40,8 @@ export interface StartScreenProps {
   onOpenPermissions?: () => void;
   /** The person's other kept apps, newest first; null while they are read. Absent: the "Your apps" list is not shown. */
   apps?: readonly ProjectInfo[] | null;
+  /** App pictures (Labs): each app's own first screen, by app id. Absent: the lab is off and every app shows its letter. */
+  pictures?: Readonly<Record<string, AppPicture>>;
   onOpenApp?: (id: string) => void;
   onRenameApp?: (id: string, name: string) => void;
   onDeleteApp?: (id: string) => void;
@@ -134,7 +137,7 @@ export function StartScreen(p: StartScreenProps) {
 const MENU_WIDTH = 200;
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Rename and Delete are in its menu. */
-function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice }: StartScreenProps) {
+function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, pictures }: StartScreenProps) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ProjectInfo | null>(null);
@@ -153,9 +156,17 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice }:
           ? "Your other apps show up here."
           : "Apps you make are kept here, so you can come back and change them any time."}</p>
       ) : (
-        <ul class="bd-apps-grid">
-          {list.map((a) => (
-            <li key={a.id} class="bd-app">
+        <ul class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"}>
+          {list.map((a) => {
+            const pic = pictures?.[a.id];
+            return (
+            <li key={a.id} class={pic ? "bd-app has-pic" : "bd-app"} style={pic?.accent ? { "--app-accent": pic.accent } : undefined}>
+              {/* The picture is only a look at the app: the Open button below stretches over it, so a press anywhere opens. */}
+              {pic && (
+                <span class="bd-app-pic" aria-hidden="true">
+                  <iframe title={`A look at ${appName(a)}`} tabIndex={-1} sandbox="" srcDoc={pic.doc} loading="lazy" referrerpolicy="no-referrer" />
+                </span>
+              )}
               {renaming === a.id ? (
                 <RenameField name={appName(a)} onDone={(name) => {
                   setRenaming(null);
@@ -178,7 +189,8 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice }:
                   }} />
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {menu && (

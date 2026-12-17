@@ -30,6 +30,7 @@ import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } fr
 import { ideasFor, ideasOn } from "../core/ideas";
 import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/another";
 import { AnotherDialog } from "./AnotherDialog";
+import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
@@ -285,6 +286,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Try another way. Off unless the Builder setting `labsAnother` is on. `anotherAt` is the turn the copy would start from.
   const [anotherLab, setAnotherLab] = useState(() => { try { return anotherOn(host.settings?.()); } catch { return false; } });
   const [anotherAt, setAnotherAt] = useState<number | null>(null);
+  // Labs: App pictures. Off unless the Builder setting `labsAppPictures` is on.
+  const [picturesLab, setPicturesLab] = useState(() => { try { return picturesOn(host.settings?.()); } catch { return false; } });
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
@@ -318,6 +321,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setLookLab(lookOn(s));
     setTrailLab(trailOn(s));
     const another = anotherOn(s); setAnotherLab(another); if (!another) setAnotherAt(null);
+    setPicturesLab(picturesOn(s));
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
   useEffect(() => { if (fanOutLab && fanStart) setFanning(true); }, [fanOutLab]);
@@ -770,6 +774,31 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     );
   }, [host.store]);
   useEffect(() => { if (atStart) refreshApps(); }, [atStart, refreshApps]);
+  // App pictures (Labs): the newest apps on Start are each read for their html, drawn small in a sealed frame. A picture is read
+  // again only when its app has changed since (the list's `updatedAt`).
+  const [pictures, setPictures] = useState<Record<string, AppPicture>>({});
+  const pictureAt = useRef(new Map<string, number>());
+  useEffect(() => {
+    if (!picturesLab || !atStart || !apps?.length) return;
+    const want = apps.slice(0, MAX_PICTURES).filter((a) => pictureAt.current.get(a.id) !== a.updatedAt);
+    if (!want.length) return;
+    let live = true;
+    void Promise.all(want.map(async (a) => {
+      try { return { a, pic: pictureOf((await host.store.project(a.id)).app?.html) }; } catch { return { a, pic: undefined }; }
+    })).then((got) => {
+      if (!live) return;
+      for (const { a } of got) pictureAt.current.set(a.id, a.updatedAt);
+      setPictures((now) => {
+        const next = { ...now };
+        for (const { a, pic } of got) {
+          if (pic) next[a.id] = pic;
+          else delete next[a.id];
+        }
+        return next;
+      });
+    });
+    return () => { live = false; };
+  }, [picturesLab, atStart, apps, host.store]);
   const openApp = async (id: string) => {
     const seq = ++switchSeq.current;
     setAppsNotice(undefined);
@@ -920,7 +949,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}
-          apps={apps} notice={appsNotice} onOpenApp={(id) => { void openApp(id); }}
+          apps={apps} notice={appsNotice} {...(picturesLab ? { pictures } : {})} onOpenApp={(id) => { void openApp(id); }}
           onRenameApp={(id, name) => { void renameApp(id, name); }} onDeleteApp={(id) => { void deleteApp(id); }}
           onTemplate={openTemplates} />
       </div>
