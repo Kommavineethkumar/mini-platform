@@ -280,8 +280,8 @@ describe("the manifest entry", () => {
     expect(a?.output.required).toEqual(["joined"]);
   });
 
-  it("leaves the version and the other three actions as they were", () => {
+  it("leaves the version and the first four actions as they were", () => {
     expect(manifest.version).toBe("0.3.0");
-    expect(manifest.actions.map((x) => x.id)).toEqual(["schedule.widget.next.v1", "schedule.reminder.tick.v1", "schedule.reminder.sync.v1", JOIN_ACTION]);
+    expect(manifest.actions.map((x) => x.id)).toEqual(["schedule.widget.next.v1", "schedule.reminder.tick.v1", "schedule.reminder.sync.v1", JOIN_ACTION, "schedule.events.list.v1", "schedule.event.create.v1"]);
   });
 });

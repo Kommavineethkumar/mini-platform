@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { App } from "./App";
 import { watchGravity } from "./gravitySoon";
 import { JOIN_ACTION, joinAndSay } from "./joinAction";
+import { CREATE_ACTION, runCreate } from "./askedEvent";
 import { watchReminderJoin } from "./reminderJoin";
 import "./styles.css";
 
@@ -15,6 +16,8 @@ watchGravity();
 // open schedule to be ready (a press right after Mini opens Schedule can come first). A refusal is also said as a failure toast (it did not work), since the
 // sidebar and the Dashboard show nothing of the answer.
 mini.handle(JOIN_ACTION, (input: unknown) => joinAndSay(input, (text) => mini.ui.toastError(text)));
+// "Add an event" from Chat (askedEvent.ts): registered here for the same reason. It answers in words Chat can say, so nothing more is shown.
+mini.handle(CREATE_ACTION, (input: unknown) => runCreate(input));
 // The Join button on the reminder card (reminderJoin.ts): the same join, with a refusal said the same way.
 watchReminderJoin(mini, (text) => mini.ui.toastError(text));
 mini.ready().then(

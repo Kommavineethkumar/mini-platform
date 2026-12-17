@@ -1,0 +1,96 @@
+// The list action as the host's worker runs it: which rooms it reads, what the setting changes, what it does with a huge
+// schedule. The shaping itself is in agent-events.test.ts.
+import { describe, expect, it } from "vitest";
+import { collabScopeKey } from "@mini/types";
+import { READ_CAP } from "../src/widgets";
+import type { Person, ScheduleEvent } from "../src/model";
+
+const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
+const rico: Person = { id: "u1", name: "Rico" };
+const event = (o: Partial<ScheduleEvent> = {}): ScheduleEvent => ({ title: "Standup", kind: "meeting", start: at(5, 10), end: at(5, 10, 30), host: rico, attendees: [], ...o });
+const saved = (o: Partial<ScheduleEvent> = {}) => ({ value: event(o), seq: 1 });
+
+const ONLY_ME = "collab/v1/p/schedule-private";
+const PERSONAL = "collab/v1/p/schedule";
+const teamContext = { account: "acc", org: "org", workspace: "ws1" };
+const teamPrefix = (workspace = "ws1") => `collab/v1/t/${collabScopeKey("workspace", { account: "acc", orgId: "org", workspaceId: workspace })}/schedule`;
+
+function harness(opts: { settings?: Record<string, unknown>; context?: Record<string, unknown>; kv?: Record<string, unknown> } = {}) {
+  const kv = new Map<string, unknown>(Object.entries(opts.kv ?? {}));
+  const reads: string[] = [];
+  const cap = async (c: string, op: string, args: Record<string, unknown>) => {
+    if (c !== "storage.kv") return {};
+    if (op === "list") return { keys: [...kv.keys()].filter((k) => k.startsWith(String(args.prefix))) };
+    if (op === "get") { reads.push(String(args.key)); return { value: kv.get(String(args.key)) }; }
+    return {};
+  };
+  const ctx = { context: opts.context ?? { workspace: "local:home" }, settings: opts.settings ?? {}, cap, invoke: async () => undefined, log: () => {} } as never;
+  return { ctx, reads };
+}
+const worker = async () => (await import("../src/worker")).default;
+const run = async (h: ReturnType<typeof harness>, input: unknown = { from: "2024-02-05", to: "2024-02-05" }) => {
+  // The host's clock: set so that "today" is the day the events are on.
+  const real = Date.now;
+  Date.now = () => at(5, 9, 30);
+  try { return await (await worker())["schedule.events.list.v1"](input as never, h.ctx); } finally { Date.now = real; }
+};
+
+describe("the list action in the worker", () => {
+  it("the list action reads the rooms the widget reads, skips tombstones, and never reads another workspace's team cache", async () => {
+    const h = harness({
+      context: teamContext,
+      kv: {
+        [`${teamPrefix()}/e/t1`]: saved({ title: "Team planning" }),
+        [`${teamPrefix("other")}/e/x1`]: saved({ title: "Other workspace" }),
+        [`${ONLY_ME}/e/m1`]: saved({ title: "Therapy", start: at(5, 11), end: at(5, 12) }),
+        [`${PERSONAL}/e/p1`]: saved({ title: "Personal schedule", start: at(5, 12), end: at(5, 13) }),
+        [`${teamPrefix()}/e/gone`]: { tomb: true, seq: 3 },
+      },
+    });
+    const out = await run(h);
+    expect(out.events.map((e) => e.title)).toEqual(["Team planning", "A private event"]);
+    expect(out.events[1]).toMatchObject({ busy: true });
+    expect(h.reads.some((k) => k.startsWith(teamPrefix("other")))).toBe(false);
+    expect(h.reads.some((k) => k.startsWith(`${PERSONAL}/`))).toBe(false);
+    expect(JSON.stringify(out)).not.toMatch(/Therapy|Other workspace|Personal schedule/);
+  });
+
+  it("answers with nothing, not an error, when the person has no schedule yet", async () => {
+    const out = await run(harness());
+    expect(out.events).toEqual([]);
+    expect(out.problem).toBeUndefined();
+    expect(out.now).toBe("2024-02-05T09:30");
+  });
+
+  it("chatReadsPrivate shows Only me events in full and marks the answer private; the default does not", async () => {
+    const kv = { [`${ONLY_ME}/e/m1`]: saved({ title: "Therapy", notes: "Room 4" }) };
+    const off = await run(harness({ kv }));
+    expect(off.private).toBeUndefined();
+    expect(JSON.stringify(off)).not.toContain("Therapy");
+    for (const settings of [{ chatReadsPrivate: "true" }, { chatReadsPrivate: 1 }, { chatReadsPrivate: false }]) {
+      expect((await run(harness({ kv, settings }))).private).toBeUndefined();
+    }
+    const on = await run(harness({ kv, settings: { chatReadsPrivate: true } }));
+    expect(on.private).toBe(true);
+    expect(on.events[0]).toMatchObject({ title: "Therapy", notes: "Room 4" });
+  });
+
+  it("readEvents says when a room hit the cap", async () => {
+    const kv: Record<string, unknown> = {};
+    for (let i = 0; i < READ_CAP + 5; i++) kv[`${ONLY_ME}/e/m${String(i).padStart(3, "0")}`] = saved({ title: `E${i}` });
+    const over = await run(harness({ kv }), { from: "2024-02-05", to: "2024-02-05", limit: 100 });
+    expect(over.incomplete).toBe(true);
+    const exact: Record<string, unknown> = {};
+    for (let i = 0; i < READ_CAP; i++) exact[`${ONLY_ME}/e/m${String(i).padStart(3, "0")}`] = saved();
+    expect((await run(harness({ kv: exact }))).incomplete).toBeUndefined();
+  });
+
+  it("never throws: a refused read is one plain sentence", async () => {
+    const h = harness();
+    const failing = { ...(h.ctx as object), cap: async () => { throw new Error("secret path /Users/me/x"); } } as never;
+    const out = await (await worker())["schedule.events.list.v1"]({} as never, failing);
+    expect(out.events).toEqual([]);
+    expect(out.problem).toBe("Could not read your schedule. Try again.");
+    expect(JSON.stringify(out)).not.toContain("secret");
+  });
+});

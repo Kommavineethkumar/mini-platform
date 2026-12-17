@@ -32,6 +32,7 @@ import { useGravitySoon } from "./gravitySoon";
 import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverLayout, type RiverTask } from "./river";
 import { remindersOn } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
+import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
 
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
@@ -555,6 +556,14 @@ export function App() {
     return () => bindJoiner(null);
   }, []);
 
+  // "Add an event" from Chat (askedEvent.ts): bound the same way, and only once the room it would write to has been read.
+  const creator = useRef<((input: unknown) => Promise<CreateAnswer | null>) | null>(null);
+  creator.current = null;
+  useEffect(() => {
+    bindCreator((input) => (creator.current ? creator.current(input) : Promise.resolve(null)));
+    return () => bindCreator(null);
+  }, []);
+
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
     <ErrorNote error={openFailure.message} />
     {openFailure.retry && <Button size="sm" kind="primary" onClick={openFailure.retry}>Retry opening Schedule</Button>}
@@ -844,6 +853,16 @@ export function App() {
   // A planned block stays on this device: the Only me room, or the schedule itself only when it is a local one. It has
   // nobody else on it, so nobody is invited or told, and the River never changes an event that is already there.
   const planWhere = planTarget({ hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: scope.kind, roomReadOnly: rs.readOnly });
+
+  // "Add an event" from Chat (askedEvent.ts): an Only me event for this person, in the room planned blocks go to, never a team schedule.
+  // Not ready while that room is still being read, so a repeated ask finds the event the first one wrote.
+  creator.current = async (input) => {
+    if ((planWhere === "private" ? ps.status : rs.status) === "loading") return null;
+    return createAsked(input, {
+      me, now: Date.now(), remindersOn: remind, newId: () => crypto.randomUUID(), inScope: ownsOverlayRoom, roomFor,
+      plan: { hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: scope.kind, roomReadOnly: rs.readOnly },
+    });
+  };
   const riverDay = days[0]!;
   const currentRiverDay = useRef(riverDay);
   currentRiverDay.current = riverDay;

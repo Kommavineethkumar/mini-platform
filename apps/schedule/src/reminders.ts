@@ -20,6 +20,9 @@ const CARD_TITLE_MAX = 80;
 const CARD_SUBTITLE_MAX = 120;
 const SENT_KEEP_MS = 2 * 60 * MINUTE;
 
+/** What an event only the person can see is called wherever its details are held back (the reminder, and what Chat reads). */
+export const PRIVATE_TITLE = "A private event";
+
 export const remindersOn = (settings: unknown): boolean =>
   typeof settings === "object" && settings !== null && (settings as Record<string, unknown>)[REMINDER_KEY] === true;
 
@@ -46,7 +49,7 @@ export function dueReminders(events: Stored[], now: number, me: readonly string[
 const cut = (s: string, max: number): string => s.slice(0, max).replace(/[\ud800-\udbff]$/, "");
 
 /** Event text is untrusted: no control or direction-changing characters, one line, a short length. */
-const clean = (s: unknown, max: number): string =>
+export const clean = (s: unknown, max: number): string =>
   cut((typeof s === "string" ? s : "").replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, " ").replace(/\s+/g, " ").trim(), max);
 
 function namesOf(o: Occurrence, me: readonly string[]): string {
@@ -68,7 +71,7 @@ export function reminderText(due: Due[], now: number, me: readonly string[]): st
   if (!first) return "";
   const minutes = Math.max(1, Math.ceil((first.start - now) / MINUTE));
   let head: string;
-  if (first.o.private) head = `A private event starts in ${minutes} min`;
+  if (first.o.private) head = `${PRIVATE_TITLE} starts in ${minutes} min`;
   else {
     const names = namesOf(first.o, me);
     head = `${clean(first.o.value.title, TITLE_MAX) || "An event"} starts in ${minutes} min${names ? ` · with ${names}` : ""}`;
@@ -105,7 +108,7 @@ export function reminderCard(due: Due[], now: number, me: readonly string[]): Re
   const first = due[0];
   if (!first) return { title: "An event", subtitle: "Starting soon", endsAt: now, staleAt: now + MINUTE };
   const names = first.o.private ? "" : namesOf(first.o, me);
-  const title = first.o.private ? "A private event" : clean(first.o.value.title, CARD_TITLE_MAX) || "An event";
+  const title = first.o.private ? PRIVATE_TITLE : clean(first.o.value.title, CARD_TITLE_MAX) || "An event";
   const more = due.length > 1 ? ` · +${due.length - 1} more` : "";
   const subtitle = cut(`${names ? `With ${names}` : "Starting soon"}${more}`, CARD_SUBTITLE_MAX);
   const joinable = !first.o.private && joinActionId(first.o.eventId) !== null && "occ" in pickJoinable([first.o], first.o.eventId, now);

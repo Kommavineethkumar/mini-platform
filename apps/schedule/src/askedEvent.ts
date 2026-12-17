@@ -1,0 +1,149 @@
+// "Add an event" as an action (schedule.event.create.v1): what a sentence from Chat becomes, where it is written, and how a
+// press that arrives before the screen is ready is answered. The room write needs the open screen (its collab room keeps
+// the sequence numbers and the sync right), so App.tsx binds the creator, like Join; the decisions here are plain functions.
+//
+// What it can do is narrow on purpose: one Only me event, no people, no repeat, no live session, nothing changed or deleted.
+import { LIMITS, MINUTE, DAY_MINUTES, atMinute, dayFromKey, eventProblem, type Person, type ScheduleEvent } from "./model";
+import { localStamp } from "./agentEvents";
+import { waitForScreen } from "./joinAction";
+import { planTarget } from "./river";
+import { clean } from "./reminders";
+import type { CollabRoom } from "@mini/sdk";
+
+export const CREATE_ACTION = "schedule.event.create.v1";
+
+/** The answer Chat gets. `created: false` always has a `message` in plain words; nothing in it is an error text, a path or the input. */
+export interface CreateAnswer {
+  created: boolean;
+  id?: string;
+  title?: string;
+  start?: string;
+  end?: string;
+  where?: "Only me";
+  /** "off" when no card will appear before the event, because the reminders setting is off. */
+  reminders?: "off";
+  message?: string;
+}
+
+const DEFAULT_MINUTES = 30;
+const YEAR_MS = 366 * 24 * 60 * MINUTE;
+const NOTHING = "Say what to add: a title, a day and a time.";
+const NO_ROOM = "Your Only me events are not available right now, so nothing was added.";
+const QUEUED = "It will finish saving when Mini is back online.";
+const REMINDERS_OFF = "Turn on Remind me before my events in Schedule's settings to get a card.";
+
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+/** Notes keep their line breaks; control and direction-changing characters are out. */
+const cleanNotes = (s: string): string => s.replace(/[^\P{Cc}\n\t]|[\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, " ").trim();
+
+/**
+ * The event a request becomes, or one plain sentence for why it cannot. Dates and times are local fields, never instants, so
+ * the model cannot get the time zone wrong. Where the form has a sentence for the problem, this uses it.
+ */
+export function eventFromAsk(input: unknown, now: number, me: Person): { value: ScheduleEvent } | { message: string } {
+  if (!isRecord(input)) return { message: NOTHING };
+  const title = typeof input.title === "string" ? clean(input.title, LIMITS.title + 1) : "";
+  const day = typeof input.date === "string" ? dayFromKey(input.date) : null;
+  if (typeof input.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return { message: "Give the day as YYYY-MM-DD, for example 2026-03-14." };
+  if (day === null) return { message: "That day is not a real day. Give it as YYYY-MM-DD." };
+  const clock = typeof input.time === "string" ? /^([01]\d|2[0-3]):([0-5]\d)$/.exec(input.time) : null;
+  if (!clock) return { message: "Give the time as HH:mm on a 24-hour clock, for example 14:30." };
+  const minutes = input.minutes === undefined || input.minutes === null ? DEFAULT_MINUTES : input.minutes;
+  if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < LIMITS.minMinutes) return { message: `An event lasts at least ${LIMITS.minMinutes} minutes.` };
+  if (minutes > DAY_MINUTES) return { message: "An event added from Chat lasts at most a day." };
+  const [hour, minute] = [Number(clock[1]), Number(clock[2])];
+  const start = atMinute(day, hour * 60 + minute);
+  // The clock skips an hour when it springs forward: that wall time never happens, and the date would roll to another one.
+  const there = new Date(start);
+  if (there.getHours() !== hour || there.getMinutes() !== minute) return { message: "That time does not exist that day because the clocks change. Pick another time." };
+  if (start < now - (now % MINUTE)) return { message: "That time has already passed." };
+  if (start - now > YEAR_MS) return { message: "Pick a day within the next year." };
+  const notes = typeof input.notes === "string" ? cleanNotes(input.notes) : input.notes === undefined || input.notes === null ? "" : null;
+  if (notes === null) return { message: `Keep the notes under ${LIMITS.notes} characters.` };
+  const link = input.link === undefined || input.link === null || input.link === "" ? "" : input.link;
+  const value: ScheduleEvent = {
+    title, kind: "meeting", start, end: start + minutes * MINUTE, host: me, attendees: [],
+    ...(notes ? { notes } : {}),
+    ...(link ? { link: link as string } : {}),
+  };
+  const problem = eventProblem(value);
+  return problem ? { message: problem } : { value };
+}
+
+/** The part of a collab room the write needs, so a test can stand in for it. */
+export type AskRoom = Pick<CollabRoom<ScheduleEvent, never>, "entries" | "update">;
+
+export interface AskDeps {
+  me: Person;
+  now: number;
+  /** The "Remind me before my events" setting. */
+  remindersOn: boolean;
+  /** What `planTarget` needs to say where an Only me block may be written. */
+  plan: Parameters<typeof planTarget>[0];
+  /** The room for the Only me events (true) or the schedule itself (false); null when the screen's room is no longer the current one. */
+  roomFor(isPrivate: boolean): AskRoom | null;
+  /** The workspace is still the one the screen was opened in. */
+  inScope(): boolean;
+  newId(): string;
+}
+
+/**
+ * Adds the event the request describes, always to the person's own events: the Only me room, or the schedule itself only when
+ * it is a personal one. Never a team schedule. The same title, start and end already there is not added twice (a model retry).
+ * Throws only when the room refuses the write; `runCreate` turns that into one plain sentence.
+ */
+export async function createAsked(input: unknown, d: AskDeps): Promise<CreateAnswer> {
+  const asked = eventFromAsk(input, d.now, d.me);
+  if ("message" in asked) return { created: false, message: asked.message };
+  if (!d.inScope()) return { created: false, message: "This workspace changed. Try again in the current schedule." };
+  const where = planTarget(d.plan);
+  const room = where ? d.roomFor(where === "private") : null;
+  if (!room) return { created: false, message: NO_ROOM };
+  const { value } = asked;
+  const same = room.entries().find((e) => e.value.title === value.title && e.value.start === value.start && e.value.end === value.end);
+  if (same) return { created: false, id: same.id, message: "That is already on your schedule." };
+  // Two asks that arrive together (a retry while the first is still being saved) have not reached `entries` yet: keep a key for each write in progress.
+  const key = `${value.title}\u0000${value.start}\u0000${value.end}`;
+  if (writing.has(key)) return { created: false, message: "That is already on your schedule." };
+  writing.add(key);
+  try {
+    return await write(room, value, d);
+  } finally {
+    writing.delete(key);
+  }
+}
+
+const writing = new Set<string>();
+
+async function write(room: AskRoom, value: ScheduleEvent, d: AskDeps): Promise<CreateAnswer> {
+  const id = d.newId();
+  const saved = await room.update(id, value, { ifSeq: 0 });
+  const said = [saved.pending ? QUEUED : "", d.remindersOn ? "" : REMINDERS_OFF].filter(Boolean);
+  return {
+    created: true, id, title: value.title, start: localStamp(value.start), end: localStamp(value.end), where: "Only me",
+    ...(d.remindersOn ? {} : { reminders: "off" as const }),
+    ...(said.length ? { message: `Added. ${said.join(" ")}` } : {}),
+  };
+}
+
+/** What App binds while an open schedule is on screen: null means it is not ready (still opening, or no schedule in scope). */
+export type Creator = (input: unknown) => Promise<CreateAnswer | null>;
+
+let bound: Creator | null = null;
+export const bindCreator = (fn: Creator | null): void => { bound = fn; };
+
+/** Stands in for the person while a request is only being checked; nothing is written with it. */
+const CHECKING: Person = { id: "me", name: "You" };
+
+/**
+ * Answers the action. A request that can never work is refused at once, without waiting; otherwise it waits up to `waitMs`
+ * for the screen to be ready (a request right after Mini opens Schedule can come first). It never throws: a failure is one
+ * plain sentence, not the error text, and never has the title in it.
+ */
+export async function runCreate(input: unknown, waitMs = 4000, pollMs = 50): Promise<CreateAnswer> {
+  const early = eventFromAsk(input, Date.now(), CHECKING);
+  if ("message" in early) return { created: false, message: early.message };
+  const waited = await waitForScreen(() => (bound ? bound(input) : Promise.resolve(null)), waitMs, pollMs);
+  if ("answer" in waited) return waited.answer;
+  return { created: false, message: "failed" in waited ? "Could not add that event. Try again." : "Schedule is still opening. Try again in a moment." };
+}
