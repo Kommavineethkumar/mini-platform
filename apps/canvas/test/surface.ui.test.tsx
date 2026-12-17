@@ -44,7 +44,7 @@ import type { CanvasRoom } from "../src/collab";
 import { validShape, type Shape } from "../src/model";
 import { useBoardSurface } from "../../teamboard/src/BoardSurface";
 import { personalKey } from "../../teamboard/src/personal";
-import { emptyBook, placeToOpen, putOn, taken, viewsFor } from "../../../ui/shell/src/state/oneSurface";
+import { emptyBook, notTaken, placeToOpen, putOn, taken, viewsFor } from "../../../ui/shell/src/state/oneSurface";
 import { viewParamsCommand } from "../../../ui/shell/src/state/viewParams";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
@@ -259,6 +259,47 @@ describe("One surface in Canvas", () => {
     await call("surface.state", { on: true, objects: [{ id: "obj_abcd1", text: "Plan", rev: 1, here: [{ scope: out.place.scope, item: out.place.item, rev: 1 }], elsewhere: [], pending: { app: "dev.mini.notes", appName: "Notes" } }] });
     expect(el.querySelector(".surface-strip")?.textContent).toContain("On its way to Notes…");
     expect(button("Put in Notes")).toBeNull();
+  });
+
+  it.each(["accepted", "refused"] as const)("offers a separate copy only after Notes confirms a place: %s", async (settlement) => {
+    const canvas = "dev.mini.canvas", notes = "dev.mini.notes";
+    const nameOf = (app: string) => app === notes ? "Notes" : "Canvas";
+    await mount();
+    const sticky = (await call("surface.take", { id: "obj_fixture", text: "Project outline" })) as {
+      place: { item: string; scope: string; where: string; params: { surfaceShape: string } };
+    };
+    const initial = await stickies();
+    await call("surface.state", { on: true, objects: [] });
+    await act(() => { need(button("Put in Notes"), "Put in Notes").click(); });
+    expect(sent("surface.put")).toEqual([{ place: sticky.place, text: "Project outline", to: notes }]);
+
+    const put = putOn(emptyBook(), canvas, sticky.place, "Project outline", notes, 1, "Notes", () => "obj_fixture", nameOf);
+    if (!put.ok) throw new Error(put.reason);
+    await call("surface.state", { on: true, objects: viewsFor(put.book, canvas, nameOf) });
+    expect(placeToOpen(put.book, canvas, put.id, notes)).toBeNull();
+    expect(el.querySelector(".surface-strip")?.textContent).toContain("On its way to Notes…");
+    expect(button("Open in Notes")).toBeNull();
+    expect(button("Put in Notes")).toBeNull();
+    expect(button("Make a separate copy")).toBeNull();
+
+    const destination = { item: "n_fixture", scope: "personal", where: "Notes", params: { note: "n_fixture" } };
+    const book = settlement === "accepted" ? taken(put.book, put.id, notes, destination) : notTaken(put.book, put.id);
+    await call("surface.state", { on: true, objects: viewsFor(book, canvas, nameOf) });
+    if (settlement === "accepted") {
+      expect(button("Make a separate copy")).not.toBeNull();
+      expect(placeToOpen(book, canvas, put.id, notes)?.params).toEqual(destination.params);
+      await act(() => { need(button("Open in Notes"), "Open in Notes").click(); });
+      expect(sent("surface.open")).toEqual([{ id: put.id, app: notes }]);
+    } else {
+      expect(button("Make a separate copy")).toBeNull();
+      expect(button("Open in Notes")).toBeNull();
+      expect(button("Put in Notes")).not.toBeNull();
+      expect(sent("surface.open")).toEqual([]);
+    }
+    expect(sent("surface.put")).toHaveLength(1);
+    expect(sent("surface.unlink")).toEqual([]);
+    expect(sent("surface.edit")).toEqual([]);
+    expect(await stickies()).toEqual(initial);
   });
 
   it("keeps the current inline text in view when an existing Team Board card returns to its linked sticky", async () => {

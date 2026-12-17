@@ -579,7 +579,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         <Button key={t.app} size="sm" kind="ghost" icon="note" onClick={putInNotes} title="The same sticky as a note in Notes on this device, not a copy: edit it in either place">{t.put}</Button>
       ))}
       <span class="grow" />
-      {!readOnly && <Button size="sm" kind="ghost" onClick={separateSticky} title="This sticky and the other places keep their words and stop following each other">Make a separate copy</Button>}
+      {!readOnly && selectedLink.elsewhere.length > 0 && <Button size="sm" kind="ghost" onClick={separateSticky} title="This sticky and the other places keep their words and stop following each other">Make a separate copy</Button>}
     </fieldset>
   ) });
   if (surf.on && selectedSticky && !(selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending)) && !readOnly && canPutHere()) notes.push({ key: "show-elsewhere", node: (
