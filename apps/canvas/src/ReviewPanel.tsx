@@ -14,6 +14,7 @@ import type { FeedbackRoom } from "./panelHooks";
 import type { Change, Compare, Piece } from "./nextVersion";
 import { FILL_TOKENS } from "./render";
 import type { Draft } from "./useVersions";
+import { QuestionFrom } from "./AskedMark";
 import {
   FILL_LABEL, LINE_CHOICES, NUMBER_FIELDS, fieldValue, isFill, lineChoice, linePatch, numberPatch, patchOps, shapeName, shared, textPatch,
   type NumberField, type ShapePatch,
@@ -53,11 +54,11 @@ type PinnedSend = { id: ThreadId; note: Thread };
 type CommentDraft = { text: string; pending?: PinnedSend; problem?: string };
 const emptyComment: CommentDraft = { text: "" };
 const matchesPinned = (value: Note | undefined, note: Thread) => value?.kind === "thread" &&
-  value.frame === note.frame && value.shape === note.shape && value.author?.id === note.author.id &&
+  value.frame === note.frame && value.shape === note.shape && value.author?.id === note.author?.id &&
   value.text === note.text && value.created === note.created;
 const confirmsPinned = (entry: ReturnType<FeedbackRoom["get"]>, sent: PinnedSend) =>
   entry?.id === sent.id && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0 &&
-  entry.by === sent.note.author.id && matchesPinned(entry.value, sent.note);
+  entry.by === sent.note.author?.id && matchesPinned(entry.value, sent.note);
 
 export function ReviewPanel(p: ReviewPanelProps) {
   const all = p.selection.map((id) => p.doc.get(id)).filter((s): s is Shape => !!s);
@@ -546,7 +547,7 @@ function PinnedComments(p: ReviewPanelProps & {
         <ol class="review-threads" aria-label="Threads pinned here">
           {p.threads.map((v) => (
             <li key={v.id} class="chat-msg" data-resolved={v.value.resolved && !v.pending ? "" : undefined}>
-              <div class="chat-meta"><span class="chat-who">{v.value.author.id === p.me.id ? "You" : v.value.author.name || "Someone"}</span>
+              <div class="chat-meta">{v.value.author ? <span class="chat-who">{v.value.author.id === p.me.id ? "You" : v.value.author.name || "Someone"}</span> : <QuestionFrom />}
                 {v.pending ? <Pill kind="warn">Awaiting confirmation</Pill> : v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : v.replies.length > 0 && <span>{plural(v.replies.length, "reply")}</span>}</div>
               <p class="chat-body">{v.value.text}</p>
             </li>

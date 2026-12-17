@@ -24,9 +24,9 @@ export interface FeedbackHost {
     answer?(project: string, app: WorkFeedbackApp, id: string, done: boolean): Promise<boolean>;
     /** Keeping the board and session in step (ui/BoardInStep.tsx): bring the board (Canvas) or review session (Creative) up to date. */
     update?(project: string, outline: WorkOutline, app?: WorkFeedbackApp): Promise<WorkBoardUpdate>;
-    /** Ask the session (ui/AskSession.tsx): whether Creative takes questions, and put one to the review session. */
-    asks?(): Promise<boolean>;
-    question?(project: string, question: string): Promise<WorkAsked>;
+    /** Ask the board and the session (ui/AskSession.tsx): whether Canvas or Creative takes questions, and put one to it. */
+    asks?(app?: WorkFeedbackApp): Promise<boolean>;
+    question?(project: string, question: string, app?: WorkFeedbackApp): Promise<WorkAsked>;
     rest(): void;
   } | null;
   onActive?: (cb: (active: boolean) => void) => () => void;
@@ -109,6 +109,8 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
     // Ask the session (ui/AskSession.tsx): the link, and whether a review session from this app answered.
     source,
     hasSession: live && !!back.creative,
+    // Ask the board: a board this app was put on answered.
+    hasBoard: live && !!back.canvas,
     after: live ? after : null,
     done: (key: string) => {
       const n = noteOf(key);

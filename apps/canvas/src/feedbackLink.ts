@@ -15,13 +15,19 @@
 // Keeping the board in step (1.2, `update`): Builder sends the app as it is now, and the board this pane has open brings that
 // project's newest arrival up to date in place (boardInStep.ts, done by App.tsx, which holds the board's edits). Only the
 // shared board that is open and editable here can be updated; anything else is answered "not done".
+//
+// Ask the board (1.3, `ask`; askLink.ts): Builder's question becomes a comment thread from Builder (no author) on that project's
+// newest arrival, done by App.tsx for the board open here. The replies in that thread come home as answers, each a note with
+// `answers: <the question's id>`; the question itself is never a note, and a reply carries its words and when, never who.
 import { useEffect, useRef } from "preact/hooks";
 import type { TrailEntry } from "@mini/kit";
 import {
   feedbackNoteId, fitFeedback, mini, serveWorkFeedback, type FeedbackAnswer, type FeedbackNote, type Kv, type LinkProvider, type MiniCollab, type MiniLink,
-  type WorkFeedback, type WorkOutlineUpdate, type WorkUpdateCounts,
+  type WorkFeedback, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts,
 } from "@mini/sdk";
+import { boardQuestionId, isBoardQuestion } from "./askLink";
 import { FEEDBACK_ROOM, MAX_CHANGED_APP, validNote, type Note, type Thread, type ThreadId } from "./feedback";
+import { isMiniReceipt } from "./nextVersion";
 import { LINK_RULES } from "./links";
 import { textOf, type Doc, type ShapeId } from "./model";
 import type { FeedbackRoom } from "./panelHooks";
@@ -62,17 +68,36 @@ export function boardFeedback(project: string, input: BoardFeedbackInput): WorkF
   const doc = input.doc ?? null;
   const frames = new Set<string>(arrivals.flatMap((e) => e.ids ?? []));
   const notes: FeedbackNote[] = [];
+  // Ask the board: the questions from Builder on these frames, by thread, so their replies come home as answers.
+  const questions = new Map<string, Thread>();
+  const replies: { id: string; thread: string; text: string; at: number }[] = [];
   for (const e of input.entries) {
     if (validNote(e.id, e.value) !== null) continue;
     const t = e.value as Note;
-    if (t.kind !== "thread" || !frames.has(t.frame)) continue;
+    if (t.kind === "reply") {
+      // A Mini receipt or a version's revision note is the board's own bookkeeping, not anyone's answer.
+      if (!t.reviewRevision && !isMiniReceipt(t.author)) replies.push({ id: e.id, thread: t.thread, text: t.text, at: t.created });
+      continue;
+    }
+    if (!frames.has(t.frame)) continue;
     // A frame no longer on the board (the arrival was undone or deleted) has nothing left to say.
     if (doc && !doc.has(t.frame)) continue;
+    // The question itself is never a note: it is Builder's own words.
+    if (isBoardQuestion(t)) { questions.set(e.id, t); continue; }
     const on = doc ? (t.shape && doc.get(t.shape)) || doc.get(t.frame) : undefined;
     const part = on ? oneLine(textOf(on) ?? "") : "";
     notes.push({
       id: feedbackNoteId("canvas", input.board, e.id), text: t.text, ...(part ? { part } : {}), at: t.created,
       ...(t.resolved ? { resolved: true } : {}), ...(t.changed ? { answered: true } : {}),
+    });
+  }
+  // Each reply to a question is an answer: its words and when, never who wrote it or the reply's own id.
+  for (const r of replies) {
+    const q = questions.get(r.thread);
+    if (!q) continue;
+    notes.push({
+      id: feedbackNoteId("canvas", input.board, r.id), text: r.text, at: r.at, answers: boardQuestionId(input.board, r.thread),
+      ...(q.resolved ? { resolved: true } : {}),
     });
   }
   // The way back: the newest arrival's frames still on the board (or all of them when the board is not open here), as a link.
@@ -105,6 +130,8 @@ export interface BoardFeedbackPane {
   doc: Doc | null;
   /** Keeping the board in step: bring that project's arrival on the board open here up to date; null when it would not. */
   update?: (u: WorkOutlineUpdate, until: number) => Promise<WorkUpdateCounts | null>;
+  /** Ask the board (askLink.ts): open the question on that project's arrival on the board open here; its id, or null. */
+  ask?: (q: WorkQuestion, until: number) => Promise<string | null>;
 }
 
 /**
@@ -156,7 +183,7 @@ export function findBoardNote(project: string, id: string, input: Omit<BoardFeed
   for (const e of input.entries) {
     if (validNote(e.id, e.value) !== null) continue;
     const t = e.value as Note;
-    if (t.kind !== "thread" || feedbackNoteId("canvas", input.board, e.id) !== id) continue;
+    if (t.kind !== "thread" || isBoardQuestion(t) || feedbackNoteId("canvas", input.board, e.id) !== id) continue;
     // The newest arrival that put this frame down names the app.
     const from = [...arrivals].reverse().find((a) => a.ids?.includes(t.frame));
     if (!from) return null;
@@ -209,6 +236,7 @@ export function useServeBoardFeedback(on: boolean, pane: () => BoardFeedbackPane
         notes: (project) => readBoardFeedback(project, now.current()),
         answered: (a) => markBoardNote(a, now.current()),
         update: (u, until) => now.current().update?.(u, until) ?? null,
+        ask: (q, until) => now.current().ask?.(q, until) ?? null,
       });
     } catch { return; }
     return () => served?.close();

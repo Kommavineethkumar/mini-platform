@@ -447,3 +447,46 @@ describe("1.3, ask the session: the `ask` call", () => {
     expect(f.calls).toEqual([]);
   });
 });
+
+describe("1.3, ask the board: `ask` on work.feedback.canvas", () => {
+  const BOARD = { appId: "dev.mini.canvas", version: "1.3.0", features: ["answered", "update", "ask"] };
+  it("a Canvas provider with an ask handler says so on its own link and answers { ok, id } only", async () => {
+    const { link, served } = fakeProvide();
+    serveWorkFeedback(link, "canvas", { notes: () => null, answered: () => true, update: () => ({ added: 0, gone: 0 }), ask: (q) => (q.project === "p1" ? "nqb" : null) });
+    expect(served[0]?.link).toBe(WORK_FEEDBACK_LINKS.canvas);
+    expect(served[0]?.opts.version).toBe("1.3.0");
+    expect(served[0]?.opts.features).toEqual(["answered", "update", WORK_FEEDBACK_ASK_FEATURE]);
+    const call = (args: unknown) => served[0]?.opts.onCall?.(WORK_FEEDBACK_ASK_CALL, args, { appId: "a" });
+    expect(await call({ project: "p1", question: Q })).toEqual({ ok: true, id: "nqb" });
+    expect(await call({ project: "p2", question: Q })).toEqual({ ok: false });
+    expect(await call({ project: "p1", question: Q, by: "Asha" })).toEqual({ ok: false });
+  });
+  it("the consumer asks the board on the Canvas link when told to, and only a Canvas that says it takes questions", async () => {
+    const f = fakeConsume({ peer: BOARD, answer: (id) => (id === WORK_FEEDBACK_LINKS.canvas ? { ok: true, id: "nqb" } : null) });
+    const s = workFeedbackSource(f.link);
+    expect(await s.asks("canvas")).toBe(true);
+    expect(await s.question("p1", Q, "canvas")).toEqual({ state: "asked", id: "nqb" });
+    expect(f.calls).toEqual([[`${WORK_FEEDBACK_LINKS.canvas} ask`, { project: "p1", question: Q }]]);
+    expect(f.opened).toEqual([`${WORK_FEEDBACK_LINKS.canvas} ${WORK_FEEDBACK_RANGE}`]);
+    // A 1.2 Canvas (no `ask`): never asked, and Builder offers only the session.
+    const old = fakeConsume({ peer: { ...BOARD, version: "1.2.0", features: ["answered", "update"] }, answer: () => ({ ok: true, id: "nqb" }) });
+    expect(await workFeedbackSource(old.link).asks("canvas")).toBe(false);
+    expect(await workFeedbackSource(old.link).question("p1", Q, "canvas")).toEqual({ state: "absent" });
+    expect(old.calls).toEqual([]);
+    // An app that is neither: nothing opened, nothing asked.
+    const none = fakeConsume({ peer: BOARD });
+    expect(await workFeedbackSource(none.link).asks("agent" as never)).toBe(false);
+    expect(await workFeedbackSource(none.link).question("p1", Q, "agent" as never)).toEqual({ state: "absent" });
+    expect(none.opened).toEqual([]);
+  });
+  it("Canvas's manifest and the catalog announce 1.3.0 with answered, update and ask", async () => {
+    const { readFileSync } = await import("node:fs");
+    const manifest = JSON.parse(readFileSync(new URL("../../../apps/canvas/manifest.json", import.meta.url), "utf8"));
+    const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
+    const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
+    for (const m of [manifest, entry]) {
+      const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas);
+      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.3.0", features: ["answered", "update", "ask"] });
+    }
+  });
+});

@@ -20,6 +20,7 @@ import { homeNotes } from "../src/core/feedback";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
+import { askedLine, askSaid, BOARD_ASK_ABSENT_LINE, BOARD_ASK_REFUSED_LINE, waitingByQuestion, waitingWhere } from "../src/core/ask";
 
 const PROJECT = "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed";
 const Q = "Should sign-up come before the tour?";
@@ -40,10 +41,10 @@ describe("Ask the session, as Builder keeps it", () => {
     for (const bad of ["", "  ", "a\nb", "x".repeat(141)]) expect(questionOf(bad)).toBeNull();
   });
 
-  it("keeps the newest five questions per app, the newest apps, and nothing malformed", () => {
+  it("keeps the newest ten questions per app (a question asked in both places is two), the newest apps, and nothing malformed", () => {
     let book = keepAsk([], PROJECT, { id: "nq1", text: Q, at: 1 });
-    for (let i = 2; i <= 7; i++) book = keepAsk(book, PROJECT, { id: `nq${i}`, text: `Question ${i}?`, at: i });
-    expect(asksFor(book, PROJECT).map((q) => q.id)).toEqual(["nq3", "nq4", "nq5", "nq6", "nq7"]);
+    for (let i = 2; i <= 12; i++) book = keepAsk(book, PROJECT, { id: `nq${i}`, text: `Question ${i}?`, at: i });
+    expect(asksFor(book, PROJECT).map((q) => q.id)).toEqual(["nq3", "nq4", "nq5", "nq6", "nq7", "nq8", "nq9", "nq10", "nq11", "nq12"]);
     expect(asksFor(book, PROJECT)).toHaveLength(ASKS_LIMITS.questions);
     expect(keepAsk(book, "../x", { id: "nq9", text: Q, at: 9 })).toBe(book);
     expect(keepAsk(book, PROJECT, { id: "bad id", text: Q, at: 9 })).toBe(book);
@@ -56,9 +57,9 @@ describe("Ask the session, as Builder keeps it", () => {
     expect(many).toHaveLength(ASKS_LIMITS.projects);
   });
 
-  it("a note from the review session says which question it answers; a board's note never does", () => {
-    const notes = homeNotes({ canvas: { notes: [{ id: "n1", text: "x", at: 1, answers: "nq1" }], place: BOARD }, creative: ANSWERED.creative });
-    expect(notes.map((n) => [n.key, n.answers])).toEqual([["creative:a2", "nq1"], ["creative:a1", "nq1"], ["creative:n9", undefined], ["canvas:n1", undefined]]);
+  it("a note from the review session or the board says which question it answers", () => {
+    const notes = homeNotes({ canvas: { notes: [{ id: "n1", text: "x", at: 1, answers: "nb1" }], place: BOARD }, creative: ANSWERED.creative });
+    expect(notes.map((n) => [n.key, n.answers])).toEqual([["creative:a2", "nq1"], ["creative:a1", "nq1"], ["creative:n9", undefined], ["canvas:n1", "nb1"]]);
   });
 
   it("groups answers under their question where the newest answer stands, oldest answer first, and names an unknown question plainly", () => {
@@ -107,11 +108,12 @@ const line = () => root.querySelector<HTMLButtonElement>(".bd-feedback-line");
 const field = () => root.querySelector<HTMLInputElement>("#bd-ask-in");
 const said = () => root.querySelector<HTMLElement>(".bd-around-said");
 
-type Asker = (project: string, question: string) => Promise<WorkAsked>;
-function fakeHost(o: { answer?: WorkFeedbackBack; asks?: boolean; question?: Asker; kept?: unknown; settings?: Record<string, unknown> } = {}) {
+type Asker = (project: string, question: string, app?: "canvas" | "creative") => Promise<WorkAsked>;
+// `asks`: whether Creative takes questions (true by default); `board`: whether Canvas does (false by default, as a Canvas before 1.3).
+function fakeHost(o: { answer?: WorkFeedbackBack; asks?: boolean; board?: boolean; question?: Asker; kept?: unknown; settings?: Record<string, unknown> } = {}) {
   const stored: unknown[] = [];
-  const question = vi.fn<Asker>(o.question ?? (async () => ({ state: "asked", id: "nq1" })));
-  const asks = vi.fn(async () => o.asks ?? true);
+  const question = vi.fn<Asker>(o.question ?? (async (_p, _q, app) => ({ state: "asked", id: app === "canvas" ? "nb1" : "nq1" })));
+  const asks = vi.fn(async (app?: "canvas" | "creative") => (app === "canvas" ? o.board ?? false : o.asks ?? true));
   const source = vi.fn(() => ({ ask: async () => o.answer ?? BACK, rest: vi.fn(), asks, question }));
   const host: Host = {
     store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
@@ -126,6 +128,8 @@ function fakeHost(o: { answer?: WorkFeedbackBack; asks?: boolean; question?: Ask
 }
 const mount = async (f: ReturnType<typeof fakeHost>) => {
   await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
+  // Twice: the notes come back first, then each place is asked whether it takes questions.
+  await settle();
   await settle();
 };
 const openList = async () => { await act(async () => { line()?.click(); }); await settle(); return root.querySelector<HTMLElement>("#bd-feedback-list"); };
@@ -157,7 +161,7 @@ describe("Ask the session on the working screen (Labs, Trail)", () => {
     await mount(none);
     await openList();
     expect(field()).toBeNull();
-    expect(none.asks).not.toHaveBeenCalled();
+    expect(none.asks).not.toHaveBeenCalledWith("creative");
   });
 
   it("Enter sends the question; the strip says so, the field clears, and the question is kept for this app", async () => {
@@ -167,7 +171,7 @@ describe("Ask the session on the working screen (Labs, Trail)", () => {
     await type(`  ${Q} `);
     expect(button("Ask")?.disabled).toBe(false);
     await submit();
-    expect(f.question).toHaveBeenCalledWith(PROJECT, Q);
+    expect(f.question).toHaveBeenCalledWith(PROJECT, Q, "creative");
     expect(said()?.textContent).toBe(ASKED_LINE);
     expect(said()?.getAttribute("role")).toBe("status");
     expect(field()?.value).toBe("");
@@ -216,24 +220,25 @@ describe("Ask the session on the working screen (Labs, Trail)", () => {
     expect(root.querySelector('[data-question="nq1"] .bd-ask-heading')?.textContent).toBe(`${Q} · 1 answer`);
   });
 
-  it("with no notes yet, \"Ask the session\" opens just the field, focused; the question then waits under it", async () => {
+  it("with no notes yet, \"Ask\" opens just the field, focused; the question then waits under it", async () => {
     const f = fakeHost({ answer: { canvas: null, creative: { notes: [], place: SESSION } } });
     await mount(f);
     const acts = [...root.querySelectorAll<HTMLButtonElement>(".bd-around .bd-around-act")];
-    expect(acts.map((b) => b.textContent)).toEqual(["Ask the session"]);
+    expect(acts.map((b) => b.textContent)).toEqual(["Ask"]);
     await act(async () => { acts[0]?.click(); });
     await settle();
     expect(document.activeElement).toBe(field());
     expect(root.querySelector(".bd-ask-none")?.textContent).toBe("No notes yet.");
     await type(Q);
     await submit();
-    expect(f.question).toHaveBeenCalledWith(PROJECT, Q);
+    expect(f.question).toHaveBeenCalledWith(PROJECT, Q, "creative");
     expect(said()?.textContent).toBe(ASKED_LINE);
     expect(root.querySelector(".bd-ask-waiting .bd-ask-heading")?.textContent).toBe("Waiting for answers");
-    expect([...root.querySelectorAll("[data-waiting]")].map((q) => q.textContent)).toEqual([Q]);
+    expect([...root.querySelectorAll("[data-waiting] .bd-ask-text")].map((q) => q.textContent)).toEqual([Q]);
+    expect(root.querySelector("[data-waiting] .bd-ask-where")?.textContent).toBe("In the review session");
   });
 
-  it("with no notes: no \"Ask the session\" for an older Creative, no review session, or the lab off", async () => {
+  it("with no notes: no \"Ask\" for an older Creative, a board alone on an older Canvas, or the lab off", async () => {
     for (const f of [
       fakeHost({ asks: false, answer: { canvas: null, creative: { notes: [], place: SESSION } } }),
       fakeHost({ answer: { canvas: { notes: [], place: BOARD }, creative: null } }),
@@ -252,5 +257,123 @@ describe("Ask the session on the working screen (Labs, Trail)", () => {
     expect(f.source).not.toHaveBeenCalled();
     expect(f.asks).not.toHaveBeenCalled();
     expect(field()).toBeNull();
+  });
+});
+
+describe("Ask the board and the session (Labs, Trail)", () => {
+  const toggles = () => [...root.querySelectorAll<HTMLButtonElement>(".bd-ask-to .bd-ask-place")];
+  const pressed = () => toggles().map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+
+  it("says what went and names a place that did not, in plain words", () => {
+    expect(askSaid({ canvas: { state: "asked", id: "nb1" }, creative: { state: "asked", id: "nq1" } })).toEqual({ text: "Asked on the board and in the review session. Answers will come back here.", ok: true });
+    expect(askSaid({ canvas: { state: "asked", id: "nb1" } })).toEqual({ text: "Asked on the board. Answers will come back here.", ok: true });
+    expect(askSaid({ canvas: { state: "refused" }, creative: { state: "asked", id: "nq1" } })).toEqual({ text: `${askedLine(["creative"])} ${BOARD_ASK_REFUSED_LINE}`, ok: false });
+    expect(askSaid({ canvas: { state: "absent" }, creative: { state: "refused" } })).toEqual({ text: `${BOARD_ASK_ABSENT_LINE} ${ASK_REFUSED_LINE}`, ok: false });
+    expect(waitingWhere(["canvas", "creative"])).toBe("On the board and in the review session");
+    expect(waitingByQuestion([{ id: "nq1", text: Q, at: 5 }, { id: "nb1", text: Q, at: 5, to: "canvas" }], []).map((w) => [w.id, w.to])).toEqual([["nq1", ["canvas", "creative"]]]);
+  });
+
+  it("with a board and a review session that both take questions: two toggles, both on, and the field names both", async () => {
+    const f = fakeHost({ board: true });
+    await mount(f);
+    await openList();
+    expect(f.asks).toHaveBeenCalledWith("canvas");
+    expect(f.asks).toHaveBeenCalledWith("creative");
+    expect(root.querySelector(".bd-ask-to")?.getAttribute("aria-label")).toBe("Where to ask");
+    expect(pressed()).toEqual([["Board", "true"], ["Review session", "true"]]);
+    expect(field()?.getAttribute("placeholder")).toBe("Ask the board and the review session…");
+  });
+
+  it("at least one place stays on: the last one on cannot be turned off", async () => {
+    await mount(fakeHost({ board: true }));
+    await openList();
+    await act(async () => { button("Board")?.click(); });
+    expect(pressed()).toEqual([["Board", "false"], ["Review session", "true"]]);
+    expect(field()?.getAttribute("placeholder")).toBe("Ask the review session…");
+    const last = button("Review session");
+    expect(last?.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => { last?.click(); });
+    expect(pressed()).toEqual([["Board", "false"], ["Review session", "true"]]);
+    await act(async () => { button("Board")?.click(); });
+    expect(pressed()).toEqual([["Board", "true"], ["Review session", "true"]]);
+  });
+
+  it("one press asks each chosen place; the line says both; the waiting question says where it went", async () => {
+    const f = fakeHost({ board: true, answer: { canvas: { notes: [], place: BOARD }, creative: { notes: [], place: SESSION } } });
+    await mount(f);
+    const acts = [...root.querySelectorAll<HTMLButtonElement>(".bd-around .bd-around-act")];
+    expect(acts.map((b) => [b.textContent, b.getAttribute("aria-label")])).toEqual([["Ask", "Ask the board and the review session"]]);
+    await act(async () => { acts[0]?.click(); });
+    await settle();
+    await type(Q);
+    await submit();
+    expect(f.question).toHaveBeenCalledWith(PROJECT, Q, "canvas");
+    expect(f.question).toHaveBeenCalledWith(PROJECT, Q, "creative");
+    expect(said()?.textContent).toBe("Asked on the board and in the review session. Answers will come back here.");
+    expect(f.stored.at(-1)).toEqual({ v: 1, projects: [{ project: PROJECT, questions: [
+      expect.objectContaining({ id: "nb1", text: Q, to: "canvas" }), expect.objectContaining({ id: "nq1", text: Q }),
+    ] }] });
+    const waiting = [...root.querySelectorAll<HTMLElement>("[data-waiting]")];
+    expect(waiting.map((w) => [w.querySelector(".bd-ask-text")?.textContent, w.querySelector(".bd-ask-where")?.textContent])).toEqual([[Q, "On the board and in the review session"]]);
+  });
+
+  it("asks only the place left on", async () => {
+    const f = fakeHost({ board: true });
+    await mount(f);
+    await openList();
+    await act(async () => { button("Review session")?.click(); });
+    await type(Q);
+    await submit();
+    expect(f.question.mock.calls.map((c) => c[2])).toEqual(["canvas"]);
+    expect(said()?.textContent).toBe("Asked on the board. Answers will come back here.");
+  });
+
+  it("a board that would not take it is named; the session still got it, and what was typed is cleared", async () => {
+    const f = fakeHost({ board: true, question: async (_p, _q, app) => (app === "canvas" ? { state: "refused" } : { state: "asked", id: "nq1" }) });
+    await mount(f);
+    await openList();
+    await type(Q);
+    await submit();
+    expect(said()?.textContent).toBe(`Asked in the review session. Answers will come back here. ${BOARD_ASK_REFUSED_LINE}`);
+    expect(field()?.value).toBe("");
+    expect(f.stored.at(-1)).toEqual({ v: 1, projects: [{ project: PROJECT, questions: [expect.objectContaining({ id: "nq1" })] }] });
+  });
+
+  it("a board alone: no toggles, the field reads \"Ask the board…\"", async () => {
+    const f = fakeHost({ board: true, answer: { canvas: { notes: [], place: BOARD }, creative: null } });
+    await mount(f);
+    const acts = [...root.querySelectorAll<HTMLButtonElement>(".bd-around .bd-around-act")];
+    expect(acts.map((b) => [b.textContent, b.getAttribute("aria-label")])).toEqual([["Ask", "Ask the board"]]);
+    await act(async () => { acts[0]?.click(); });
+    await settle();
+    expect(toggles()).toHaveLength(0);
+    expect(field()?.getAttribute("placeholder")).toBe("Ask the board…");
+  });
+
+  it("an older Canvas that does not take questions: only the review session is offered, with no toggles", async () => {
+    const f = fakeHost();
+    await mount(f);
+    await openList();
+    expect(f.asks).toHaveBeenCalledWith("canvas");
+    expect(toggles()).toHaveLength(0);
+    expect(field()?.getAttribute("placeholder")).toBe("Ask the review session…");
+    await type(Q);
+    await submit();
+    expect(f.question.mock.calls.map((c) => c[2])).toEqual(["creative"]);
+  });
+
+  it("the board's answers are grouped under the question, each with the board's place chip; one resolved on the board stays there", async () => {
+    const answer: WorkFeedbackBack = {
+      canvas: { notes: [{ id: "c1", text: "Tour first", at: 40, answers: "nb1" }, { id: "c2", text: "Sign-up", at: 45, answers: "nb1" }, { id: "c3", text: "Closed on the board", at: 46, answers: "nb1", resolved: true }], place: BOARD },
+      creative: { notes: [], place: SESSION },
+    };
+    const f = fakeHost({ board: true, answer, kept: storedAsks(keepAsk([], PROJECT, { id: "nb1", text: Q, at: 35, to: "canvas" })) });
+    await mount(f);
+    const list = await openList();
+    const group = list?.querySelector<HTMLElement>('[data-question="nb1"]');
+    expect(group?.querySelector(".bd-ask-heading")?.textContent).toBe(`${Q} · 2 answers`);
+    const chips = [...(group?.querySelectorAll(".bd-feedback-from") ?? [])].map((c) => c.textContent);
+    expect(chips).toEqual(["Canvas · Launch tracker", "Canvas · Launch tracker"]);
+    expect(root.querySelectorAll("[data-waiting]")).toHaveLength(0);
   });
 });

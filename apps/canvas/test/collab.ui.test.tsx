@@ -5035,7 +5035,7 @@ describe("Comments on frames", () => {
     if (outcome === "confirmed" || outcome === "refused") await act(async () => { await flush?.(); });
     if (outcome === "confirmed") {
       await waitFor(() => expect(fieldAt()?.value).toBe(""));
-      expect(notes.entries().filter(e => e.value.text === text.trim() && e.value.author.id === "usr_me")).toHaveLength(1);
+      expect(notes.entries().filter(e => e.value.text === text.trim() && e.value.author?.id === "usr_me")).toHaveLength(1);
       expect(relay.log).toHaveLength(before + 2);
     } else {
       expect(fieldAt()?.value).toBe(text);
@@ -5120,7 +5120,7 @@ describe("Comments on frames", () => {
       await waitFor(() => expect(fieldAt()?.value ?? "").toBe(outcome === "newer text" ? newer : ""));
       expect(field("Reply awaiting confirmation")).toBeNull();
       if (outcome === "newer text") expect(send()?.disabled).toBe(false);
-      expect(notes.entries().filter(e => e.value.kind === "reply" && e.value.thread === target && e.value.text === text.trim() && e.value.author.id === "usr_me")).toHaveLength(1);
+      expect(notes.entries().filter(e => e.value.kind === "reply" && e.value.thread === target && e.value.text === text.trim() && e.value.author?.id === "usr_me")).toHaveLength(1);
       expect(relay.log).toHaveLength(before + 2);
     } else {
       expect(fieldAt()?.value).toBe(text);

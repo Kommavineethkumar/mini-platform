@@ -13,6 +13,8 @@ import { FILLS, isConnector, textOf, type BoxKind, type Fill, type OpaqueKind, t
 
 /** The Canvas app's own Labs switch (manifest setting `labsTagBots`, off by default). */
 export const LABS_TAG_BOTS = "labsTagBots";
+/** Who a question from Builder (Ask the board, askLink.ts) reads as to a bot: it has no author. */
+const APP_ASKED = "Builder";
 export const tagBotsOn = (settings: Record<string, unknown> | undefined): boolean => settings?.[LABS_TAG_BOTS] === true;
 
 export const BOT_TRIGGER = "agent.bot.trigger.v1";
@@ -226,7 +228,7 @@ const bytes = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)
  */
 export function mentionPayload(bot: BoardBot, c: MentionContext, budget = PAYLOAD_BYTES): Record<string, unknown> {
   const last = c.notes.slice(-THREAD_NOTES);
-  let thread = last.map((n) => ({ by: n.author.name, text: clip(n.text, NOTE_CHARS) }));
+  let thread = last.map((n) => ({ by: n.author?.name ?? APP_ASKED, text: clip(n.text, NOTE_CHARS) }));
   let shapes = c.board ? [...c.board.shapes] : [];
   let comment = clip(c.note.value.text, NOTE_CHARS * 2);
   const build = (): Record<string, unknown> => {
@@ -239,7 +241,7 @@ export function mentionPayload(bot: BoardBot, c: MentionContext, budget = PAYLOA
       frame: clip(c.frameName, 120),
       ...(bot.purpose ? { purpose: bot.purpose } : {}),
       ...(c.board?.pinned ? { about: c.board.pinned } : {}),
-      comment: { by: c.note.value.author.name, text: comment },
+      comment: { by: c.note.value.author?.name ?? APP_ASKED, text: comment },
       thread,
       ...(earlier > 0 ? { earlier } : {}),
       ...(board ? { board } : {}),
@@ -408,7 +410,7 @@ export class BoardBotsEngine {
     const out: { entry: NoteEntry; thread: ThreadId; bot: BoardBot }[] = [];
     for (const e of entries) {
       const v = e.value;
-      if (e.pending === true || v.author.id !== this.me.id || v.created < this.since) continue;
+      if (e.pending === true || v.author?.id !== this.me.id || v.created < this.since) continue;
       const thread = (v.kind === "thread" ? e.id : v.thread) as ThreadId;
       for (const bot of taggedBots(v.text, this.bots)) if (!this.fired.has(idempotencyKey(e.id, bot))) out.push({ entry: e, thread, bot });
     }

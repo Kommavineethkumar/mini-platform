@@ -42,7 +42,7 @@ export function freshSince(seen: { ids: Set<string> | null }, ready: boolean, id
 export function newFromOthers(seen: { ids: Set<string> | null }, ready: boolean, views: readonly ThreadView[], me: string): number {
   const confirmed = views.filter((v) => !v.pending);
   const fresh = freshSince(seen, ready, confirmed.map((v) => v.id));
-  return confirmed.filter((v) => fresh.has(v.id) && v.value.author.id !== me).length;
+  return confirmed.filter((v) => fresh.has(v.id) && v.value.author?.id !== me).length;
 }
 
 /**

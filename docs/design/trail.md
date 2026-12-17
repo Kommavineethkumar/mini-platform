@@ -303,25 +303,36 @@ Spring launch · Bring them in". There is no "Not now": the line is quiet, and g
 - **Lab off.** Creative with its `labsTrail` off does not serve the link or send ids; Canvas with it off keeps nothing, asks
   nothing and shows no line. No new Labs entry.
 
-## Ask the session
+## Ask the board and the session
 
-Feedback came home one way: the person building the app could read what the review session said, but could not ask it anything
-without leaving Builder. Now they can put one question to it ("Should sign-up come before the tour?"), and the answers come back
-under that question.
+Feedback came home one way: the person building the app could read what the review session and the board said, but could not ask
+either anything without leaving Builder. Now they can put one question ("Should sign-up come before the tour?") to the review
+session, the board, or both at once, and the answers come back under that question.
 
-- **Where.** At the top of the notes list (opened from the strip's **Read**, or its count), one small field, "Ask the review
-  session…", with **Ask**. Enter sends; Escape clears what was typed, and on an empty field closes the list as Escape does
-  anywhere in it. One line, at most 140 characters. Nothing new in the strip itself and no new toolbar item. The field shows only
-  when the app has a review session (Creative answered `notes` for it) and that Creative says it takes questions. Before any
-  note came back, the strip's one action is **Ask the session** (lowest priority: Update, then Read, then this); it opens the
-  same place with just the field, the focus in it, and "No notes yet.".
+- **Where.** At the top of the notes list (opened from the strip's **Read**, or its count), one small field with **Ask**. Enter
+  sends; Escape clears what was typed, and on an empty field closes the list as Escape does anywhere in it. One line, at most 140
+  characters. Nothing new in the strip itself and no new toolbar item. The field shows only when the app has a place that takes
+  questions: a review session (Creative answered `notes` for it) whose Creative says it takes questions, or a board (Canvas
+  answered `notes` for it) whose Canvas says so. Before any note came back, the strip's one action is **Ask** (lowest priority:
+  Update, then Read, then this; its accessible name says where, "Ask the board and the review session"); it opens the same place
+  with just the field, the focus in it, and "No notes yet.".
+- **Which place.** With one place the field simply says which: "Ask the board…" or "Ask the review session…". Only when both take
+  questions do two quiet toggles stand before the field, **Board** and **Review session** (a group named "Where to ask", each a
+  pressed or unpressed button in the strip's muted meta type), both on at first, and the field reads "Ask the board and the
+  review session…". The last one on cannot be turned off ("Ask at least one place"): a question has to go somewhere. The choice
+  lasts while the app is open. An older Canvas (before 1.3) or Creative that does not say it takes questions is simply not
+  offered.
 - **Waiting.** Questions sent from here that nothing has answered yet stand under the field as "Waiting for answers", with their
-  words (from `mini.builder.asks.v1`), so the person sees their question went somewhere; once an answer comes back the question
-  heads its answers instead, and it is marked answered so it never reads as waiting again.
-- **After sending.** The strip's one live region says "Asked. Answers will come back here." for a few seconds, the field clears
-  and keeps the focus. When Creative would not take it, "The review session can't take a question now." and what was typed
-  stays; when Creative did not answer, "Creative isn't open. Open it and try again." Builder keeps the questions it asked on this
-  device, the newest five per app (`mini.builder.asks.v1`, newest 40 apps), only to head their answers.
+  words (from `mini.builder.asks.v1`) and where they went, "On the board", "In the review session" or "On the board and in the
+  review session" (one row for a question asked in both places), so the person sees their question went somewhere; once an
+  answer comes back the question heads its answers instead, and it is marked answered so it never reads as waiting again.
+- **After sending.** One press asks each chosen place. The strip's one live region says "Asked on the board and in the review
+  session. Answers will come back here." (or "Asked on the board. …", "Asked in the review session. …") for a few seconds, the
+  field clears and keeps the focus. A place that did not take it is named after what went, in plain words, as the in-step line
+  does: "The board can't take a question now.", "Canvas isn't open. Open it and try again.", "The review session can't take a
+  question now.", "Creative isn't open. Open it and try again."; when nothing went, what was typed stays. Builder keeps the
+  questions it asked on this device, the newest ten per app (a question asked in both places is two; `mini.builder.asks.v1`,
+  newest 40 apps, with `to: "canvas"` on one asked on the board), only to head their answers.
 - **In the session.** The question arrives as one card no person wrote, its words the question and its foot "Question from
   Builder" with Builder's icon, the way the "What changed" card says "From Builder". It goes in the review's **Questions** lane
   ("Anything that is not clear yet."): that is where people already look for what is open, and an answer added below it reads as
@@ -335,21 +346,50 @@ under that question.
   is stacked on it (Card stacks, Labs); a card stacked on an answer answers the same question. Builder's own cards never answer.
 - **Coming home.** `notes` marks a note that answers a question with `answers: <the question's id>`; the question card itself is
   never a note. Builder groups those notes under the question in the list, "Should sign-up come before the tour? · 2 answers",
-  oldest answer first, the group standing where its newest answer would; each answer keeps Change this, Done and Not now. A
-  question asked on another device, or no longer among the five kept, heads its answers as "An earlier question".
+  oldest answer first, the group standing where its newest answer would; each answer keeps its place chip ("Creative · Review:
+  Launch tracker", "Canvas · Launch board"), Change this, Done and Not now. A question asked on another device, or no longer among
+  the ten kept, heads its answers as "An earlier question". A question asked in both places heads the answers from both.
 - **Limits.** Only the newest review session started from that app is asked. A view-only session, or one whose live session
   has ended, is refused, as is a fourth question while three from Builder there still have no answer.
 - **How it asks.** `work.feedback` 1.3 adds `ask` on `work.feedback.creative` with exactly `{ project, question }`, read strictly
   (`parseWorkFeedbackQuestion`: one line, not empty, at most 140 characters; a line break or control character refuses it rather
   than being cut). The answer is `{ ok: true, id }`, `id` an opaque hash of the session and the card (`questionId`, never a room
   entry id), or `{ ok: false }`. Creative says it has the call with the link feature `ask`; Builder keeps `^1.0.0` and shows the
-  field only for a Creative that says so (`workFeedbackSource().asks()`), so an older Creative simply has none. Canvas does not
-  serve it.
+  field only for a Creative that says so (`workFeedbackSource().asks("creative")`), so an older Creative simply has none.
 - **How the card is kept.** `fromApp: { app: "builder", at, ask: true }` and no writer; the validator refuses `ask` with any value
   but `true`, any other key in `fromApp`, and a card with both a writer and an app. It is written through the room the session
   screen has open, or one opened just for this with presence off and closed after.
 - **Lab off.** Creative with its `labsTrail` off does not serve the link, so Builder shows no field; Builder with the lab off asks
   nothing and keeps nothing.
+
+On the board:
+
+- **Where it lands.** On the shared board, at that project's newest arrival (as Keeping the board and session in step finds it in
+  Trail's book): a new comment thread on the arrival's first frame, pinned to its heading (the text that reads the app's title,
+  else its first text that is not the "From Builder · …" line), or to the frame itself. A comment thread is where a board already
+  holds questions and replies, and the heading is what the question is about; a sticky would be one more thing to move and would
+  not take replies.
+- **How it reads.** The thread has no writer. Its header reads "Question from Builder" with Builder's icon, in the muted meta type
+  the "Changed in Builder" mark and the kit's trail chips use; its words are the question; the reply field says "Reply to
+  Builder". It fades in once for the people looking at the board; with reduced motion (the Settings choice, else the system's),
+  or in a hidden frame, it simply appears. The person with the board open sees Canvas's quiet notice "Builder asked: Should
+  sign-up come before the tour?" with **Undo**, one step; once someone has replied, Undo says "Someone already replied, so the
+  question stays." and leaves it.
+- **Answers.** People answer by replying in the thread the normal way. Each reply comes home as a note with `answers: <the
+  question's id>` (an opaque hash of the board and the thread, `boardQuestionId`), its words only: no name, no person or room id.
+  The question itself is never a note. Resolving the thread on the board is respected: its answers come with `resolved: true`, as
+  any resolved note does, and Builder leaves them out. A Canvas review revision reply and Mini's own receipts are not answers.
+- **Limits.** Only the newest arrival from that app on the shared board is asked. A view-only board, Board history, or presenting
+  is refused (`{ ok: false }`), as is a fourth question while three from Builder there are still open (not resolved); a board
+  with no arrival from that project, or with nothing to pin to, is refused too.
+- **How it asks.** `work.feedback.canvas` 1.3 serves `ask` with the same `{ project, question }`, read as strictly, and the
+  same answer; Canvas's manifest and the catalog say `1.3.0` with `answered`, `update` and `ask`. Builder asks it only when
+  Canvas says so (`workFeedbackSource().asks("canvas")`, `question(project, q, "canvas")`); consumers keep `^1.0.0`.
+- **How the thread is kept.** `fromApp: { app: "builder", at, ask: true }` and no `author`; the thread validator refuses any
+  other key in `fromApp`, `ask` with any value but `true`, `fromApp` on a reply, and a thread with both an author and an app (the
+  same rule as the `changed` mark). It is written with the board's comment room (`ifSeq: 0`); Undo deletes it only while it is
+  unchanged and has no reply.
+- **Lab off.** Canvas with its `labsTrail` off does not serve the call, so Builder offers only the session.
 
 ## Choices
 
@@ -369,8 +409,8 @@ under that question.
 `apps/canvas/src/ChangedMark.tsx` and `apps/creative/src/ChangedMark.tsx`); `apps/canvas/src/boardInStep.ts`,
 `apps/creative/src/sessionInStep.ts`, `apps/builder/src/core/inStep.ts` and `ui/BoardInStep.tsx` (Keeping the board and session
 in step); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/canvas/src/sessionInStep.ts` and `SessionNews.tsx`
-(New cards from the session); `apps/creative/src/askLink.ts`, `apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the
-session); the Labs
+(New cards from the session); `apps/creative/src/askLink.ts`, `apps/canvas/src/askLink.ts`, `AskedMark.tsx` and `askedMark.css`,
+`apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the board and the session); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -379,8 +419,8 @@ for Feedback comes home `sdk/js/test/workFeedback.test.ts`, `apps/canvas/test/fe
 for Keeping the board and session in step `apps/canvas/test/boardInStep.test.tsx`, `apps/creative/test/sessionInStep.test.tsx`,
 `apps/creative/test/session-told.test.tsx` and `apps/builder/test/inStep.test.tsx`; for New cards from the session
 `sdk/js/test/workCards.test.ts`, `apps/creative/test/cardsLink.test.tsx`, `apps/canvas/test/sessionInStep.test.tsx` and
-`ui/shell/src/state/workCardsMixed.test.ts`; for Ask the session `apps/creative/test/askLink.test.tsx`, `session-told.test.tsx` and
-`apps/builder/test/ask.test.tsx`; for the one strip
+`ui/shell/src/state/workCardsMixed.test.ts`; for Ask the board and the session `apps/creative/test/askLink.test.tsx`, `session-told.test.tsx`,
+`apps/canvas/test/askLink.test.tsx` and `apps/builder/test/ask.test.tsx`; for the one strip
 `apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.
