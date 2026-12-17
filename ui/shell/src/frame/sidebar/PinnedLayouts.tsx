@@ -3,7 +3,7 @@
 // each row's glyph, name and hint, a ⋯ / right-click menu. Rail: icon buttons with the glyph. From the launcher strip, applying
 // one attaches the stage first.
 import { signal } from "@preact/signals";
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { openOnStage } from "../../state/stageMode";
 import { applySavedLayout, deleteSavedLayoutUndoable, layoutHint, pinnedLayouts, togglePinLayout, updateSavedLayout, isLayoutActive, type SavedLayout } from "../../state/savedLayouts";
@@ -41,10 +41,25 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
   // cancels); leaving it puts focus back on that row's ⋯ button. The rail has no room for a field, so its menu has no Rename.
   const [renaming, setRenaming] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const renameFocus = useRef<{ id: string; list: HTMLUListElement; from: Element }>();
   const endRename = (id: string) => () => {
+    const list = listRef.current;
+    const doc = list?.ownerDocument;
+    const from = doc?.activeElement;
+    renameFocus.current = list && from && doc?.hasFocus() && from.closest(".sb-lay-rename")?.parentElement === list
+      ? { id, list, from } : undefined;
     setRenaming(null);
-    setTimeout(() => [...(listRef.current?.querySelectorAll<HTMLElement>("[data-more]") ?? [])].find((b) => b.dataset.more === id)?.focus({ preventScroll: true }), 0);
   };
+  useLayoutEffect(() => {
+    if (renaming !== null) return;
+    const restore = renameFocus.current;
+    renameFocus.current = undefined;
+    if (!restore || listRef.current !== restore.list || restore.from.isConnected) return;
+    const doc = restore.list.ownerDocument;
+    // Only fill the gap left by this field; a newer keyboard destination already owns focus.
+    if (!doc.hasFocus() || (doc.activeElement !== doc.body && doc.activeElement !== restore.from)) return;
+    [...restore.list.querySelectorAll<HTMLButtonElement>("[data-more]")].find((button) => button.dataset.more === restore.id)?.focus({ preventScroll: true });
+  }, [renaming]);
   const list = pinnedLayouts.value;
   if (!list.length) return null;
   const active = list.find(isLayoutActive)?.id ?? null;
