@@ -46,7 +46,9 @@ export function warnTab(tab: { id: string; url: string }, how: { from?: string }
   const v = settings.value.linkSafety && isWebUrl(tab.url) ? checkLink(tab.url, { allowed: allowed.get(tab.id) }) : { ok: true as const };
   const had = warnedTabs.value[tab.id];
   if (v.ok) { forgetWarned(tab.id); return null; }
-  const from = how.from && isWebUrl(how.from) && how.from !== tab.url ? how.from : had?.url === tab.url ? had.from : undefined;
+  // Go back must lead somewhere safe: an earlier address that itself draws a warning would only trade one card for another.
+  const back = how.from && isWebUrl(how.from) && how.from !== tab.url && checkLink(how.from, { allowed: allowed.get(tab.id) }).ok ? how.from : undefined;
+  const from = back ?? (had?.url === tab.url ? had.from : undefined);
   if (had && had.url === tab.url && had.why === v.why && had.from === from) return had;
   const w: Warned = { url: tab.url, why: v.why, host: v.host, shown: displayHost(tab.url) || v.host, ...(from ? { from } : {}) };
   warnedTabs.value = { ...warnedTabs.value, [tab.id]: w };

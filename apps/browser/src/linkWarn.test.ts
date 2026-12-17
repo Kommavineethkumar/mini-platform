@@ -33,3 +33,17 @@ describe("link warning", () => {
     expect(() => assertLinkSafe("https://example.com/")).not.toThrow();
   });
 });
+
+describe("Go back target", () => {
+  beforeEach(() => { warnedTabs.value = {}; forgetLinkTab("t1"); settings.value = { ...settings.value, linkSafety: true }; });
+  it("never points at an address that is itself warned", () => {
+    const w = stopTab(tab("https://secure-paypal.example.com/"), undefined, { from: "https://paypal-login.example.org/" });
+    expect(w).toMatchObject({ why: "brand_in_host" });
+    expect((w as { from?: string }).from).toBeUndefined();
+  });
+  it("keeps an earlier address the person opened anyway", () => {
+    allowWarned("t1", "paypal-login.example.org");
+    const w = stopTab(tab("https://secure-paypal.example.com/"), undefined, { from: "https://paypal-login.example.org/" });
+    expect((w as { from?: string }).from).toBe("https://paypal-login.example.org/");
+  });
+});

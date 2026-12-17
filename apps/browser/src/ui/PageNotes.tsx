@@ -118,7 +118,7 @@ export function LinkWarnNote({ warned, agent, onBack, onOpenAnyway }: { warned: 
   return (
     <PageNote icon="shield" title="This address may be a fake"
       action={{ label: "Go back", run: onBack }} secondary={agent ? undefined : { label: "Open anyway", run: onOpenAnyway }}>
-      {LINK_WHY[warned.why]} Nothing was sent to {warned.shown}.{agent ? " The agent was told." : ""}
+      {LINK_WHY[warned.why]} Nothing was sent to {warned.shown}.{agent ? " Only you can open it anyway." : ""}
     </PageNote>
   );
 }
