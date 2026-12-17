@@ -328,8 +328,11 @@ own words, so they carry no "On …" part, and Change this puts "From the board:
   the board in (`board`) and the moves people made that the app has not taken up (`moved`): a move is news only where people
   made the board differ from the app, never where the board kept still while the app reordered, and it goes once the app's
   page order puts the part where they put it.
-- **Only with the board open.** Canvas reads the shapes of the board it has open; with another board, a copy or nothing open, only
-  the comments come home. Only the newest arrival from that app is compared, the one Update keeps in step.
+- **From any board.** Canvas reads the shapes of the shared board it has open; with another board, a copy or nothing open, it
+  opens the shared board's room just to read it, with presence off (`presenceMs: 0`), and closes it, as it does for the comments
+  (`apps/canvas/src/boardRead.ts`), so nobody is shown on the board and nothing is written or kept. A room that is not live
+  within the wait, of another scope, or whose access was removed brings the comments only. Only the newest arrival from that
+  app is compared, the one Update keeps in step.
 - **What leaves.** The words of the shapes and the kind of change. Never who drew it, a cursor, a vote or a shape's id. Each
   note's id is an opaque hash of the arrival, the kind of change, the shapes involved and the words, so it holds across reads and
   Builder's Done and Not now hold; a new edit of the same part is a new note. Its time is the shape's last write as the board's

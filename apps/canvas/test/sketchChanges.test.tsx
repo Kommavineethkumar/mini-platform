@@ -34,7 +34,7 @@ vi.mock("@mini/sdk", async (actual) => ({
 import { createCollabRoom, fitFeedback, WORK_FEEDBACK_LIMITS, type CollabHost, type CollabRoomOptions, type FeedbackNote, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import { arrivalRecord, INSTEP_KEY, readInStep, type InStepRecord } from "../src/boardInStep";
-import { newThread, type Note } from "../src/feedback";
+import { FEEDBACK_ROOM, newThread, validNote, type Note } from "../src/feedback";
 import { boardFeedback, markBoardNote, readBoardFeedback, sharedBoardKey } from "../src/feedbackLink";
 import { arrivalOps, type BoardArrival } from "../src/handoff";
 import { buildTree, transact, validShape, type BoxShape, type Doc, type DocOp, type Shape, type ShapeId } from "../src/model";
@@ -386,12 +386,26 @@ function fakeKv() {
 function fakeCollab() {
   const kv = fakeKv();
   const opened: string[] = [];
+  const opts: CollabRoomOptions<unknown>[] = [];
+  const closed: string[] = [];
   const host: CollabHost = { kv: kv as unknown as CollabHost["kv"], scope: () => SCOPE, onScope: () => () => {}, workspace: () => SCOPE.workspaceId, appId: () => "dev.mini.canvas" };
   const collab: MiniCollab = {
     scope: () => host.scope(), onScope: host.onScope, setMode: vi.fn(),
-    room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => { opened.push(name); return createCollabRoom(host, name, opts); }) as MiniCollab["room"],
+    room: (async (name: string, o: CollabRoomOptions<unknown> = {}) => {
+      opened.push(name); opts.push(o);
+      const r = await createCollabRoom(host, name, o);
+      const close = r.close.bind(r);
+      r.close = () => { closed.push(name); close(); };
+      return r;
+    }) as MiniCollab["room"],
   };
-  return { collab, kv, opened };
+  return { collab, kv, opened, opts, closed };
+}
+/** Put `doc` in the shared board's room, frame-relative as Canvas writes it, the way another person's Canvas left it. */
+async function seedBoard(collab: MiniCollab, doc: Doc) {
+  const r = await collab.room<Shape, { relativeAfter: number }>("canvas", { validate: validShape });
+  await r.batch([{ op: "arr", key: "coords", value: { relativeAfter: 0 } }, ...[...doc].map(([id, shape]) => ({ op: "set" as const, id, value: shape }))]);
+  r.close();
 }
 
 describe("Done on a change drawn on the sketch", () => {
@@ -429,7 +443,7 @@ describe("Done on a change drawn on the sketch", () => {
     expect(await markBoardNote({ project: "p1", id: "n0000000000000000", done: true }, pane)).toBe(false);
     expect(await markBoardNote({ project: "p2", id, done: true }, pane)).toBe(false);
     expect(kv.store.has(SKETCH_DONE_KEY)).toBe(false);
-    // Without the board open here, nothing is known to be on the sketch, so nothing is kept.
+    // Without the board open here and with nothing of it in its room (its frame is gone), nothing is on the sketch to keep.
     expect(await markBoardNote({ project: "p1", id, done: true }, { ...pane, doc: null })).toBe(false);
     expect(kv.store.has(SKETCH_DONE_KEY)).toBe(false);
   });
@@ -441,6 +455,65 @@ describe("Done on a change drawn on the sketch", () => {
     expect(readSketchDone({ v: 1, ids: ["n0000000000000001", "bad", 4, "n0000000000000001"] })).toEqual(["n0000000000000001"]);
     expect(readSketchDone({ ids: ["n0000000000000001"] })).toEqual([]);
     expect(keepSketchDone(["n0000000000000001"], "n0000000000000001", false)).toEqual({ v: 1, ids: [] });
+  });
+});
+
+describe("from any board: the shared board's room read without joining it", () => {
+  async function seeded() {
+    const a = arrived();
+    const doc = edit(a.doc, [{ op: "update", id: a.byText(a.doc, "Sign up"), patch: { text: "Join free" } }]);
+    const f = fakeCollab();
+    await seedBoard(f.collab, doc);
+    const kv = fakeKv();
+    await kv.set(TRAIL_BOOK_KEY, [a.entry]);
+    await kv.set(INSTEP_KEY, { v: 1, arrivals: [a.record] });
+    f.opened.length = 0; f.opts.length = 0; f.closed.length = 0;
+    return { a, doc, f, kv, pane: { collab: f.collab, kv: kv as never, feedbackRoom: null, doc: null } };
+  }
+
+  it("with no board open here, opens the shared board's room with presence off, brings the changes home and closes it", async () => {
+    const { f, pane } = await seeded();
+    const out = must(await readBoardFeedback("p1", pane));
+    expect(out.notes.map((n) => n.text)).toEqual(["Renamed “Sign up” to “Join free”"]);
+    // Dated by the shape's last write as its room keeps it, not when it was sent.
+    expect(must(out.notes[0]).at).toBeGreaterThan(SENT_AT);
+    expect(f.opened).toEqual(["canvas", FEEDBACK_ROOM]);
+    expect(f.opts.every((o) => o.presenceMs === 0)).toBe(true);
+    expect(f.closed.sort()).toEqual(["canvas", FEEDBACK_ROOM].sort());
+  });
+
+  it("with the board open here, uses it and opens no second board room", async () => {
+    const { doc, f, pane } = await seeded();
+    const out = must(await readBoardFeedback("p1", { ...pane, doc }));
+    expect(out.notes.map((n) => n.text)).toEqual(["Renamed “Sign up” to “Join free”"]);
+    expect(f.opened).not.toContain("canvas");
+  });
+
+  it("a board room that never settles, or of another scope, gives the comments only, without an error", async () => {
+    const { a, f, kv } = await seeded();
+    const seed = await f.collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 });
+    await seed.batch([{ op: "set", id: "t:aaaaaaaa", value: newThread(a.frame, ASHA, "Feels long", 10) as Note }]);
+    seed.close();
+    const stuck = { scope: SCOPE, status: "loading", entries: () => [], arrangement: () => ({}), subscribe: () => () => {}, close: vi.fn() };
+    const collab: MiniCollab = { ...f.collab, room: ((name: string, o: CollabRoomOptions<unknown>) => (name === "canvas" ? Promise.resolve(stuck) : f.collab.room(name, o))) as MiniCollab["room"] };
+    const out = must(await readBoardFeedback("p1", { collab, kv: kv as never, feedbackRoom: null, doc: null }));
+    expect(out.notes.map((n) => n.text)).toEqual(["Feels long"]);
+    expect(stuck.close).toHaveBeenCalled();
+    const elsewhere = { ...stuck, scope: { ...SCOPE, key: "other" }, status: "live" };
+    const other: MiniCollab = { ...f.collab, room: ((name: string, o: CollabRoomOptions<unknown>) => (name === "canvas" ? Promise.resolve(elsewhere) : f.collab.room(name, o))) as MiniCollab["room"] };
+    expect(must(await readBoardFeedback("p1", { collab: other, kv: kv as never, feedbackRoom: null, doc: null })).notes.map((n) => n.text)).toEqual(["Feels long"]);
+  }, 5000);
+
+  it("Done on a change drawn on the sketch works with no board open here, and writes nothing to the board's room", async () => {
+    const { f, kv, pane } = await seeded();
+    const id = must((await readBoardFeedback("p1", pane))?.notes[0]).id;
+    const before = JSON.stringify([...kv.store]);
+    const board = JSON.stringify([...f.kv.store]);
+    expect(await markBoardNote({ project: "p1", id, done: true }, pane)).toBe(false);
+    expect(readSketchDone(kv.store.get(SKETCH_DONE_KEY))).toEqual([id]);
+    expect(JSON.stringify([...kv.store])).not.toEqual(before);
+    expect(JSON.stringify([...f.kv.store])).toEqual(board);
+    expect(must(await readBoardFeedback("p1", pane)).notes[0]?.answered).toBe(true);
   });
 });
 
