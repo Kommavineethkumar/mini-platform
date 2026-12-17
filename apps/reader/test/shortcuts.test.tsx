@@ -35,7 +35,7 @@ describe("shownKeys", () => {
       ["sizeUp", ["+", "="], ["+", "="]],
       ["rotateRight", ["⇧R"], ["Shift+R"]],
       ["escape", ["Esc"], ["Esc"]],
-      ["find", ["⌘F"], ["Ctrl+F"]],
+      ["find", ["⌘F", "/"], ["Ctrl+F", "/"]],
     ];
     for (const [id, mac, windows] of want) {
       expect(shownKeys(id, "mac"), id).toEqual(mac);
@@ -75,9 +75,9 @@ describe("Keyboard shortcuts sheet", () => {
 
   it("writes Find in PDF's chord as the platform does", async () => {
     await mount("mac");
-    expect(row("Find in PDF")?.keys).toEqual(["⌘F"]);
+    expect(row("Find in PDF")?.keys).toEqual(["⌘F", "/"]);
     await mount("windows");
-    expect(row("Find in PDF")?.keys).toEqual(["Ctrl+F"]);
+    expect(row("Find in PDF")?.keys).toEqual(["Ctrl+F", "/"]);
   });
 
   it("marks a page-only binding with Page view, and only those", async () => {
@@ -169,10 +169,10 @@ describe("Find a shortcut (APP-READER-12)", () => {
   it("finds a binding by its key as the platform writes it", async () => {
     await mount("mac");
     await type("⌘F");
-    expect(sections()).toEqual([{ group: "Find", rows: [{ label: "Find in PDF", keys: ["⌘F"] }] }]);
+    expect(sections()).toEqual([{ group: "Find", rows: [{ label: "Find in PDF", keys: ["⌘F", "/"] }] }]);
     await mount("windows");
     await type("ctrl+f");
-    expect(sections()).toEqual([{ group: "Find", rows: [{ label: "Find in PDF", keys: ["Ctrl+F"] }] }]);
+    expect(sections()).toEqual([{ group: "Find", rows: [{ label: "Find in PDF", keys: ["Ctrl+F", "/"] }] }]);
   });
 
   it("finds the same shortcut when typing its common modifier names with or without spaces", async () => {
