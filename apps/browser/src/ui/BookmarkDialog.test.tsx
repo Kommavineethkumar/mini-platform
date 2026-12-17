@@ -352,12 +352,39 @@ it("suggests the folder the title names, and takes it in one press", async () =>
   await act(async () => { render(h(BookmarkDialog, { title: "Travel insurance", folders, onSave, onClose: vi.fn() }), root); });
   const chip = must(root.ownerDocument.querySelector<HTMLButtonElement>(".bm-suggest-chip"), "suggestion");
   expect(chip.getAttribute("aria-label")).toBe("Put it in Travel");
-  await act(async () => { chip.click(); });
+  await act(async () => { chip.focus(); chip.click(); });
+  expect(document.activeElement).toBe(root.querySelector("select"));
+  expect(onSave).not.toHaveBeenCalled();
   expect(root.ownerDocument.querySelector(".bm-suggest-chip")).toBeNull();
   expect((root.ownerDocument.querySelector("select") as HTMLSelectElement).value).toBe("f1");
   const save = [...root.ownerDocument.querySelectorAll("button")].find((b) => b.textContent === "Save");
   await act(async () => { save?.click(); });
   expect(onSave).toHaveBeenCalledWith({ title: "Travel insurance", folder: "f1" });
+});
+
+it("does not move focus from the name field when the suggestion did not own it", async () => {
+  await act(() => render(h(BookmarkDialog, { title: "Travel notes", folders, onSave: vi.fn(), onClose: vi.fn() }), root));
+  const input = must(root.querySelector("input"));
+  const chip = must(root.querySelector<HTMLButtonElement>(".bm-suggest-chip"));
+  await act(() => { input.focus(); chip.click(); });
+  expect(document.activeElement).toBe(input);
+  expect(must(root.querySelector("select")).value).toBe("f1");
+});
+
+it.each([
+  { detail: 1, documentFocused: true },
+  { detail: 0, documentFocused: false },
+])("does not focus Folder for a pointer click or an inactive document: $detail/$documentFocused", async ({ detail, documentFocused }) => {
+  await act(() => render(h(BookmarkDialog, { title: "Travel notes", folders, onSave: vi.fn(), onClose: vi.fn() }), root));
+  const chip = must(root.querySelector<HTMLButtonElement>(".bm-suggest-chip"));
+  const select = must(root.querySelector("select"));
+  chip.focus();
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(documentFocused);
+  try {
+    await act(() => { chip.dispatchEvent(new MouseEvent("click", { bubbles: true, detail })); });
+    expect(select.value).toBe("f1");
+    expect(document.activeElement).not.toBe(select);
+  } finally { focused.mockRestore(); }
 });
 
 it("offers no suggestion when editing or when nothing matches", async () => {

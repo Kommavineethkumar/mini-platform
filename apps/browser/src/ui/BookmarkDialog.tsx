@@ -105,7 +105,14 @@ export function BookmarkDialog(props: {
       {suggested && <div class="bm-suggest">
         <span class="muted">Suggested</span>
         <button type="button" class="bm-suggest-chip" disabled={busy} aria-label={`Put it in ${suggested.name}`}
-          onClick={() => { draft.current.folder = suggested.id; setFolder(suggested.id); setError(""); }}>{suggested.name}</button>
+          onClick={(e) => {
+            // The chip disappears on selection. Keep keyboard control on the folder it just picked.
+            const chip = e.currentTarget;
+            if (e.detail === 0 && chip.ownerDocument.hasFocus() && chip === chip.ownerDocument.activeElement) {
+              chip.closest('[role="dialog"]')?.querySelector("select")?.focus();
+            }
+            draft.current.folder = suggested.id; setFolder(suggested.id); setError("");
+          }}>{suggested.name}</button>
       </div>}
       {saveReview && <ErrorNote error={saveReview} />}
       {(error || removeNeedsReview) && <ErrorNote error={error || "This bookmark or workspace changed. Reopen the bookmark dialog to review what’s saved."} />}
