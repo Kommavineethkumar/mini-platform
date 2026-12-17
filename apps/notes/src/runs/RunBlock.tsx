@@ -248,6 +248,12 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
       </div>
 
       {open && <div class="run-body">
+        {avail === "unknown" && phase === "idle" && !last?.text && !failure && (
+          <div class="run-note warn" role="status">
+            <Icon name="warn" size={12} />
+            <span>Could not check whether {engine.appName} is available.</span>
+          </div>
+        )}
         {avail === "absent" && (
           <div class="run-note warn">
             <Icon name="warn" size={12} />

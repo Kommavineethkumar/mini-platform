@@ -230,3 +230,33 @@ describe("a note that runs, in Notes", () => {
   });
 });
 
+
+it.each(["recipe", "notebook"] as const)("shows an unreadable engine catalogue without changing the %s note's run controls", async kind => {
+  const engine = RUN_ACTIONS[kind];
+  const row = kind === "recipe" ? RECIPE : note("n_7", NOTEBOOK_STARTER, 7_000, "notebook");
+  library = [row];
+  sdk.params = { noteId: row.id };
+  let refuse = () => {};
+  const unreadable = new Promise<never>((_, reject) => { refuse = () => reject(new Error("Synthetic catalogue transport failure")); });
+  sdk.cap.mockImplementation(async (cap, op) => cap === "actions.invoke" && op === "list" ? unreadable : {});
+  await mount();
+  const words = `Could not check whether ${engine.appName} is available.`;
+  expect(block()).toBeTruthy();
+  expect(block()?.textContent).not.toContain(words);
+  expect(sdk.invoke).not.toHaveBeenCalled();
+  expect(button(`Find ${engine.appName}`)).toBeUndefined();
+
+  await act(() => refuse());
+  await tick();
+  expect(sdk.cap.mock.calls.filter(([cap, op]) => cap === "actions.invoke" && op === "list")).toEqual([["actions.invoke", "list", {}]]);
+  expect(sdk.invoke).toHaveBeenCalledExactlyOnceWith(engine.runs, { noteId: row.id }, { waitMs: 0 });
+  expect(button("Run")?.disabled).toBe(false);
+  expect(button("Schedule…")).toBeUndefined();
+  expect(button(`Find ${engine.appName}`)).toBeUndefined();
+  expect(block()?.textContent).not.toContain("not installed or is switched off");
+  expect(block()?.textContent).not.toContain("Synthetic catalogue transport failure");
+  expect(host.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe(row.text);
+  expect(apiMocks.create).not.toHaveBeenCalled();
+  expect(apiMocks.update).not.toHaveBeenCalled();
+  expect(block()?.querySelector('.run-note[role="status"]')?.textContent ?? "").toContain(words);
+});
