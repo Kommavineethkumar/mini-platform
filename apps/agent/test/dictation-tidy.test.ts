@@ -108,3 +108,14 @@ describe("dictationEndNote", () => {
     expect(dictationEndNote(false, false)).toBe("Nothing heard. Press the microphone to try again.");
   });
 });
+
+describe("tidyDictation: review fixes", () => {
+  it("does not double a mark the device put right after the spoken one", () => {
+    expect(tidyDictation("hello comma, world", "", "en-US")).toBe("Hello, world");
+    expect(tidyDictation("is it done question mark? yes", "", "en-US")).toBe("Is it done? Yes");
+  });
+  it("does not capitalise after a.m., p.m. or a title", () => {
+    expect(tidyDictation("see you at 5 p.m. tomorrow", "", "en-US")).toBe("See you at 5 p.m. tomorrow");
+    expect(tidyDictation("ask dr. smith about it", "", "en-US")).toBe("Ask dr. smith about it");
+  });
+});

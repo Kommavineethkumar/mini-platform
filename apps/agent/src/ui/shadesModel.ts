@@ -150,7 +150,7 @@ const MARK: Record<string, string> = { comma: ",", "question mark": "?", "exclam
 /** A spoken mark is a word when it follows one of these ("a comma", "the question mark", "extra new line"). */
 const TALKED_ABOUT = new Set(["the", "a", "an", "this", "that", "each", "every", "no", "extra", "missing", "trailing", "leading", "serial", "oxford", "word", "literal"]);
 const lastWord = (t: string) => /([\p{L}\p{N}']+)[^\p{L}\p{N}']*$/u.exec(t)?.[1]?.toLowerCase() ?? "";
-const ABBREVIATION = /(?:^|\s)(?:e\.g|i\.e|vs|etc)$/i;
+const ABBREVIATION = /(?:^|\s)(?:(?:[a-z]\.)+[a-z]|vs|etc|mr|mrs|ms|dr|prof|st)$/i;
 
 /**
  * What the device heard, with the marks a person spoke and with capitals. Pure and English only: another language comes
@@ -172,6 +172,8 @@ export function tidyDictation(heard: string, before: string, lang: string): stri
     if (!mark.startsWith("\n")) out = out.replace(/[,.?!]$/, "");
     out += mark;
     at = start + m[0].length;
+    // A mark the device put right after the spoken one ("comma," or "full stop.") is the same mark, not a second one.
+    if (/[,.?!]/.test(heard[at] ?? "")) at++;
     while (heard[at] === " " || heard[at] === "\t") at++;
     if (!mark.startsWith("\n") && at < heard.length) out += " ";
   }
