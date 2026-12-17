@@ -920,7 +920,12 @@ export function App() {
     const st = stageRef.current, app = st?.closest(".canvas-app");
     if (!st) return;
     const stop = () => setFollowing(null);
-    const onKey = (e: Event) => { if (stopsFollowing(e as KeyboardEvent)) stop(); };
+    const onKey = (e: Event) => {
+      const key = e as KeyboardEvent, target = key.target as HTMLElement | null;
+      // A comment or another text field isn't a move of the board.
+      if (target?.matches?.("input, textarea") || target?.isContentEditable) return;
+      if (stopsFollowing(key)) stop();
+    };
     st.addEventListener("pointerdown", stop, true);
     st.addEventListener("wheel", stop, { capture: true, passive: true });
     app?.addEventListener("keydown", onKey, true);

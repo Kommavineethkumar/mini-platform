@@ -48,6 +48,7 @@ import { MiniApiError, createCollabRoom, makeMessages, mini, type CollabHost, ty
 import type { Message, MiniEvent } from "@mini/types";
 import { App } from "../src/App";
 import { LINK_GONE, linkParams } from "../src/links";
+import { liveView } from "../src/follow";
 import { openCanvasChannel } from "../src/chat";
 import * as canvasRules from "../src/collab";
 import type { CanvasRoom } from "../src/collab";
@@ -2919,6 +2920,54 @@ describe("Comments on frames", () => {
     expect(input).toBeTruthy();
     await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
   };
+
+  it.each(["comment", "reply"] as const)("keeps following the teammate while keyboard editing a private %s", async kind => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    if (kind === "reply") await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Is this ready?", 1));
+    mocks.settings = { labsFollow: true, labsEdgeMarks: true };
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await click(commentButton());
+    const label = kind === "reply" ? "Reply to Asha" : "Comment on Frame 1";
+    if (kind === "reply") await openReply();
+    await waitFor(() => expect(field(label)).not.toBeNull());
+    const draft = must(field(label));
+    asha.setPresence({ cursor: { x: 1800, y: 200 }, live: { view: { cx: 1800, cy: 300, zoom: 1 } } });
+    await waitFor(() => expect(button("Go to Asha")).not.toBeNull());
+    await click(button("Go to Asha"));
+    await click(button("Follow"));
+    const riding = () => host.querySelector(".follow-pill")?.textContent ?? "";
+    await waitFor(() => expect(riding()).toContain("Following Asha."));
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+
+    await act(() => {
+      draft.focus();
+      draft.dispatchEvent(new KeyboardEvent("keydown", { key: "P", code: "KeyP", shiftKey: true, bubbles: true, cancelable: true }));
+      draft.value = "Private note while following";
+      draft.dispatchEvent(new Event("input", { bubbles: true }));
+      draft.setSelectionRange(1, 6, "backward");
+    });
+    expect(document.activeElement).toBe(draft);
+    expect(draft.value).toBe("Private note while following");
+    expect([draft.selectionStart, draft.selectionEnd, draft.selectionDirection]).toEqual([1, 6, "backward"]);
+    expect(riding()).toContain("Following Asha.");
+    const localView = () => {
+      const peer = peerOf(asha, "usr_me");
+      return peer ? liveView(peer)?.cx : undefined;
+    };
+    asha.setPresence({ cursor: { x: 2400, y: 200 }, live: { view: { cx: 2400, cy: 300, zoom: 1 } } });
+    await waitFor(() => expect(localView()).toBe(2400));
+    expect(document.activeElement).toBe(draft);
+
+    await act(() => canvas().focus());
+    await key(" ", { code: "Space" });
+    await act(() => { canvas().dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true })); });
+    expect(host.querySelector(".follow-pill")).toBeNull();
+    expect(field(label)?.value).toBe("Private note while following");
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
+  });
 
   it("closes Comments on Escape, as its close button does", async () => {
     const asha = await teammate();
