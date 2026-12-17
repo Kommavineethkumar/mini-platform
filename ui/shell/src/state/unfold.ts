@@ -2,8 +2,14 @@
 // localStorage (`mini.unfold`), because the switch itself is a core setting and the host has not answered by then. This
 // keeps the copy in step with the switch, and plays the opening at once when the person turns the switch on, so Labs
 // shows what it does without a restart. The motion is frame/unfold.css; docs/design/unfold.md says why it moves as it does.
-import { effect } from "@preact/signals";
+//
+// On macOS the desktop plays the opening itself, from Mini's Dock tile (crates/mini-desktop unfold_dock.rs), before this page
+// exists; so this also tells the desktop the switch, the motion setting and the theme's warm colour for the next start.
+import { effect, signal } from "@preact/signals";
+import { getMotion, onMotion, type MotionPref } from "@mini/kit";
 import { labUnfold, labsKnown } from "./labSignals";
+import { postDesktop } from "./popWindows";
+import { themePackPref } from "./themePack";
 
 /** The localStorage key index.html reads before the first frame: "1" while the switch is on. */
 export const UNFOLD_KEY = "mini.unfold";
@@ -34,21 +40,61 @@ function localStore(): Storage | undefined {
   try { return typeof localStorage === "undefined" ? undefined : localStorage; } catch { return undefined; }
 }
 
+/** What the desktop keeps for the next start's opening from the Dock. */
+export type DockNote = { type: "window"; op: "unfold"; on: boolean; motion: MotionPref; warm?: string };
+
+/** `#rrggbb` (lower case) from a colour the theme wrote as `#rgb` or `#rrggbb`; undefined for anything else. */
+export function warmHex(css: string | undefined): string | undefined {
+  const v = (css ?? "").trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(v)) return v;
+  if (/^#[0-9a-f]{3}$/.test(v)) return `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`;
+  return undefined;
+}
+
+export function dockNote(on: boolean, motion: MotionPref, warm: string | undefined): DockNote {
+  const w = warmHex(warm);
+  return w ? { type: "window", op: "unfold", on, motion, warm: w } : { type: "window", op: "unfold", on, motion };
+}
+
+/** The theme's warm colour for the opening (`x-unfold`), as the page has it now. */
+function themeWarm(): string | undefined {
+  try { return getComputedStyle(document.documentElement).getPropertyValue("--x-unfold"); } catch { return undefined; }
+}
+
+const motion = signal<MotionPref>(getMotion());
+onMotion((p) => { motion.value = p; });
+
 let started = false;
 /**
  * Follow the switch in the main window: copy it for the next launch, and play the opening when it is turned on here. The
  * first read of the switches only copies it (the launch already played, or not, from the copy). Idempotent.
  */
-export function startUnfold(store: Storage | undefined = localStore(), play: () => boolean = playUnfold): () => void {
+export function startUnfold(
+  store: Storage | undefined = localStore(),
+  play: () => boolean = playUnfold,
+  send: (note: DockNote) => void = postDesktop,
+  warm: () => string | undefined = themeWarm,
+): () => void {
   if (started) return () => {};
   started = true;
   let last: boolean | undefined;
+  let sent = "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const stop = effect(() => {
     if (!labsKnown.value) return;
     const on = labUnfold.value;
+    const m = motion.value;
+    void themePackPref.value; // a new theme may bring a new warm colour
     mirrorUnfold(on, store);
     if (last === false && on) play();
     last = on;
+    // After the theme has been applied to the page, so its colour can be read.
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const note = dockNote(on, m, warm());
+      const key = JSON.stringify(note);
+      if (key !== sent) { sent = key; send(note); }
+    }, 0);
   });
-  return () => { stop(); started = false; };
+  return () => { stop(); clearTimeout(timer); started = false; };
 }

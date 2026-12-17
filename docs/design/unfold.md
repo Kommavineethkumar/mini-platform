@@ -8,6 +8,10 @@ the motion is `ui/shell/src/frame/unfold.css`, and `ui/shell/src/state/unfold.ts
 `localStorage` (`mini.unfold`) because the switch itself is a core setting the host answers for only after the first
 frame.
 
+On macOS the opening starts in the Dock: see [From the Dock](#from-the-dock-macos). The desktop part is
+`crates/mini-desktop/src/unfold_dock.rs` (the plan, every frame, the steps; tested on any system) and
+`unfold_dock_mac.rs` (the overlay window and its Core Animation layers).
+
 ## The reference
 
 A glassy, translucent macOS app icon (Skydive, on vibrant.design) that leaves the Dock and becomes its own window. Vinny's
@@ -35,11 +39,40 @@ opening tells a short story with it instead of only flying a picture, in one clo
 Everything is in the mark's own geometry (`assets/brand/mini`, a 64-unit canvas) scaled to the screen, so the flower
 lands at 22% of the shorter side (88 to 176 px) and the centre that grows is the mark's own centre.
 
+## From the Dock (macOS)
+
+Mini is opened from its Dock icon, so that is where the flower comes from, as in the reference. The desktop starts the
+opening itself, before the shell exists, in a window over the whole screen that takes no clicks, drawn with Core
+Animation (the frames are worked out in Rust and handed over as keyframes, so it runs at the display's own rate however
+busy the start is):
+
+1. **Lift (0–720 ms).** The flower sits on Mini's tile, at the tile's size, with the icon's dark tile behind it. It is
+   picked up (a small pop), climbs straight out of the Dock, and the dark tile shrinks and fades behind it after a third
+   of the way: what reaches the middle is the glass flower alone. It bends onto the middle of the screen along a curve
+   and comes up to the landing from just below, so the landing's overshoot carries on the climb. It leans into the way
+   it travels and is upright as it lands; the petals, then the centre, then the eyes trail behind the way it moves,
+   harder where it moves fastest.
+2. **Land, blink, breath.** The page's own keyframes (32–63% above), on the same clock.
+3. **Wait if Mini is slow.** If Mini's page has not drawn yet, the flower breathes in the middle of the screen until it
+   has (at most until 2.6 s), so the window never opens onto a blank page.
+4. **Unfold over the desktop.** The warm centre opens to the window's place on the screen; the window is shown under the
+   sheet once the sheet covers it, and the sheet clears, so Mini is simply there. The petals fly out over the desktop.
+
+Where Mini's tile is: read from the Dock through accessibility when Mini is already allowed to use it (it never asks),
+and otherwise worked out from the Dock's own settings (its edge, icon size, the apps kept in it, recent apps, and the
+running apps that are not kept). A Dock on the left or right, or one that hides itself, works the same way.
+
+The page's own opening (rising from the window's lower edge) plays instead wherever this one does not: on Windows and
+Linux, with reduced motion, when Mini starts in full screen or hidden, or when the tile or the window is on another
+screen. The desktop marks the page when it has played the opening, so the page does not play it twice.
+
+The shell tells the desktop the switch, the motion setting and the theme's warm colour each time one changes
+(`{type:"window", op:"unfold"}`), and the desktop keeps them in `<profile>/unfold.json` for the next start.
+
 ## Choices
 
-- **Where it plays.** The shell, as an overlay over a frosted veil of the theme's own ground, not a separate window over
-  the desktop: a transparent full-screen native window is a larger change than a lab should make, and the veil keeps the
-  flight readable over any wallpaper. The landing point is the screen's middle in the window's coordinates, clamped so the
+- **Where it plays.** On macOS over the desktop, as above. Elsewhere in the shell, as an overlay over a frosted veil of
+  the theme's own ground: the veil keeps the flight readable over any wallpaper. The landing point is the screen's middle in the window's coordinates, clamped so the
   flower stays inside the window when the window is off to one side.
 - **The window opens onto it.** The desktop builds the main window hidden and shows it on the page's first frame. The
   player is built before that frame and holds its clock until the window has really drawn twice, so a slow start still
@@ -62,6 +95,5 @@ mark's own `#FC9E3D`.
 
 ## Next
 
-- On macOS, play the rise over the desktop itself in a transparent window, and hand over to the main window as the centre
-  grows.
+- Bring the Dock flight to Windows (from the taskbar button) and to Linux docks that say where their icons are.
 - Let a pack choose a different flight (from the menu bar, or from the pointer) as Theme wipe lets it choose an arrival.

@@ -1,0 +1,576 @@
+//! Unfold from the Dock, on screen (macOS): a window over the whole screen that takes no clicks, with the glass flower
+//! drawn in Core Animation layers. The motion is unfold_dock.rs's frames, handed to Core Animation as keyframes, so it
+//! runs at the display's own rate while Mini is still starting: nothing here waits for the event loop.
+//!
+//! The overlay is `stage` (flipped, so its geometry reads like the page's: y grows downwards):
+//!
+//! - `sheet`: the warm sheet, clipped to its rounded rectangle, which grows from the flower's centre to the window. Its
+//!   bounds start where it is, so the warm wash and the light inside it stay put on the screen while it grows.
+//! - `hold` > `body`: the flower, in the 64-unit box the mark is drawn in. `hold` breathes while Mini is still loading;
+//!   `body` carries the flight. In it: the warm glow under the flower, the dark Dock tile, the six petals, the centre
+//!   with its light, and the eyes.
+//!
+//! A click anywhere or a key ends it at once: the monitors fade the stage from inside their handler, and the event loop
+//! then lets the window show the normal way.
+
+use std::cell::Cell;
+use std::path::Path;
+use std::ptr::NonNull;
+use std::rc::Rc;
+use std::time::Instant;
+
+use block2::RcBlock;
+use objc2::rc::{autoreleasepool, Retained};
+use objc2::runtime::AnyObject;
+use objc2::{MainThreadMarker, MainThreadOnly};
+use objc2_app_kit::{
+    NSApplicationActivationPolicy, NSBackingStoreType, NSColor, NSEvent, NSEventMask, NSScreen, NSWindow,
+    NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
+};
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_core_graphics::CGColor;
+use objc2_foundation::{ns_string, NSArray, NSBundle, NSNumber, NSRect, NSString, NSUserDefaults, NSValue};
+use objc2_quartz_core::{
+    kCACornerCurveContinuous, kCAFillModeBoth, kCAFillModeForwards, kCAGradientLayerRadial, kCAMediaTimingFunctionEaseInEaseOut, CABasicAnimation,
+    CACurrentMediaTime, CAGradientLayer, CAKeyframeAnimation, CALayer, CAMediaTiming, CAMediaTimingFunction, CATransaction, CATransform3D,
+    NSValueCATransform3DAdditions,
+};
+use tao::window::Window;
+
+use crate::magnet::Rect;
+use crate::unfold_dock::{self as plan_mod, DockPrefs, Edge, Flight, Frame, Part, Plan, Pref, Screen, Step};
+
+/// Keyframes per second (Core Animation draws in between at the display's rate).
+const FPS: f64 = 60.0;
+/// Where the mark's petals sit in its 64-unit box (assets/brand/mini/icon.svg).
+const PETALS: [(f64, f64); 6] = [(32.0, 16.0), (45.9, 24.0), (45.9, 40.0), (32.0, 48.0), (18.1, 40.0), (18.1, 24.0)];
+
+struct Layers {
+    stage: Retained<CALayer>,
+    sheet: Retained<CALayer>,
+    light: Retained<CALayer>,
+    hold: Retained<CALayer>,
+    body: Retained<CALayer>,
+    shadow: Retained<CAGradientLayer>,
+    tile: Retained<CAGradientLayer>,
+    petals: Vec<Retained<CAGradientLayer>>,
+    core: Retained<CAGradientLayer>,
+    eyes: Retained<CALayer>,
+}
+
+/// The opening on screen, and where it is in its steps.
+pub(crate) struct Overlay {
+    window: Retained<NSWindow>,
+    layers: Layers,
+    plan: Plan,
+    /// Core Animation's clock when the flight started (the frames' 0).
+    base: f64,
+    flight: Flight,
+    skipped: Rc<Cell<bool>>,
+    monitors: Vec<Retained<AnyObject>>,
+    painted: bool,
+    started_ms: u128,
+}
+
+fn rgb(c: [u8; 3], a: f64) -> objc2_core_foundation::CFRetained<CGColor> {
+    CGColor::new_generic_rgb(c[0] as f64 / 255.0, c[1] as f64 / 255.0, c[2] as f64 / 255.0, a)
+}
+
+/// `c` mixed towards white (`t` > 0) or black (`t` < 0).
+fn shade(c: [u8; 3], t: f64) -> [u8; 3] {
+    c.map(|v| {
+        let v = v as f64;
+        (if t >= 0.0 { v + (255.0 - v) * t } else { v * (1.0 + t) }).round().clamp(0.0, 255.0) as u8
+    })
+}
+
+fn paint(layer: &CAGradientLayer, stops: &[([u8; 3], f64, f64)]) {
+    let colors: Vec<_> = stops.iter().map(|&(c, a, _)| rgb(c, a)).collect();
+    let colors: Vec<&AnyObject> = colors.iter().map(|c| c.as_ref()).collect();
+    let locations: Vec<_> = stops.iter().map(|&(_, _, l)| NSNumber::new_f64(l)).collect();
+    // SAFETY: `colors` holds only `CGColor`s, as `CAGradientLayer` requires.
+    unsafe { layer.setColors(Some(&NSArray::from_slice(&colors))) };
+    layer.setLocations(Some(&NSArray::from_retained_slice(&locations)));
+}
+
+fn rect(x: f64, y: f64, w: f64, h: f64) -> CGRect {
+    CGRect::new(CGPoint::new(x, y), CGSize::new(w, h))
+}
+
+/// A layer `w`×`h` centred on `(x, y)` of its parent.
+fn place(layer: &CALayer, x: f64, y: f64, w: f64, h: f64) {
+    layer.setBounds(rect(0.0, 0.0, w, h));
+    layer.setPosition(CGPoint::new(x, y));
+}
+
+fn round(layer: &CALayer, r: f64) {
+    layer.setCornerRadius(r);
+    // SAFETY: a system constant.
+    layer.setCornerCurve(unsafe { kCACornerCurveContinuous });
+}
+
+/// Translate, then rotate (degrees, clockwise on screen), then scale: CSS's `translate() rotate() scale()`.
+fn transform(tx: f64, ty: f64, deg: f64, sx: f64, sy: f64) -> CATransform3D {
+    let (s, c) = deg.to_radians().sin_cos();
+    CATransform3D {
+        m11: sx * c,
+        m12: sx * s,
+        m13: 0.0,
+        m14: 0.0,
+        m21: -sy * s,
+        m22: sy * c,
+        m23: 0.0,
+        m24: 0.0,
+        m31: 0.0,
+        m32: 0.0,
+        m33: 1.0,
+        m34: 0.0,
+        m41: tx,
+        m42: ty,
+        m43: 0.0,
+        m44: 1.0,
+    }
+}
+
+fn part_transform(p: &Part, u: f64) -> CATransform3D {
+    transform(p.dx * u, p.dy * u, 0.0, p.sx, p.sy)
+}
+
+/// A keyframe animation on `key` over `values`, starting `begin` seconds on Core Animation's clock.
+fn keyframes(layer: &CALayer, key: &str, name: &str, values: Vec<Retained<AnyObject>>, begin: f64, seconds: f64, fill_back: bool) {
+    let anim = CAKeyframeAnimation::animationWithKeyPath(Some(&NSString::from_str(key)));
+    let values: Vec<&AnyObject> = values.iter().map(|v| &**v).collect();
+    // SAFETY: each value is the kind the key path animates (an NSValue or an NSNumber).
+    unsafe { anim.setValues(Some(&NSArray::from_slice(&values))) };
+    anim.setBeginTime(begin);
+    anim.setDuration(seconds.max(0.001));
+    // SAFETY: system constants.
+    anim.setFillMode(unsafe { if fill_back { kCAFillModeBoth } else { kCAFillModeForwards } });
+    anim.setRemovedOnCompletion(false);
+    layer.addAnimation_forKey(&anim, Some(&NSString::from_str(name)));
+}
+
+fn number(v: f64) -> Retained<AnyObject> {
+    Retained::into_super(Retained::into_super(Retained::into_super(NSNumber::new_f64(v))))
+}
+
+fn value_transform(t: CATransform3D) -> Retained<AnyObject> {
+    // SAFETY: a plain value.
+    Retained::into_super(Retained::into_super(unsafe { NSValue::valueWithCATransform3D(t) }))
+}
+
+fn value_rect(r: CGRect) -> Retained<AnyObject> {
+    // SAFETY: a plain value.
+    Retained::into_super(Retained::into_super(unsafe { NSValue::valueWithRect(r) }))
+}
+
+fn value_point(p: CGPoint) -> Retained<AnyObject> {
+    // SAFETY: a plain value.
+    Retained::into_super(Retained::into_super(unsafe { NSValue::valueWithPoint(p) }))
+}
+
+impl Layers {
+    fn build(plan: &Plan) -> Layers {
+        let u = plan.unit();
+        let (ox, oy) = (plan.screen.x, plan.screen.y);
+        let stage = CALayer::new();
+        stage.setGeometryFlipped(true);
+        place(&stage, plan.screen.w / 2.0, plan.screen.h / 2.0, plan.screen.w, plan.screen.h);
+
+        // The warm sheet: its wash and light sit at the window's place on the screen.
+        let sheet = CALayer::new();
+        sheet.setMasksToBounds(true);
+        round(&sheet, 18.0 * u);
+        sheet.setOpacity(0.0);
+        let w = plan.window;
+        let wash = CAGradientLayer::new();
+        // SAFETY: a system constant.
+        wash.setType(unsafe { kCAGradientLayerRadial });
+        wash.setFrame(rect(w.x - ox, w.y - oy, w.w, w.h));
+        let (lx, ly) = ((plan.land.0 - w.x) / w.w, (plan.land.1 - w.y) / w.h);
+        wash.setStartPoint(CGPoint::new(lx, ly));
+        wash.setEndPoint(CGPoint::new(lx + 0.9, ly + 0.9));
+        paint(&wash, &[(shade(plan.warm, 0.35), 1.0, 0.0), (plan.warm, 1.0, 0.45), (shade(plan.warm, -0.08), 1.0, 1.0)]);
+        sheet.addSublayer(&wash);
+        let light = CALayer::new();
+        light.setFrame(rect(w.x - ox, w.y - oy, w.w, w.h));
+        light.setBackgroundColor(Some(&rgb([255, 249, 240], 1.0)));
+        light.setOpacity(0.0);
+        sheet.addSublayer(&light);
+        stage.addSublayer(&sheet);
+
+        // The flower, in its 64-unit box, centred on the landing.
+        let hold = CALayer::new();
+        place(&hold, plan.land.0 - ox, plan.land.1 - oy, plan.size, plan.size);
+        let body = CALayer::new();
+        place(&body, plan.size / 2.0, plan.size / 2.0, plan.size, plan.size);
+        hold.addSublayer(&body);
+        stage.addSublayer(&hold);
+
+        let shadow = CAGradientLayer::new();
+        // SAFETY: a system constant.
+        shadow.setType(unsafe { kCAGradientLayerRadial });
+        place(&shadow, 32.0 * u, 54.0 * u, 62.0 * u, 18.0 * u);
+        shadow.setStartPoint(CGPoint::new(0.5, 0.5));
+        shadow.setEndPoint(CGPoint::new(1.0, 1.0));
+        paint(&shadow, &[(plan.warm, 0.55, 0.0), (plan.warm, 0.0, 1.0)]);
+        shadow.setOpacity(0.0);
+        body.addSublayer(&shadow);
+
+        // The Dock icon's dark tile, which the flower leaves behind.
+        let tile = CAGradientLayer::new();
+        place(&tile, 32.0 * u, 32.0 * u, plan_mod::TILE_UNITS * u, plan_mod::TILE_UNITS * u);
+        round(&tile, plan_mod::TILE_CORNER_UNITS * u);
+        paint(&tile, &[([0x26, 0x1a, 0x4c], 1.0, 0.0), ([0x14, 0x11, 0x2a], 1.0, 1.0)]);
+        tile.setBorderWidth(0.6 * u);
+        tile.setBorderColor(Some(&rgb([255, 255, 255], 0.12)));
+        tile.setShadowColor(Some(&rgb([0, 0, 0], 1.0)));
+        tile.setShadowOpacity(0.35);
+        tile.setShadowRadius(6.0 * u);
+        tile.setShadowOffset(CGSize::new(0.0, 3.0 * u));
+        body.addSublayer(&tile);
+
+        // Glass petals: light at the top, the mark's orange below, a bright rim.
+        let petals = PETALS
+            .iter()
+            .map(|&(x, y)| {
+                let p = CAGradientLayer::new();
+                place(&p, x * u, y * u, 28.0 * u, 28.0 * u);
+                round(&p, 14.0 * u);
+                p.setStartPoint(CGPoint::new(0.3, 0.0));
+                p.setEndPoint(CGPoint::new(0.7, 1.0));
+                paint(&p, &[([255, 248, 214], 0.95, 0.0), ([255, 228, 137], 0.88, 0.4), ([252, 158, 61], 0.78, 1.0)]);
+                p.setBorderWidth(0.7 * u);
+                p.setBorderColor(Some(&rgb([255, 255, 255], 0.45)));
+                body.addSublayer(&p);
+                p
+            })
+            .collect();
+
+        let core = CAGradientLayer::new();
+        // SAFETY: a system constant.
+        core.setType(unsafe { kCAGradientLayerRadial });
+        place(&core, 32.0 * u, 32.0 * u, 36.0 * u, 36.0 * u);
+        round(&core, 18.0 * u);
+        core.setStartPoint(CGPoint::new(0.42, 0.36));
+        core.setEndPoint(CGPoint::new(1.05, 1.05));
+        paint(&core, &[(shade(plan.warm, 0.4), 1.0, 0.0), (plan.warm, 1.0, 0.6), (shade(plan.warm, -0.1), 1.0, 1.0)]);
+        // The light on the glass, which goes with the centre.
+        let shine = CAGradientLayer::new();
+        // SAFETY: a system constant.
+        shine.setType(unsafe { kCAGradientLayerRadial });
+        place(&shine, 12.0 * u, 9.0 * u, 16.0 * u, 9.0 * u);
+        shine.setStartPoint(CGPoint::new(0.5, 0.5));
+        shine.setEndPoint(CGPoint::new(1.0, 1.0));
+        paint(&shine, &[([255, 255, 255], 0.6, 0.0), ([255, 255, 255], 0.0, 1.0)]);
+        core.addSublayer(&shine);
+        body.addSublayer(&core);
+
+        let eyes = CALayer::new();
+        place(&eyes, 32.0 * u, 31.0 * u, 20.0 * u, 8.0 * u);
+        for x in [4.0, 16.0] {
+            let eye = CALayer::new();
+            place(&eye, x * u, 4.0 * u, 8.0 * u, 8.0 * u);
+            eye.setCornerRadius(4.0 * u);
+            eye.setBackgroundColor(Some(&rgb([0x21, 0x17, 0x42], 1.0)));
+            let glint = CALayer::new();
+            place(&glint, 5.4 * u, 2.6 * u, 2.2 * u, 2.2 * u);
+            glint.setCornerRadius(1.1 * u);
+            glint.setBackgroundColor(Some(&rgb([255, 255, 255], 0.85)));
+            eye.addSublayer(&glint);
+            eyes.addSublayer(&eye);
+        }
+        body.addSublayer(&eyes);
+
+        Layers { stage, sheet, light, hold, body, shadow, tile, petals, core, eyes }
+    }
+
+    /// Hand frames `from`..`to` (ms of the story) to Core Animation, starting at `begin` on its clock.
+    fn animate(&self, plan: &Plan, from: f64, to: f64, begin: f64, tag: &str, fill_back: bool) {
+        let u = plan.unit();
+        let (ox, oy) = (plan.screen.x, plan.screen.y);
+        let frames: Vec<Frame> = plan_mod::frames(plan, from, to, 1000.0 / FPS).into_iter().map(|(_, f)| f).collect();
+        let seconds = (to - from) / 1000.0;
+        let run = |layer: &CALayer, key: &str, values: Vec<Retained<AnyObject>>| keyframes(layer, key, &format!("{tag}.{key}"), values, begin, seconds, fill_back);
+        let each = |f: &dyn Fn(&Frame) -> Retained<AnyObject>| frames.iter().map(f).collect::<Vec<_>>();
+
+        run(&self.body, "transform", each(&|f| value_transform(transform(f.x, f.y, f.rot, f.scale * f.sx, f.scale * f.sy))));
+        run(&self.tile, "opacity", each(&|f| number(f.tile.0)));
+        run(&self.tile, "transform", each(&|f| value_transform(transform(0.0, 0.0, 0.0, f.tile.1, f.tile.1))));
+        for (i, petal) in self.petals.iter().enumerate() {
+            run(petal, "transform", each(&|f| value_transform(part_transform(&f.petals[i], u))));
+            run(petal, "opacity", each(&|f| number(f.petals[i].opacity)));
+        }
+        run(&self.core, "transform", each(&|f| value_transform(part_transform(&f.core, u))));
+        run(&self.core, "opacity", each(&|f| number(f.core.opacity)));
+        run(&self.eyes, "transform", each(&|f| value_transform(part_transform(&f.eyes, u))));
+        run(&self.eyes, "opacity", each(&|f| number(f.eyes.opacity)));
+        run(&self.shadow, "transform", each(&|f| value_transform(part_transform(&f.shadow, u))));
+        run(&self.shadow, "opacity", each(&|f| number(f.shadow.opacity)));
+        // The sheet's bounds start where it is on the screen, so what is inside it stays put.
+        let local = |r: &Rect| rect(r.x - ox, r.y - oy, r.w, r.h);
+        run(&self.sheet, "bounds", each(&|f| value_rect(local(&f.sheet.rect))));
+        run(&self.sheet, "position", each(&|f| value_point(CGPoint::new(f.sheet.rect.x - ox + f.sheet.rect.w / 2.0, f.sheet.rect.y - oy + f.sheet.rect.h / 2.0))));
+        run(&self.sheet, "cornerRadius", each(&|f| number(f.sheet.radius)));
+        run(&self.sheet, "opacity", each(&|f| number(f.sheet.opacity)));
+        run(&self.light, "opacity", each(&|f| number(f.sheet.light)));
+    }
+
+    /// The flower breathes while Mini finishes loading.
+    fn breathe(&self, begin: f64) {
+        let anim = CABasicAnimation::animationWithKeyPath(Some(ns_string!("transform.scale")));
+        // SAFETY: numbers, as the key path animates.
+        unsafe {
+            anim.setFromValue(Some(&NSNumber::new_f64(1.0)));
+            anim.setToValue(Some(&NSNumber::new_f64(1.015)));
+        }
+        anim.setBeginTime(begin);
+        anim.setDuration(0.6);
+        anim.setAutoreverses(true);
+        anim.setRepeatCount(f32::INFINITY);
+        // SAFETY: a system constant.
+        anim.setTimingFunction(Some(&CAMediaTimingFunction::functionWithName(unsafe { kCAMediaTimingFunctionEaseInEaseOut })));
+        self.hold.addAnimation_forKey(&anim, Some(ns_string!("breath")));
+    }
+}
+
+/// Fade the whole stage now (a key or a click ended the opening).
+fn fade(stage: &CALayer) {
+    let anim = CABasicAnimation::animationWithKeyPath(Some(ns_string!("opacity")));
+    // SAFETY: numbers, as the key path animates.
+    unsafe {
+        anim.setFromValue(Some(&NSNumber::new_f64(1.0)));
+        anim.setToValue(Some(&NSNumber::new_f64(0.0)));
+    }
+    anim.setDuration(plan_mod::SKIP_FADE.as_secs_f64());
+    stage.setOpacity(0.0);
+    stage.addAnimation_forKey(&anim, Some(ns_string!("skip")));
+}
+
+/// The screens, top-left origin, with the one holding the menu bar first (Cocoa's order).
+fn screens(mtm: MainThreadMarker) -> Vec<Screen> {
+    let all = NSScreen::screens(mtm).to_vec();
+    let Some(primary) = all.first().map(|s| s.frame()) else { return Vec::new() };
+    let top = primary.origin.y + primary.size.height;
+    let flip = |r: NSRect| Rect { x: r.origin.x, y: top - (r.origin.y + r.size.height), w: r.size.width, h: r.size.height };
+    all.iter().map(|s| Screen { frame: flip(s.frame()), visible: flip(s.visibleFrame()) }).collect()
+}
+
+/// The Dock's own settings, read the way `defaults read com.apple.dock` does.
+fn dock_prefs() -> DockPrefs {
+    let Some(d) = NSUserDefaults::standardUserDefaults().persistentDomainForName(ns_string!("com.apple.dock")) else { return DockPrefs::default() };
+    let get = |k: &str| d.objectForKey(&NSString::from_str(k));
+    let text = |k: &str| get(k).and_then(|v| v.downcast_ref::<NSString>().map(|s| s.to_string()));
+    let num = |k: &str| get(k).and_then(|v| v.downcast_ref::<NSNumber>().map(|n| n.doubleValue()));
+    let ids = |k: &str| -> Vec<String> {
+        let Some(list) = get(k) else { return Vec::new() };
+        let Some(list) = list.downcast_ref::<NSArray>() else { return Vec::new() };
+        list.to_vec()
+            .iter()
+            .filter_map(|item| {
+                let item = item.downcast_ref::<objc2_foundation::NSDictionary>()?;
+                let data = item.objectForKey(ns_string!("tile-data"))?;
+                let data = data.downcast_ref::<objc2_foundation::NSDictionary>()?;
+                let id = data.objectForKey(ns_string!("bundle-identifier"))?;
+                id.downcast_ref::<NSString>().map(|s| s.to_string())
+            })
+            .collect()
+    };
+    let others = get("persistent-others").and_then(|v| v.downcast_ref::<NSArray>().map(|a| a.count())).unwrap_or(0);
+    DockPrefs {
+        edge: Some(Edge::parse(text("orientation").as_deref())),
+        tile: num("tilesize"),
+        autohide: num("autohide").is_some_and(|v| v != 0.0),
+        pinned: ids("persistent-apps"),
+        others,
+        show_recents: num("show-recents").is_none_or(|v| v != 0.0),
+        recents: ids("recent-apps"),
+    }
+}
+
+/// The other running apps with a Dock icon.
+fn running_apps() -> Vec<String> {
+    let own = std::process::id() as i32;
+    NSWorkspace::sharedWorkspace()
+        .runningApplications()
+        .to_vec()
+        .into_iter()
+        .filter(|a| {
+            // SAFETY: `processIdentifier` is a plain property that returns a process id.
+            let pid: i32 = unsafe { objc2::msg_send![&**a, processIdentifier] };
+            a.activationPolicy() == NSApplicationActivationPolicy::Regular && pid != own
+        })
+        .filter_map(|a| a.bundleIdentifier().map(|b| b.to_string()))
+        .collect()
+}
+
+/// Mini's Dock tile on `screens`: read from the Dock when Mini may ask it, else worked out from its settings.
+fn dock_tile(screens: &[Screen]) -> Option<(Rect, Edge)> {
+    let prefs = dock_prefs();
+    let edge = prefs.edge.unwrap_or(Edge::Bottom);
+    if let Some((x, y, w, h)) = crate::desktop_mac::own_dock_tile() {
+        return Some((Rect { x, y, w, h }, edge));
+    }
+    let tile = prefs.tile.unwrap_or(plan_mod::DEFAULT_TILE);
+    // The Dock is on the screen it takes room from; one that hides itself is taken to be on the main screen.
+    let on = screens.iter().find(|s| s.inset(edge) >= tile * 0.5).or(screens.first())?;
+    let own = NSBundle::mainBundle().bundleIdentifier().map(|b| b.to_string());
+    let slot = plan_mod::slot(&prefs, own.as_deref(), &running_apps());
+    Some((plan_mod::tile_rect(on, edge, tile, &slot), edge))
+}
+
+impl Overlay {
+    /// Starts the opening for `window` (built, not yet shown) when this start flies from the Dock; None otherwise, and
+    /// the page plays its own opening in the window.
+    pub(crate) fn begin(profile: &Path, window: &Window) -> Option<Overlay> {
+        let mtm = MainThreadMarker::new()?;
+        let pref = Pref::load(profile);
+        if !pref.flies(NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()) {
+            return None;
+        }
+        autoreleasepool(|_| {
+            let sf = window.scale_factor();
+            let at = window.outer_position().ok()?.to_logical::<f64>(sf);
+            let size = window.outer_size().to_logical::<f64>(sf);
+            let win = Rect { x: at.x, y: at.y, w: size.width, h: size.height };
+            let all = screens(mtm);
+            let screen = *all.iter().find(|s| s.contains(win.x + win.w / 2.0, win.y + win.h / 2.0))?;
+            let (from, edge) = dock_tile(&all)?;
+            let plan = plan_mod::plan(&screen, win, from, edge, pref.warm)?;
+            Some(Self::show(mtm, plan))
+        })
+    }
+
+    fn show(mtm: MainThreadMarker, plan: Plan) -> Overlay {
+        let all = NSScreen::screens(mtm).to_vec();
+        let top = all.first().map(|s| s.frame().origin.y + s.frame().size.height).unwrap_or(plan.screen.h);
+        let frame = NSRect::new(
+            objc2_foundation::NSPoint::new(plan.screen.x, top - (plan.screen.y + plan.screen.h)),
+            objc2_foundation::NSSize::new(plan.screen.w, plan.screen.h),
+        );
+        // SAFETY: a borderless window made on the main thread; it is kept (not released on close) by `Overlay`.
+        let window = unsafe {
+            let w = NSWindow::initWithContentRect_styleMask_backing_defer(NSWindow::alloc(mtm), frame, NSWindowStyleMask::Borderless, NSBackingStoreType::Buffered, false);
+            w.setReleasedWhenClosed(false);
+            w
+        };
+        window.setOpaque(false);
+        window.setBackgroundColor(Some(&NSColor::clearColor()));
+        window.setHasShadow(false);
+        window.setIgnoresMouseEvents(true);
+        // Above the Dock and the menu bar, which the flower flies over.
+        window.setLevel(objc2_app_kit::NSPopUpMenuWindowLevel);
+        window.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::IgnoresCycle
+                | NSWindowCollectionBehavior::FullScreenAuxiliary,
+        );
+        let layers = Layers::build(&plan);
+        if let Some(view) = window.contentView() {
+            view.setWantsLayer(true);
+            if let Some(root) = view.layer() {
+                root.addSublayer(&layers.stage);
+            }
+        }
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        let base = CACurrentMediaTime();
+        layers.animate(&plan, 0.0, plan_mod::STAGE1_MS, base, "s1", true);
+        layers.breathe(base + plan_mod::STAGE1_MS / 1000.0);
+        CATransaction::commit();
+        window.orderFrontRegardless();
+        CATransaction::flush();
+
+        let skipped = Rc::new(Cell::new(false));
+        let mut monitors = Vec::new();
+        let on_event = {
+            let (skipped, stage) = (Rc::clone(&skipped), layers.stage.clone());
+            move || {
+                if !skipped.replace(true) {
+                    fade(&stage);
+                }
+            }
+        };
+        let global = {
+            let on_event = on_event.clone();
+            RcBlock::new(move |_e: NonNull<NSEvent>| on_event())
+        };
+        let local = RcBlock::new(move |e: NonNull<NSEvent>| -> *mut NSEvent {
+            on_event();
+            e.as_ptr()
+        });
+        let any_press = NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown | NSEventMask::KeyDown;
+        monitors.extend(NSEvent::addGlobalMonitorForEventsMatchingMask_handler(any_press, &global));
+        // SAFETY: the handler hands every event back unchanged.
+        monitors.extend(unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(any_press, &local) });
+
+        let started_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        Overlay { window, layers, plan, base, flight: Flight::new(Instant::now()), skipped, monitors, painted: false, started_ms }
+    }
+
+    /// The script that tells the main window's page this start's opening is the Dock's.
+    pub(crate) fn page_script(&self) -> String {
+        plan_mod::page_script(self.started_ms)
+    }
+
+    /// The page drew its first frame.
+    pub(crate) fn painted(&mut self, now: Instant) {
+        self.painted = true;
+        self.flight.painted(now);
+    }
+
+    /// Whether the window's own reveal waits for the opening.
+    pub(crate) fn holds_reveal(&self) -> bool {
+        self.flight.holds_reveal()
+    }
+
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        self.flight.deadline()
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.flight.is_closed()
+    }
+
+    /// Takes the steps that are due. True when the window should show now.
+    pub(crate) fn tick(&mut self, now: Instant) -> bool {
+        let mut reveal = false;
+        if self.skipped.get() && self.flight.skip(now) {
+            // The fade has started in the handler; the window shows the normal way, at once if the page has drawn.
+            reveal = self.painted;
+        }
+        for step in self.flight.due(now) {
+            match step {
+                Step::Sheet { at_ms } => {
+                    CATransaction::begin();
+                    CATransaction::setDisableActions(true);
+                    self.layers.hold.removeAnimationForKey(ns_string!("breath"));
+                    let to = plan_mod::STAGE1_MS + plan_mod::STAGE2_MS;
+                    self.layers.animate(&self.plan, plan_mod::STAGE1_MS, to, self.base + at_ms / 1000.0, "s2", false);
+                    CATransaction::commit();
+                }
+                Step::Reveal => reveal = true,
+                Step::Close => self.close(),
+            }
+        }
+        reveal
+    }
+
+    fn close(&mut self) {
+        for m in self.monitors.drain(..) {
+            // SAFETY: each is a monitor `NSEvent` handed out.
+            unsafe { NSEvent::removeMonitor(&m) };
+        }
+        self.window.orderOut(None);
+        self.window.close();
+    }
+}
+
+impl Drop for Overlay {
+    fn drop(&mut self) {
+        if !self.monitors.is_empty() {
+            self.close();
+        }
+    }
+}

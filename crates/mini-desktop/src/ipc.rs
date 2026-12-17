@@ -301,6 +301,9 @@ pub enum WindowOp {
     /// Windows: save the backdrop for the next start (`Some`), or just ask what it is (`None`). Either way the
     /// host answers with `window.__MINI_SHELL__.backdrop(...)`. Ignored elsewhere.
     Backdrop(Option<crate::window_state::Backdrop>),
+    /// The main window: Unfold's switch, the motion setting and the theme's warm colour, kept for the next start's
+    /// opening (unfold_dock.rs: on macOS it flies from the Dock).
+    Unfold(crate::unfold_dock::Pref),
     /// Any shell window: show the main window (un-hide, un-minimize, focus).
     ShowMain,
     /// Shrink the window to the launcher strip, or bring back its full-stage width. The left edge and the height stay.
@@ -1008,6 +1011,9 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                     Ok(ShellIpc::Window(WindowOp::Backdrop(Some(b))))
                 }
             },
+            Some("unfold") => crate::unfold_dock::Pref::parse(&v)
+                .map(|p| ShellIpc::Window(WindowOp::Unfold(p)))
+                .ok_or_else(|| MiniError::invalid("unfold needs on (true or false), motion (system, full, reduced or off) and an optional warm #rrggbb.")),
             Some("showMain") => Ok(ShellIpc::Window(WindowOp::ShowMain)),
             Some("stage") => match v.get("value").and_then(|o| o.as_str()) {
                 Some("strip") => {
@@ -1417,6 +1423,13 @@ mod tests {
         assert_eq!(parse(r##"{"type":"window","op":"ground","value":"#ebebea","scheme":"light"}"##).unwrap(), ShellIpc::Window(WindowOp::Ground { rgb: [235, 235, 234], dark: false }));
         assert!(parse(r##"{"type":"window","op":"ground","value":"red","scheme":"light"}"##).is_err());
         assert!(parse(r##"{"type":"window","op":"ground","value":"#ebebea"}"##).is_err());
+        use crate::unfold_dock::{Motion, Pref};
+        assert_eq!(
+            parse(r##"{"type":"window","op":"unfold","on":true,"motion":"full","warm":"#fc9e3d"}"##).unwrap(),
+            ShellIpc::Window(WindowOp::Unfold(Pref { on: true, motion: Motion::Full, warm: Some([0xfc, 0x9e, 0x3d]) }))
+        );
+        assert_eq!(parse(r#"{"type":"window","op":"unfold","on":false}"#).unwrap(), ShellIpc::Window(WindowOp::Unfold(Pref::default())));
+        assert!(parse(r#"{"type":"window","op":"unfold","on":"yes"}"#).is_err());
         use crate::window_state::Backdrop;
         assert_eq!(parse(r#"{"type":"window","op":"backdrop"}"#).unwrap(), ShellIpc::Window(WindowOp::Backdrop(None)));
         assert_eq!(parse(r#"{"type":"window","op":"backdrop","value":null}"#).unwrap(), ShellIpc::Window(WindowOp::Backdrop(None)));

@@ -137,6 +137,10 @@
     try {
       if (localStorage.getItem("mini.unfold") !== "1" || sessionStorage.getItem("mini.unfold.played") === "1") return;
       sessionStorage.setItem("mini.unfold.played", "1");
+      // macOS: the desktop already played this start's opening, flying from Mini's Dock tile (unfold_dock.rs), and marked
+      // the page before it loaded. A mark from an earlier start (a reload) is old, and the page plays its own.
+      var dock = window.__MINI_UNFOLD_DOCK__;
+      if (dock && typeof dock.at === "number" && Math.abs(Date.now() - dock.at) < 10000) return;
     } catch { return; }
     play();
   })();
