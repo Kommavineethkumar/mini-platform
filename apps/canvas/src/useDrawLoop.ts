@@ -15,6 +15,7 @@ import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, typ
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
 import { loopBacks } from "./loops";
 import { portMarks, type PortMark } from "./ports";
+import { talliesOf, tallyPulse, type ShownTally, type Tally } from "./tallies";
 import { LANTERN_CARRY, LANTERN_FADE_MS, LANTERN_IDLE_MS, LANTERN_MAX, LANTERN_PEER_MARGIN, LANTERN_PEER_MAX, LANTERN_PEER_STRENGTH, LANTERN_REACH, chase, fadeToward, type Lantern } from "./lantern";
 import { readPalette } from "./palette";
 import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type Palette, type Scene } from "./render";
@@ -69,6 +70,8 @@ export interface DrawLoopHost {
   loopsRef?: { current: boolean };
   /** Side dots (Labs, `labsPorts`): while a line is in hand, nearby shapes show the dots it can land on (ports.ts). */
   portsRef?: { current: boolean };
+  /** Frame tallies (Labs, `labsTallies`): each frame's name carries a count of what it holds (tallies.ts). */
+  talliesRef?: { current: boolean };
   /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
   sayFlow?: (text: string) => void;
 }
@@ -512,6 +515,32 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     loopsSeen.current = { doc: layout.doc, backs };
     return backs;
   };
+  // Frame tallies (Labs): what each frame holds, counted once for each doc, and when each count last changed, so it pulses.
+  const talliesSeen = useRef<{ doc: Doc; tallies: Map<ShapeId, Tally> } | null>(null);
+  const talliesChanged = useRef(new Map<ShapeId, number>());
+  const talliesNow = (t: number, layout: Layout): { list: Map<ShapeId, ShownTally> | null; easing: boolean } => {
+    const changed = talliesChanged.current;
+    if (!host.talliesRef?.current) { talliesSeen.current = null; changed.clear(); return { list: null, easing: false }; }
+    const seen = talliesSeen.current;
+    let tallies = seen?.tallies;
+    if (!seen || seen.doc !== layout.doc) {
+      const next = talliesOf(layout.doc);
+      // A count that moved pulses; the first count after the switch is turned on does not (nothing changed yet).
+      if (seen && !reduced()) {
+        for (const [id, n] of next) if (seen.tallies.get(id)?.total !== n.total) changed.set(id, t);
+      }
+      talliesSeen.current = { doc: layout.doc, tallies: next };
+      tallies = next;
+    }
+    const list = new Map<ShapeId, ShownTally>();
+    let easing = false;
+    for (const [id, n] of tallies ?? []) {
+      const since = changed.get(id), pulse = since === undefined ? 0 : tallyPulse(t - since);
+      if (pulse > 0) easing = true; else if (since !== undefined && t - since >= 0) changed.delete(id);
+      list.set(id, { ...n, pulse });
+    }
+    return { list, easing };
+  };
   // Side dots (Labs): which dots show while a line is in hand, and when each taken one was taken, so it grows in.
   const portsTaken = useRef(new Map<string, number>());
   const portsNow = (t: number, m: Mode, layout: Layout, zoom: number): { list: (PortMark & { on: number })[] | null; easing: boolean } => {
@@ -603,6 +632,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const lighting = flat ? { list: null, easing: false } : lanternNow(t, m, layout, placed, palette.current);
     const docking = flat ? { list: null, easing: false } : portsNow(t, m, layout, shown().zoom);
     const looping = flat ? null : loopsNow(layout);
+    const counting = flat ? { list: null, easing: false } : talliesNow(t, layout);
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
     // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
     lastDraft.current = drafted;
@@ -625,6 +655,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(lighting.list ? { lanterns: lighting.list } : {}),
       ...(docking.list?.length ? { ports: docking.list } : {}),
       ...(looping?.size ? { loops: looping } : {}),
+      ...(counting.list?.size ? { tallies: counting.list } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
       ...(gone.length ? { leaving: gone } : {}),
@@ -638,7 +669,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing) invalidate();
+    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);
