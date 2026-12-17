@@ -468,3 +468,16 @@ it("jumps to the search on /, shows the key while the search is empty, and Escap
   expect(search.value).toBe("");
   expect(host.textContent).toContain("Wifi");
 });
+
+it("names the search that found nothing and offers one button to clear it", async () => {
+  mock.items = [{ id: "a", kind: "login", name: "Bank", site: "https://bank.example", hasTotp: false }, { id: "b", kind: "api_key", name: "Deploy", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  const search = found("search box", host.querySelector<HTMLInputElement>("input[type=search]"));
+  await act(() => { search.value = "zebra"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(host.textContent).toContain("Nothing matches “zebra”");
+  expect(host.textContent).toContain("2 items are saved");
+  await act(() => press("Clear search"));
+  expect(search.value).toBe("");
+  expect(host.textContent).toContain("Bank");
+  expect(host.textContent).toContain("Deploy");
+});
