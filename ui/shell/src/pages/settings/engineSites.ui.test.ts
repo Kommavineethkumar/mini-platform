@@ -10,6 +10,8 @@ import { ASK_KEY, BROWSER_APP } from "./engineLogic";
 import { Engine, SwitchDialog } from "./engine";
 import type { SiteRulesIo } from "./engineSites";
 import { labEngineSites } from "../../state/labSignals";
+import { recentUpdates, updateFailures, updateOffers, updatingApps } from "../../state/updates";
+import { parseOffers } from "../../state/updatesModel";
 
 const MB = 1024 * 1024;
 const system = (o: Partial<EngineInfo> = {}): EngineInfo => ({ id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true, features: { devtools: true }, ...o });
@@ -28,7 +30,7 @@ beforeEach(() => {
   vi.stubGlobal("WebSocket", class { close() {} });
   vi.stubGlobal("navigator", { ...navigator, userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" });
 });
-afterEach(() => { labEngineSites.value = false; render(null, root); root.remove(); apps.value = []; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { labEngineSites.value = false; updateOffers.value = {}; updateFailures.value = {}; recentUpdates.value = {}; updatingApps.value = new Set(); render(null, root); root.remove(); apps.value = []; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 // Settings loads the engines first, then the site rules: let both rounds of effects run.
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
@@ -39,6 +41,7 @@ const click = async (el: Element | undefined) => { expect(el).toBeDefined(); awa
 
 function mockApi(list: EngineInfo[]) {
   vi.spyOn(api, "engines").mockResolvedValue(list);
+  vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
   vi.spyOn(api, "coreSettings").mockResolvedValue({});
   vi.spyOn(api, "settings").mockResolvedValue({});
   vi.spyOn(api, "saveSettings").mockResolvedValue(undefined as never);
@@ -176,7 +179,7 @@ describe("Engine per site (ENG-07)", () => {
 });
 
 describe("an old engine pack (ENG-08)", () => {
-  it("says on the row how far behind it is, in the host's words, with a way to updates", async () => {
+  it("says on the row how far behind it is, in the host's words, with a way to check for updates", async () => {
     mockApi([system(), chromium({ stale: "warn", staleDays: 23, warning: WARN })]);
     const p = page({ siteRulesIo: store(undefined) });
     await act(() => { render(h(Engine, p), root); });
@@ -188,9 +191,13 @@ describe("an old engine pack (ENG-08)", () => {
     expect(banner.getAttribute("data-stale")).toBe("warn");
     expect(banner.textContent).toContain(WARN);
     expect(banner.textContent).toContain("Mini stops starting an engine more than 42 days behind.");
+    expect(banner.textContent).toContain("Check for updates.");
+    expect(banner.textContent).not.toContain("Library");
     expect(buttonIn(row, "Switch to Chromium")).toBeDefined();
-    await click(buttonIn(banner, "See updates"));
-    expect(p.navigate).toHaveBeenCalledWith("library", { tab: "updates" });
+    expect(buttonIn(banner, "See updates")).toBeUndefined();
+    expect(buttonIn(banner, "Update engine")).toBeUndefined();
+    await click(buttonIn(banner, "Check for updates"));
+    expect(p.navigate).not.toHaveBeenCalled();
   });
 
   it("marks the default engine when it is behind", async () => {
@@ -241,5 +248,151 @@ describe("an old engine pack (ENG-08)", () => {
   it("adds nothing to the dialog for an engine the host says nothing about", async () => {
     await act(() => { render(h(SwitchDialog, { from: system(), to: chromium(), busy: false, onClose: vi.fn(), onConfirm: vi.fn() }), root); });
     expect(document.querySelector('[data-testid="switch-stale"]')).toBeNull();
+  });
+});
+
+const PACK = "dev.mini.engine.chromium";
+const wire = (o: Record<string, unknown> = {}) => ({ appId: PACK, name: "Chromium", installedVersion: "157.0.8103.38", version: "158.0.1.0", source: "https://example.test/chromium.zip", sha256: "abc", permissionsAdded: [], policy: { value: "click", locked: false }, ...o });
+const stale = () => chromium({ stale: "warn", staleDays: 23, warning: WARN });
+const rowOf = () => one(root, `[data-engine="${PACK}"]`);
+
+async function open(list: EngineInfo[], offers: Record<string, unknown>[] = []) {
+  mockApi(list);
+  vi.spyOn(api, "updates").mockResolvedValue({ updates: offers } as never);
+  const p = page({ siteRulesIo: store(undefined) });
+  await act(() => { render(h(Engine, p), root); });
+  await settle();
+  return p;
+}
+
+describe("updating an engine pack from its row (engine-pack-updates)", () => {
+  it("installs the offered version, then downloads it, in that order", async () => {
+    const calls: string[] = [];
+    const up = vi.spyOn(api, "updateApp").mockImplementation(async () => { calls.push("install"); return { status: "updated", app: {} } as never; });
+    const dl = vi.spyOn(api, "downloadEngine").mockImplementation(async () => { calls.push("download"); return undefined; });
+    await open([system(), stale()], [wire()]);
+    expect(rowOf().textContent).toContain("A newer version is available");
+    await click(buttonIn(one(rowOf(), '[data-testid="engine-stale"]'), "Update engine"));
+    await settle();
+    expect(up).toHaveBeenCalledWith(PACK, { version: "158.0.1.0", expectedSource: "https://example.test/chromium.zip", expectedSha256: "abc" });
+    expect(dl).toHaveBeenCalledWith(PACK);
+    expect(calls).toEqual(["install", "download"]);
+  });
+
+  it("offers the update on an engine that is current too", async () => {
+    await open([system(), chromium()], [wire()]);
+    expect(root.querySelector('[data-testid="engine-stale"]')).toBeNull();
+    expect(rowOf().textContent).toContain("A newer version is available");
+    expect(buttonIn(rowOf(), "Update engine")).toBeDefined();
+    expect(buttonIn(rowOf(), "Check for updates")).toBeUndefined();
+  });
+
+  it("shows no update controls for an engine that is current and has nothing on offer", async () => {
+    await open([system(), chromium()]);
+    expect(buttonIn(root, "Update engine")).toBeUndefined();
+    expect(buttonIn(root, "Check for updates")).toBeUndefined();
+  });
+
+  it("never shows them on Built-in", async () => {
+    await open([system({ stale: "warn", staleDays: 30, warning: WARN }), chromium()], [wire({ appId: "system" })]);
+    expect(buttonIn(one(root, '[data-engine="system"]'), "Update engine")).toBeUndefined();
+    expect(buttonIn(one(root, '[data-engine="system"]'), "Check for updates")).toBeUndefined();
+  });
+
+  it("says why when the install fails, and does not download", async () => {
+    vi.spyOn(api, "updateApp").mockRejectedValue(new Error("The download did not match what the catalogue promised."));
+    const dl = vi.spyOn(api, "downloadEngine").mockResolvedValue(undefined);
+    await open([system(), stale()], [wire()]);
+    await click(buttonIn(rowOf(), "Update engine"));
+    await settle();
+    expect(dl).not.toHaveBeenCalled();
+    expect(rowOf().textContent).toContain("The download did not match what the catalogue promised.");
+    expect(buttonIn(rowOf(), "Try again")).toBeDefined();
+  });
+
+  it("leaves the download to the review when the new version asks for more access", async () => {
+    vi.spyOn(api, "updateApp").mockResolvedValue({ status: "review", review: { reviewId: "r1" } } as never);
+    const dl = vi.spyOn(api, "downloadEngine").mockResolvedValue(undefined);
+    await open([system(), stale()], [wire({ permissionsAdded: [{ kind: "network" }] })]);
+    await click(buttonIn(rowOf(), "Update engine"));
+    await settle();
+    expect(dl).not.toHaveBeenCalled();
+  });
+
+  it("says when the version is installed but the download stopped, and lets the person try again", async () => {
+    vi.spyOn(api, "updateApp").mockResolvedValue({ status: "updated", app: {} } as never);
+    const dl = vi.spyOn(api, "downloadEngine").mockRejectedValueOnce(new Error("Disk is full.")).mockResolvedValue(undefined);
+    await open([system(), stale()], [wire()]);
+    await click(buttonIn(rowOf(), "Update engine"));
+    await settle();
+    expect(dl).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain("Disk is full.");
+  });
+
+  it("is quiet and has no button when the organisation turned updates off", async () => {
+    await open([system(), stale()], [wire({ policy: { value: "off", locked: true } })]);
+    expect(buttonIn(rowOf(), "Update engine")).toBeUndefined();
+    expect(buttonIn(rowOf(), "Check for updates")).toBeUndefined();
+    expect(rowOf().textContent).toContain("Your organisation has turned off updates for this engine.");
+  });
+
+  it("checks for updates on a stale pack with nothing on offer, and says when there is nothing", async () => {
+    await open([system(), stale()]);
+    await click(buttonIn(rowOf(), "Check for updates"));
+    await settle();
+    expect(rowOf().textContent).toContain("No newer version is out yet. Mini will keep looking.");
+  });
+
+  it("says it could not check when offline, and keeps the button", async () => {
+    await open([system(), stale()]);
+    vi.spyOn(api, "updates").mockRejectedValue(new Error("offline"));
+    await click(buttonIn(rowOf(), "Check for updates"));
+    await settle();
+    expect(rowOf().textContent).toContain("Couldn’t check. Try again when you’re online.");
+    expect(buttonIn(rowOf(), "Check for updates")).toBeDefined();
+  });
+
+  it("turns Check for updates into Update engine when the check finds a version", async () => {
+    await open([system(), stale()]);
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [wire()] } as never);
+    await click(buttonIn(rowOf(), "Check for updates"));
+    await settle();
+    expect(buttonIn(rowOf(), "Update engine")).toBeDefined();
+    expect(buttonIn(rowOf(), "Check for updates")).toBeUndefined();
+  });
+
+  it("puts the same button on the card for a refused default engine", async () => {
+    await open([system(), chromium({ current: true, available: false, reason: REFUSED, stale: "refused", staleDays: 44, warning: REFUSED })], [wire()]);
+    const card = one(root, '[data-testid="engine-current-stale"]');
+    expect(buttonIn(card, "Update engine")).toBeDefined();
+    expect(buttonIn(card, "See updates")).toBeUndefined();
+    expect(card.textContent).toContain("Make Built-in the default, or update Chromium now.");
+  });
+
+  it("says the version is installed when it came in through the review and still needs its download", async () => {
+    recentUpdates.value = { [PACK]: { from: "157.0.8103.38", to: "158.0.1.0", at: Date.now() } };
+    await open([system(), chromium({ downloaded: false, version: "158.0.1.0" })]);
+    expect(rowOf().textContent).toContain("Updated. Download the new version to use it.");
+  });
+
+  it("drops an old \"no newer version\" answer once an offer arrives", async () => {
+    await open([system(), stale()]);
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [] } as never);
+    await click(buttonIn(rowOf(), "Check for updates"));
+    await settle();
+    expect(rowOf().textContent).toContain("No newer version is out yet.");
+    updateOffers.value = parseOffers({ updates: [wire()] } as never);
+    await settle();
+    expect(rowOf().textContent).not.toContain("No newer version is out yet.");
+    expect(buttonIn(rowOf(), "Update engine")).toBeDefined();
+  });
+
+  it("announces the answer of a check to a screen reader", async () => {
+    await open([system(), stale()]);
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [] } as never);
+    await click(buttonIn(rowOf(), "Check for updates"));
+    await settle();
+    const note = one(rowOf(), '[data-testid="engine-update-note"]');
+    expect(note.getAttribute("role")).toBe("status");
   });
 });
