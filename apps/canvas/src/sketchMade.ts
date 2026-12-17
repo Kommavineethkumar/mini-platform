@@ -10,13 +10,14 @@
 //   same shape a Builder-made sketch has. So the changes people draw come home (sketchChanges.ts) and Update keeps the frame in
 //   step (screenSketch.ts `sketchInStepPlan`) unchanged, never undoing a move people made.
 //
-// The frame then carries a quiet mark below it, "Made in Builder · <app>" (MadeMark.tsx), that opens the app in Builder. And when
+// The frame itself then says so on the board (`madeIn`, madeIn.ts: the app's name and when, never its project), so everyone on the
+// board sees a quiet mark below it, "Made in Builder · <app>" (MadeMark.tsx); on this device it opens the app in Builder. And when
 // Builder later puts that app on the board (Put on a board), the frame it already has is brought in step instead of a second
 // "Screen" being drawn (`heldSketch`).
 //
 // Only the app's own words and ids travel or are kept: never who drew the frame, a cursor, a vote or a comment.
 //
-// Pure, but for `keepMade`, which reads the board and writes the two records.
+// Pure, but for `keepMade`, which reads the board, writes the two records and marks the frame.
 import { extendTrail, keepTrail, type TrailEntry, type TrailStop } from "@mini/kit";
 import type { Kv, MiniCollab, WorkMade } from "@mini/sdk";
 import { INSTEP_KEY, INSTEP_LIMITS, keepInStep, readInStep, type InStepRecord, type SketchRecord } from "./boardInStep";
@@ -24,6 +25,7 @@ import { readBoardShapes } from "./boardRead";
 import type { BoardFeedbackPane } from "./feedbackLink";
 import { BOARD_LIMITS } from "./handoff";
 import { isBox, type BoxShape, type Doc, type ShapeId } from "./model";
+import { madeInOf, markMadeOnce } from "./madeIn";
 import { kindOfShape } from "./screenSketch";
 import { readBook, TRAIL_BOOK_KEY } from "./trail";
 
@@ -110,21 +112,33 @@ export function heldSketch(book: readonly TrailEntry[], records: readonly InStep
   return entry && frame && box(doc, frame)?.kind === "frame" ? { entry, frame: frame as ShapeId } : null;
 }
 
-/** A frame shown as made into an app: the frame, the app's name, its project, and when it was made. */
-export interface MadeMark { frame: ShapeId; app: string; project: string; at: number }
+/**
+ * A frame shown as made into an app: the frame, the app's name and when, as the frame itself says (`madeIn`, madeIn.ts); and the
+ * app's project when this device knows it (Trail's book), which makes the mark a way to open the app.
+ */
+export interface MadeMark { frame: ShapeId; app: string; at: number; project?: string }
 
-/** The frames on `board` that apps were made from, each once (its newest app), while the frame is still a frame here. */
+/**
+ * The frames on the board that say an app was made from them (`madeIn`, the board's, so everyone sees it), each once. Where this
+ * device keeps that frame as an app's sketch on `board` (the newest such app), the mark knows the app's project too.
+ */
 export function madeMarks(book: readonly TrailEntry[], board: string | null, doc: Doc): MadeMark[] {
-  if (!board) return [];
-  const by = new Map<ShapeId, MadeMark>();
-  for (const e of book) {
-    if (!isMadeKey(e.key, board)) continue;
+  const known = new Map<ShapeId, { project: string; at: number }>();
+  for (const e of board ? book : []) {
+    if (!board || !isMadeKey(e.key, board)) continue;
     const frame = e.ids?.[0] as ShapeId | undefined, last = e.trail.at(-1), project = last?.back?.project;
-    if (!frame || last?.from !== "builder" || typeof project !== "string" || box(doc, frame)?.kind !== "frame") continue;
-    const seen = by.get(frame);
-    if (!seen || seen.at <= last.at) by.set(frame, { frame, app: last.title, project, at: last.at });
+    if (!frame || last?.from !== "builder" || typeof project !== "string") continue;
+    const seen = known.get(frame);
+    if (!seen || seen.at <= last.at) known.set(frame, { project, at: last.at });
   }
-  return [...by.values()];
+  const out: MadeMark[] = [];
+  for (const [frame, s] of doc) {
+    const m = madeInOf(s);
+    if (!m) continue;
+    const project = known.get(frame)?.project;
+    out.push({ frame, app: m.name, at: m.at, ...(project ? { project } : {}) });
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ keeping it (`made`)
@@ -138,7 +152,7 @@ export function onMade(f: () => void): () => void { listeners.add(f); return () 
 let queue: Promise<unknown> = Promise.resolve();
 
 /** What `keepMade` reads of the pane: the host's kv and rooms, the shared board when open here, and a copy board open here. */
-export type MadePane = Pick<BoardFeedbackPane, "collab" | "kv" | "doc"> & { copy?: { board: string; doc: Doc } | null };
+export type MadePane = Pick<BoardFeedbackPane, "collab" | "kv" | "doc" | "mark"> & { copy?: { board: string; doc: Doc } | null };
 
 /**
  * `made` on `work.feedback.canvas`: keep frame `m.frame` as the sketch of app `m.project`. On the shared board of the current
@@ -166,6 +180,13 @@ export async function keepMade(m: WorkMade, pane: MadePane, until: number, now: 
   });
   queue = run.catch(() => false);
   const ok = await run.catch(() => false);
+  // Everyone sees the made mark (madeIn.ts): the frame itself says which app it became, on the board open here, else (the shared
+  // board only) through its room opened once with presence off. The device's records stand whether or not that could be written.
+  if (ok) {
+    const here = pane.mark?.(m.frame as ShapeId, m.name, m.board) ?? null;
+    if (here) await here.catch(() => false);
+    else if (m.board === undefined) await markMadeOnce(collab as MiniCollab, scope, m.frame as ShapeId, m.name, now());
+  }
   if (ok) for (const f of [...listeners]) { try { f(); } catch { /* one listener's trouble is its own */ } }
   return ok;
 }

@@ -52,6 +52,12 @@ export interface BoxShape {
    * person. Taken off (absent) when the part comes back. A build that does not know the field keeps it and draws it plainly.
    */
   notInApp?: NotInApp;
+  /**
+   * Set on a frame a Builder app was made from (Trail, Labs: "The sketch knows its app", madeIn.ts), and only on a frame: which
+   * app it became, by the app's own name, and when. It is the board's, so everyone on it sees "Made in Builder · <app>"; no
+   * project id, no person. A copy of the frame does not carry it. A build that does not know the field keeps it and draws nothing.
+   */
+  madeIn?: MadeIn;
 }
 
 /** The "Not in the app now" mark on a sticky: only when it was set. */
@@ -59,6 +65,20 @@ export interface NotInApp { at: number }
 /** Exactly `{ at }`, a time in ms: any other key (a person, an id) is refused. */
 export const validNotInApp = (m: unknown): m is NotInApp =>
   !!m && typeof m === "object" && !Array.isArray(m) && Object.keys(m).length === 1 && finite((m as NotInApp).at) && (m as NotInApp).at >= 0;
+
+/** The longest app name a frame's made mark keeps. */
+export const MADE_IN_NAME_MAX = 120;
+/** The made mark on a frame: the app it became (Builder's, by its name) and when. */
+export interface MadeIn { app: "builder"; name: string; at: number }
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+const NOT_ONE_LINE = /[\u0000-\u001f\u007f\u2028\u2029]/;
+/** Exactly `{ app: "builder", name, at }`: a name of one line, 1 to 120 characters with no space at either end, and a time in ms. Any other key (a project, a person) is refused. */
+export const validMadeIn = (m: unknown): m is MadeIn => {
+  if (!m || typeof m !== "object" || Array.isArray(m) || own(m) !== "app,at,name") return false;
+  const { app, name, at } = m as MadeIn;
+  return app === "builder" && typeof name === "string" && name.length > 0 && name.length <= MADE_IN_NAME_MAX && name === name.trim()
+    && !NOT_ONE_LINE.test(name) && finite(at) && at >= 0;
+};
 
 export const MIND_DIRS = ["both", "right", "left", "down", "up"] as const;
 export type MindDir = (typeof MIND_DIRS)[number];
@@ -156,7 +176,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -196,6 +216,7 @@ export function validShape(id: string, value: unknown): string | null {
   if (s.skip !== undefined && typeof s.skip !== "boolean") return "skip is true or false";
   if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
   if (s.notInApp !== undefined && !validNotInApp(s.notInApp)) return "the not-in-the-app mark is {at}";
+  if (s.madeIn !== undefined && (s.kind !== "frame" || !validMadeIn(s.madeIn))) return "the made mark is {app, name, at}, on a frame";
   return null;
 }
 

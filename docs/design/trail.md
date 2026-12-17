@@ -643,20 +643,32 @@ second "Screen". Now the frame a person drew and the app made from it stay one t
   (`apps/canvas/src/sketchMade.ts`). So the changes people draw on it come home, comments on it reach that app, and Update keeps it
   in step, all unchanged. Told twice, the record already kept stays, so changes drawn since are still measured from it. The shared
   board is read with presence off when it is not open; a copy board only while it is the board open here.
+- **The frame itself says so, for everyone.** Canvas also writes the fact on the frame in the board, one optional field on frames
+  only: `madeIn: { app: "builder", name, at }`, the app's own name (one line, at most 120 characters) and when, checked strictly
+  (any other key, a field on anything but a frame, or a name off those rules is refused; `validMadeIn` in
+  `apps/canvas/src/model.ts`). No project id and nothing about any person is in the board. It is one update op on the frame: on the
+  board open here, through its edits as one step of Undo, as Keeping the board in step writes (mid-gesture, with its history open
+  or presenting, the one field goes straight to the room, merged); when the shared board is not open here, through its room opened
+  once with presence off, merged over the frame as stored; on a board this person can only view, not at all
+  (`apps/canvas/src/madeIn.ts`). Told again with the app's new name, the field follows it. A copy of the frame never carries it:
+  Duplicate, Pour, bringing shapes back from the board's history as a copy, and a copy of the whole board all leave it off, since a
+  copy is not what the app was made from. Exports draw shapes only, so the mark is never in a picture.
 - **The mark.** Just below the frame's bottom-left corner, a quiet pill: Builder's icon and **Made in Builder · Tally**, in the
   muted meta type of the "Changed in Builder" mark. It is a real button named for what it does ("Made in Builder · Tally, open it in
   Builder") that opens the app in Builder through its way back (`{ project }`), checked again by Builder. It follows the frame
   through a pan, a zoom or a drag, placed by the board's draw loop beside the comment markers. A mark that arrives while the board
   is on screen fades up once, the way comment markers drop in; with reduced motion (the Settings choice, else the system's), or in
-  a hidden frame, it simply appears; marks already there when the board opens do not move; print leaves it out. It is kept on the
-  device that told Canvas.
+  a hidden frame, it simply appears; marks already there when the board opens do not move; print leaves it out. Everyone on the
+  board sees it, read from the frame's `madeIn`. Only the device Builder told knows the app's project (Trail's book), so only there
+  is it the button; anywhere else it is the same pill as plain words ("Made in Builder · Tally"), with no pointer, hover or press.
+  Deleting the frame takes the mark with it, and taking the field off (the board's Undo of that step) takes the mark away.
 - **One frame, not two.** When Builder later puts that app on the board (Put on a board) and this board already keeps a sketch for
   it (one a person drew, or a "Screen" Builder drew earlier), Canvas brings that frame in step, as Update does, instead of drawing
   a second: new parts at their place in page order, gone ones dimmed "Not in the app now", a person's moves never undone, one Undo
   step. The frame is selected and brought into view; when nothing changed, the notice says "Its sketch on the board already shows
   it as it is now." A sketch someone deleted, or a copy board, is drawn anew as always.
 - **What travels.** Only the board's own ids for the frame, the copy board's name, the project and the app's own name: never who
-  drew the frame, a cursor, a vote or a comment.
+  drew the frame, a cursor, a vote or a comment. Of these, only the app's name and when go into the board for others to see.
 - **Lab off.** Builder with its `labsTrail` off tells nothing; Canvas with its lab off does not serve `made`, shows no mark and
   draws an arrival as before.
 
@@ -683,7 +695,7 @@ come home); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/c
 (New cards from the session); `apps/creative/src/askLink.ts`, `apps/canvas/src/askLink.ts`, `AskedMark.tsx` and `askedMark.css`,
 `apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the board and the session); `apps/canvas/src/sketchToApp.ts`,
 `apps/builder/src/core/arrivedSketch.ts`, `ui/ArrivedSketch.tsx`, `ArrivedSketch.css` and `ui/sketchHome.ts` (Make an app from a
-sketch); `apps/canvas/src/sketchMade.ts`, `MadeMark.tsx` and `madeMark.css`, with `madeArgs` in `apps/builder/src/core/arrivedSketch.ts`
+sketch); `apps/canvas/src/sketchMade.ts`, `madeIn.ts`, `MadeMark.tsx` and `madeMark.css`, with `madeArgs` in `apps/builder/src/core/arrivedSketch.ts`
 and `useTellMade` in `ui/sketchHome.ts` (The sketch knows its app); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
@@ -700,7 +712,7 @@ a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.t
 `ui/shell/src/state/workCardsMixed.test.ts`; for Ask the board and the session `apps/creative/test/askLink.test.tsx`, `session-told.test.tsx`,
 `apps/canvas/test/askLink.test.tsx` and `apps/builder/test/ask.test.tsx`; for Make an app from a sketch
 `apps/canvas/test/sketchToApp.test.tsx` and `apps/builder/test/arrivedSketch.test.tsx`; for The sketch knows its app
-`apps/canvas/test/sketchMade.test.tsx`, `apps/builder/test/sketchMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and
+`apps/canvas/test/sketchMade.test.tsx`, `apps/canvas/test/madeIn.test.ts`, `apps/builder/test/sketchMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and
 `ui/shell/src/state/workFeedbackMixed.test.ts`; for the one strip
 `apps/builder/test/aroundThisApp.test.tsx`.
 

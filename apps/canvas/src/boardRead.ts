@@ -1,7 +1,8 @@
 // Reading a room of the shared board without being seen (Trail, Labs; docs/design/trail.md "Feedback comes home" and "Changes
 // drawn on the sketch come home"). When this pane does not have the shared board open, Canvas still answers Builder: it opens
 // the room it needs just to read it, with presence off (`presenceMs: 0`) so nobody is shown on the board, waits a moment for it
-// to settle, reads, and closes it. It never writes to that room and keeps nothing of it on the device.
+// to settle, reads, and closes it. It never writes to that room and keeps nothing of it on the device (the one write made through
+// such a room, the made mark on a frame, is madeIn.ts's own).
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import { CANVAS_ROOM, readRoom, type CanvasRoom, type Coords } from "./collab";
 import { validShape, type Doc, type Shape } from "./model";

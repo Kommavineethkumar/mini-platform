@@ -11,7 +11,9 @@
 }
 .canvas-app .made-mark > svg { flex: none; }
 .canvas-app .made-mark > span { overflow: hidden; text-overflow: ellipsis; }
-.canvas-app .made-mark:hover { color: var(--ink); background: var(--hover); }
+.canvas-app button.made-mark:hover { color: var(--ink); background: var(--hover); }
+/* Made where this device was not told: words only, so no pointer and nothing to hover or press; the board under it stays reachable. */
+.canvas-app .made-mark-words { cursor: default; pointer-events: none; }
 .canvas-app .made-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; color: var(--ink); }
 .canvas-app .made-mark[data-arriving] { animation: canvas-made-in var(--dur-layout) var(--ease) backwards; }
 @keyframes canvas-made-in { from { opacity: 0; translate: 0 -4px; } }

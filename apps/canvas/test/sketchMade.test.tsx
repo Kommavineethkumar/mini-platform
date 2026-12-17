@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
+import { keepTrail } from "@mini/kit";
 import type { WorkScreen } from "@mini/sdk";
 
 const mocks = vi.hoisted(() => ({
@@ -32,6 +33,7 @@ vi.mock("@mini/sdk", async (actual) => ({
 import { createCollabRoom, type CollabHost, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import { INSTEP_KEY, readInStep } from "../src/boardInStep";
+import { madeInOps } from "../src/madeIn";
 import { madeLabel, madeWords } from "../src/MadeMark";
 import { transact, validShape, type BoxShape as Shape, type Doc, type ShapeId } from "../src/model";
 import { sketchInStepPlan } from "../src/screenSketch";
@@ -57,6 +59,8 @@ const drawn = (): Map<ShapeId, Shape> => new Map<ShapeId, Shape>([
   ["s:1" as ShapeId, shape({ kind: "sticky", x: 500, y: 0, w: 160, h: 160, fill: "progress", stroke: "none", text: "An idea" })],
 ]);
 const BOARD = "p:local:ws_1|";
+/** The same screen, its frame marked on the board as made into Tally (as another person's device would see it). */
+const madeBoard = (): Map<ShapeId, Shape> => transact(drawn(), madeInOps(drawn(), "f:1" as ShapeId, "Tally", 4000)).doc as Map<ShapeId, Shape>;
 const input = (o: Partial<MadeInput> = {}): MadeInput => ({
   doc: drawn(), board: BOARD, book: [], records: [], made: { frame: "f:1", project: "p1", name: "Tally" }, now: 5000, ...o,
 });
@@ -113,12 +117,14 @@ describe("The sketch knows its app, as Canvas plans it", () => {
     expect(added.parent.id).toBe("f:1");
   });
 
-  it("shows one mark per frame, the newest app; none for a frame that is gone or another board's", () => {
+  it("shows one mark per frame that says so; a way to the app only from this board's book; none for a frame that is gone", () => {
     const plan = madePlan(input());
     if (!plan.ok) throw new Error(plan.reason);
-    const doc = drawn();
+    const doc = transact(drawn(), madeInOps(drawn(), "f:1" as ShapeId, "Tally", 5000)).doc;
     expect(madeMarks([plan.entry], BOARD, doc)).toEqual([{ frame: "f:1", app: "Tally", project: "p1", at: 5000 }]);
-    expect(madeMarks([plan.entry], "p:local:ws_1|copy-1", doc)).toEqual([]);
+    expect(madeMarks([plan.entry], "p:local:ws_1|copy-1", doc)).toEqual([{ frame: "f:1", app: "Tally", at: 5000 }]);
+    // The device's book alone shows nothing: the frame itself has to say so.
+    expect(madeMarks([plan.entry], BOARD, drawn())).toEqual([]);
     const gone = new Map(doc);
     gone.delete("f:1" as ShapeId);
     expect(madeMarks([plan.entry], BOARD, gone)).toEqual([]);
@@ -176,9 +182,9 @@ describe("The sketch knows its app, on a board (Labs, Trail)", () => {
   let f: ReturnType<typeof fakeCollab>;
   let appKv: ReturnType<typeof fakeKv>;
   let l: ReturnType<typeof fakeLink>;
-  const mount = async () => {
+  const mount = async (shapes: Map<ShapeId, Shape> = drawn()) => {
     const r = await f.collab.room<Shape, never>("canvas", { validate: validShape });
-    await r.batch([...drawn()].map(([id, value]) => ({ op: "set" as const, id, value, ifSeq: 0 })));
+    await r.batch([...shapes].map(([id, value]) => ({ op: "set" as const, id, value, ifSeq: 0 })));
     r.close();
     await act(async () => { render(<App />, root); });
     await tick(60);
@@ -214,8 +220,11 @@ describe("The sketch knows its app, on a board (Labs, Trail)", () => {
     const record = must(records.find((r) => r.key === madeKey(BOARD, "p1")), "record");
     expect(record.sketch?.parts.map(([, k, w]) => `${k} ${w}`)).toEqual(["heading Tally", "button Add", "field Name", "field Due date"]);
     expect(readBook(appKv.store.get(TRAIL_BOOK_KEY)).at(-1)?.trail.at(-1)).toMatchObject({ from: "builder", title: "Tally", back: { project: "p1" } });
-    // Nothing on the board changed.
-    expect(await board()).toEqual(drawn());
+    // On the board only the frame changed: it now says which app it became (the app's name and when; no project, no person).
+    const after = await board();
+    const { madeIn, ...frame } = must(after.get("f:1" as ShapeId), "frame");
+    expect(madeIn).toEqual({ app: "builder", name: "Tally", at: expect.any(Number) });
+    expect(new Map([...after, ["f:1" as ShapeId, frame]])).toEqual(drawn());
 
     const button = must(mark(), "mark");
     expect(button.getAttribute("type")).toBe("button");
@@ -261,10 +270,44 @@ describe("The sketch knows its app, on a board (Labs, Trail)", () => {
     expect([...(await board()).values()].find((s) => s.text === "Export")?.notInApp).toEqual({ at: expect.any(Number) });
   });
 
-  it("with the lab off, `made` is not offered and nothing shows", async () => {
+  it("with the lab off, `made` is not offered and nothing shows, even on a frame that says it was made", async () => {
     mocks.settings = { labsTrail: false };
-    await mount();
+    await mount(madeBoard());
     expect(l.served.get("work.feedback.canvas")?.features ?? []).not.toContain("made");
     expect(mark()).toBeNull();
+    expect(root.querySelector(".made-mark")).toBeNull();
+  });
+
+  it("everyone on the board sees the mark: as plain words where this device was not told", async () => {
+    // Another person's device: the frame says so on the board, and this device's book knows nothing of it.
+    await mount(madeBoard());
+    expect(mark()).toBeNull();
+    const words = must(root.querySelector<HTMLElement>(".made-mark-words"), "words");
+    expect(words.tagName).toBe("SPAN");
+    expect(words.textContent).toBe("Made in Builder · Tally");
+    expect(words.getAttribute("role")).toBeNull();
+    expect(words.closest(".pin-at")?.getAttribute("data-frame")).toBe("f:1");
+    expect(root.querySelector(".made-pins button")).toBeNull();
+  });
+
+  it("on the device Builder told, its book knows the app's project, so the same mark opens the app", async () => {
+    const plan = madePlan(input({ now: 4000 }));
+    if (!plan.ok) throw new Error(plan.reason);
+    appKv.store.set(TRAIL_BOOK_KEY, keepTrail([], plan.entry));
+    await mount(madeBoard());
+    const button = must(mark(), "mark");
+    expect(button.getAttribute("aria-label")).toBe(madeLabel("Tally"));
+    expect(root.querySelector(".made-mark-words")).toBeNull();
+    await act(async () => { button.click(); });
+    await tick(40);
+    expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.builder", params: { project: "p1" } }));
+  });
+
+  it("told again with the app's new name, the frame's mark follows it for everyone", async () => {
+    await mount();
+    expect(await made()).toEqual({ ok: true });
+    expect(await made({ name: "Tally Pro" })).toEqual({ ok: true });
+    expect((await board()).get("f:1" as ShapeId)?.madeIn).toEqual({ app: "builder", name: "Tally Pro", at: expect.any(Number) });
+    expect(must(mark(), "mark").textContent).toBe(madeWords("Tally Pro"));
   });
 });
