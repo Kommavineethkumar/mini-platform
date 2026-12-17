@@ -83,3 +83,20 @@ it("while searching, the result Return opens is marked and said once, and no mat
   key(input(), { key: "Enter" });
   expect(layout.value.items.map((i) => i.appId)).toEqual(["c"]);
 });
+
+it.each([{ isComposing: true }, { keyCode: 229 }])("leaves composing keys with the search (%o)", (flags) => {
+  const field = input();
+  act(() => { field.value = "alp"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  field.focus();
+  key(field, { key: "ArrowDown", ...flags });
+  expect(document.activeElement).toBe(field);
+  key(field, { key: "Enter", altKey: true, ...flags });
+  expect(arrangeFor.value).toBeNull();
+  key(field, { key: "Enter", ...flags });
+  expect(launcher.open.value).toBe(true);
+  expect(layout.value.items).toEqual([]);
+  expect(field.value).toBe("alp");
+
+  key(field, { key: "Enter" });
+  expect(layout.value.items.map((item) => item.appId)).toEqual(["a"]);
+});

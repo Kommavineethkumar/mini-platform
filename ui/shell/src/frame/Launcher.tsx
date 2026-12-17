@@ -215,6 +215,8 @@ export function Launcher() {
   const onKey = (e: KeyboardEvent) => {
     const t = tiles();
     const arrow = e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "ArrowLeft" || e.key === "ArrowRight";
+    // Candidate selection belongs to the input method, not the launcher's search navigation.
+    if (e.target === input.current && (e.key === "Enter" || arrow) && (e.isComposing || e.keyCode === 229)) return;
     const digit = (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing ? tileDigit(e.code) : null;
     if (digit !== null) {
       // ⌘1 to ⌘9 (Ctrl elsewhere): open the app with that number. Taken here, so the layout keys behind the launcher stay put.
