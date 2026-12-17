@@ -78,6 +78,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .feed-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-25); }
 .feed-head h2 { margin: 0; }
 .streak { font-size: var(--fs-sm); }
+.post-hint { font-size: var(--fs-sm); }
 /* Search past check-ins: a pill field with a "/" keycap hint. */
 .feed-search .inp { border-radius: var(--r-round); }
 /* Copy as text rests hidden on a past check-in and shows on hover or keyboard focus; touch screens always show it. */
