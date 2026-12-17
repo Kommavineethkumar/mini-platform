@@ -1,6 +1,6 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ContextsTree, Grant, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
+import type { ContextsTree, Grant, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
 import { Banner, Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
@@ -428,7 +428,9 @@ export function AppSettings(props: {
               })}
             </div>
           )}
-        </Section></MoreOptions>
+        </Section>
+          {!app.loading && !app.error && a.id === props.appId && m.id === a.id && m.version === a.version && <AppConnections manifest={m} />}
+        </MoreOptions>
 
         {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} readAgain={agentsRead} />}
 
@@ -460,6 +462,57 @@ export function AppSettings(props: {
         </ConfirmDialog>
       )}
     </Page>
+  );
+}
+
+type LinkDeclaration = { id: string; spec: string; optional: boolean };
+
+/** Read manifest data only. A malformed list is not proof that the app declares nothing. */
+function declaredLinks(raw: unknown, value: "version" | "range"): LinkDeclaration[] | null {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return null;
+  const seen = new Set<string>();
+  const links: LinkDeclaration[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const row = item as Record<string, unknown>;
+    const { id, optional } = row;
+    const spec = row[value];
+    if (typeof id !== "string" || !id.trim() || typeof spec !== "string" || !spec.trim() || seen.has(id) ||
+        (value === "range" && optional !== undefined && typeof optional !== "boolean")) return null;
+    seen.add(id);
+    // LinkConsume declares an optional link unless it explicitly sets optional: false.
+    links.push({ id, spec, optional: optional !== false });
+  }
+  return links;
+}
+
+/** An installed manifest declares interfaces, not whether this device can use them. */
+function AppConnections({ manifest }: { manifest: Pick<Manifest, "schema" | "provides" | "consumes"> }) {
+  if (manifest.provides === undefined && manifest.consumes === undefined) return null;
+  const offers = declaredLinks(manifest.provides, "version");
+  const uses = declaredLinks(manifest.consumes, "range");
+  if (manifest.schema !== "mini.app/v1" || !offers || !uses) return (
+    <Section title="App connections">
+      <p class="muted" style={{ margin: 0 }}>Connection declarations could not be read for this installed version.</p>
+    </Section>
+  );
+  if (offers.length === 0 && uses.length === 0) return null;
+  const list = { margin: 0, paddingInlineStart: "var(--sp-4)", overflowWrap: "anywhere" } as const;
+  return (
+    <div data-testid="app-connections" style={{ marginTop: "var(--sp-3)" }}>
+      <Section title="App connections">
+        <p class="muted" style={{ margin: 0 }}>Declared by this installed version. Availability and permissions aren’t checked here.</p>
+        {offers.length > 0 && <div>
+          <h4 class="cap" style={{ margin: 0 }}>Offers to other apps</h4>
+          <ul style={list}>{offers.map((link) => <li key={link.id}><code>{link.id}</code> · Version {link.spec}</li>)}</ul>
+        </div>}
+        {uses.length > 0 && <div>
+          <h4 class="cap" style={{ margin: 0 }}>Looks for in other apps</h4>
+          <ul style={list}>{uses.map((link) => <li key={link.id}><code>{link.id}</code> · Version range {link.spec} · {link.optional ? "Optional" : "Required"}</li>)}</ul>
+        </div>}
+      </Section>
+    </div>
   );
 }
 
