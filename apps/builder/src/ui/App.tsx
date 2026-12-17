@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useTrailHere, withTrail, type TrailEntry, type TrailHere, type TrailHereSource, type TrailStop } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useTrailHere, withTrail, type TrailEntry, type TrailHere, type TrailHereSource, type TrailStop } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -41,7 +41,7 @@ import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pi
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
-import { StartScreen, hasRecentWork } from "./StartScreen";
+import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
 import { FeedbackHome, useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
 import { BoardInStep, useBoardInStep } from "./BoardInStep";
@@ -239,6 +239,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Start's "Your apps" (null while read), a problem with that list, the turn whose changes are open, and the shortcuts dialog.
   const [apps, setApps] = useState<ProjectInfo[] | null>(null);
   const [appsNotice, setAppsNotice] = useState<string | undefined>(undefined);
+  // The app Start just deleted, kept in memory for a few seconds so its toast's Undo can put it back.
+  const [deleted, setDeleted] = useState<Draft | null>(null);
   const [changesAt, setChangesAt] = useState<number | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   // A prompt another app sent (Make an app from this, core/handoff.ts): it fills Start's box with a note of where it came
@@ -631,6 +633,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // App notes (Labs): the person's own lines for this app go below the ask; off, nothing is added.
         ...(notesLab && base.notes?.length ? { appNotes: base.notes } : {}),
         model: model.complete,
+        // Plan first: a new app is written from a full brief the model works out from the person's sentence.
+        plan: true,
         signal: ctl.signal,
         emit: (line) => {
           if (!live()) return;
@@ -1011,9 +1015,33 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     try { await host.store.rename(id, name); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be renamed."); }
     refreshApps();
   };
+  // Start › an app's More › Duplicate: a new app with the same app, history and look, under "<name> copy". The original stays as it is.
+  const duplicateApp = async (id: string) => {
+    setAppsNotice(undefined);
+    try {
+      const from = await host.store.project(id);
+      const taken = (apps ?? []).map((a) => a.name);
+      const fresh = await host.store.create(duplicateName(from.name, taken), from.blueprint);
+      const { projectId: _p, id: _i, copyOf: _c, ...rest } = from;
+      await host.store.save({ ...rest, projectId: fresh.projectId, id: fresh.id, name: fresh.name });
+    } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be duplicated."); }
+    refreshApps();
+  };
   const deleteApp = async (id: string) => {
     setAppsNotice(undefined);
-    try { await host.store.remove(id); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be deleted."); }
+    let kept: Draft | null = null;
+    try { kept = await host.store.project(id); } catch { /* deleted all the same; there is just nothing to put back */ }
+    try {
+      await host.store.remove(id);
+      setDeleted(kept);
+    } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be deleted."); }
+    refreshApps();
+  };
+  const undoDelete = async () => {
+    const back = deleted;
+    setDeleted(null);
+    if (!back) return;
+    try { await host.store.save(back); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be put back."); }
     refreshApps();
   };
   // Start › Start from a template: the studio's "What are you making?" sheet, over Compose.
@@ -1108,8 +1136,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}
           apps={apps} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { void openApp(id); }}
-          onRenameApp={(id, name) => { void renameApp(id, name); }} onDeleteApp={(id) => { void deleteApp(id); }}
+          onRenameApp={(id, name) => { void renameApp(id, name); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
           onTemplate={openTemplates} />
+        {deleted && (
+          <ToastStack label="Deleted app" center items={[{
+            id: `deleted-${deleted.projectId ?? ""}`, icon: "trash", text: `Deleted ${deleted.name.trim() || "Untitled app"}`, duration: 8000,
+            actions: [{ label: "Undo", run: () => { void undoDelete(); } }],
+          }]} onDismiss={() => setDeleted(null)} pauseOnHover />
+        )}
       </div>
     );
   }

@@ -284,7 +284,7 @@ export function BoardMentions({
           <b>{notificationWords(item).who}</b>
           {item.kind === "task" || item.kind === "message" ? ": " : ` ${notificationWords(item).action}: `}
           {item.body}{" "}
-          <button
+          <button type="button"
             class="btn sm"
             disabled={item.kind === "message"}
             onClick={() => void openTask(item)}

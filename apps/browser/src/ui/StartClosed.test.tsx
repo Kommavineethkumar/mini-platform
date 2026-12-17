@@ -1,0 +1,84 @@
+// @vitest-environment happy-dom
+// Recently closed on the new tab page: today's closed pages as chips, newest first, at most five; a press brings one back
+// through the same reopen as the sidebar. Nothing in a private tab, nothing when nothing was closed today.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
+
+const closedList = signal<{ url: string; title: string; closedAt: number }[]>([]);
+const reopenClosed = vi.fn(async (_ids: string[]) => [{ id: "t1" }]);
+const toastError = vi.fn();
+vi.mock("../tabActions", () => ({ closedList, reopenClosed: (ids: string[]) => reopenClosed(ids) }));
+vi.mock("../mini", () => ({ mini: { ui: { toastError: (...a: unknown[]) => toastError(...a) } } }));
+vi.mock("./common", () => ({ SiteBadge: () => null }));
+
+const { StartClosed, closedAgo, START_CLOSED_MAX } = await import("./StartClosed");
+const { closedIds } = await import("../core/closed");
+
+let root: HTMLElement;
+const mount = (privateTab = false) => act(() => { render(<StartClosed privateTab={privateTab} />, root); });
+const chips = () => [...root.querySelectorAll<HTMLButtonElement>("button.start-closed-chip")];
+const page = (n: number, minsAgo: number) => ({ url: `https://s${n}.example/p`, title: `Page ${n}`, closedAt: Date.now() - minsAgo * 60_000 });
+
+beforeEach(() => { closedList.value = []; reopenClosed.mockClear(); toastError.mockClear(); root = document.createElement("div"); document.body.append(root); });
+afterEach(() => { act(() => { render(null, root); }); root.remove(); });
+
+describe("StartClosed", () => {
+  it("draws nothing when nothing was closed", () => {
+    mount();
+    expect(root.innerHTML).toBe("");
+  });
+
+  it("lists today's closed pages newest first, at most five", () => {
+    closedList.value = [0, 1, 2, 3, 4, 5, 6].map((i) => page(i, i));
+    mount();
+    expect(root.querySelector("section")?.getAttribute("aria-labelledby")).toBe("start-closed-title");
+    expect(root.textContent).toContain("Recently closed");
+    expect(chips().map((b) => b.textContent?.trim())).toEqual(["Page 0", "Page 1", "Page 2", "Page 3", "Page 4"]);
+    expect(chips()).toHaveLength(START_CLOSED_MAX);
+    for (const b of chips()) expect(b.getAttribute("type")).toBe("button");
+  });
+
+  it("is never shown in a private tab", () => {
+    closedList.value = [page(1, 1)];
+    mount(true);
+    expect(root.innerHTML).toBe("");
+  });
+
+  it("reopens the pressed page by its ring id", async () => {
+    closedList.value = [page(1, 1), page(2, 3)];
+    mount();
+    await act(async () => { chips()[1]?.click(); await Promise.resolve(); });
+    expect(reopenClosed).toHaveBeenCalledWith([closedIds(closedList.value)[1]]);
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("reopens every page shown with Reopen all, and offers it only for two or more", async () => {
+    closedList.value = [0, 1, 2, 3, 4, 5, 6].map((i) => page(i, i));
+    mount();
+    const all = root.querySelector<HTMLButtonElement>("button[aria-label='Reopen all 5 recently closed pages']");
+    expect(all?.getAttribute("type")).toBe("button");
+    await act(async () => { all?.click(); await Promise.resolve(); });
+    expect(reopenClosed).toHaveBeenCalledWith(closedIds(closedList.value).slice(0, START_CLOSED_MAX));
+    act(() => { closedList.value = [page(1, 1)]; });
+    expect(root.textContent).not.toContain("Reopen all");
+  });
+
+  it("says so when the page is no longer kept", async () => {
+    reopenClosed.mockResolvedValueOnce([]);
+    closedList.value = [page(1, 1)];
+    mount();
+    await act(async () => { chips()[0]?.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(toastError).toHaveBeenCalledWith("That page is no longer kept. Find it in History.");
+  });
+});
+
+describe("closedAgo", () => {
+  it("says how long ago in plain words", () => {
+    const now = 10_000_000;
+    expect(closedAgo(now - 10_000, now)).toBe("Just now");
+    expect(closedAgo(now - 5 * 60_000, now)).toBe("5 min ago");
+    expect(closedAgo(now - 130 * 60_000, now)).toBe("2 hr ago");
+  });
+});

@@ -7,6 +7,8 @@ import { GlanceBody, HiddenBody, Icon, RedactedBody, WidgetBody, WidgetCard, typ
 import { widgetPreset, type AudienceContext, type RedactedWidget } from "@mini/types";
 import { mini } from "../mini";
 import { settings } from "../state";
+import { StartClosed } from "./StartClosed";
+import { StartSlash } from "./StartSlash";
 import { DASHBOARD_APP, loadStartWidgets, START_WIDGETS_MAX_AGE_MS, startWidgets, startWidgetsContextChanged, startWidgetsEpoch, startWidgetsHere, startWidgetsStaleHere, type StartWidgetCard } from "../startWidgets";
 
 /** Who is looking (Presenting, a locked screen), so a card redraws when it changes. */
@@ -49,6 +51,10 @@ function Body({ w }: { w: StartWidgetCard }) {
 
 /** The row, or nothing. Not shown in a private tab (what the Dashboard holds is not for a page that promises to leave no trace) or an agent's tab (a page the agent can read does not carry the person's Dashboard; the caller passes both as `privateTab`), nor once the setting is off, even on a page already open. */
 export function StartWidgets({ privateTab }: { privateTab: boolean }) {
+  return <><StartClosed privateTab={privateTab} /><DashboardRow privateTab={privateTab} /><StartSlash /></>;
+}
+
+function DashboardRow({ privateTab }: { privateTab: boolean }) {
   const on = settings.value.startWidgets !== false;
   const epoch = startWidgetsEpoch.value;
   useEffect(() => { if (!privateTab && on) { wireAudience(); void loadStartWidgets(); } }, [privateTab, on, epoch]);

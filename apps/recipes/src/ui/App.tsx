@@ -12,7 +12,7 @@ import { AppTiles, type CatalogueStatus, StatusPill, useData } from "./parts";
 import { RoutineSheet } from "./RoutineSheet";
 import { useSidebarRows } from "./sidebarRows";
 import { isSlashToFocus } from "./slash";
-import { isNewRecipe } from "./fresh";
+import { isNewRecipe, lastRunLine } from "./fresh";
 
 type Tab = "recipes" | "routines";
 /** The label of the Undo button on the toast after a routine is deleted; the shell sends it back as `command toast.action`. */
@@ -230,8 +230,12 @@ export function App() {
               {d.recipes === null ? (
                 <div class="rc-grid" aria-busy="true" aria-label="Loading recipes">{[0, 1, 2, 3].map((i) => <Card key={i}><Skeleton width="40%" height={12} /><div style={{ height: 10 }} /><Skeleton height={9} /><div style={{ height: 6 }} /><Skeleton width="70%" height={9} /></Card>)}</div>
               ) : shown.length === 0 ? (
-                <Empty icon={q ? "search" : "wand"} title={q ? "No matches" : cat === "mine" ? "No recipes of your own yet" : "Nothing here"} sub={q ? `No recipe mentions “${q.trim()}”.` : "Make one from a task you repeat: give it inputs, steps and a prompt."}
-                  action={<Button icon="plus" onClick={() => setPanel({ kind: "edit" })}>New recipe</Button>} />
+                <Empty icon={q ? "search" : "wand"} title={q ? "No matches" : cat === "mine" ? "No recipes of your own yet" : "Nothing here"}
+                  sub={q ? `No recipe${cat === "all" ? "" : " in this category"} mentions “${q.trim()}”.` : "Make one from a task you repeat: give it inputs, steps and a prompt."}
+                  action={q && cat !== "all" && (d.recipes ?? []).some((r) => `${r.title} ${r.description}`.toLowerCase().includes(q.trim().toLowerCase()))
+                    ? <Button icon="search" onClick={() => setCat("all")}>Search all recipes</Button>
+                    : q ? <Button icon="x" onClick={() => setQ("")}>Clear search</Button>
+                    : <Button icon="plus" onClick={() => setPanel({ kind: "edit" })}>New recipe</Button>} />
               ) : (
                 <div class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Recipes">
                   {shown.map((r) => <RecipeCard key={r.id} r={r} routines={routinesByRecipe.get(r.id) ?? []} installed={d.installed} catalogue={d.catalogue} tz={tz} dry={dryRecipe === r.id}
@@ -280,6 +284,7 @@ export function App() {
 function RecipeCard({ r, routines, installed, catalogue, tz, dry, onOpen }: { r: Recipe; routines: RoutineRow[]; installed: Set<string>; catalogue?: CatalogueStatus; tz: number; dry?: boolean; onOpen: () => void }) {
   const active = routines.find((x) => x.enabled);
   const fresh = isNewRecipe(r, Date.now());
+  const lastRun = lastRunLine(routines, Date.now());
   return (
     <div class={`card rc-card${dry ? " dry-mark" : ""}`} role="button" tabIndex={0} aria-label={`${r.title}${fresh ? " (new)" : ""}. ${r.description}`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
       <div class="top">
@@ -295,6 +300,7 @@ function RecipeCard({ r, routines, installed, catalogue, tz, dry, onOpen }: { r:
         {active && <span><Icon name="clock" size={11} />{active.host?.nextAt ? `Next ${formatWhen(active.host.nextAt, tz, Date.now())}` : describeSchedule(active.schedule)}</span>}
         {r.mode === "full" && <span><Icon name="shield" size={11} />Full mode</span>}
         {r.steps.length > 0 && <span><Icon name="list" size={11} />{r.steps.length} {r.steps.length === 1 ? "step" : "steps"}</span>}
+        {lastRun && <span title={new Date(lastRun.at).toLocaleString()}>{lastRun.text}</span>}
       </div>
     </div>
   );

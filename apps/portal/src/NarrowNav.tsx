@@ -2,9 +2,9 @@
 // Narrow pane (PTL-46, under 640 px): the side nav becomes a drill-down: the list of nav items with a › on each row;
 // opening one shows it full width under a bar with a Back button that returns to the list. Admin is one row there that
 // drills into its own list. An item with more than one section shows them as tabs under the bar (app.tsx).
-import { Field, Icon, ListRow } from "@mini/kit";
+import { Field, Icon, Kbd, ListRow } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { NavId, NavItem } from "./nav";
 import { findPages, type FindHit } from "./navFind";
 import type { SectionId } from "./perms";
@@ -110,18 +110,53 @@ export function AdminFold({ open, onToggle, admin, operator, current, badge, onO
   );
 }
 
-/** "Find a page": type a page's name or a plain word ("invite", "budget"); Enter opens the first match, Esc clears. */
+/** True when a key press lands where typing goes (a field, an editable area), so a bare-key shortcut must leave it alone. */
+export function typingIn(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null;
+  if (!el || typeof el.tagName !== "string") return false;
+  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable === true;
+}
+
+/** "Find a page": type a page's name or a plain word ("invite", "budget"); Enter opens the first match, Up and Down walk
+ *  the rows, Esc clears.
+ *  "/" anywhere outside a text field or a dialog jumps to the field; the key hint shows while it is empty. */
 export function FindPage({ items, groupLabel, onOpen }: {
   items: readonly NavItem[]; groupLabel: (g: NavItem["group"]) => string; onOpen: (section: SectionId) => void;
 }) {
   const [q, setQ] = useState("");
+  const box = useRef<HTMLElement>(null);
   const hits = useMemo(() => findPages(items, q, groupLabel), [items, q, groupLabel]);
   const asked = q.trim() !== "";
   const open = (h: FindHit) => { setQ(""); onOpen(h.section); };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || typingIn(e.target)) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.('[role="dialog"], [role="alertdialog"], dialog')) return;
+      const input = box.current?.querySelector<HTMLInputElement>("input");
+      if (!input || input.closest("[hidden]")) return;
+      e.preventDefault();
+      input.focus();
+      input.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   return (
-    <search class="portal-find" style={{ padding: "var(--sp-2) var(--sp-15)" }}
-      onKeyDown={(e) => { if (e.key === "Escape" && asked) { e.preventDefault(); e.stopPropagation(); setQ(""); } }}>
-      <Field type="search" icon="search" ariaLabel="Find a page" placeholder="Find a page" value={q} onInput={setQ} onEnter={() => { if (hits[0]) open(hits[0]); }} />
+    <search ref={box} class="portal-find" style={{ padding: "var(--sp-2) var(--sp-15)" }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && asked) { e.preventDefault(); e.stopPropagation(); setQ(""); box.current?.querySelector("input")?.focus(); return; }
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        // Up and Down walk from the field through the rows found, so a page opens without the mouse.
+        const stops = [...(box.current?.querySelectorAll<HTMLElement>("input, ul[aria-label='Pages found'] button") ?? [])];
+        if (stops.length < 2) return;
+        const at = stops.indexOf(document.activeElement as HTMLElement);
+        const next = e.key === "ArrowDown" ? Math.min(at + 1, stops.length - 1) : Math.max(at - 1, 0);
+        e.preventDefault();
+        stops[next].focus();
+      }}>
+      <Field type="search" icon="search" ariaLabel="Find a page" placeholder="Find a page" value={q} onInput={setQ} onEnter={() => { if (hits[0]) open(hits[0]); }}
+        trailing={q ? undefined : <span class="portal-find-key" aria-hidden="true" title="Press / to find a page"><Kbd>/</Kbd></span>} />
       {asked && (hits.length ? (
         <ul aria-label="Pages found" style={{ listStyle: "none", margin: 0, padding: "var(--sp-1) 0 0" }}>
           {hits.map((h) => <li key={h.section + h.label}><ListRow size="sm" icon={h.icon} title={h.label} sub={h.where || undefined} onClick={() => open(h)} /></li>)}

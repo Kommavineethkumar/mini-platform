@@ -1,7 +1,7 @@
 // About: this build (version, build, host, engine, Copy version: SET-31), updates (check, download, Install and restart: UPD-03) and Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
 // The notices are embedded in the host binary and served at /licenses/*, so this works in the desktop window and in `mini serve`.
 import { useEffect, useState } from "preact/hooks";
-import { Button, EmptyPanel, ErrorNote, Field, Toggle, textPx, useAutoChunk } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Toggle, textPx, useAutoChunk } from "@mini/kit";
 import { api, hostUrl, normalizeEngines, type EngineInfo } from "../../api/client";
 import { status as statusSignal } from "../../state";
 import { useAction, useLoad } from "../common/hooks";
@@ -48,6 +48,14 @@ export function filterComponents(list: LicenseComponent[], q: string): LicenseCo
   });
 }
 
+/** The licences most packages use, most used first: the chips above the list. At most `max`, and only licences more than one
+ *  package uses, so the row stays short and every chip narrows the list to something. */
+export function topLicences(list: LicenseComponent[], max = 4): [string, number][] {
+  const n = new Map<string, number>();
+  for (const c of list) { const l = c.declaredLicense?.trim(); if (l) n.set(l, (n.get(l) ?? 0) + 1); }
+  return [...n].filter(([, k]) => k > 1).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, max);
+}
+
 const releaseRepo = import.meta.env.VITE_MINI_RELEASE_REPO;
 const PAGE = 60;
 
@@ -80,14 +88,26 @@ function Row({ c, texts }: { c: LicenseComponent; texts: Licenses["texts"] }) {
 
 export function Licences({ data }: { data: Licenses }) {
   const [q, setQ] = useState("");
-  const hits = filterComponents(data.components, q);
-  const chunk = useAutoChunk(hits.length, { initial: PAGE, step: PAGE, resetKey: q });
+  const [lic, setLic] = useState<string | null>(null);
+  const found = filterComponents(data.components, q);
+  const hits = lic ? found.filter((c) => c.declaredLicense?.trim() === lic) : found;
+  const chips = topLicences(data.components);
+  const chunk = useAutoChunk(hits.length, { initial: PAGE, step: PAGE, resetKey: `${q}\u0000${lic ?? ""}` });
   const visible = chunk.shown < hits.length ? hits.slice(0, chunk.shown) : hits;
   return (
     <>
       <SettingGroup id="third-party" title="Third-party software" sub={`${data.components.length} packages ship inside Mini. Select one for its copyright and licence text.`}>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
           <Field value={q} onInput={(v) => setQ(v)} placeholder="Search by name or licence" icon="search" name="licence-search" />
+          {chips.length > 1 && (
+            <ChipGroup label="Licence" class="lic-chips">
+              <Chip pressed={!lic} onClick={() => setLic(null)}>All</Chip>
+              {chips.map(([l]) => {
+                const k = found.filter((c) => c.declaredLicense?.trim() === l).length;
+                return (k > 0 || lic === l) && <Chip key={l} pressed={lic === l} count={k} onClick={() => setLic(lic === l ? null : l)}>{l}</Chip>;
+              })}
+            </ChipGroup>
+          )}
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }} role="status">{hits.length === data.components.length ? `${hits.length} packages` : `${hits.length} of ${data.components.length} packages`}</div>
           <div>{visible.map((c) => <Row key={`${c.kind}:${c.name}@${c.version}`} c={c} texts={data.texts} />)}</div>
           {chunk.hasMore && (
@@ -96,7 +116,8 @@ export function Licences({ data }: { data: Licenses }) {
               {typeof IntersectionObserver !== "function" && <div><Button onClick={() => void chunk.loadMore()}>Show more</Button></div>}
             </>
           )}
-          {!hits.length && <EmptyPanel size="compact" icon={null} title={<>No package matches "{q}".</>} />}
+          {!hits.length && <EmptyPanel size="compact" icon={null} title={q.trim() ? <>No package matches "{q.trim()}"{lic ? ` under ${lic}` : ""}.</> : <>No package uses {lic}.</>}
+            secondary={{ label: "Clear search", onClick: () => { setQ(""); setLic(null); } }} />}
         </div>
       </SettingGroup>
       <SettingGroup id="engine-packs" title="Engine packs">

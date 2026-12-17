@@ -693,6 +693,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const filtering = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!effMs;
   // filters and grouping that are on (the search is not counted: it has its own box); the Filters row opens itself while any is on
   const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (effMs ? 1 : 0) + (groupDef ? 1 : 0);
+  /** Clears the search and every filter (grouping stays: it hides nothing). */
+  const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); setMsFilter(""); };
   const filtersShown = filtersOpen || activeCount > 0;
   const msTitles = useMemo(() => new Map(milestones.map((m) => [m.id, m.title])), [milestones]);
   const timelineMs = effMs === "none" ? [] : msSel ? [msSel] : milestones;
@@ -1477,6 +1479,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
           }} />
       )}
 
+      {/* Nothing matches: say so once, above the columns, with the one step that brings the tasks back. */}
+      {view === "board" && filtering && !searchPending && shown.length === 0 && tasks.length > 0 && (
+        <div class="tb-nomatch">
+          <span>{query.trim() ? `No tasks match “${query.trim()}”${activeCount > (groupDef ? 1 : 0) ? " with these filters" : ""}.` : "No tasks match these filters."}</span>
+          <Button size="sm" kind="ghost" onClick={showAllTasks}>Show all tasks</Button>
+        </div>
+      )}
       {view === "board" && (
         <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           {columns.map((c) => (
@@ -1719,13 +1728,15 @@ function ColumnView(p: {
         <span class="col-dot" aria-hidden="true" />
         <span class="name" title={p.column.name}>{p.column.name}</span>
         {(p.total > 0 || p.filtered) && <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length}/${p.total}` : p.total}</span>}
-        <span class="grow" />
-        {p.canWrite && p.allowAdd && <IconButton icon="plus" label={`Add a task to ${p.column.name}`} onClick={p.onAdd} />}
       </div>
       <div class="col-body">
         {items}
         {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <EmptyPanel size="inline" icon={null} class="col-empty" title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
         {p.adding && <QuickAdd draftProbe={p.draftProbe} column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
+        {/* One way to add, where the next card would land: at the foot of the column. An empty column leads with it. */}
+        {p.canWrite && p.allowAdd && !p.adding && <button type="button" class="col-add" aria-label={`Add a task to ${p.column.name}`} onClick={p.onAdd}>
+          <Icon name="plus" size={12} /> Add task
+        </button>}
       </div>
     </section>
   );

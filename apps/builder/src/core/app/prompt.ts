@@ -89,13 +89,110 @@ Rules: SEARCH text must match the current file character for character and be un
 
 Change: `;
 
+/**
+ * The whole first build prompt (the system prompt, the person's request and the brief worked out from it) is kept
+ * inside this many tokens. Both models are told the number, and `fitBrief` trims the brief to hold it.
+ */
+export const BUILD_PROMPT_TOKEN_BUDGET = 16000;
+/** The most tokens the planning reply may take. A brief is a page of plain text, never the app. */
+export const BRIEF_MAX_TOKENS = 3000;
+/** A brief shorter than this says nothing the request did not, so it is dropped. */
+const BRIEF_MIN_CHARS = 80;
+
+// The meta-prompt (plan first). People describe an app in a sentence; the builder model writes the whole file in one pass
+// with thinking off, so it builds only what its prompt spells out. This asks the model to write that prompt itself: work out
+// the use case, fill in what the person left unsaid, and map every wish onto what Mini really gives an html app (the same
+// limits core/app/check.ts and core/app/permissions.ts enforce), so the build turn starts from a complete brief.
+const BRIEF_SYSTEM_PROMPT = `You are a senior product planner for Builder, the no-code app maker inside Mini, a desktop app platform. A person describes the app they want in a sentence or two, often vaguely. A second model then writes the whole app in one pass. It cannot ask questions and it builds only what its prompt spells out. Your job is to write that prompt: turn the person's request into a complete build brief.
+
+HOW TO WORK (think it through silently; write only the brief)
+1. Understand the use case. Who is this for, and what job are they doing in real life? Name it, even when the request is two words.
+2. Keep what they said. Every feature, name, field, number, colour and word the person gave stays, exactly. Never drop or contradict it. Answer in the language the person wrote in.
+3. Fill in what they left out. A working version needs: the things being kept and their fields, how one is added, changed and removed, what shows first, and the totals, filters, sorting, search, dates or statuses this use case cannot do without. Choose sensible defaults yourself; never leave a question open.
+4. Map it onto Mini (below). When a wish needs something Mini does not give, swap in the closest thing Mini can do, and say so.
+5. Cut to fit. Three to five features, done fully, beat ten done badly. Put the one thing the person will do most at the centre.
+
+WHAT MINI GIVES THE APP (the builder can use only this)
+- Shape: one HTML file with one inline <style> and one inline <script>, plain JavaScript, no libraries. It runs offline inside a Mini pane or window, 360px to 1200px wide. Mini sets light and dark itself.
+- Saving: localStorage, with keys that start with "app:" and JSON values. Mini keeps it in the app's own private storage, so data is still there next time (permission "storage.kv"). Nothing else saves: no cookies, no indexedDB, no files.
+- Notifications: mini.notify("short text") shows a Mini notification (permission "notify"). Call it as: if (typeof mini !== "undefined" && mini.notify) mini.notify(text). It works only while the app is open, so timers and reminders use setTimeout/setInterval and check for anything due when the app starts.
+- Built into the page and fine to use: dates and times (Date, Intl), number and money formatting, inputs of type date, time, number, range and color, <dialog>, drag and drop, keyboard shortcuts, CSS animation, and charts or pictures drawn by hand with inline SVG or <canvas>.
+- Not there: the internet (no fetch, no APIs, no live data such as weather, prices, maps or news), links to websites, accounts, sign-in, several people or devices, sharing and sync, files on disk, camera and microphone, AI or model calls, other apps' data, work in the background while the app is closed, emoji, pictures or fonts from a URL.
+- Usual swaps: live or looked-up data -> the person types the values in; sign-in or a team -> a list of names kept on this computer; AI suggestions -> rules, templates and ready-made lists written into the app; email, export or share -> the text shown in a box, ready to copy; photos -> inline SVG shapes, initials or colour tags; reminders while closed -> shown as due the next time the app opens, plus mini.notify while it is open.
+- Size: the finished file must stay under 16 KB, which is why three to five features is the limit.
+
+TOKEN BUDGET
+The builder's whole prompt (its own instructions, the person's request and your brief) must fit in ${BUILD_PROMPT_TOKEN_BUDGET} tokens. Keep the brief under 700 words; anything longer is cut from the end, so put what matters most first. Spend words on behaviour and data, not on praise or repetition. Do not describe colours, fonts or spacing unless the person asked: the builder has its own design rules.
+
+OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after)
+APP: <name, 2-4 words> - <what it is for, one sentence>
+FOR: <who uses it and the job it does for them>
+DATA: <each kind of thing kept: its fields with type and default, and the "app:" key it is saved under>
+SCREEN: <the layout from top to bottom: what shows first, the main list, board or result, where the add control is, and the words of the empty state>
+FEATURES: <3-5 numbered features; for each, what the person does and exactly what happens, with the edge cases (empty input, duplicates, zero, deleting, undo)>
+RULES: <every calculation as a formula, validation, sort order, and how dates, money and counts are shown>
+MINI: <what the app uses from Mini and how it is called, and the permissions for the header: "storage.kv", "notify" or none>
+SWAPPED: <each wish Mini cannot do and what the app does in its place; "Nothing" when there is none>
+DONE WHEN: <4-6 plain statements that must be true of the finished app, which someone could check by clicking>`;
+
+/** How the brief is introduced to the builder model, below the person's own words. */
+export const BRIEF_INTRO = `BUILD BRIEF (a plan worked out from the request above; build what it describes, all of it. Where the brief and the person's own words disagree, the person's words win. This whole prompt is kept inside a ${BUILD_PROMPT_TOKEN_BUDGET}-token budget, and the file you write must still stay under 16 KB.)`;
+
 export function systemPrompt(): string {
   return SYSTEM_PROMPT;
 }
 
-/** The first turn: the person's request, and their notes for the app when they keep some (App notes, Labs). */
-export function createMessages(request: string, notes?: readonly string[]): PromptMessage[] {
-  return [system(), { role: "user", content: request + notesText(notes) }];
+export function briefSystemPrompt(): string {
+  return BRIEF_SYSTEM_PROMPT;
+}
+
+/**
+ * The first turn: the person's request, their notes for the app when they keep some (App notes, Labs), and the brief
+ * planned from the request when there is one (see `briefMessages`), trimmed so the whole prompt holds its token budget.
+ */
+export function createMessages(request: string, notes?: readonly string[], brief?: string): PromptMessage[] {
+  const asked = request + notesText(notes);
+  const fitted = brief ? fitBrief(brief, estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(BRIEF_INTRO)) : "";
+  return [system(), { role: "user", content: fitted ? `${asked}\n\n${BRIEF_INTRO}\n${fitted}` : asked }];
+}
+
+/** The planning turn before a new app is written: the meta-prompt, then the person's request and notes. */
+export function briefMessages(request: string, notes?: readonly string[]): PromptMessage[] {
+  return [
+    { role: "system", content: BRIEF_SYSTEM_PROMPT },
+    { role: "user", content: `The person's request:\n${request}${notesText(notes)}\n\nWrite the build brief.` },
+  ];
+}
+
+/**
+ * A planning reply as a brief the builder can read: fences and anything that is already an app (a header or a page) are
+ * cut away. Null when what is left is too short to help, so the build goes ahead on the request alone.
+ */
+export function cleanBrief(reply: string): string | null {
+  let text = reply.replace(/^\s*```[a-z]*\s*\n?/i, "").replace(/\n?```\s*$/, "");
+  const app = text.search(/@@APP|@@SAY|<!doctype|<html[\s>]|<<<<<<< SEARCH/i);
+  if (app >= 0) text = text.slice(0, app);
+  text = text.trim();
+  return text.length >= BRIEF_MIN_CHARS ? text : null;
+}
+
+/** About how many tokens `text` takes: one per three bytes, which errs on the high side for plain words. */
+export function estimateTokens(text: string): number {
+  return Math.ceil(bytes(text) / 3);
+}
+
+/** The brief, cut at a line end to what is left of the build prompt's token budget once `used` tokens are spent. Empty when nothing fits. */
+export function fitBrief(brief: string, used: number): string {
+  const room = BUILD_PROMPT_TOKEN_BUDGET - used;
+  if (room <= 0) return "";
+  if (estimateTokens(brief) <= room) return brief;
+  let kept = "";
+  for (const line of brief.split("\n")) {
+    const next = kept ? `${kept}\n${line}` : line;
+    if (estimateTokens(next) > room) break;
+    kept = next;
+  }
+  return kept.trimEnd();
 }
 
 /**

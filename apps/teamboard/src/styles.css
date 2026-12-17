@@ -39,6 +39,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* An empty column says so quietly, centred under its heading (not where a task title would start). */
 .col-body > .col-empty.mini-empty-panel[data-size="inline"] { justify-content: center; text-align: center; }
 .col-body > .col-empty.mini-empty-panel[data-size="inline"] .mini-empty-panel-text { justify-content: center; }
+/* Add task: a quiet ghost pill at the foot of each column that firms up on hover or focus. */
+.col-add { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); min-height: var(--icon-hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; box-shadow: inset 0 0 0 1px transparent; }
+.col-add:hover { color: var(--ink); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair2); }
+.col-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; color: var(--ink); }
 /* Columns give way down to 200px before the board scrolls; when it does, the edge with hidden columns fades. */
 .tb-cols[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); }
 .tb-cols[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); }
@@ -90,7 +94,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .due-row { display: flex; gap: var(--sp-15); align-items: center; }
 .kv select.inp, .kv input.inp { height: 30px; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
-.inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; line-height: 1.45; font: inherit; font-size: var(--fs-body); }
+.inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: 1.45; font-size: var(--fs-body); }
 .comments { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
 .comments .cap { padding-top: var(--sp-3); }
 .cm { display: flex; gap: 9px; }
@@ -230,6 +234,12 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .task-wrap { position: relative; flex: none; }
 .task-wrap.dragging .t-run { visibility: hidden; }
 .task-wrap .t-title { padding-right: 22px; }
+/* A card lifts a little under the pointer, so it reads as something you can pick up. Still for reduced motion and touch. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .task-wrap { transition: transform var(--dur-layout) var(--ease); }
+  .task-wrap:not(.dragging):hover { transform: translateY(-2px); }
+  .task-wrap:not(.dragging):hover > .task:not(.sel) { box-shadow: var(--card-lift); }
+}
 .t-run { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--raised); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair2); opacity: 0; transition: opacity 120ms ease, background-color var(--t-swap, 0ms), color var(--t-swap, 0ms); }
 .task-wrap:hover .t-run, .task-wrap:focus-within .t-run, .t-run:focus-visible { opacity: 1; }
 .t-run:hover { background: var(--hover); color: var(--ink); }
@@ -247,6 +257,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 @media (hover: none) { .tb-find-key { display: none; } }
 .tb-find input[type="search"]::-webkit-search-cancel-button { display: none; }
 .tb-count { font-size: var(--fs-sm); white-space: nowrap; }
+.tb-nomatch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .tb-sync { display: inline-flex; align-items: center; padding: 0 var(--sp-1); min-height: var(--icon-hit); }
 
 /* visible to screen readers only */
@@ -434,7 +445,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
   .tv-open { min-height: 44px; display: flex; align-items: center; }
   .tv-status, .tb-find .inp, .tb-ctl .inp.sm { min-height: 44px; }
   .tv td { height: 56px; }
-  .t-run, .task { min-height: 44px; }
+  .t-run, .task, .col-add { min-height: 44px; }
   .tl-pill, .tl-chip, .tl-marker, .tl-name-btn, .tl-ag, .ms-row, .ms-task, .dep-opt { min-height: 44px; }
   .tl-pill { height: auto; }
   .tl-grid { --lane: 48px; }

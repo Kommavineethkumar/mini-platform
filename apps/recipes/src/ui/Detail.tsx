@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
 import { planSteps } from "../barPreview";
 import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
-import { AppTiles, type CatalogueStatus, RunResult, StepsPreview } from "./parts";
+import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
 
 export function initialValues(recipe: Recipe, given?: Record<string, string>): Record<string, string> {
@@ -200,6 +200,7 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
       <div>
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <div class="lbl" style={{ flex: 1 }}>What it does</div>
+          {stepsText(recipe) && <Button size="sm" kind="ghost" icon="copy" title="Copy the steps as a numbered list" onClick={() => copyText(stepsText(recipe), "Steps copied")}>Copy steps</Button>}
           <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={20} />
         </div>
         <StepsPreview recipe={recipe} />

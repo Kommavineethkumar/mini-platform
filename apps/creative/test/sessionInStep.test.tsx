@@ -267,6 +267,55 @@ describe("updateSession: telling the session what changed", () => {
     expect(quiet).toEqual([]);
   });
 
+  it("can't undo a Builder update after a reviewer revises the card and restores the same words", async () => {
+    const s = await setup();
+    const heard: Told[] = [];
+    const off = onSessionTold((t) => heard.push(t));
+    try {
+      expect(await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 100)).toEqual({ added: 1, gone: 1 });
+      const card = s.appCards()[0];
+      if (!card) throw new Error("No Builder card");
+      const first = s.room.get(card.id);
+      if (!first) throw new Error("No saved Builder entry");
+      const edited = await s.room.patch(card.id, { text: "Check the sign-up page" }, card.value);
+      const restored = await s.room.patch(card.id, { text: card.value.text }, edited.value);
+      expect(restored.value).toEqual(first.value);
+      expect(restored.seq).toBeGreaterThan(first.seq);
+      expect(restored.pending).not.toBe(true);
+      const beforeUndo = s.room.entries();
+      expect(await heard[0]?.undo()).toBe(false);
+      expect(s.room.entries()).toEqual(beforeUndo);
+      const reopened = await s.f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+      try {
+        expect(reopened.get(card.id)).toMatchObject({ value: restored.value, seq: restored.seq });
+        expect(reopened.get(appOutlineId("builder"))?.value).toMatchObject({ outline: NOW });
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      off();
+      s.room.close();
+    }
+  });
+
+  it("can undo a Builder update without touching a newer unrelated reviewer card", async () => {
+    const s = await setup();
+    const heard: Told[] = [];
+    const off = onSessionTold((t) => heard.push(t));
+    try {
+      expect(await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 100)).toEqual({ added: 1, gone: 1 });
+      const other = PEOPLE[0]?.value as Card;
+      const edited = await s.room.patch("c1", { text: "Sort by date or name" }, other);
+      expect(await heard[0]?.undo()).toBe(true);
+      expect(s.appCards()).toEqual([]);
+      expect(s.room.get("c1")).toMatchObject({ value: edited.value, seq: edited.seq });
+      expect(s.kept()).toEqual({ t: "outline", app: "builder", outline: OLD, at: 5 });
+    } finally {
+      off();
+      s.room.close();
+    }
+  });
+
   it("knows a card whose words the app wrote again, so it can arrive again", () => {
     const card = (at: number): Card => ({ t: "card", text: "What changed", lane: "good", at, fromApp: { app: "builder", at } });
     const people: Card = { t: "card", text: "x", lane: "good", at: 1, by: ASHA };

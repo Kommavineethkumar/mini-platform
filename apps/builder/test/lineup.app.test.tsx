@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { HostModel } from "../src/core/app/model";
+import { briefSystemPrompt, type PromptMessage } from "../src/core/app/prompt";
 import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
@@ -36,7 +37,9 @@ function gatedModel(replies: readonly string[]) {
   const m: HostModel & { calls: number; release: () => void } = {
     calls: 0,
     release: () => { released += 1; },
-    complete: async function* (): AsyncIterable<ModelChunk> {
+    complete: async function* (messages: PromptMessage[]): AsyncIterable<ModelChunk> {
+      // The planning turn (plan first) gets no plan here, so the scripted replies are the app's own turns.
+      if (messages[0]?.content === briefSystemPrompt()) { yield { type: "done" }; return; }
       const n = m.calls++;
       const text = replies[n];
       if (text === undefined) throw new Error("No reply scripted");

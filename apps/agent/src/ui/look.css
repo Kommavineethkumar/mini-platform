@@ -91,6 +91,8 @@
 .ag-aside-form textarea { flex: 1; min-width: 0; resize: vertical; }
 
 /* ---- inspector Files tab: the workspace as folders and files (FilesTree.tsx) */
+.ag-tree-tools { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-1) var(--sp-2) 0; font-size: var(--fs-meta); }
+.ag-tree-tools > :first-child { flex: 1; }
 .ag-tree { display: flex; flex-direction: column; padding: var(--sp-15) 0; font-size: var(--fs-sm); }
 .ag-tree-row { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-height: 26px; padding: 0 var(--sp-2); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .ag-tree-row:hover { background: var(--hover); }
