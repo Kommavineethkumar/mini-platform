@@ -231,6 +231,12 @@ function AskedView({ asked, busy, onUse }: { asked: Asked; busy: boolean; onUse:
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
+/** The newest thing the person asked for, to bring back into the box; undefined before the first ask. */
+export function lastAsk(turns: readonly Pick<Turn, "ask">[]): string | undefined {
+  for (let i = turns.length - 1; i >= 0; i--) { const a = turns[i]!.ask.trim(); if (a) return a; }
+  return undefined;
+}
+
 export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask, lineUp }: ThreadProps) {
   const [text, setText] = useState("");
   const lineFull = (lineUp?.waiting.length ?? 0) >= MAX_LINED_UP;
@@ -263,6 +269,17 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     setText(text.trim() ? `${said}\n${text}` : said);
   };
   const boxRef = useEnterSend(send);
+  // Up in an empty box brings back the last thing asked, to send again or tweak, the way a terminal recalls a command.
+  const recallLast = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowUp" || text || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!(e.target instanceof HTMLTextAreaElement)) return;
+    const last = lastAsk(turns);
+    if (!last) return;
+    e.preventDefault();
+    setText(last);
+    const area = e.target;
+    requestAnimationFrame(() => { area.setSelectionRange(last.length, last.length); });
+  };
   const pinned = pins ?? [];
   // A new pin means the next words are about it, so the box takes focus (without scrolling the page) when one is added.
   const pinCount = pinned.length;
@@ -393,7 +410,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           <Icon name="note" size={12} /><span class="ell">{notes.line}</span>
         </button>
       )}
-      <div class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined}>
+      <div class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined} onKeyDown={recallLast}>
         <TextArea ariaLabel="Ask for a change" placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type your next change and press Enter to line it up") : "Type your next change while this one finishes") : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : "Ask for a change"}
           rows={2} value={text} onInput={setText} />
         <div class="bd-thread-send">

@@ -1,0 +1,29 @@
+// @vitest-environment happy-dom
+// Up in an empty change box brings back the last ask.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Turn } from "../src/core/types";
+import { Thread, lastAsk } from "../src/ui/Thread";
+
+let root: HTMLElement;
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+afterEach(() => { render(null, root); root.remove(); });
+
+const turn = (ask: string, i: number): Turn => ({ id: `t${i}`, at: i, ask, sha: `s${i}`, status: "ok" } as unknown as Turn);
+
+describe("Recall the last ask", () => {
+  it("finds the newest ask", () => {
+    expect(lastAsk([])).toBeUndefined();
+    expect(lastAsk([turn("Make it blue", 0), turn("Add a total", 1), turn(" ", 2)])).toBe("Add a total");
+  });
+
+  it("Up in an empty box fills it, and never sends", async () => {
+    const onSend = vi.fn();
+    await act(async () => { render(h(Thread, { turns: [turn("Make it blue", 0), turn("Add a total", 1)], head: 1, onSend, onStop: vi.fn() }), root); });
+    const area = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]')!;
+    await act(async () => { area.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
+    expect(area.value).toBe("Add a total");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+});
