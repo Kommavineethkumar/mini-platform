@@ -7,7 +7,7 @@
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole, and the tidy setting itself (Apply, Propose or Off, flow AGT-28), which writes the same
 // `memoryDream` setting as the Agent's settings page.
-import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, Toggle, ago, textPx } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, TextArea, Toggle, ago, textPx } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { roomWords } from "../core/memory/rooms";
 import { broughtWords } from "../core/memory/customs";
@@ -342,6 +342,15 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     return () => { exportFlight.current = undefined; };
   }, [c, exportScope]);
   const close = () => { exportFlight.current = undefined; c.closeMemory(); };
+  // The pasted list stays while the form is closed, so a Cancel does not lose it; it clears once the notes were read.
+  const [paste, setPaste] = useState("");
+  const importNow = async () => {
+    if (m.importBusy || !paste.trim()) return;
+    const out = await c.importMemories(paste);
+    if (!out || out.stopped === "too_long" || out.stopped === "empty") return;
+    setPaste("");
+    if (out.added > 0) setTab("suggested");
+  };
   const exportFile = async (format: "markdown" | "json") => {
     if (exportFlight.current || !m.open || !available) return;
     const flight = Symbol();
@@ -482,7 +491,18 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       )}
       {m.loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
-      ) : m.readFailed ? null : tab === "notebook" && notebookOn ? (
+      ) : m.readFailed ? null : m.importing ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+          <TextArea label="Memories to import" value={paste} onInput={setPaste} rows={8} disabled={m.importBusy}
+            placeholder="Paste the list here, one note per line"
+            hint="In ChatGPT, ask: What do you remember about me? Copy the answer and paste it here. Mini adds each note to Suggested so you can keep or skip it." />
+          <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center" }}>
+            {m.importBusy && <Spinner size={14} />}
+            <Button kind="ghost" onClick={() => c.closeMemoryImport()} disabled={m.importBusy}>Cancel</Button>
+            <Button onClick={() => void importNow()} disabled={m.importBusy || !paste.trim()}>Add for review</Button>
+          </div>
+        </div>
+      ) : tab === "notebook" && notebookOn ? (
         <Notebook c={c} s={s} hold={cfg.memoryConfig.hold === true} />
       ) : tab === "items" || tab === "notebook" ? (
         <>
@@ -524,6 +544,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
         </span>
         <Button size="sm" kind="ghost" icon="popout" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
+        <Button size="sm" kind="ghost" disabled={!available || !!m.importing} onClick={() => void c.openMemoryImport()}>Import</Button>
         <Button size="sm" kind="ghost" icon="download" disabled={exporting || !available} onClick={() => void exportFile("markdown")}>Export</Button>
         <Button size="sm" kind="ghost" disabled={exporting || !available} onClick={() => void exportFile("json")}>JSON</Button>
       </div>

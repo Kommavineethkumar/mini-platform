@@ -63,7 +63,8 @@ import { readMemorySwitch, setMemorySwitch } from "../core/memory/switch";
 import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
 import { copyText, setStainClipSource } from "./copy";
-import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
+import type { ImportSummary, MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
+import { importWords } from "../core/memory/importText";
 import { readSettings, type FollowUpChoice } from "../core/settings";
 import { liveBoardOptions, requestBoard } from "../core/liveboard";
 import { boardStatus } from "../core/liveboard/view";
@@ -4541,7 +4542,38 @@ export class Controller {
 
   closeMemory() {
     this.memoryRead = undefined;
-    this.set({ memory: { ...this.state.memory, open: false, focus: undefined } });
+    this.set({ memory: { ...this.state.memory, open: false, focus: undefined, importing: false, importBusy: false } });
+  }
+
+  /** Memory > Import: opens the sheet (if it is not open) with the paste form showing. */
+  async openMemoryImport() {
+    if (!this.state.memory.open) await this.openMemory();
+    this.set({ memory: { ...this.state.memory, importing: true, error: undefined, notice: undefined, undo: undefined } });
+  }
+
+  /** Leave the paste form. Ignored while an import is running. */
+  closeMemoryImport() {
+    if (this.state.memory.importBusy) return;
+    this.set({ memory: { ...this.state.memory, importing: false } });
+  }
+
+  /**
+   * Notes pasted from another assistant: split here, screened by the engine like any agent note, and added as suggestions
+   * for the person to keep or decline. Returns whether the paste was read (false: nothing happened or it failed).
+   */
+  async importMemories(text: string): Promise<ImportSummary | undefined> {
+    if (this.state.memory.importBusy) return undefined;
+    this.set({ memory: { ...this.state.memory, importBusy: true, error: undefined, notice: undefined } });
+    try {
+      const summary = await this.memory.importNotes(text, this.memoryContext());
+      await this.loadMemory();
+      const kept = summary.stopped === "too_long" || summary.stopped === "empty";
+      this.set({ memory: { ...this.state.memory, importBusy: false, importing: kept, error: undefined, notice: importWords(summary), undo: undefined } });
+      return summary;
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, importBusy: false, error: errMessage(e) } });
+      return undefined;
+    }
   }
 
   /**

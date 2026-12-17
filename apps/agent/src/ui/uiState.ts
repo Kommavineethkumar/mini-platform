@@ -188,6 +188,10 @@ export interface MemorySheetState {
   here?: { workspace: boolean; project: boolean };
   /** The switches could not be read. Memory counts as off until they can. */
   hereFailed?: boolean;
+  /** The "Import" form (paste notes from another assistant) is showing in the sheet. */
+  importing?: boolean;
+  /** An import is running; the form is held and a second press does nothing. */
+  importBusy?: boolean;
 }
 
 /** The open bot's responsibilities: Recipes routines that send it a message on a schedule. */
