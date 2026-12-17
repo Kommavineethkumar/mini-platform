@@ -1,5 +1,5 @@
 // A6 Recipes: gallery with categories, recipe detail (inputs, run), editor, routines with next run and history.
-import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useSettle, SETTLE_SM } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, CATEGORIES, KEY, appInfo, isHeartbeat, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
@@ -11,6 +11,7 @@ import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { AppTiles, type CatalogueStatus, StatusPill, useData } from "./parts";
 import { RoutineSheet } from "./RoutineSheet";
 import { useSidebarRows } from "./sidebarRows";
+import { isSlashToFocus } from "./slash";
 
 type Tab = "recipes" | "routines";
 /** The label of the Undo button on the toast after a routine is deleted; the shell sends it back as `command toast.action`. */
@@ -96,6 +97,23 @@ export function App() {
       if (c?.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO) void undoRef.current();
     });
     return () => { ro.disconnect(); off(); };
+  }, []);
+
+  // "/" focuses the recipe search when nothing else is open and the person is not typing.
+  const barRef = useRef<HTMLDivElement>(null);
+  const slashReady = useRef(false);
+  slashReady.current = tab === "recipes" && panel.kind === "none" && headMenu === null;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!slashReady.current || !isSlashToFocus(e)) return;
+      const input = barRef.current?.querySelector<HTMLInputElement>("input");
+      if (!input) return;
+      e.preventDefault();
+      input.focus();
+      input.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
 
   // A recipe's row in Mini's sidebar (flow TAB-30) opens it here, as "Open in Recipes" does.
@@ -199,10 +217,13 @@ export function App() {
           <div ref={tabPanel} class="rc-tab">
           {tab === "recipes" ? (
             <>
-              <div class="rc-bar" data-mini-region="toolbar" data-mini-region-label="Category and search">
+              <div ref={barRef} class="rc-bar" data-mini-region="toolbar" data-mini-region-label="Category and search">
                 {filters.length > 0 && <Segmented label="Category" value={cat} onChange={setCat} items={filters.map((c) => ({ value: c.value, label: c.label }))} />}
                 <span class="grow" />
-                <Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width={compact ? "100%" : 220} />
+                <div class="rc-search" title="Press / to search">
+                  <Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width={compact ? "100%" : 220}
+                    trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={() => setQ("")} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
+                </div>
               </div>
               {d.error && <ErrorNote error={d.error} />}
               {d.recipes === null ? (

@@ -300,3 +300,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-more[open] > summary::before { transform: rotate(45deg); }
 .rc-more > summary:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
 .rc-more-body { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-2); }
+
+/* The recipe search: a pill with the magnifier on the left and a "/" keycap (or Clear) on the right. */
+.rc-search .inp { border-radius: var(--r-round); padding-right: 30px; }
+.rc.compact .rc-search { width: 100%; }
