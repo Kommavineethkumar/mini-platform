@@ -195,9 +195,11 @@ export interface HomeProps {
   back?: string;
   /** The session was started from the form, so coming back gives the keyboard to the title rather than its row. */
   backTo?: "title";
+  /** A return from an exact row opened from this same list, not an offer from another app. */
+  revealCappedReturn?: boolean;
 }
 
-export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo }: HomeProps) {
+export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn }: HomeProps) {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
@@ -312,10 +314,27 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   useEffect(() => {
     const id = returning.current;
     if (!id || rs.status === "loading") return;
+    const pane = lists.current, doc = pane?.ownerDocument;
+    if (!pane || !doc) return;
+    const active = doc.activeElement;
+    const idle = !active || active === doc.body || active === doc.documentElement;
+    const row = backTo === "title" ? null : pane.querySelector<HTMLElement>(`[data-session="${CSS.escape(id)}"] .session-open`);
+    if (!row && idle && revealCappedReturn && backTo !== "title" && !searching &&
+        room?.status === "live" && rs.status === "live" && doc.hasFocus() && !frameHidden(doc)) {
+      const entry = room.get(id);
+      if (entry && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0) {
+        const group = ([["On now", list.now], ["Coming up", list.next], ["Earlier", list.earlier]] as const)
+          .find(([label, rows]) => !opened.has(label) && rows.findIndex(r => r.session === id) >= ROW_CAP);
+        if (group) {
+          // Restore only the section containing this exact still-listed session, then let the normal return focus it.
+          reveal.current = id;
+          setOpened((current) => new Set(current).add(group[0]));
+          return;
+        }
+      }
+    }
     returning.current = undefined;
-    const active = document.activeElement;
-    if (active && active !== document.body && active !== document.documentElement) return;
-    const row = backTo === "title" ? null : document.querySelector<HTMLElement>(`[data-session="${CSS.escape(id)}"] .session-open`);
+    if (!idle) return;
     if (row) row.focus({ preventScroll: true });
     else titleInput()?.focus();
   });

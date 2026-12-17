@@ -19,7 +19,7 @@ import { slideOut } from "./slide";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
 /** `via`: "form" when it was started from the list's title field, so coming back returns the keyboard there. */
-type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "form" };
+type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "form"; listVisit?: object };
 
 export function App() {
   const [open, setOpen] = useState<ScopedOpening | null>(null);
@@ -27,7 +27,7 @@ export function App() {
   const [sent, setSent] = useState<ScopedOpening | null>(null);
   const [refused, setRefused] = useState(false);
   /** The session the person last came back from, so the list brings its row into view. */
-  const [back, setBack] = useState<{ session: string; to?: "title" }>();
+  const [back, setBack] = useState<{ session: string; to?: "title"; listVisit?: object }>();
   const [now, setNow] = useState(() => Date.now());
   // Start a session about this (Canvas), Get feedback in a session (Builder): a session to start, offered on a sheet until the
   // person starts it or not (handoff.ts). A send that cannot be used is said on the list. Started, the session shows where
@@ -52,6 +52,8 @@ export function App() {
   }, [trailOn]);
   const index = useRoom<SessionInfo>(SESSIONS_ROOM, validSession);
   const list = useCollabRoom<SessionInfo, unknown>(index.room);
+  // Identify this mounted list without retaining a closed SDK room in the return cue.
+  const listVisit = useMemo(() => ({}), [index.room]);
 
   useEffect(() => {
     const collab = mini.collab;
@@ -199,16 +201,25 @@ export function App() {
       }}
       trail={kept.length ? kept : undefined}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length ? new Map(m).set(open.opening.session, { ...was, cards: [] }) : m; })}
-      onBack={() => { slideOut(document.querySelector("main.creative-app.session")); setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined }); setOpen(null); }} />
+      onBack={() => {
+        slideOut(document.querySelector("main.creative-app.session"));
+        const current = open.listVisit === listVisit && mini.collab.scope();
+        const returnedVisit = current && current.key === open.scope &&
+          current.self?.id === index.room?.scope.self?.id ? listVisit : undefined;
+        setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined, listVisit: returnedVisit });
+        setOpen(null);
+      }} />
   </SessionScope.Provider>;
   return (
     <>
     {offerSheet}
     <Home room={index.room} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
-      back={open ? open.opening.session : back?.session} backTo={open ? undefined : back?.to} onOpen={(opening, via) => {
-      const scope = index.room?.scope.key;
-      if (scope && scope === mini.collab.scope().key) setOpen({ opening, scope, from: "home", via });
-    }} />
+      back={open ? open.opening.session : back?.session} backTo={open ? undefined : back?.to}
+      revealCappedReturn={!open && !offer && back?.listVisit === listVisit}
+      onOpen={(opening, via) => {
+        const scope = index.room?.scope.key;
+        if (scope && scope === mini.collab.scope().key) setOpen({ opening, scope, from: "home", via, listVisit });
+      }} />
     </>
   );
 }
