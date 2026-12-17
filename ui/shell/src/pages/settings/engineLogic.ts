@@ -1,5 +1,6 @@
 // Browser engine choices: names, sizes, states and copy (pure, unit tested). CONTRACT § 3.6.
 // Used by Settings › Browser engine and by the "How should Mini browse?" step of first run.
+import type { UpdateOffer } from "../../state/updatesModel";
 import type { EngineInfo, EngineProgress, SwitchResult } from "../../api/client";
 import { bytes } from "../common/format";
 
@@ -121,10 +122,41 @@ export function stalePill(s: Staleness): string {
 /** The engine-pack age past which the host will not start a pack (ER1, CONTRACT § 3.6); the host's sentence carries the pack's own count. */
 export const REFUSE_AFTER_DAYS = 42;
 
-/** The plain line under the host's sentence: what the person can do about it here. */
-export function staleAdvice(s: Staleness, name: string, inUse: boolean): string {
+/**
+ * The plain line under the host's sentence: what the person can do about it. `how` says which action sits beside it on the page
+ * (an update on offer, or a check for one); with neither, the only way left is Library › Updates.
+ */
+export type StaleHow = "update" | "check";
+export function staleAdvice(s: Staleness, name: string, inUse: boolean, how?: StaleHow): string {
+  if (how === "update") {
+    if (s.level === "refused") return inUse ? `Make Built-in the default, or update ${name} now.` : `Update ${name} now to use it again.`;
+    return `${name} still starts for now; Mini stops starting an engine more than ${REFUSE_AFTER_DAYS} days behind. Update it now.`;
+  }
+  if (how === "check") {
+    if (s.level === "refused") return inUse ? `Make Built-in the default, or check for an update to ${name}.` : `Check for an update to ${name} to use it again.`;
+    return `${name} still starts for now; Mini stops starting an engine more than ${REFUSE_AFTER_DAYS} days behind. Check for updates.`;
+  }
   if (s.level === "refused") return inUse ? `Make Built-in the default, or look for an update to ${name} in Library › Updates.` : `Look for an update to ${name} in Library › Updates to use it again.`;
   return `${name} still starts for now; Mini stops starting an engine more than ${REFUSE_AFTER_DAYS} days behind. Look for an update in Library › Updates.`;
+}
+
+// ---------------------------------------------------------------- updating a pack from its row
+
+/** The update the host has on offer for an installed engine pack (Built-in comes with Mini and has none). */
+export function engineOffer(e: Pick<EngineInfo, "id" | "builtIn" | "installed">, offers: Record<string, UpdateOffer>): UpdateOffer | undefined {
+  return e.builtIn || !e.installed ? undefined : offers[e.id];
+}
+
+/**
+ * What the row can do about an update: `available` (a button), `working` (an update runs), `locked` (the organisation turned updates
+ * off: a sentence, no button), `off` (the person turned them off: nothing), `none` (nothing on offer: a stale row may offer a check).
+ */
+export type EngineUpdateState = "none" | "available" | "working" | "locked" | "off";
+export function engineUpdateState(offer: UpdateOffer | undefined, working: boolean): EngineUpdateState {
+  if (working) return "working";
+  if (!offer) return "none";
+  if (offer.policy !== "off") return "available";
+  return offer.locked ? "locked" : "off";
 }
 
 export interface FeatureRow { label: string; value: string; on: boolean }
