@@ -219,6 +219,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const openFolder = () => void run(async () => { await actions.openCacheFolder(); return "Opened the cache folder."; });
   // More: Refresh everywhere; the charts switch on Numbers; what asks the host about the disk only while it is allowed.
   const moreRows: MoreRow[] = [{ label: "Refresh", icon: "refresh", disabled: live.busy, onSelect: () => void live.tick() }];
+  if (!taken && shown === "numbers") moreRows.push({ label: "Pause updates", icon: "pause", check: live.paused, onSelect: () => live.setPaused(!live.paused) });
   if (shown === "numbers") {
     moreRows.push({ label: "Show charts as tables", icon: "chart", check: tables, onSelect: () => setTables(!tables) });
     if (!taken) {
@@ -233,7 +234,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <div>
           {/* Inside Mini the shell already names this view; the heading is kept for standalone use only. */}
           {!inShell() && <h1>Diagnostics</h1>}
-          <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : ""}.</p>
+          <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : live.paused ? " (paused)" : ""}.</p>
         </div>
         <div class="row-gap">
           {!taken && (() => { const st = loadStatus(snap); return <span class="sm-status" title={st.why} data-busy={st.busy ? "" : undefined}><Pill kind={st.busy ? "warn" : "ok"} dot>{st.label}</Pill><span class="sr-only">. {st.why}</span></span>; })()}
