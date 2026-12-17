@@ -186,3 +186,32 @@ it("clears the words with Escape first, then the kind chip", async () => {
   await key("Escape", search() as HTMLInputElement);
   expect(chip("All")?.getAttribute("aria-pressed")).toBe("true");
 });
+
+it.each(["isComposing", "IME keyCode", "already handled"] as const)("does not clear the query or kind on an Escape owned by %s", async mode => {
+  await show(many());
+  const chip = (name: string) => [...root.querySelectorAll<HTMLButtonElement>(".filter-chip")].find((b) => b.textContent?.startsWith(name));
+  await act(() => chip("Review")?.click());
+  await type("design");
+  const input = search();
+  if (!input) throw new Error("Missing session search");
+  input.focus();
+  const ownedEscape = () => {
+    const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: mode === "isComposing" });
+    if (mode === "IME keyCode") Object.defineProperty(e, "keyCode", { value: 229 });
+    if (mode === "already handled") e.preventDefault();
+    return e;
+  };
+  const handled = ownedEscape();
+  await act(() => { input.dispatchEvent(handled); });
+  expect(handled.defaultPrevented).toBe(mode === "already handled");
+  expect(input.value).toBe("design");
+  expect(chip("Review")?.getAttribute("aria-pressed")).toBe("true");
+  expect(titles("Coming up")).toEqual(["Design review"]);
+  expect(document.activeElement).toBe(input);
+  await key("Escape", input);
+  expect(input.value).toBe("");
+  await act(() => { input.dispatchEvent(ownedEscape()); });
+  expect(chip("Review")?.getAttribute("aria-pressed")).toBe("true");
+  await key("Escape", input);
+  expect(chip("All")?.getAttribute("aria-pressed")).toBe("true");
+});

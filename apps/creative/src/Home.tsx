@@ -469,7 +469,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         <search ref={searchBox} class="session-search"
           onKeyDown={(e) => {
             // Escape clears the words first, then the kind chip.
-            if (e.key !== "Escape" || (query === "" && only === null)) return;
+            if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || (query === "" && only === null)) return;
             e.preventDefault(); e.stopPropagation();
             if (query !== "") setQuery(""); else setOnly(null);
           }}>
