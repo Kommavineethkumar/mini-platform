@@ -82,8 +82,9 @@ function Folder({ c, path, depth, current, fold }: { c: Lister; path: string; de
   );
 }
 
-/** Up and Down move between the tree's rows, Home and End to the first and last; Left closes an open folder. */
+/** Up/Down/Home/End move through visible rows; Left and Right collapse/expand or move one level. */
 export function treeKeys(e: KeyboardEvent): void {
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const tree = e.currentTarget as HTMLElement | null;
   const rows = [...(tree?.querySelectorAll<HTMLButtonElement>(".ag-tree-row") ?? [])];
   if (!rows.length) return;
@@ -91,8 +92,19 @@ export function treeKeys(e: KeyboardEvent): void {
   const go = e.key === "ArrowDown" ? (i < 0 ? 0 : Math.min(i + 1, rows.length - 1))
     : e.key === "ArrowUp" ? (i < 0 ? rows.length - 1 : Math.max(i - 1, 0))
     : e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : -1;
-  if (e.key === "ArrowLeft" && i >= 0 && rows[i]?.getAttribute("aria-expanded") === "true") { rows[i]?.click(); e.preventDefault(); return; }
-  if (e.key === "ArrowRight" && i >= 0 && rows[i]?.getAttribute("aria-expanded") === "false") { rows[i]?.click(); e.preventDefault(); return; }
+  const row = rows[i];
+  if (row && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    const expanded = row.getAttribute("aria-expanded");
+    const left = e.key === "ArrowLeft";
+    if (expanded === (left ? "true" : "false")) { row.click(); e.preventDefault(); return; }
+    const folder = row.closest("[data-ag-tree-folder]");
+    const target = left
+      ? (expanded === null ? folder : folder?.parentElement?.closest("[data-ag-tree-folder]"))
+        ?.querySelector<HTMLButtonElement>(":scope > .ag-tree-row")
+      : expanded === "true" ? folder?.querySelector<HTMLButtonElement>(":scope > .ag-tree-file, :scope > [data-ag-tree-folder] > .ag-tree-row") : undefined;
+    if (target) { target.focus(); e.preventDefault(); }
+    return;
+  }
   if (go < 0) return;
   rows[go]?.focus();
   e.preventDefault();
