@@ -40,7 +40,7 @@ function start(invoke: Invoke, actions = [READ, TRANSCRIPT]) {
 const tab = { id: "t1", title: "Morning news" };
 const asked = { read: "captions" as const, text: VIDEO_SUMMARY_PROMPT };
 type Sent = { attachments: { kind: string; label: string; text: string; refId?: string }[] };
-const chipOf = (send: { mock: { calls: unknown[][] } }) => (send.mock.calls[0]?.[1] as Sent).attachments[0];
+const chipOf = (send: { mock: { calls: unknown[][] } }) => ((send.mock.calls[0] ?? [])[1] as Sent).attachments[0];
 
 describe("Controller.sendPage reading captions", () => {
   it("reads the captions of exactly that tab and sends them as the message's own attachment", async () => {
