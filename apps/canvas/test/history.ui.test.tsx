@@ -417,9 +417,9 @@ describe("the view by itself", () => {
     });
     return readTimeline(raw);
   };
-  const show = async (o: { readOnly?: boolean; playMs?: number; live?: Doc; onRestore?: () => void; onCopy?: () => void; paused?: boolean; timeline?: Timeline } = {}) => {
+  const show = async (o: { readOnly?: boolean; playMs?: number; live?: Doc; onRestore?: () => void; onCopy?: () => void; paused?: boolean; offline?: boolean; timeline?: Timeline } = {}) => {
     await act(async () => {
-      render(<HistoryMode timeline={o.timeline ?? timelineOf([ONE, TWO, THREE])} state="ready" live={o.live ?? new Map()} readOnly={o.readOnly ?? false} paused={o.paused ?? false}
+      render(<HistoryMode timeline={o.timeline ?? timelineOf([ONE, TWO, THREE])} state="ready" live={o.live ?? new Map()} readOnly={o.readOnly ?? false} paused={o.paused ?? false} offline={o.offline ?? false}
         viewport={{ x: -40, y: -40, zoom: 1 }} zoom={{ min: 0.1, max: 8 }} playMs={o.playMs ?? 20} onRestore={o.onRestore ?? (() => {})} onCopy={o.onCopy ?? (() => {})} onExit={() => {}} />, el);
     });
     await tick(10);
@@ -585,6 +585,38 @@ describe("the view by itself", () => {
     await show({ timeline: readTimeline([...mine, newer]) });
     expect(el.querySelector(".canvas-history-newer")?.textContent).toContain("recorded by a newer version of Canvas");
     expect(el.textContent).toContain("Moment 1 of 1");
+  });
+
+  it("does not report an empty history while a retained recorded moment is missing its base", async () => {
+    const complete = timelineOf([ONE, TWO]);
+    const latest = need(complete.moments.at(-1), "latest moment");
+    const partial = readTimeline([need(complete.entries.get(latest.id), "retained delta")]);
+    const empty = () => view()?.querySelector(".canvas-history-empty")?.textContent;
+    const onRestore = vi.fn(), onCopy = vi.fn();
+    await show({ timeline: readTimeline([]), onRestore, onCopy });
+    expect(empty()).toContain("No history yet.");
+    expect(partial.broken).toEqual([latest.id]);
+    await show({ timeline: partial, onRestore, onCopy });
+    expect(empty()).toBe("No moments are available to view here.");
+    expect(button("Restore this moment")).toBeNull();
+    expect(button("Copy to board")).toBeNull();
+
+    await show({ timeline: partial, offline: true, onRestore, onCopy });
+    expect(empty()).toBe("Reconnect to check this board’s history.");
+    await show({ timeline: complete, onRestore, onCopy });
+    expect(empty()).toBeUndefined();
+    expect(status()).toContain("Moment 2 of 2");
+    expect(onRestore).not.toHaveBeenCalled();
+    expect(onCopy).not.toHaveBeenCalled();
+  });
+
+  it("does not report an empty history when its only retained moment needs a newer Canvas", async () => {
+    const newer = { id: momentId(2_000_000, "t", 9), value: { v: 2, at: 2_000_000, by: ["Bo"], base: null, set: {}, del: [] } };
+    const timeline = readTimeline([newer]);
+    await show({ timeline });
+    expect(view()?.querySelector(".canvas-history-empty")?.textContent).toBe("No moments are available to view here.");
+    expect(view()?.querySelector(".canvas-history-newer")?.textContent).toContain("recorded by a newer version of Canvas");
+    expect(pastCanvas().getAttribute("aria-label")).toBe("No moment to show");
   });
 
   it("says when the history is full", async () => {

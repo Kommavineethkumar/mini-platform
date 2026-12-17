@@ -285,6 +285,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
             {state === "loading" ? "Opening this board's history…"
               : state === "problem" ? problem ?? "This board's history could not be opened."
               : offline ? "Reconnect to check this board’s history."
+              : timeline.stored.entries > 0 ? "No moments are available to view here."
               : "No history yet. Mini records the board every so often while people change it."}
           </p>
         )}
