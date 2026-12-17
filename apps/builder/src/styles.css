@@ -106,6 +106,9 @@
 .bd-turn[aria-current="step"] > .muted.small { color: var(--ink); }
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .bd-turn-next { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* Ideas from your app (Labs): why the idea in the box was offered, until its words are changed. */
+.bd-idea-why { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; padding: var(--sp-15) var(--sp-3) 0; color: var(--muted); font-size: var(--fs-meta); }
+.bd-idea-why > svg { flex: none; margin-top: var(--sp-05); color: var(--accent); }
 /* The box grows with what is typed (field-sizing), up to a third of the window; then it scrolls. */
 .bd-thread-composer { display: flex; align-items: flex-end; gap: var(--sp-15); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); }
 .bd-thread-composer > :first-child { flex: 1; min-width: 0; }

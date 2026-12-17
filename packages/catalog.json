@@ -8841,6 +8841,13 @@
           "title": "Labs: Quick style",
           "description": "Press Style above your app's preview to try another accent colour or typeface: each press shows on your app at once, Keep saves it as its own step (no wait for the AI), and Cancel puts it back. Light and dark themes both follow. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsIdeas",
+          "type": "boolean",
+          "title": "Labs: Ideas from your app",
+          "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [

@@ -3,6 +3,7 @@ import { Button, Chip, ChipGroup, Icon, IconButton, TextArea } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
 import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
+import type { Idea } from "../core/ideas";
 import type { Turn } from "../core/types";
 import type { BuildStep } from "./BuildProgress";
 import { useEnterSend } from "./useEnterSend";
@@ -39,6 +40,8 @@ export interface ThreadProps {
   onNotNow?: () => void;
   /** Asks offered under a finished turn; a press only fills the box. Defaults to FOLLOW_UPS; an empty list shows none. */
   suggestions?: readonly string[];
+  /** Ideas from your app (Labs): asks read from the app, each with why it was offered. Given: shown in place of `suggestions`. */
+  ideas?: readonly Idea[];
   /** Point at your app (Labs): what is pinned on the stage, in order. Absent: the lab is off. */
   pins?: readonly Pointed[];
   /** Takes one pin off (by its path). */
@@ -97,7 +100,7 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, pins, onUnpin }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin }: ThreadProps) {
   const [text, setText] = useState("");
   const send = () => {
     const ask = text.trim();
@@ -133,11 +136,17 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const lastIndex = turns.length - 1;
   const last = turns[lastIndex];
   // Follow-ups only after a change that worked and is the one on show, and only while the box is empty; never one the person
-  // has already asked for here.
-  const offer = !running && last !== undefined && head === lastIndex && last.status === "done" && !text.trim()
-    ? freshFollowUps(suggestions, turns.map((t) => splitPointed(t.ask).said)) : [];
-  const fill = (ask: string) => {
-    setText(ask);
+  // has already asked for here (ideas from the app leave those out themselves).
+  const offerNow = !running && last !== undefined && head === lastIndex && last.status === "done" && !text.trim();
+  const offer: readonly Idea[] = offerNow
+    ? (ideas ?? freshFollowUps(suggestions, turns.map((t) => splitPointed(t.ask).said)).map((ask) => ({ id: "follow-up", ask, why: "" })))
+    : [];
+  // The reason for the idea in the box, shown above it until the words are changed.
+  const [filled, setFilled] = useState<Idea | null>(null);
+  const why = filled?.why && text === filled.ask ? filled.why : "";
+  const fill = (idea: Idea) => {
+    setText(idea.ask);
+    setFilled(idea);
     boxRef.current?.querySelector("textarea")?.focus();
   };
   return (
@@ -149,8 +158,10 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined} />
         ))}
         {offer.length > 0 && (
-          <ChipGroup class="bd-turn-next" label="Ideas for a next change">
-            {offer.map((ask) => <Chip key={ask} size="sm" onClick={() => fill(ask)}>{ask}</Chip>)}
+          <ChipGroup class="bd-turn-next" label={ideas ? "Ideas from your app" : "Ideas for a next change"}>
+            {offer.map((idea) => (
+              <Chip key={idea.ask} size="sm" {...(idea.why ? { title: idea.why, icon: "wand" } : {})} onClick={() => fill(idea)}>{idea.ask}</Chip>
+            ))}
           </ChipGroup>
         )}
         {running && (
@@ -191,6 +202,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           </fieldset>
         </div>
       )}
+      {why && <p class="bd-idea-why"><Icon name="wand" size={12} />{why}</p>}
       <div class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined}>
         <TextArea ariaLabel="Ask for a change" placeholder={running ? "Type your next change while this one finishes" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : "Ask for a change"}
           rows={2} value={text} onInput={setText} />

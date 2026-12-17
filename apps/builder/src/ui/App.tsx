@@ -27,6 +27,7 @@ import { sentenceAppOn } from "../core/sentenceApp";
 import { pinNext, pointOn, pointedPaths, withPointed, type Pointed } from "../core/point";
 import { beforeOf, compareOn } from "../core/compare";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
+import { ideasFor, ideasOn } from "../core/ideas";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
@@ -271,6 +272,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Before and now. Off unless the Builder setting `labsCompare` is on.
   const [compareLab, setCompareLab] = useState(() => { try { return compareOn(host.settings?.()); } catch { return false; } });
   // Labs: Change the words. Off unless the Builder setting `labsWords` is on.
+  const [ideasLab, setIdeasLab] = useState(() => { try { return ideasOn(host.settings?.()); } catch { return false; } });
   const [wordsLab, setWordsLab] = useState(() => { try { return wordsOn(host.settings?.()); } catch { return false; } });
   const [editingWords, setEditingWords] = useState(false);
   // Labs: Quick style. Off unless the Builder setting `labsLook` is on.
@@ -290,6 +292,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const point = pointOn(s); setPointLab(point); if (!point) { setPointing(false); setPins([]); }
     setCompareLab(compareOn(s));
     const fan = fanOutOn(s); setFanOutLab(fan); if (!fan) { setFanning(false); setFanSaid(""); }
+    setIdeasLab(ideasOn(s));
     const words = wordsOn(s); setWordsLab(words); if (!words) setEditingWords(false);
     setLookLab(lookOn(s));
   }); }, []);
@@ -800,6 +803,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   useEffect(() => () => runCtl.current?.abort(), []);
   // "With sample data" before any smoke run this session (a draft opened from storage): run one to get the records.
   const appHtml = draft.app?.html;
+  // Ideas from your app (Labs): read again only when the app or what was asked changes.
+  const turnAsks = draft.app?.turns.map((t) => t.ask).join("\n") ?? "";
+  const ideas = useMemo(() => (ideasLab ? ideasFor(appHtml, turnAsks ? turnAsks.split("\n") : []) : undefined), [ideasLab, appHtml, turnAsks]);
   useEffect(() => {
     if (!working || stageData !== "sample" || sample || appHtml === undefined) return;
     const ctl = new AbortController();
@@ -886,7 +892,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ) : null}
         <div class="bd-work">
           <Thread turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
-            onSend={sendPointed} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
+            onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
             onAllow={() => answer.current?.(true)} onNotNow={() => answer.current?.(false)} />
