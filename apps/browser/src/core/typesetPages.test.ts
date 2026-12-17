@@ -140,6 +140,16 @@ describe("the label and the jump box", () => {
     expect(jumpPage("five", 11, 1)).toBeNull();
     expect(jumpPage("3.5", 11, 1)).toBeNull();
   });
+
+  it("accepts zero-padded whole page numbers without changing the clamp or spread", () => {
+    for (const typed of ["05", " 0005 ", "٠٥", "۰۵", "०५", "０５"]) {
+      expect(jumpPage(typed, 11, 1)).toBe(4);
+    }
+    expect(jumpPage("0006", 11, 2)).toBe(4);
+    expect(jumpPage("0040", 11, 1)).toBe(10);
+    expect(jumpPage("000", 11, 1)).toBe(0);
+    expect(jumpPage("05!", 11, 1)).toBeNull();
+  });
 });
 
 describe("keeping the place on a resize", () => {
