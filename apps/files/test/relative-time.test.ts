@@ -1,0 +1,21 @@
+import { expect, it } from "vitest";
+import { relativeTime } from "../src/core";
+
+const now = Date.UTC(2026, 11, 17, 14, 0, 0);
+const ago = (ms: number) => relativeTime(now - ms, now);
+
+it("says how long ago a file changed in plain words", () => {
+  expect(ago(10_000)).toBe("just now");
+  expect(ago(60_000)).toBe("1 minute ago");
+  expect(ago(5 * 60_000)).toBe("5 minutes ago");
+  expect(ago(2 * 3_600_000)).toBe("2 hours ago");
+  expect(ago(30 * 3_600_000)).toBe("yesterday");
+  expect(ago(3 * 86_400_000)).toBe("3 days ago");
+  expect(ago(-5_000)).toBe("just now");
+});
+
+it("shows a short date for older files and nothing when the time is unknown", () => {
+  expect(ago(30 * 86_400_000)).toMatch(/Nov|11/);
+  expect(relativeTime(null, now)).toBe("");
+  expect(relativeTime(0, now)).toBe("");
+});

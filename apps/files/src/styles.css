@@ -362,3 +362,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .picker-where .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .picker-list { display: flex; flex-direction: column; margin-top: var(--sp-15); max-height: 16rem; overflow: auto; }
 .picker-list .file-row { content-visibility: visible; flex: none; }
+
+/* When a file last changed, in plain words, before its size; it gives way first when the column is narrow. */
+.row-date { color: var(--faint); }
+.file-row.selected .row-date { color: var(--muted); }
+.file-list { container-type: inline-size; }
+@container (max-width: 240px) { .row-date { display: none; } }
