@@ -416,3 +416,17 @@ describe("the New chip", () => {
     expect([...root.querySelectorAll(".cat-list [data-entry]")].map((c) => c.getAttribute("data-entry"))).toEqual(["a:dev.mini.agent:runs"]);
   });
 });
+
+describe("clearing the catalog search", () => {
+  it("Escape in the search field clears the words and keeps you editing", async () => {
+    const s = await mount();
+    const inp = root.querySelector<HTMLInputElement>('input[aria-label="Search widgets"]')!;
+    const every = root.querySelectorAll(".cat-list [data-entry]").length;
+    await act(async () => { inp.value = "runs widget"; inp.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.querySelectorAll(".cat-list [data-entry]").length).toBeLessThan(every);
+    await act(async () => { inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(inp.value).toBe("");
+    expect(root.querySelectorAll(".cat-list [data-entry]").length).toBe(every);
+    expect(s.editing.value).toBe(true);
+  });
+});

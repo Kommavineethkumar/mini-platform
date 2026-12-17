@@ -112,7 +112,8 @@ export function Catalog() {
         <h2 class="cat-t">Widgets</h2>
         <span class="muted cat-sub">Drag one onto your dashboard, or press Add.</span>
       </div>
-      <div ref={search} class="cat-search" title="Search widgets (/)">
+      <div ref={search} class="cat-search" title="Search widgets (/)"
+        onKeyDown={(e) => { if (e.key === "Escape" && q) { e.preventDefault(); setQ(""); } }}>
         <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" ariaLabel="Search widgets"
           trailing={q ? undefined : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
       </div>
