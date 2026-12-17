@@ -447,3 +447,15 @@ body {
   :where(:root[data-look]:not([data-contrast="more"])) .sec-btn:hover { background: var(--sel-strong); }
 }
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
+
+.recent-count {
+  margin-inline-start: var(--sp-2);
+  padding: 0 var(--sp-15);
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: .8em;
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
