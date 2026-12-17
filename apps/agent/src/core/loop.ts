@@ -23,6 +23,7 @@ import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelo
 import { LiveBoard } from "./liveboard/board";
 import { isRiskyClass } from "./liveboard/edits";
 import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL } from "./virtual-names";
+import { stampTodo } from "./todoTimes";
 import { stainForHost } from "./stain";
 import { ambiguousContact } from "./contact-target";
 import { invokeKey, receiptReason, replayOutcome, retryKey } from "./invoke-key";
@@ -2317,8 +2318,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
 
   /** Keep the model's checklist on the run and the chat; `todo_update` is offered once there is one. */
-  const saveTodo = async (tu: ToolUse, items: NonNullable<Run["todo"]>): Promise<ContentBlock> => {
+  const saveTodo = async (tu: ToolUse, listed: NonNullable<Run["todo"]>): Promise<ContentBlock> => {
     const hadList = !!conv!.todo?.length;
+    // How the plan went (labs): when each item was added, started and done; the run's first list is its plan.
+    const items = stampTodo(run.todo ?? conv?.todo, listed, now(), !run.todo?.length);
     run.todo = items;
     conv!.todo = items;
     if (hadList !== !!items.length) {

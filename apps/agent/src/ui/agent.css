@@ -317,6 +317,11 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .ts-dot { width: 8px; height: 8px; border-radius: var(--r-round); flex: none; }
 .ts-words { margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .ts[data-waiting] .ts-words { color: var(--warn-ink); }
+/* Labs: How the plan went (PlanActual.tsx): what each checklist item took, items added along the way, one line under. */
+.todo-took { margin-left: auto; padding-left: var(--sp-2); display: inline-flex; align-items: baseline; gap: var(--sp-15); flex: none; font-size: var(--fs-sm); color: var(--muted); }
+.todo-took[data-longest] { color: var(--warn-ink); font-weight: var(--fw-semibold); }
+.todo-added { color: var(--muted); font-style: italic; }
+.todo-plan { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--ink2); }
 .touch { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
 .touch .id { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
 .touch .s { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }

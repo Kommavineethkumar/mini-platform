@@ -33,6 +33,7 @@ import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
 import { NumbersMasked, shownMasked, stepTitleMasked } from "./numbersShown";
 import { CustomsCarrying } from "./CustomsCarrying";
 import { TimeSplitStrip, useTimeSplit } from "./TimeSplit";
+import { PlanTodoList, usePlanActual } from "./PlanActual";
 
 function fmtTime(ms: number) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -276,6 +277,7 @@ function runActivityScope(c: Controller, runId?: string): string {
 function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const s = useCtl(c);
   const timeSplit = useTimeSplit(c);
+  const planOn = usePlanActual(c);
   const [run, setRun] = useState<Run | null | undefined>(undefined);
   const [readIssue, setReadIssue] = useState<"failed" | "retrying">();
   const readFailed = readIssue !== undefined;
@@ -644,7 +646,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             {run.guard.source ? `A page from ${run.guard.source}` : "A page"} tried to give the agent instructions ({run.guard.reasons.slice(0, 3).join(", ") || "flagged"}). The run went from {run.guard.downgradedFrom ?? "its mode"} to Ask for the rest of the task.
           </Banner>
         )}
-        {run.todo && run.todo.length > 0 && <TodoList items={run.todo} expanded />}
+        {run.todo && run.todo.length > 0 && (planOn ? <PlanTodoList run={run} /> : <TodoList items={run.todo} expanded />)}
         {run.error && <ErrorNote error={run.error} />}
         {run.status === "stopped" && <HaltedCard run={run} />}
         <Noticed run={run} c={c} />
