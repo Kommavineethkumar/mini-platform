@@ -176,7 +176,7 @@ button.bd-work-name:hover { background: var(--hover); }
 .bd-changes-ask { margin: 0 0 var(--sp-1); overflow-wrap: anywhere; }
 .bd-changes-say { margin: 0 0 var(--sp-2); }
 .bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0 0 var(--sp-2); padding-left: var(--sp-4); list-style: disc; }
-.bd-stage[data-pointing] .bd-stage-view { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
+.bd-stage[data-pointing] .bd-stage-view, .bd-stage[data-editing] .bd-stage-view { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
 .bd-point-hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 /* Before and now (Labs): the earlier version over the live app, cut at a line; the overlay matches the frame's place per size. */
 .bd-stage-view { position: relative; }

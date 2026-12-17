@@ -8820,6 +8820,13 @@
           "title": "Labs: Before and now",
           "description": "Press Compare above your app's preview to lay the version before your last change over the app as it is now, split by a line you drag or move with the arrow keys: left of the line is before, right of it is now. Neither copy takes clicks while you compare. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsWords",
+          "type": "boolean",
+          "title": "Labs: Edit text in place",
+          "description": "Press Edit text above your app's preview, click any text in your app and type over it: Enter keeps it, Esc puts it back. The change is made in the app's page at once and saved as its own step, so Undo and Before and now treat it like any other change. When the words are not written once in the page, Builder asks the AI instead, pointing at the place you clicked. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
