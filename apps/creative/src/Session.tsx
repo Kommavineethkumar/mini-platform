@@ -11,7 +11,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
   AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, Spinner,
-  useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
+  Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
 } from "@mini/kit";
 import {
   boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, RULES_ID, rulesOf,
@@ -1681,9 +1681,14 @@ interface SessionProps {
    */
   origin?: { from: string; text: string; cards: readonly string[]; back?: string; onBack?: () => Promise<{ ok: true } | { ok: false; message: string }> };
   onSeeded?: () => void;
+  /**
+   * Trail (Labs, trail.ts): the path the work came by, kept with the session on this device. Shown under the title in place of
+   * the origin's words, and carried on by Put on a board and Make an app from this.
+   */
+  trail?: readonly TrailStop[];
 }
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail }: SessionProps) {
   const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
   const rs = useCollabRoom<Item, unknown>(room);
   // The word beside the title follows this person's writes, and the room's own status while offline.
@@ -2251,14 +2256,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const putOnBoard = async () => {
     if (!canCopy()) return;
     const read = boardOf(rs.entries, kind, me.id);
-    handedOff(await sendTo("canvas", toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now()), handoffHost));
+    handedOff(await sendTo("canvas", withTrail(toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now()), trail), handoffHost));
   };
   const makeApp = async (card: CardView | null) => {
     if (!canCopy()) return;
     const read = boardOf(rs.entries, kind, me.id);
     const shown = veiled ? veil(read) : read;
     const prefill = card ? cardPrefill(sessionBack(), card) : sessionPrefill(sessionBack(), shown, veiled);
-    handedOff(await sendTo("builder", toBuilder(sessionBack(), prefill, handoffId(), Date.now()), handoffHost));
+    handedOff(await sendTo("builder", withTrail(toBuilder(sessionBack(), prefill, handoffId(), Date.now()), trail), handoffHost));
   };
   const handoffNow = useRef({ putOnBoard, makeApp });
   handoffNow.current = { putOnBoard, makeApp };
@@ -2610,7 +2615,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         <div class="heading">
           <SessionTitleM title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
-          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && <span class="origin"> · {origin.text}</span>}{origin?.back && origin.onBack && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void origin.onBack?.().then((r) => { if (!r.ok) setNotice({ tone: "error", text: r.message }); }); }}>{origin.back}</Button>}</p>
+          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && !trail && <span class="origin"> · {origin.text}</span>}{origin?.back && origin.onBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void origin.onBack?.().then((r) => { if (!r.ok) setNotice({ tone: "error", text: r.message }); }); }}>{origin.back}</Button>}</p>
+          {trail && trail.length > 0 && (
+            <div class="session-trail">
+              <Trail stops={trail.map((s) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, ...(s.back ? { onOpen: () => { const b = s.back; if (b) void sendTo(s.from, b, handoffHost).then(handedOff); } } : {}) }))}
+                here={{ app: "Creative", icon: TRAIL_APP_ICON.creative, title: opening.title }} />
+            </div>
+          )}
         </div>
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}

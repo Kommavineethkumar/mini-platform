@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Skeleton, TextArea, ago } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
@@ -49,7 +50,7 @@ export interface StartScreenProps {
    * Where the words in the box came from, when another app sent them (Make an app from this in Canvas or Creative): a small
    * note by the box, with the way back to that app when there is one, that the person can dismiss.
    */
-  origin?: { text: string; icon: string; back?: string; onBack?: () => void; onDismiss: () => void };
+  origin?: { text: string; icon: string; back?: string; onBack?: () => void; onDismiss: () => void; trail?: ComponentChildren };
   /** Why a send from another app was not filled in, in plain words. */
   problem?: string;
   onDismissProblem?: () => void;
@@ -96,9 +97,12 @@ export function StartScreen(p: StartScreenProps) {
         )}
         {p.origin && (
           <div class="bd-start-origin" role="note">
-            <Icon name={p.origin.icon} size={14} />
-            <span class="bd-start-origin-text ell">{p.origin.text}</span>
-            {p.origin.back && p.origin.onBack && <Button kind="ghost" size="sm" onClick={p.origin.onBack}>{p.origin.back}</Button>}
+            {/* Trail (Labs, core/trail.ts): the whole path the words came by, in place of "From X: title"; its chips are the ways back. */}
+            {p.origin.trail ? <span class="bd-start-origin-text bd-trail">{p.origin.trail}</span> : <>
+              <Icon name={p.origin.icon} size={14} />
+              <span class="bd-start-origin-text ell">{p.origin.text}</span>
+              {p.origin.back && p.origin.onBack && <Button kind="ghost" size="sm" onClick={p.origin.onBack}>{p.origin.back}</Button>}
+            </>}
             <IconButton icon="x" size={14} label="Dismiss where this came from" onClick={p.origin.onDismiss} />
           </div>
         )}

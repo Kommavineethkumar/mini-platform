@@ -4,7 +4,7 @@ import type { DocOp } from "./model";
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type Kv, type MiniCollab, type MiniMessages, type UiHandlerCtx } from "@mini/sdk";
-import { doorwayLab, useCollabRoom, useDoorway } from "@mini/kit";
+import { doorwayLab, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, useCollabRoom, useDoorway, withTrail, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
 import type { WorkshopEntry } from "./workshop";
@@ -22,7 +22,7 @@ import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isKnown, moveOps, newClientId, removeOps, reorder, toLocal,
-  textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId,
+  textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
 import { DEFAULT_SIZE, TOOL_ENTRIES, } from "./kinds";
 import { STARTERS, starterOps, starterSize, type StarterId } from "./starters";
@@ -74,6 +74,7 @@ import {
 } from "./handoff";
 import { boundsOfAll } from "./fit";
 import { linkParams } from "./links";
+import { boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
 
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -154,7 +155,7 @@ export function App() {
   const deleteLanding = useRef(false);
   // The notice after a hand-off landed on the board (Put on a board, handoff.ts): where it came from, Undo, and the way back.
   // Like the delete notice, it goes as soon as any other step lands in the undo history.
-  const [landed, setLanded] = useState<{ text: string; sub: string; from: AppKey; back?: Back; at: number } | null>(null);
+  const [landed, setLanded] = useState<{ text: string; sub: string; from: AppKey; back?: Back; at: number; trail?: TrailStop[]; title?: string } | null>(null);
   const arriveLanding = useRef(false);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
@@ -230,6 +231,12 @@ export function App() {
   // their pointers fly out of their chips and glide between updates; off, the stack and pointers are as before.
   const [doorwayOn, setDoorwayOn] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => mini.on("settings", (s) => setDoorwayOn(doorwayLab(s))), []);
+  // Trail (Labs, trail.ts): the Canvas's own `labsTrail` setting, followed live. On, what arrives keeps the path it came by and
+  // what is sent from it carries that path on; off, no trail is read, kept or sent.
+  const [trailOn, setTrailOn] = useState(() => { try { return trailLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const trailRef = useRef(trailOn);
+  trailRef.current = trailOn;
+  useEffect(() => mini.on("settings", (s) => { trailRef.current = trailLab(s); setTrailOn(trailRef.current); }), []);
   // Follow the flow (Labs): the Canvas's own `labsFlow` setting, followed live. On, the selection shows where it leads:
   // dots travel down its arrows and each shape it reaches wears a step number; off, the board is drawn as before.
   const flowRef = useRef((() => { try { return flowLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
@@ -942,12 +949,12 @@ export function App() {
     // The board's helpers belong to the render of the room that is open now: wait until that render has them (its edits are
     // set up a moment after the room opens), and let that render's own helpers do the rest.
     for (let i = 0; i < 40 && !arrivalReady.current(); i++) await new Promise((ok) => setTimeout(ok, 50));
-    arrivalPut.current(h, seen, k);
+    arrivalPut.current(h, seen, k, trailRef.current ? boardTrail(params) : null);
   };
   const arrivalReady = useRef<() => boolean>(() => false);
   arrivalReady.current = () => room !== null && room === roomRef.current && edits.current !== null;
-  const arrivalPut = useRef<(h: BoardArrival, seen: string[], k: Kv | undefined) => void>(() => {});
-  arrivalPut.current = (h, seen, k) => {
+  const arrivalPut = useRef<(h: BoardArrival, seen: string[], k: Kv | undefined, trail: TrailStop[] | null) => void>(() => {});
+  arrivalPut.current = (h, seen, k, trail) => {
     const r = roomRef.current && roomRef.current.status !== "loading" && roomRef.current.status !== "closed" ? roomRef.current : null;
     const no = arrivalRefusal({
       status: r ? r.status : "none", readOnly: !r || r.readOnly, past: past.isOpen(), presenting: nav.presenting,
@@ -963,6 +970,11 @@ export function App() {
     // The commit's own change keeps the notice; the next change (an edit, the board's Undo) takes it away.
     arriveLanding.current = true;
     void k?.set(HANDOFF_SEEN_KEY, addSeen(seen, h.id)).catch(() => { /* this pane still remembers it */ });
+    // Trail (Labs): what arrived keeps the path it came by, against the shapes it put down, on this device.
+    const board = boardKey(r);
+    if (trail?.length && board && k) {
+      void k.get(TRAIL_BOOK_KEY).then((stored) => k.set(TRAIL_BOOK_KEY, keepArrival(readBook(stored), board, h.id, placed.top, trail))).catch(() => { /* the board itself is unchanged */ });
+    }
     for (const t of placed.top) arrive(t);
     setTool("select");
     setSelection(placed.top);
@@ -971,7 +983,7 @@ export function App() {
     const text = `From ${APP_NAME[h.from]}: ${h.title}`;
     const sub = arrivalSentence(placed.frames, placed.notes);
     setDeleted(null);
-    setLanded({ text, sub, from: h.from, ...(h.back ? { back: h.back } : {}), at: Date.now() });
+    setLanded({ text, sub, from: h.from, ...(h.back ? { back: h.back } : {}), at: Date.now(), ...(trail && trail.length > 1 ? { trail, title: h.title } : {}) });
     say(`${text}. ${sub}`);
   };
   const undoArrival = () => { setLanded(null); travel("undo"); };
@@ -993,8 +1005,26 @@ export function App() {
     const onlyFrame = sel.length === 1 && one !== undefined && layout.doc.get(one)?.kind === "frame";
     const link = linkParams(onlyFrame && one !== undefined ? [one] : sel, copyBoard);
     const back: CanvasBack | null = link?.go ? { go: link.go, ...(link.board ? { board: link.board } : {}) } : null;
-    const params = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back) : toCreative(outline, handoffId(), Date.now(), back);
+    const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back) : toCreative(outline, handoffId(), Date.now(), back);
+    const params = trailRef.current ? withTrail(made, await trailOfSelection(sel)) : made;
     const sent = await sendTo(to, params, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
+    if (!sent.ok) setToast(sent.message);
+  };
+  /** Trail (Labs): the path the selected shapes came by, when they (or a frame they sit in) arrived from another app. */
+  const trailOfSelection = async (sel: readonly ShapeId[]): Promise<TrailStop[]> => {
+    const k = kvApi();
+    if (!k) return [];
+    const doc = store.current.doc, chain = new Set<string>();
+    for (const id of sel) {
+      let at: ParentId | undefined = id;
+      for (let hops = 0; at && at !== "root" && !chain.has(at) && hops < 64; hops++) { chain.add(at); at = doc.get(at)?.parent.id; }
+    }
+    try { return selectionTrail(readBook(await k.get(TRAIL_BOOK_KEY)), boardKey(roomRef.current), chain); } catch { return []; }
+  };
+  /** Trail (Labs): open one earlier stop again, by that app's own way back. */
+  const openStop = async (stop: TrailStop) => {
+    if (!stop.back) return;
+    const sent = await sendTo(stop.from, stop.back, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
     if (!sent.ok) setToast(sent.message);
   };
   const sendRef = useRef(sendSelection);
@@ -1217,7 +1247,13 @@ export function App() {
   return (
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
-      landed={landed && { text: landed.text, sub: landed.sub, icon: landed.from === "creative" ? "users" : "puzzle", back: landed.back ? `Open in ${APP_NAME[landed.back.app]}` : undefined }}
+      landed={landed && {
+        text: landed.text, sub: landed.sub, icon: landed.from === "creative" ? "users" : "puzzle",
+        // With a trail the sender's own chip is the way back, so the notice keeps one button for it.
+        back: landed.back && !(trailOn && landed.trail) ? `Open in ${APP_NAME[landed.back.app]}` : undefined,
+        trail: trailOn && landed.trail && <Trail stops={landed.trail.map((s) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, ...(s.back ? { onOpen: () => void openStop(s) } : {}) }))}
+          here={{ app: "Canvas", icon: TRAIL_APP_ICON.canvas, title: landed.title ?? landed.text }} />,
+      }}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { const b = landed?.back; if (b) void openBack(b); }}
       sendSelection={(to) => void sendSelection(to)}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}

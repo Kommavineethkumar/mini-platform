@@ -178,6 +178,13 @@
       "title": "Labs: Ideas from your app",
       "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsTrail",
+      "type": "boolean",
+      "title": "Labs: Where work has been",
+      "description": "An app made from a board or a session keeps the path it came by: a line of chips shows every app the work passed through, each opening that stop again, and Send to… carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "intents": [

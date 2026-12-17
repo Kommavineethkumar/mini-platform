@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, ListRow, pourLab, Segmented, Skeleton, Spinner } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, trailFor, withTrail, type TrailEntry, type TrailStop } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -46,6 +46,7 @@ import { partsOf } from "../core/app/changes";
 import {
   APP_NAME, addSeen, handoffId, projectParam, readPromptArrival, readSeen, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
 } from "../core/handoff";
+import { promptTrail, readBook, trailOn } from "../core/trail";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
@@ -183,6 +184,8 @@ export interface Host {
   onViewParams?: (f: (params: unknown) => void | Promise<void>) => () => void;
   /** The ids of hand-offs already offered on this device (core/handoff.ts), kept so a reload does not offer one again. */
   handoffsSeen?: { get(): Promise<unknown>; set(ids: string[]): Promise<void> };
+  /** Trail (Labs, core/trail.ts): the trails this device keeps of the apps made from a hand-off. Absent outside Mini. */
+  trails?: { get(): Promise<unknown>; set(book: TrailEntry[]): Promise<void> };
   /** Ask Mini (`mini.request`): which apps are installed, before a hand-off opens one. Absent outside Mini. */
   request?: (method: string, path: string) => Promise<unknown>;
 }
@@ -215,7 +218,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [keysOpen, setKeysOpen] = useState(false);
   // A prompt another app sent (Make an app from this, core/handoff.ts): it fills Start's box with a note of where it came
   // from; a send that could not be used is said on Start instead. A hand-off from here that did not open says why.
-  const [arrival, setArrival] = useState<(PromptArrival & { quiet?: true }) | null>(null);
+  const [arrival, setArrival] = useState<(PromptArrival & { quiet?: true; trail?: TrailStop[] }) | null>(null);
   const [arrivalProblem, setArrivalProblem] = useState<string | undefined>(undefined);
   const [sendNote, setSendNote] = useState<string | null>(null);
   const narrow = useNarrow();
@@ -283,6 +286,19 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [glow, setGlow] = useState<{ key: number; paths: string[] } | undefined>(undefined);
   // Labs: Pour in from the top. Off unless the Builder setting `labsPour` is on.
   const [pourOn, setPourOn] = useState(() => { try { return pourLab(host.settings?.()); } catch { return false; } });
+  // Labs: Trail. Off unless the Builder setting `labsTrail` is on. On, an app made from a hand-off keeps the path the work came
+  // by (on this device), shows it, and Send to… carries it on; a prompt's trail waits for Make it before it is kept.
+  const [trailLab, setTrailLab] = useState(() => { try { return trailOn(host.settings?.()); } catch { return false; } });
+  const trailLabNow = useRef(trailLab);
+  trailLabNow.current = trailLab;
+  const [trailBook, setTrailBook] = useState<TrailEntry[]>([]);
+  const pendingTrail = useRef<TrailStop[] | null>(null);
+  useEffect(() => {
+    if (!trailLab || !host.trails) return;
+    let live = true;
+    host.trails.get().then((stored) => { if (live) setTrailBook(readBook(stored)); }, () => {});
+    return () => { live = false; };
+  }, [trailLab, host.trails]);
   // One listener for Builder's Labs switches (Set up by talking, First look, From sentence to app, Rapid): a host may keep only the last one it was given.
   useEffect(() => { host.onSettings?.((s) => {
     const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true);
@@ -295,6 +311,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setIdeasLab(ideasOn(s));
     const words = wordsOn(s); setWordsLab(words); if (!words) setEditingWords(false);
     setLookLab(lookOn(s));
+    setTrailLab(trailOn(s));
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
   useEffect(() => { if (fanOutLab && fanStart) setFanning(true); }, [fanOutLab]);
@@ -617,6 +634,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       cancelPendingSave();
       await host.store.save(base);
       const fresh = await host.store.create("");
+      // Trail (Labs): the new app keeps the path its words came by. Kept on this device; the app is made either way.
+      const trail = pendingTrail.current;
+      pendingTrail.current = null;
+      if (trail?.length && trailLabNow.current && fresh.projectId) {
+        const id = fresh.projectId;
+        setTrailBook((b) => { const next = keepTrail(b, { key: id, trail }); void host.trails?.set(next).catch(() => {}); return next; });
+      }
       if (runCtl.current !== ctl) return;
       update(fresh);
       await runAsk(ask, fresh, ctl);
@@ -759,17 +783,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (seen.includes(h.id)) return;
     void host.handoffsSeen?.set(addSeen(seen, h.id)).catch(() => {});
     setArrivalProblem(undefined);
-    setArrival(h);
+    const trail = trailLabNow.current ? promptTrail(params) : null;
+    setArrival(trail ? { ...h, trail } : h);
     setWorking(false);
     setAtStart(true);
   };
   useEffect(() => host.onViewParams?.((params) => onParams.current(params)), [host]);
   /** Open the app a prompt came from, where it came from (only the view params the sender gave for that). */
-  const openBack = async (back: Back) => {
+  const openBack = async (back: Back | { app: TrailStop["from"]; params: Record<string, unknown> }, say: (message: string) => void = setArrivalProblem) => {
     if (!host.openView) return;
     const open = host.openView;
     const sent = await sendTo(back.app, back.params, { request: host.request ?? (async () => null), openView: (o) => open(o) });
-    if (!sent.ok) setArrivalProblem(sent.message);
+    if (!sent.ok) say(sent.message);
   };
   // Get feedback in a session, Put on a board: the open app's name, the person's first ask and its headings, buttons and
   // fields, to Creative or Canvas. Its code, data and later turns stay here.
@@ -778,7 +803,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (!d.app || !host.openView) return;
     const open = host.openView;
     const summary = { name: d.name.trim() || d.app.header.name, ask: d.app.turns[0]?.ask ?? "", parts: partsOf(d.app.html), ...(d.projectId ? { project: d.projectId } : {}) };
-    const params = to === "creative" ? toCreative(summary, handoffId(), Date.now()) : toCanvas(summary, handoffId(), Date.now());
+    const made = to === "creative" ? toCreative(summary, handoffId(), Date.now()) : toCanvas(summary, handoffId(), Date.now());
+    const params = withTrail<{ handoff: object }>(made, trailLab ? trailFor(trailBook, d.projectId) : null);
     const sent = await sendTo(to, params as unknown as Record<string, unknown>, { request: host.request ?? (async () => null), openView: (o) => open(o) });
     setSendNote(sent.ok ? null : sent.message);
   };
@@ -835,19 +861,28 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     handle.addEventListener("pointercancel", up);
   };
 
+  /** Trail (Labs): the chips of a path, each earlier stop opening the work there again by that app's own way back. */
+  const trailView = (stops: readonly TrailStop[], here: string) => (
+    <Trail stops={stops.map((s) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, ...(s.back && host.openView ? { onOpen: () => { const b = s.back; if (b) void openBack({ app: s.from, params: b }, atStart ? setArrivalProblem : setSendNote); } } : {}) }))}
+      here={{ app: "Builder", icon: TRAIL_APP_ICON.builder, title: here }} />
+  );
+  const keptTrail = trailLab ? trailFor(trailBook, draft.projectId) : [];
+
   if (atStart) {
     const view = host.openView;
+    const arrivalTrail = trailLab && arrival?.trail && arrival.trail.length > 1 ? arrival.trail : null;
     return (
       <div class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
         <StartScreen key={arrival?.id ?? "start"} initial={arrival?.prefill ?? host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} model={modelStatus}
           origin={arrival && !arrival.quiet ? {
             text: `From ${APP_NAME[arrival.from]}: ${arrival.title}`, icon: arrival.from === "canvas" ? "note" : "users",
-            ...(arrival.back && view ? { back: `Open in ${APP_NAME[arrival.back.app]}`, onBack: () => { const b = arrival.back; if (b) void openBack(b); } } : {}),
+            ...(arrivalTrail ? { trail: trailView(arrivalTrail, "New app") } : {}),
+            ...(arrival.back && view && !arrivalTrail ? { back: `Open in ${APP_NAME[arrival.back.app]}`, onBack: () => { const b = arrival.back; if (b) void openBack(b); } } : {}),
             // The words stay in the box; only the note goes.
             onDismiss: () => setArrival((a) => a && { ...a, quiet: true }),
           } : undefined}
           problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
-          onSend={(ask) => { setArrival(null); void startApp(ask); }}
+          onSend={(ask) => { pendingTrail.current = trailLab ? arrival?.trail ?? null : null; setArrival(null); void startApp(ask); }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}
@@ -872,6 +907,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { update(d); save(); }}
             install={host.install} installed={host.installed} share={host.share} onFix={send}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
+        {/* Trail (Labs, core/trail.ts): the path this app's work came by, one quiet line under the header. */}
+        {keptTrail.length > 0 && <div class="bd-trail-line">{trailView(keptTrail, activeTitle)}</div>}
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."

@@ -169,6 +169,13 @@
       "title": "Labs: Liquid selection bar",
       "description": "The bar above a selection becomes liquid glass: it arrives as a drop that names what you picked, splits into its colour, the commands you use most for it, More and Done, and a drop swells into a menu when pressed. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsTrail",
+      "type": "boolean",
+      "title": "Labs: Where work has been",
+      "description": "What another app puts on a board keeps the path it came by: the notice shows every app it passed through as a line of chips, each opening that stop again, and Make an app from this or Start a session about this from those shapes carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": ["desktop", "server"],
