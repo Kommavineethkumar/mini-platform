@@ -491,7 +491,7 @@ export function wireSidebar() {
       }
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
-      if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope") || keys.includes("sidebar.rowShow")) void readDefault();
+      if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope") || keys.includes("sidebar.rowShow") || keys.includes("sidebar.tidyOfferMin")) void readDefault();
     } else if (ev.type === "events.lagged") soon();
   });
   // Refetch when the workspace or the set of apps changes (and once the shell is ready).
