@@ -1938,7 +1938,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             <span style={{ flex: 1 }} />
             {!hero && <TextCount text={text} />}
             <ContextMeter c={c} s={s} />
-            {dictationTarget && <DictateButton d={dict} onStart={() => dict.begin(text)} />}
+            {dictationTarget && <DictateButton d={dict} onStart={() => dict.begin(text)} onEscape={() => ta.current?.focus()} />}
             {!compact && !hero && canReview && (
               <Button size="sm" kind="ghost" icon="filter" class="composer-review" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}><span class="pick-text">Review context</span></Button>
             )}

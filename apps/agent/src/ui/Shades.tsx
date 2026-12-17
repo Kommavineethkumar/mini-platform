@@ -390,11 +390,13 @@ export function useDictation(onText: (text: string) => unknown, ctor: Recognitio
   return { supported: !!ctor, listening, seconds: listening ? Math.max(0, Math.floor((now - started) / 1000)) : 0, error, note, heard, begin, start: () => begin(""), stop, abort, edited, release };
 }
 
-/** The microphone in the box's toolbar, and while it listens a moving line with the time in place of the toolbar's pickers. */
-export function DictateButton({ d, onStart }: { d: Dictation; onStart: () => void }) {
+/** The microphone in the box's toolbar (`onEscape` is where the focus goes when Escape stops it), and while it listens a moving line with the time in place of the toolbar's pickers. */
+export function DictateButton({ d, onStart, onEscape }: { d: Dictation; onStart: () => void; onEscape?: () => void }) {
   if (!d.supported) return null;
   return d.listening ? (
-    <button type="button" class="pick ag-shade-mic on" aria-pressed="true" aria-label="Stop dictation" title={shortcutTitle("Stop dictation", DICTATE_CHORD)} onClick={() => d.stop()}>
+    <button type="button" class="pick ag-shade-mic on" aria-pressed="true" aria-label="Stop dictation" title={shortcutTitle("Stop dictation", DICTATE_CHORD)} onClick={() => d.stop()}
+      // A tap on the microphone leaves the focus here, not in the box: Escape stops listening from here too, and the words stay.
+      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); d.stop(); onEscape?.(); } }}>
       <Icon name="mic" size={13} />
     </button>
   ) : (
