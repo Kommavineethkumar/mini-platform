@@ -2071,6 +2071,7 @@ export function startPageEffects() {
       return effect(() => {
         const ps = pages.value;
         const aud = audible.value;
+        const shares = sharing.value;
         const mutes = muteStatus.value;
         const asks = askingLines.value;
         const dirty: string[] = [];
@@ -2079,7 +2080,7 @@ export function startPageEffects() {
           if (!p.wvId) continue;
           liveIds.add(id);
           const m = mutes[id];
-          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}`;
+          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${shares.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}`;
           if (lastPublished.get(id) !== sig) {
             lastPublished.set(id, sig);
             dirty.push(id);
