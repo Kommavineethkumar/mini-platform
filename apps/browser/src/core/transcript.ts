@@ -65,8 +65,13 @@ const isControl = (c: number) => (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 
 /** The invisible characters of the injection scanner, except the two joiners: they are part of Persian words and emoji sequences. */
 const keepJoiners = (ch: string) => (ch === "\u200C" || ch === "\u200D" ? ch : "");
 
-/** Where a "<" opens something that reads as a tag: a letter, a slash, "!" or "?" (a comment) or a digit (a timing tag). */
-const opensTag = (c: number) => (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || (c >= 0x30 && c <= 0x39) || c === 0x2f || c === 0x21 || c === 0x3f;
+const isDigit = (c: number) => c >= 0x30 && c <= 0x39;
+/** Where a "<" opens something that reads as a tag: a letter, a slash, "!" or "?" (a comment) or a timing tag ("<00:01.500>"), but not "<3". */
+const opensTag = (s: string, at: number) => {
+  const c = s.charCodeAt(at + 1);
+  if (isDigit(c)) return isDigit(s.charCodeAt(at + 2)) || s.charCodeAt(at + 2) === 0x3a;
+  return (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || c === 0x2f || c === 0x21 || c === 0x3f;
+};
 
 /**
  * Takes out the tags of a line in one pass. Each "<" that opens a tag is dropped up to the next ">" and the scan goes on after
@@ -78,7 +83,7 @@ function stripTags(s: string): string {
   let out = "";
   let from = 0;
   while (at >= 0) {
-    if (!opensTag(s.charCodeAt(at + 1))) { at = s.indexOf("<", at + 1); continue; }
+    if (!opensTag(s, at)) { at = s.indexOf("<", at + 1); continue; }
     const end = s.indexOf(">", at + 2);
     if (end < 0) break;
     out += s.slice(from, at);

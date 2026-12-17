@@ -136,3 +136,12 @@ describe("fitTranscript", () => {
   });
   it("is empty for no lines", () => expect(fitTranscript([], 100)).toEqual({ text: "", truncated: false, coveredSeconds: 0 }));
 });
+
+describe("a '<' that is not a tag", () => {
+  it("keeps '<3' and a later '>' in the same line", () => {
+    expect(parseVtt("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nI <3 this show and 2 > 1\n")).toEqual([{ start: 1, text: "I <3 this show and 2 > 1" }]);
+  });
+  it("still takes out a timing tag", () => {
+    expect(parseVtt("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nhello<00:00:01.500><c> world</c>\n")).toEqual([{ start: 1, text: "hello world" }]);
+  });
+});
