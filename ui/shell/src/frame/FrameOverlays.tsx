@@ -34,6 +34,7 @@ import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted 
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
 import { MakeStackMount } from "./sidebar/MakeStack"; // "Make a stack…" (flow TAB-05)
 import { RenameTabMount } from "./sidebar/RenameTab"; // "Rename tab…"
+import { MoltMount } from "./Molt"; // An open app's new version changes in place (labs.molt)
 // Stain (labs): "What Stain kept" for a press on a mark in a Notes or Editor Preview (frame/stainNotes.ts checks the press).
 // Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
@@ -104,6 +105,7 @@ export function Overlays() {
       <PastedPerformMount />
       <WelcomeTourMount />
       <AppContextMenu />
+      <MoltMount />
       <Toasts />
       <GlanceAwayMount />
       <QuietAccountMount />

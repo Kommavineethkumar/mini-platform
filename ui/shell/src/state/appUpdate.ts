@@ -4,6 +4,7 @@
 import { signal } from "@preact/signals";
 import { api, type AppUpdateStatus } from "../api/client";
 import { eventTaps, failToast, openCore, toast } from "./store";
+import { moltMiniInstall } from "./moltShell";
 
 export const appUpdate = signal<AppUpdateStatus | null>(null);
 /** True while the host is checking and swapping; the button waits. */
@@ -99,7 +100,11 @@ export async function installAppUpdate(): Promise<void> {
   if (installing.value) return;
   installing.value = true;
   try {
-    appUpdate.value = await api.appUpdateInstall();
+    // Molt (labs.molt): the window closes under the veil first and opens again on the next start, or now if it failed.
+    await moltMiniInstall(appUpdate.peek()?.current, async () => {
+      appUpdate.value = await api.appUpdateInstall();
+      return !!appUpdate.peek()?.install?.installed;
+    });
   } catch (e) {
     failToast(e);
     await refreshAppUpdate();

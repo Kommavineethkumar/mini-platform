@@ -1,0 +1,28 @@
+/* Molt (labs.molt, frame/Molt.tsx): the veil over an app's panes while its new version takes their place, and the note
+   it leaves. The veil is drawn on a canvas (frame/moltGl.ts) or, without WebGL or with reduced motion, as plain boxes. */
+.molt-layer {
+  position: fixed; inset: 0; pointer-events: none;
+  z-index: 52; /* style-ok: over the panes and a lifted frame (51), under the palette (61), menus (70) and toasts (80) */
+}
+.molt-layer.molt-window { z-index: 2001; /* style-ok: Mini itself is being replaced, so the veil covers everything, dialogs and sheets too */ }
+.molt-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.molt-flat { position: fixed; background: var(--desk, var(--bg)); }
+
+.molt-note {
+  position: fixed; left: 0; top: 0; transform: translate(-50%, calc(-100% - var(--sp-3)));
+  z-index: 63; /* style-ok: over the veil and first-run hints (62), under menus (70) and toasts (80) */
+  display: inline-flex; align-items: flex-start; gap: var(--sp-2); max-width: min(420px, calc(100vw - var(--sp-4)));
+  padding: var(--sp-2) var(--sp-1) var(--sp-2) var(--sp-3); border-radius: var(--r-lg);
+  background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); line-height: 1.35;
+  animation: molt-note-in var(--dur-enter) var(--ease);
+  -webkit-app-region: no-drag;
+}
+.molt-note > svg { flex: none; margin-top: var(--sp-05); color: var(--accent); }
+.molt-note-text { display: flex; flex-direction: column; min-width: 0; }
+.molt-note-text > span { color: var(--ink2); }
+.molt-note-close { --icon-hit: 24px; flex: none; }
+.molt-note-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@keyframes molt-note-in { from { opacity: 0; transform: translate(-50%, calc(-100% - var(--sp-1))); } to { opacity: 1; } }
+:root[data-motion="reduced"] .molt-note { animation-name: molt-note-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .molt-note { animation-name: molt-note-fade; } }
+@keyframes molt-note-fade { from { opacity: 0; } to { opacity: 1; } }
