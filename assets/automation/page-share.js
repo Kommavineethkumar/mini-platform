@@ -16,11 +16,11 @@
  * runs only while a track is tracked.
  */
 (g, send) => {
-  const MD = g.MediaDevices && g.MediaDevices.prototype;
-  const real = MD && MD.getDisplayMedia;
+  const MD = g.MediaDevices?.prototype;
+  const real = MD?.getDisplayMedia;
   if (typeof real !== 'function') return;
-  const MST = g.MediaStreamTrack && g.MediaStreamTrack.prototype;
-  const MS = g.MediaStream && g.MediaStream.prototype;
+  const MST = g.MediaStreamTrack?.prototype;
+  const MS = g.MediaStream?.prototype;
   const setTimer = g.setInterval;
   const clearTimer = g.clearInterval;
   const tracks = new Set();
@@ -32,7 +32,7 @@
     const live = tracks.size > 0;
     if (live !== last) {
       last = live;
-      try { send({ sharing: live }); } catch (e) { /* the page closed the binding: never throw into page code */ }
+      try { send({ sharing: live }); } catch { /* the page closed the binding: never throw into page code */ }
     }
     if (live && !timer) timer = setTimer.call(g, recompute, 1000);
     else if (!live && timer) { clearTimer.call(g, timer); timer = 0; }
@@ -40,42 +40,42 @@
   const add = (t) => {
     if (tracks.has(t)) return;
     tracks.add(t);
-    try { t.addEventListener('ended', recompute); } catch (e) { /* the one second check still sees it end */ }
+    try { t.addEventListener('ended', recompute); } catch { /* the one second check still sees it end */ }
   };
   const watch = (stream) => {
     try {
       for (const t of stream.getVideoTracks()) add(t);
-    } catch (e) { /* not a stream: nothing to watch */ }
+    } catch { /* not a stream: nothing to watch */ }
     recompute();
   };
 
-  MD.getDisplayMedia = function getDisplayMedia() {
-    const out = real.apply(this, arguments);
-    return out && typeof out.then === 'function' ? out.then((stream) => { watch(stream); return stream; }) : out;
+  MD.getDisplayMedia = function getDisplayMedia(...args) {
+    const out = real.apply(this, args);
+    return typeof out?.then === 'function' ? out.then((stream) => { watch(stream); return stream; }) : out;
   };
 
   if (MST && typeof MST.stop === 'function') {
     const stop = MST.stop;
-    MST.stop = function () {
-      try { return stop.apply(this, arguments); } finally { recompute(); }
+    MST.stop = function (...args) {
+      try { return stop.apply(this, args); } finally { recompute(); }
     };
   }
   if (MST && typeof MST.clone === 'function') {
     const clone = MST.clone;
-    MST.clone = function () {
-      const copy = clone.apply(this, arguments);
+    MST.clone = function (...args) {
+      const copy = clone.apply(this, args);
       if (tracks.has(this)) add(copy);
       return copy;
     };
   }
   if (MS && typeof MS.clone === 'function') {
     const clone = MS.clone;
-    MS.clone = function () {
-      const copy = clone.apply(this, arguments);
+    MS.clone = function (...args) {
+      const copy = clone.apply(this, args);
       try {
         const sharing = this.getVideoTracks().some((t) => tracks.has(t));
         if (sharing) watch(copy);
-      } catch (e) { /* not a stream */ }
+      } catch { /* not a stream */ }
       return copy;
     };
   }
