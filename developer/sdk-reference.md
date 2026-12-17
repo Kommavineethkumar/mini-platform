@@ -504,7 +504,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `openedAt?` | `number` | Milliseconds. Day places entries on its time spine. |
 | `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
-| `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | Active, loading, audible, agent, unread, asks, badge. |
+| `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | Active, loading, audible, sharing (the page shares its screen), agent, unread, asks, badge. |
 | `thumbnail?` | `string` | `data:` URL ≤ 64 KB (Stacks piles). |
 | `spark?` | `{ values: number[]; max?: number; tint?: "accent" \| "ok" \| "warn" \| "danger"; label?: string; }` | A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). |
 | `order?` | `number` | Publish a stable order on tab rows to keep them in app order as focus moves. When the automatic Thread lens selects Tabs, Mini gives the focused app a compact sidebar with a Workspace toggle. An explicit lens choice takes precedence. |

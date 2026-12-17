@@ -417,6 +417,7 @@ New `webview.event` kinds (same envelope, app-scoped):
 - `marksPressed {}` — the person clicked one of their marks (`marks {set, presses: true}`); at most one per 300 ms per page, and none unless the page's marks asked for presses. It travels like `overlayGrab`, under a per-launch secret name, and carries nothing: the app asks which mark with `marks {take: true}` (the Browser opens Reader there at that passage).
 - `loadError {error, url?, errorCode?, crashed?, reason?}` — the page's document could not load, or (`crashed: true`) the process showing it ended (`reason`: `crashed`, `out_of_memory`, `helper_restarted`, …). The page stays registered under its `id`; the app shows the error with a way to reload it. Sent by the Chromium engines; the built-in engine sends it only on macOS, and only for an ended process.
 - `hibernated {}` — Chromium (CEF) engine only: its memory governor closed this hidden page to free memory. The `id` stays valid and the page loads fresh when it is shown again. Never sent for the shown page or one open in the inspector, and, unless memory is critically low, not for an agent's page or one marked with `setKeepAlive`.
+- `sharing {sharing: bool}` — the page starts or stops sharing its screen (a live `getDisplayMedia` video track). Latest wins; sent by the Chromium engine only when the state changes. The host keeps it as `state.sharing` on the tab's sidebar entry (§ 3.1, kept for a locked private tab like `audible`).
 
 **Chromium notes (engine packs, over CDP; Wave 7 lane 7A).** `features.automation` for a pack is `{snapshot, trustedInput, frames, console, dialogs, permissions, auth, fileChooser, isolatedWorld: true, network: "full", inspect: true}` (inspect additionally needs developer mode, below).
 
@@ -518,7 +519,7 @@ type Entry = {
   pinned?: boolean;
   openedAt?: number; lastActiveAt?: number;                // ms; Day places entries on its time spine
   snoozedUntil?: number;            // hidden until then; Day's "Later" section
-  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };   // asks: the agent waits on the person
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };   // asks: the agent waits on the person
   thumbnail?: string;               // data: URL ≤ 64 KB (Stacks piles)
   order?: number;
   actions?: { id: string; label: string; destructive?: boolean }[];   // context menu

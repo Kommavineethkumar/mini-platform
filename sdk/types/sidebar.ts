@@ -31,7 +31,7 @@ export interface SidebarEntry {
   snoozedUntil?: number;
   /** `asks` (added 2026-12-16, additive): the agent in this row waits on the person's answer, as opposed to `unread` alone,
    * which also covers a turn that ended while nobody looked. Absent: the app does not say. */
-  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };
   /** `data:` URL ≤ 64 KB (Stacks piles). */
   thumbnail?: string;
   /** A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). */

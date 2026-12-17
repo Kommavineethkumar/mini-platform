@@ -520,7 +520,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** A Browser tab whose page shares the screen (a live `getDisplayMedia` video track) now publishes `state.sharing: true` on its sidebar entry, so the tab strip, the sidebar rows and the rail can show one clear mark. The host (`crates/mini-host/src/sidebar.rs`) already keeps the flag and the engine sends a `sharing` page event beside `audible`. The shared contract does not know the flag yet, so a locked or redacted entry would still drop it and the types would not list it.
 - **Needs:** Integrator: (1) `sharing?: boolean` in `state` in `sdk/types/sidebar.ts`, `docs/CONTRACT.md` § 3.1 (the `state?` line near 521) and `developer/sdk-reference.md` (near 507); (2) `sharing` added to the kept flags next to `audible` in `crates/mini-contract/src/sidebar_privacy.rs` (line 91) and `sdk/types/sidebarPrivacy.ts` (line 49), and a case in `sdk/js/contract/sidebar-privacy.cases.json` (the three change together; a locked private tab keeps `sharing` and nothing else new); (3) one bullet in `docs/CONTRACT.md` § 3.1.1: the `webview.event` kind `sharing { sharing: bool }`, latest wins, sent by the Chromium engine only when the state changes. Until then a locked row loses the mark, which is the safe direction.
 - **Status:** open
-
+- **Status:** done (wave 7 open-items pass): `sharing` is in the contract types, the kept flags (Rust and TS, one shared case) and `CONTRACT.md` § 3.1 and § 3.1.1; a locked private tab keeps the mark.
 ## closed-window-and-split-context-DOCS — the Agent's chips from the split carry a note id and `updatedAt`
 
 - **From:** agent (branch `agent/closed-window-and-split-context`).

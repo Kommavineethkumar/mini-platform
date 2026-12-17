@@ -88,7 +88,7 @@ fn redacted_row(e: &Value) -> Value {
     o.insert("redacted".into(), json!(true));
     if let Some(s) = e.get("state").and_then(Value::as_object) {
         let mut st = Map::new();
-        for k in ["active", "loading", "audible", "agent", "unread"] {
+        for k in ["active", "loading", "audible", "sharing", "agent", "unread"] {
             if let Some(v) = s.get(k).filter(|v| v.is_boolean()) {
                 st.insert(k.into(), v.clone());
             }
