@@ -62,7 +62,7 @@ describe("Focus chrome", () => {
     await mount();
     expect(host.querySelector(".masthead")).toBeNull();
     expect(host.querySelector("h1.sr-only")?.textContent).toBe("Write spec");
-    expect(mocks.setTitle).toHaveBeenLastCalledWith("Write spec", "Focus");
+    expect(mocks.setTitle).toHaveBeenLastCalledWith("10:00 · Write spec", "Focus");
     expect(host.querySelector(".time")?.textContent).toBe("10:00");
   });
 
@@ -80,6 +80,13 @@ describe("Focus chrome", () => {
   it("names paused and completed sessions", () => {
     expect(focusTitle({ status: "paused", remainingSeconds: 1, progress: 0, todayCount: 0, session: { title: "", status: "paused" } })).toBe("Focus block · Paused");
     expect(focusTitle({ status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "x", status: "completed" } })).toBe("Block complete");
+  });
+
+  it("leads the window title with the time left while a block runs", () => {
+    const running = { status: "active", remainingSeconds: 754, progress: .5, todayCount: 0, session: { title: "Write spec", status: "active" } };
+    expect(focusTitle(running, 754)).toBe("12:34 · Write spec");
+    expect(focusTitle({ ...running, status: "paused" }, 61)).toBe("1:01 · Write spec · Paused");
+    expect(focusTitle({ status: "idle", remainingSeconds: 0, progress: 0, todayCount: 0 }, 30)).toBe("Start a block");
   });
 
   it("shows a designed refusal as its plain message", async () => {

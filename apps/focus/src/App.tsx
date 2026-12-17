@@ -12,10 +12,12 @@ type Preset = { title: string; minutes: number };
 type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; summary: string };
 type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; completedAt?: string }; lastDigest?: Digest };
 
-/** What the shell's title band shows for the current timer state. */
-export function focusTitle(state: Status | undefined): string {
-  if (state?.status === "active") return state.session?.title || "Focus block";
-  if (state?.status === "paused") return `${state.session?.title || "Focus block"} · Paused`;
+/** What the shell's title band shows for the current timer state. While a block runs, pass the seconds left and the
+ *  title leads with them ("12:04 · Write spec"), so the time stays in sight from any other window. */
+export function focusTitle(state: Status | undefined, seconds?: number): string {
+  const left = (base: string) => (seconds === undefined ? base : `${clock(seconds)} · ${base}`);
+  if (state?.status === "active") return left(state.session?.title || "Focus block");
+  if (state?.status === "paused") return left(`${state.session?.title || "Focus block"} · Paused`);
   if (state?.session?.status === "completed") return "Block complete";
   return "Start a block";
 }
@@ -80,6 +82,7 @@ function TimerDial(props: {
   remainingSeconds: number;
   durationMin: number | undefined;
   baseProgress: number;
+  state: Status | undefined;
   onExpire: () => void;
 }) {
   const [now, setNow] = useState(() => props.syncedAt);
@@ -95,6 +98,8 @@ function TimerDial(props: {
   }, [props.paused, props.deadline]);
   const effectiveNow = Math.max(now, props.syncedAt);
   const seconds = !props.paused && props.deadline !== undefined ? Math.max(0, Math.ceil((props.deadline - effectiveNow) / 1000)) : props.remainingSeconds;
+  const windowTitle = focusTitle(props.state, seconds);
+  useEffect(() => { setTitle(windowTitle); }, [windowTitle]);
   const progress = !props.paused && props.durationMin ? Math.min(1, Math.max(0, 1 - seconds / (props.durationMin * 60))) : props.baseProgress;
   return <>
     <Dial state={props.paused ? "paused" : "active"} fraction={1 - progress} time={clock(seconds)} caption={props.paused ? "Paused" : "Remaining"}
@@ -343,9 +348,9 @@ export function App() {
     return () => { alive.current = false; invalidate.current = () => {}; refreshPresets.current = () => {}; refreshStatus.current = () => {}; refreshDigests.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
   }, []);
   const heading = focusTitle(state);
-  useEffect(() => { setTitle(heading); }, [heading]);
-
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
+  // While a block runs, the timer keeps the window title (with the time left); otherwise the heading does.
+  useEffect(() => { if (!active) setTitle(heading); }, [heading, active]);
   const preferred = presets.findIndex(p => p.minutes === 25);
   const indexFor = (choice?: Preset) => {
     const selected = choice ? presets.findIndex(p => p.title === choice.title && p.minutes === choice.minutes) : -1;
@@ -448,6 +453,7 @@ export function App() {
         remainingSeconds={state?.remainingSeconds ?? 0}
         durationMin={state?.session?.durationMin}
         baseProgress={state?.progress ?? 0}
+        state={state}
         onExpire={() => invalidate.current()}
       />
       <div class="actions">
