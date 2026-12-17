@@ -93,7 +93,11 @@ it("does not send while a word is still being composed", async () => {
 it("says Shift+Enter for a new line only while the field is in use and has text", async () => {
   await open();
   const field = addField();
-  const hint = () => lane("Ideas").querySelector(".field-hint")?.textContent ?? null;
+  // Shown means in the line and not hidden: out of use the hint keeps its space (aria-hidden, visibility: hidden).
+  const hint = () => {
+    const el = lane("Ideas").querySelector(".field-hint");
+    return el && el.getAttribute("aria-hidden") !== "true" ? el.textContent : null;
+  };
   await type(field, "Idea");
   expect(hint()).toBeNull();
   await act(() => { field.focus(); });
@@ -104,6 +108,31 @@ it("says Shift+Enter for a new line only while the field is in use and has text"
   await type(field, "Idea");
   await act(() => { field.blur(); });
   expect(hint()).toBeNull();
+});
+
+it("keeps the line under the field and the + in place when the field loses focus, so a click on + lands", async () => {
+  // A press on "+" blurs the field before the click: if the hint's line went with the focus, the lane foot shrank and
+  // the button moved out from under the pointer. happy-dom has no layout, so pin the structure the layout comes from.
+  await open();
+  const field = addField();
+  const form = lane("Ideas").querySelector(".lane-add") as HTMLFormElement;
+  await act(() => { field.focus(); });
+  await type(field, "Idea");
+  const shape = () => [...form.querySelectorAll("*")].map((n) => `${n.tagName}.${n.className}`).join(" ");
+  const focusedShape = shape();
+  const foot = form.querySelector(".card-field-foot");
+  const plus = form.querySelector("button");
+  expect(foot?.querySelector(".field-hint")?.getAttribute("aria-hidden")).toBeNull();
+  await act(() => { field.blur(); });
+  expect(shape()).toBe(focusedShape);
+  expect(form.querySelector(".card-field-foot")).toBe(foot);
+  expect(form.querySelector("button")).toBe(plus);
+  // Hidden, not removed: visibility keeps its space.
+  expect(foot?.querySelector(".field-hint")?.getAttribute("aria-hidden")).toBe("true");
+  const { readFileSync } = await import("node:fs");
+  const { resolve } = await import("node:path");
+  const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
+  expect(css).toContain('.creative-app .field-hint[aria-hidden="true"] { visibility: hidden; }');
 });
 
 it("saves an edited card with Enter and keeps its new lines", async () => {

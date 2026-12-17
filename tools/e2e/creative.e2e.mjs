@@ -75,7 +75,7 @@ try {
 
   await check("runs the session live: host, hand, a card on screen, a countdown", async () => {
     await card("Hack week").getByRole("button", { name: "More for Hack week" }).click();
-    assert.equal(await frame.getByRole("menuitem", { name: "Show to everyone" }).count(), 0);
+    assert.equal(await frame.getByRole("menuitem", { name: "Put on screen" }).count(), 0);
     await page.keyboard.press("Escape");
     await frame.getByText("This session has not started.").waitFor();
     await frame.getByRole("button", { name: "Start session" }).click();
@@ -85,7 +85,7 @@ try {
     await frame.getByRole("button", { name: "Raise hand" }).click();
     await frame.getByRole("list", { name: "People in this session" }).getByText("Hand up").waitFor();
 
-    await cardMenu("Hack week", "Show to everyone");
+    await cardMenu("Hack week", "Put on screen");
     const stage = frame.getByRole("region", { name: "On screen for everyone" });
     await stage.getByText("Hack week").waitFor();
     await card("Hack week").getByText("On screen").waitFor();
@@ -147,6 +147,8 @@ try {
   });
 
   const narrow = await t.open(APP, { w: 340, h: 640, params: sent });
+  // A narrow window shows one lane at a time behind lane tabs: the card is in Questions, the second lane.
+  await narrow.frame.getByRole("tablist", { name: "Lanes" }).getByRole("tab", { name: /^Questions/ }).click();
   await narrow.frame.locator(".card", { hasText: "Does the week start" }).waitFor();
   await snap(narrow.page, "creative-narrow-light");
 } finally { await t.close(); }

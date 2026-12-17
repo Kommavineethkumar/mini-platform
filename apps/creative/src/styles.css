@@ -317,6 +317,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Shown only while the field is empty (one line), so it spans the field's height and stays centred on that line at any text size. */
 .creative-app .card-field-trailing { position: absolute; inset-inline-end: var(--sp-15); inset-block: 0; display: flex; align-items: center; }
 .creative-app .card-field-foot { display: flex; align-items: center; gap: var(--sp-15); min-height: 1.5em; margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-sm); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+/* Out of use, the hint keeps its space but is not shown, so the "+" beside the field stays where the pointer is. */
+.creative-app .field-hint[aria-hidden="true"] { visibility: hidden; }
 .creative-app .chars-left { flex: none; font-variant-numeric: tabular-nums; }
 .creative-app .lane-add > :first-child { flex: 1; min-width: 0; }
 
