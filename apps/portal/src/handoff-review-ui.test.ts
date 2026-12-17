@@ -526,6 +526,35 @@ it("never paints an earlier reviewer’s held list or wrong-person rows", async 
   expect(posts()).toEqual([]);
 });
 
+it("does not call a previously empty direction empty until the deliberate refresh settles", async () => {
+  fx.request.mockResolvedValueOnce({ received: [], sent: [] });
+  await open();
+  await waitText("No run handoffs");
+  const sent = { ...offer, from: offer.to, to: offer.from, task: "Review the updated notes" };
+  let finish!: (rows: { received: RunHandoff[]; sent: RunHandoff[] }) => void;
+  const held = new Promise<{ received: RunHandoff[]; sent: RunHandoff[] }>(resolve => { finish = resolve; });
+  fx.request.mockImplementationOnce(() => held);
+  try {
+    await click("Refresh handoffs");
+    await waitText("Checking received handoffs…");
+    expect(root.textContent).not.toContain("No run handoffs");
+    await click("Sent");
+    await waitText("Checking sent handoffs…");
+    expect(root.textContent).not.toContain("No run handoffs");
+  } finally {
+    await act(async () => { finish({ received: [], sent: [sent] }); await held; });
+  }
+  await waitText("Review the updated notes");
+  expect(root.textContent).not.toContain("Checking sent handoffs…");
+  await click("Received");
+  await waitText("No run handoffs");
+  expect(fx.request.mock.calls).toEqual([
+    ["receipt-fixture", "GET", "/orgs/org/handoffs", undefined],
+    ["receipt-fixture", "GET", "/orgs/org/handoffs", undefined],
+  ]);
+  expect(posts()).toEqual([]);
+});
+
 it("keeps refused Portal handoffs hidden until Retry has a fresh list", async () => {
   await open(); await choose("Release notes");
   fx.request.mockRejectedValueOnce(Object.assign(new Error("Handoff read refused"), { code: "forbidden" }));

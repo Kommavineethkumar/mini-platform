@@ -123,7 +123,8 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
           items={[{ value: "received", label: "Received" }, { value: "sent", label: "Sent" }]} />
         <Button kind="ghost" disabled={res.loading} onClick={() => void refresh()}>Refresh handoffs</Button>
       </div>
-      <Async res={view} isEmpty={() => !rows.length} empty={<EmptyState icon="agent" title="No run handoffs" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
+      {res.loading && view.data && !rows.length && <p role="status">Checking {direction} handoffs…</p>}
+      <Async res={view} isEmpty={() => !res.loading && !rows.length} empty={<EmptyState icon="agent" title="No run handoffs" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
         {() => !res.error && rows.length ? (
           <ul class="portal-list" aria-label={direction === "received" ? "Received handoffs" : "Sent handoffs"}>
             {rows.map((offer) => {
