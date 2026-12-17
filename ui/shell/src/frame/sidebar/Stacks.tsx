@@ -12,6 +12,7 @@ import { sidebarCommand } from "./commands";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 import { KinLooseOffers } from "./kinLoose";
 import { openTidy } from "./tidyApply";
+import { TidyOffer } from "./TidyOffer";
 import { TidyReview } from "./TidyReview";
 
 /** The Tidy button's words for a screen reader. */
@@ -56,7 +57,8 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     const first = [...p.entries].sort((a, b) => (b.lastActiveAt ?? b.openedAt ?? 0) - (a.lastActiveAt ?? a.openedAt ?? 0))[0];
     if (first && p.id.startsWith("g:")) void sidebarCommand(first, "activate");
   };
-  const tidy = () => openTidy(s.loose, [...(s.active ? [s.active] : []), ...s.piles]);
+  const tidyPiles = [...(s.active ? [s.active] : []), ...s.piles];
+  const tidy = () => openTidy(s.loose, tidyPiles);
   const top = showLoose && s.loose.length ? null : s.active;
   const piles = liftGroups(top ? s.piles : [...(s.active ? [s.active] : []), ...s.piles], (p) => p.entries, att);
   const topEntries = liftRows(top ? top.entries : s.loose, (e) => e, att);
@@ -86,6 +88,7 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           ))}
         </>
       )}
+      {s.loose.length > 0 && <TidyOffer loose={s.loose} piles={tidyPiles} />}
       {top && s.loose.length > 0 && (
         <div class="sb-loose">
           <span class="sb-fstack">{s.loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
