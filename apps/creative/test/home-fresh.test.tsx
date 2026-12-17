@@ -32,3 +32,11 @@ it("badges only the session started a moment ago", async () => {
   expect(root.querySelector('[data-session="a"] .fresh-mark')?.textContent).toBe("New");
   expect(root.querySelector('[data-session="b"] .fresh-mark')).toBeNull();
 });
+
+it("says when a session was started in the plainest words that fit", async () => {
+  const { startedText } = await import("../src/Home");
+  expect(startedText(NOW - 10_000, NOW)).toBe("Started here just now");
+  expect(startedText(NOW - 5 * 60_000, NOW)).toBe("Started here 5 min ago");
+  expect(startedText(NOW - 86_400_000, NOW)).toBe("Started here yesterday");
+  expect(startedText(NOW - 10 * 86_400_000, NOW)).toMatch(/^Started here \D+ \d+$/);
+});

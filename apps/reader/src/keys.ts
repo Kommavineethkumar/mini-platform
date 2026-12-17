@@ -43,7 +43,7 @@ export const BINDINGS: readonly KeyBinding[] = [
   // Line spacing only shapes the reading view, so the key does nothing, and changes nothing, in page view.
   { id: "lineHeight", keys: ["l"], label: "Line spacing", group: "View", view: "reflow" },
   { id: "toggleSidebar", keys: ["s"], label: "Contents and search results", group: "Tools" },
-  { id: "find", keys: ["Mod+f"], label: "Find in PDF", group: "Find", noDocument: true },
+  { id: "find", keys: ["Mod+f", "/"], label: "Find in PDF", group: "Find", noDocument: true },
   { id: "properties", keys: ["Mod+i"], label: "Properties", group: "Tools" },
   { id: "print", keys: ["Mod+p"], label: "Print", group: "Tools" },
   { id: "saveCopy", keys: [], label: "Save a copy", group: "Tools" },

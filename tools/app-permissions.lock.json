@@ -208,6 +208,53 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.platform": {
+    "version": "1.0.0",
+    "permissions": {
+      "activity.read": {},
+      "host.git": {
+        "mode": "rw",
+        "roots": [
+          "${workspace}"
+        ]
+      },
+      "host.process": {
+        "commands": [
+          "git",
+          "node",
+          "npm",
+          "pnpm",
+          "npx",
+          "python3",
+          "cargo",
+          "make",
+          "ls",
+          "cat",
+          "grep",
+          "rg",
+          "find",
+          "wc",
+          "head",
+          "tail",
+          "date",
+          "uname",
+          "which"
+        ],
+        "roots": [
+          "${workspace}"
+        ]
+      },
+      "model": {},
+      "net.fetch": {
+        "hosts": [
+          "*"
+        ]
+      },
+      "notify": {},
+      "schedule": {},
+      "storage.kv": {}
+    }
+  },
   "dev.mini.portal": {
     "version": "0.4.1",
     "permissions": {

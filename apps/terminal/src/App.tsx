@@ -1621,6 +1621,7 @@ export function App() {
           find={() => { setMenu(null); openFind(); }}
           ask={() => { setMenu(null); askAgent(); }}
           saveSnippet={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}
+          copyOutput={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void copyLastOutput(); } : undefined}
           clear={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }}
           history={() => { setMenu(null); openHistory(); }}
           snippets={() => { setMenu(null); openSnippets(); }}
@@ -1676,6 +1677,8 @@ function ProfileMenu({ x, y, profiles, onClose, open, manage }: {
 function TerminalMenu(p: {
   x: number; y: number; onClose: () => void; selected: boolean; agentNote?: string; sk: (sc: Shortcut) => string;
   copy: () => void; paste: () => void; find: () => void; ask: () => void; saveSnippet: () => void; openCall?: () => void;
+  /** Copy what the last finished command printed; offered in Copy's place when nothing is selected. */
+  copyOutput?: () => void;
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
   closePane?: () => void;
 }) {
@@ -1685,6 +1688,7 @@ function TerminalMenu(p: {
   return (
     <Popover x={p.x} y={p.y} width={Math.min(300, Math.max(0, window.innerWidth - 16))} onClose={p.onClose} label="Terminal menu">
       {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
+      {!p.selected && p.copyOutput && <MenuItem icon="copy" onClick={p.copyOutput}>Copy last command's output</MenuItem>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.selected && <>

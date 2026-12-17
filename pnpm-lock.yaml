@@ -513,6 +513,25 @@ importers:
         specifier: 3.2.7
         version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
 
+  apps/platform:
+    dependencies:
+      '@mini/sdk':
+        specifier: workspace:*
+        version: link:../../sdk/js
+      '@mini/types':
+        specifier: workspace:*
+        version: link:../../sdk/types
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vite:
+        specifier: 7.3.7
+        version: 7.3.7(@types/node@26.6.6)
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
   apps/portal:
     dependencies:
       '@mini/kit':

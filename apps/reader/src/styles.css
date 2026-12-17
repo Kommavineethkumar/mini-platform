@@ -565,3 +565,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .readbar > i { transition: transform var(--dur-slow) var(--ease); } }
 @media (forced-colors: active) { .readbar { background: GrayText; } .readbar > i { background: Highlight; } }
 @media print { .readbar { display: none; } }
+
+/* The "/" keycap at the end of an empty find field: press / anywhere on the page to come back to it. */
+.findbar .find-key { display: inline-flex; color: var(--ink-soft); }
+.findbar:focus-within .find-key { display: none; }

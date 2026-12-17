@@ -31,6 +31,7 @@ import { OfflineNote, useOnline } from "./OfflineNote";
 import { ProbationNotes } from "./ProbationNotes";
 import { CatalogSources, CatalogSourcesDialog } from "./CatalogSources";
 import { LibraryMenu } from "./LibraryMenu";
+import { forgetViewed, readRecentViewed, rememberViewed } from "./recentViewed";
 import { SORT_OPTIONS, countLine, readSort, saveSort, sortCatalog, type CatalogSort } from "./catalogSort";
 import { cardSources, contextKey, mergeSave, offlineSources, readSaved, sourceLabel, sourceRows, sourcesByPackage, withSaved, writeSaved, type WithSaved } from "./savedCatalog";
 import { activeContext, appInventoryRefresh, contexts, relaySessionId } from "../../state/store";
@@ -197,6 +198,7 @@ export function LibraryPage(props: PageProps) {
   const [query, setQuery] = useState("");
   const [sort, setSortState] = useState<CatalogSort>(readSort);
   const setSort = (v: CatalogSort) => { setSortState(v); saveSort(v); };
+  const [recentViewed, setRecentViewed] = useState<string[]>(readRecentViewed);
   const [selected, setSelected] = useState<string | undefined>();
   const [flow, setFlow] = useState<InstallTarget | undefined>();
   const [fileDlg, setFileDlg] = useState(false);
@@ -304,6 +306,9 @@ export function LibraryPage(props: PageProps) {
   const opens = useMemo(() => new Map((usageInfo.value?.apps ?? []).map((u) => [u.app, u.opens])), [usageInfo.value]); // eslint-disable-line react-hooks/exhaustive-deps
   const listed = useMemo(() => (tab === "apps" ? sortCatalog(shown, sort, opens) : shown), [shown, sort, opens, tab]);
   const appsTotal = useMemo(() => filterCatalog(entries, { tab: "apps", scope: "all", query: "", kind: "all", tree: tree.data }).length, [entries, tree.data]);
+  // Recently viewed: an app whose details open goes to the front of the row (kept on this device).
+  useEffect(() => { if (selected && tab === "apps" && entries.some((e) => catalogKey(e) === selected)) setRecentViewed(rememberViewed(selected)); }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  const recentEntries = useMemo(() => recentViewed.map((k) => entries.find((e) => catalogKey(e) === k)).filter((e): e is RichEntry => !!e), [recentViewed, entries]);
   const entry = tab === "updates" && selected === catalogKey({ packageId: BROWSER_ID, source: "local" })
     ? browserUpdate : entries.find(e => catalogKey(e) === selected);
 
@@ -494,6 +499,19 @@ export function LibraryPage(props: PageProps) {
         )}
         {/* Another tab (or the street/list view) replaces the panel below the bar: it settles into place. The search box and the
             kind chips narrow it without moving it (no settle while typing). */}
+        {tab === "apps" && !filtersActive && recentEntries.length > 0 && (
+          <section class="lib-recent" aria-labelledby="lib-recent-h">
+            <h3 id="lib-recent-h" class="lib-recent-h muted">Recently viewed</h3>
+            <ul class="lib-recent-row">
+              {recentEntries.map((e) => (
+                <li key={catalogKey(e)}><button type="button" class="lib-recent-chip" aria-haspopup="dialog" onClick={() => setSelected(catalogKey(e))}>
+                  <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={18} /><span>{e.name}</span>
+                </button></li>
+              ))}
+            </ul>
+            <Button size="sm" kind="ghost" label="Clear recently viewed" onClick={() => { forgetViewed(); setRecentViewed([]); }}>Clear</Button>
+          </section>
+        )}
         {tab === "apps" && shown.length > 0 && (
           <div class="lib-meta">
             <span class="lib-count muted" role="status" data-testid="lib-count">{countLine(shown.length, appsTotal, filtersActive)}</span>

@@ -152,7 +152,7 @@ The first time, the agent appears in **Requests** as a guest. Approve it with **
 <details>
 <summary>More about external agents</summary>
 
-- With many apps installed, add `--compact`. The agent then gets five tools (`mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_wait_request` and `mini_call`) instead of one tool per action.
+- With many apps installed, add `--compact`. The agent then gets six tools (`mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_capabilities`, `mini_wait_request` and `mini_call`) instead of one tool per action.
 - Clients that speak HTTP can use `http://127.0.0.1:7410/mcp` with a bearer token. See the doc above for setup.
 - From a script: `mini call <action> '{"json":"input"}' --as-agent NAME`. Exit status 0 means done, 1 an error and 2 waiting for your approval in Mini.
 - `mini requests` lists what waits for you. `mini approve <id>` and `mini deny <id>` answer from the command line.

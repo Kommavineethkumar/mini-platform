@@ -64,7 +64,7 @@ it("keeps the path bar to the everyday controls, with Find in files and Pin behi
   const more = root.querySelectorAll(".phead > button");
   expect(more[more.length - 1]?.getAttribute("aria-label")).toBe("More"); // More is the last control
   await openMore();
-  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in files", "Go to line", "New file", "Pin this file"]);
+  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in files", "Go to line", "New file", "Copy path", "Pin this file"]);
 });
 
 it("opens Find in files, Go to line and New file from the More menu", async () => {
@@ -81,6 +81,16 @@ it("opens Find in files, Go to line and New file from the More menu", async () =
   await openMore();
   await pressRow("New file");
   expect([...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes("New file"))).toBe(true);
+});
+
+it("copies the file's path from the More menu", async () => {
+  const writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  await openUtil();
+  await openMore();
+  await pressRow("Copy path");
+  expect(writeText).toHaveBeenCalledWith("util.ts");
+  expect(rows()).toHaveLength(0);
 });
 
 it("pins and unpins from the More menu, the row checked while the file is pinned", async () => {

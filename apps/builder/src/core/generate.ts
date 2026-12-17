@@ -2,6 +2,7 @@
 import { partsOf } from "./blueprints";
 import { deriveCaps } from "./app/permissions";
 import { defaultReason, review, toManifestCapability } from "./capabilities";
+import { CAPABILITY_RULES, GUIDE_POINTER, capabilityBrief } from "./capabilityBrief";
 import { introOf } from "./intro";
 import { applyWidgetDesign } from "./widgetDesign";
 import type { AppDraft, CapDraft, Draft } from "./types";
@@ -144,6 +145,12 @@ function readme(d: Draft): string {
     "* `src/worker.ts`: the actions. They run in the host and are the only code that reaches outside, through `ctx.cap(...)`.",
     ...(d.surfaces.includes("skill") ? ["* `static/skills/*/SKILL.md`: the agent skill. It is guidance only; the agent still asks before every action."] : []),
     ...(hasBot(d) ? [`* \`${botPath(d)}\`: the bot pack. Each bot has a persona, the skills it uses, triggers and handoff rules.`] : []),
+    "",
+    "## Changing what it can do",
+    "",
+    "For a person or a coding agent that edits this app. " + GUIDE_POINTER + " `developer/capabilities.md` in the Mini repository has every capability.",
+    "",
+    ...(d.capabilities.length ? capabilityBrief(d.capabilities.map((c) => c.id)) : ["Rules:", ...CAPABILITY_RULES.map((r) => `- ${r}`)]),
     ...(hasBot(d) ? ["", "## Set up the bot", "", "The bot pack is a description, not a running bot: Mini does not start it by installing this app.", "", "1. Install the app, so the skill and its actions are there.", "2. In Agent, make a bot and copy in the persona, triggers and handoffs from the bot pack.", "3. Point each handoff at a bot that exists on your team (`targetBotId`), or take the rule out.", "4. Triggers that are `enabled: false` stay off until someone turns them on."] : []),
     "",
   ].join("\n");

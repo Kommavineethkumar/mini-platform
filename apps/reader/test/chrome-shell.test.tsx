@@ -149,7 +149,7 @@ describe("toolbar shortcut hints come from the key table", () => {
         expect(tool(label).getAttribute("aria-keyshortcuts"), label).toBe(ariaKeys(id));
         expect(tool(label).title, label).toBe(title);
       }
-      expect(tool("Find in PDF").getAttribute("aria-keyshortcuts")).toBe("Control+F Meta+F");
+      expect(tool("Find in PDF").getAttribute("aria-keyshortcuts")).toBe("Control+F Meta+F /");
     });
   }
 
