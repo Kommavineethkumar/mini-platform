@@ -47,3 +47,10 @@ export function filterItems(items: VaultItemMeta[], kind: VaultKind, q: string):
   const s = q.trim().toLowerCase();
   return items.filter((i) => i.kind === kind && (!s || [i.title, i.site, i.username, i.provider].some((x) => x?.toLowerCase().includes(s))));
 }
+
+/** When a search finds nothing in the kind on screen: the other kinds it does find something in, with how many, most first. */
+export function matchesElsewhere(items: VaultItemMeta[], kind: VaultKind, q: string): { kind: VaultKind; plural: string; count: number }[] {
+  if (!q.trim()) return [];
+  return KINDS.filter((k) => k.value !== kind).map((k) => ({ kind: k.value, plural: k.plural, count: filterItems(items, k.value, q).length }))
+    .filter((k) => k.count > 0).sort((a, b) => b.count - a.count);
+}
