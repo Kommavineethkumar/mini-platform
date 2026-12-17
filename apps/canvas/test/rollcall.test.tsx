@@ -1,0 +1,113 @@
+// @vitest-environment happy-dom
+// Roll call (Labs): who is here, doing what, where; and the list that opens from the faces.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { QUIET_MS, doingOf, lineOf, pointOf, rollLab, rollOf } from "../src/rollcall";
+import { RollCall } from "../src/RollList";
+
+const NOW = 1_000_000;
+
+describe("the Roll call switch", () => {
+  it("is on only for an explicit true", () => {
+    expect(rollLab({ labsRollCall: true })).toBe(true);
+    for (const s of [undefined, null, {}, { labsRollCall: 1 }]) expect(rollLab(s)).toBe(false);
+  });
+});
+
+describe("where a person is", () => {
+  it("is their pointer, else the middle of their shared view, else unknown", () => {
+    expect(pointOf({ cursor: { x: 5, y: 6 }, live: { view: { cx: 1, cy: 2, zoom: 1 } } })).toEqual({ x: 5, y: 6 });
+    expect(pointOf({ live: { view: { cx: 1, cy: 2, zoom: 1 } } })).toEqual({ x: 1, y: 2 });
+    expect(pointOf({ cursor: { x: Number.NaN, y: 1 } })).toBeNull();
+    expect(pointOf({})).toBeNull();
+  });
+});
+
+describe("what a person is doing", () => {
+  it("names the most telling sign first", () => {
+    expect(doingOf({ live: { spot: { s: 3 }, laser: { pts: [] } } }, NOW)).toEqual({ text: "Has the spotlight", leading: true });
+    expect(doingOf({ live: { present: { slide: "a", index: 0 } } }, NOW)).toEqual({ text: "Presenting slides", leading: true });
+    expect(doingOf({ live: { say: { text: "hi", done: false } } }, NOW).text).toBe("Typing a note");
+    expect(doingOf({ live: { say: { text: "hi", done: true } } }, NOW).text).toBe("Looking around");
+    expect(doingOf({ live: { drag: { ids: ["a"] } } }, NOW).text).toBe("Moving shapes");
+    expect(doingOf({ editing: "a" }, NOW).text).toBe("Editing text");
+    expect(doingOf({ selection: ["a"] }, NOW).text).toBe("Has a shape selected");
+    expect(doingOf({ selection: ["a", "b"] }, NOW).text).toBe("Has 2 shapes selected");
+  });
+  it("calls someone quiet only when nothing else is going on", () => {
+    expect(doingOf({ at: NOW - QUIET_MS - 60_000 }, NOW).text).toBe("Quiet for 3 minutes");
+    expect(doingOf({ at: NOW - 2 * 3_600_000 }, NOW).text).toBe("Quiet for over an hour");
+    expect(doingOf({ at: NOW - 1000 }, NOW).text).toBe("Looking around");
+    expect(doingOf({ at: NOW - 2 * 3_600_000, selection: ["a"] }, NOW).text).toBe("Has a shape selected");
+  });
+});
+
+describe("the roll", () => {
+  const place = (p: { x: number; y: number }) => (p.x < 100 ? "Q3 plan" : null);
+  it("puts presenters first, then names in order, each with a place", () => {
+    const rows = rollOf([
+      { session: "c", name: "Cy", hue: 3, cursor: { x: 500, y: 0 } },
+      { session: "b", name: "Ben", hue: 2 },
+      { session: "a", name: "Asha", hue: 1, cursor: { x: 10, y: 0 }, live: { spot: { s: 1 } } },
+    ], place, NOW);
+    expect(rows.map((r) => r.name)).toEqual(["Asha", "Ben", "Cy"]);
+    expect(rows.map(lineOf)).toEqual([
+      "Has the spotlight in Q3 plan",
+      "Looking around, not on the board yet",
+      "Looking around on the board",
+    ]);
+    expect(rows[1]?.at).toBeNull();
+  });
+  it("gives a nameless person a plain name and a key", () => {
+    const [row] = rollOf([{ id: "x", name: "  " }], place, NOW);
+    expect(row?.name).toBe("Someone");
+    expect(row?.key).toBe("x");
+  });
+});
+
+describe("the Roll call list", () => {
+  let host: HTMLDivElement;
+  beforeEach(() => { host = document.createElement("div"); document.body.append(host); });
+  afterEach(() => { act(() => { render(null, host); }); host.remove(); });
+  const rows = rollOf([
+    { session: "a", name: "Asha Rao", hue: 1, cursor: { x: 10, y: 0 } },
+    { session: "b", name: "Ben", hue: 2 },
+  ], () => null, NOW);
+
+  it("opens from the faces, offers Go and Follow where someone can be reached, and closes", () => {
+    const go = vi.fn(), follow = vi.fn();
+    act(() => { render(<RollCall rows={rows} go={go} follow={follow} />, host); });
+    const open = host.querySelector(".rollcall-open") as HTMLButtonElement;
+    expect(open.getAttribute("aria-label")).toBe("2 people here, show who and where");
+    expect(open.getAttribute("aria-expanded")).toBe("false");
+    act(() => { open.click(); });
+    expect(open.getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelectorAll(".rollcall-row")).toHaveLength(2);
+    expect(host.textContent).toContain("Looking around on the board");
+    expect(host.textContent).toContain("not on the board yet");
+    const goes = host.querySelectorAll('button[aria-label^="Go to"]');
+    expect(goes).toHaveLength(1);
+    act(() => { (goes[0] as HTMLButtonElement).click(); });
+    expect(go).toHaveBeenCalledWith(expect.objectContaining({ name: "Asha Rao" }));
+    expect(host.querySelector(".rollcall-list")).toBeNull();
+    act(() => { open.click(); });
+    act(() => { host.querySelector<HTMLButtonElement>('button[aria-label="Follow Asha Rao"]')?.click(); });
+    expect(follow).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on Escape and gives focus back", () => {
+    act(() => { render(<RollCall rows={rows} go={() => {}} />, host); });
+    const open = host.querySelector(".rollcall-open") as HTMLButtonElement;
+    act(() => { open.click(); });
+    expect(host.querySelector('button[aria-label^="Follow"]')).toBeNull();
+    act(() => { host.querySelector(".rollcall-list")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(host.querySelector(".rollcall-list")).toBeNull();
+    expect(document.activeElement).toBe(open);
+  });
+
+  it("draws nothing with nobody here", () => {
+    act(() => { render(<RollCall rows={[]} go={() => {}} />, host); });
+    expect(host.innerHTML).toBe("");
+  });
+});

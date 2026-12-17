@@ -1032,6 +1032,16 @@ Spotlight is a Labs feature and is off by default. Turn it on in Settings › La
 - `Not now` hides that spotlight for you; if they start a new one later, you are asked again.
 - Nothing is kept.
 
+## Roll call
+
+Roll call is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Roll call`; the Canvas also lists it under its own settings as `Labs: Roll call`.
+
+- On a shared board, the faces at the top become one button that says how many people are here. Press it for the list.
+- Each row gives a name, what that person is doing and where: for example "Typing a note in Q3 plan", "Has the spotlight on the board" or "Quiet for 5 minutes on the board". Someone presenting, with Spotlight or slides, comes first.
+- `Go` glides your view to them. With Follow along on, `Follow` rides along with them until you move the board.
+- Escape or a press outside closes the list.
+- Everything is read from presence as it arrives; nothing is kept.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

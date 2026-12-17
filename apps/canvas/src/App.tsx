@@ -64,6 +64,7 @@ import { SayComposer, type SayHandle } from "./SayBubble";
 import { laserLab } from "./laser";
 import { centredOn, edgeLab } from "./edgeMarks";
 import { FOLLOW_EASE_MS, FOLLOW_OFFER_MS, followLab, followTarget, sameView as sameLiveView, stopsFollowing, viewOf, type FollowWho } from "./follow";
+import { rollLab, rollOf, type RollRow } from "./rollcall";
 import { invite as spotInvite, liveSpot, riders, spotKey, spotlightLab, type LiveSpot } from "./spotlight";
 import type { LaserHandle } from "./LaserLayer";
 import { turnOf } from "./transform";
@@ -292,6 +293,7 @@ export function App() {
   // Edge marks (Labs, edgeMarks.ts): tabs on the edge of the view for teammates whose pointers are out of it.
   const [edgeOn, setEdgeOn] = useState(() => { try { return edgeLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Follow along (Labs, follow.ts): whether the switch is on, whom I ride along with, and whom a tab just took me to.
+  const [rollOn, setRollOn] = useState(() => { try { return rollLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [followOn, setFollowOn] = useState(() => { try { return followLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [following, setFollowing] = useState<FollowWho | null>(null);
   const [followOffer, setFollowOffer] = useState<FollowWho | null>(null);
@@ -470,6 +472,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => setSayOn(cursorSayLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = laserLab(s); setLaserLabOn(on); if (!on) setLaserOn(false); }), []);
   useEffect(() => mini.on("settings", (s) => setEdgeOn(edgeLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => setRollOn(rollLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = followLab(s); setFollowOn(on); if (!on) { setFollowing(null); setFollowOffer(null); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = spotlightLab(s); setSpotOn(on); if (!on) setMySpot(null); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = borrowLab(s); if (on !== borrowRef.current) { borrowRef.current = on; borrowHot.current = null; if (!on) copiedLook.current = null; invalidate(); } }), []);
@@ -1538,6 +1541,19 @@ export function App() {
         if (!followOn) return;
         if (shift) { setFollowing(who); setFollowOffer(null); } else setFollowOffer(who);
       } } : null}
+      roll={rollOn && room ? {
+        rows: rollOf(rs.peers, (pt) => {
+          const id = frameAt(store.current, pt);
+          if (id === "root") return null;
+          const name = (textOf(store.current.doc.get(id as ShapeId) as Shape) ?? "").trim();
+          return name || frameName(id as ShapeId);
+        }, Date.now()),
+        go: (r: RollRow) => {
+          const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
+          if (r.at && w && h) easeTo(centredOn(r.at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
+        },
+        follow: followOn ? (r: RollRow) => { spotRide.current = null; setFollowOffer(null); setFollowing({ key: r.key, name: r.name, hue: r.hue }); } : null,
+      } : null}
       follow={followOn || spotOn ? { offer: followOffer, following, start: (who) => { spotRide.current = null; setFollowing(who); setFollowOffer(null); }, stop: () => setFollowing(null) } : null}
       spotlight={spotOn && room ? (() => {
         const st = stageRef.current;
