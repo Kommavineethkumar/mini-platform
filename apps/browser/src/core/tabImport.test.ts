@@ -122,9 +122,10 @@ describe("parseTabFile", () => {
 
   it("parseTabFile strips control characters from titles and caps them at 300", () => {
     const imp = parseTabFile(JSON.stringify([{ url: "https://a.example/", title: `  Hi\u0000\u0007 there\u202e\n${"x".repeat(400)}` }]));
-    const t = imp.tabs[0]!.title;
+    const t = imp.tabs[0]?.title ?? "";
     expect(t.startsWith("Hi there")).toBe(true);
-    expect(t).not.toMatch(/[\u0000-\u001f]/);
+    expect(t.includes("\u202e")).toBe(false);
+    expect([...t].some((ch) => (ch.codePointAt(0) ?? 99) < 0x20)).toBe(false);
     expect(t.length).toBe(300);
   });
 });

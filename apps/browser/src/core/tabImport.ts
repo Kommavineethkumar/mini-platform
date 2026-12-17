@@ -25,7 +25,7 @@ const MAX_DEPTH = 64;
 
 type Rec = { readonly [k: string]: unknown };
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
-const own = (o: Rec, k: string): unknown => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+const own = (o: Rec, k: string): unknown => Object.getOwnPropertyDescriptor(o, k)?.value;
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 const arr = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : []);
 const pick = (v: unknown, ...path: string[]): unknown => {
@@ -34,8 +34,11 @@ const pick = (v: unknown, ...path: string[]): unknown => {
   return cur;
 };
 
+/** Control characters and the invisible text-direction marks that can make a title read as another address. */
+const isControl = (c: number) => c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c === 0xfeff;
+
 function cleanTitle(raw: unknown): string {
-  const t = (typeof raw === "string" ? raw : "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, "").trim();
+  const t = Array.from(typeof raw === "string" ? raw : "").filter((ch) => !isControl(ch.codePointAt(0) ?? 0)).join("").trim();
   if (t.length <= MAX_TITLE) return t;
   const cut = t.slice(0, MAX_TITLE);
   return /[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut;
@@ -159,8 +162,8 @@ export function parseTabFile(text: string, opts: { existing?: Iterable<string>; 
       const prev = at.get(key);
       if (prev !== undefined) {
         skipped.duplicate++;
-        const was = out[prev]!;
-        if (r.pinned && !was.pinned) out[prev] = { url, title: r.title || was.title, pinned: true };
+        const was = out[prev];
+        if (was && r.pinned && !was.pinned) out[prev] = { url, title: r.title || was.title, pinned: true };
         continue;
       }
       at.set(key, out.length);

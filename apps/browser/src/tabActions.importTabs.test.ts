@@ -28,7 +28,7 @@ it("openImportedTabs opens everything in one write, asleep, in the new-tab profi
     ["https://b.example/", "B", false, true],
   ]);
   expect(tabs.value.activeId).toBe(first);
-  expect(opened.map((t) => t.profile)).toEqual(opened.map(() => tabs.value.tabs.find((t) => t.id === first)!.profile));
+  expect(opened.map((t) => t.profile)).toEqual(opened.map(() => tabs.value.tabs.find((t) => t.id === first)?.profile));
   expect(spy.mock.calls.filter(([k]) => k === "tabs").length).toBeLessThanOrEqual(1);
 });
 

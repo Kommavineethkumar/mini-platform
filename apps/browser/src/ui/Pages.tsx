@@ -289,7 +289,7 @@ function PrivateNote() {
 }
 
 /**
- * "Import bookmarks…": pick an exported bookmarks file (Safari, Chrome, Arc, Edge, Firefox), see its folders and untick
+ * "Import bookmarks or tabs…": pick an exported bookmarks file (Safari, Chrome, Arc, Edge, Firefox), see its folders and untick
  * any to leave out (ImportPreview.tsx, flow ONB-18), then merge in what is ticked. Read here as text; nothing is sent.
  */
 export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookmarks or tabs…" }: { size?: "" | "sm"; kind?: "" | "ghost" | "primary"; label?: string }) {
