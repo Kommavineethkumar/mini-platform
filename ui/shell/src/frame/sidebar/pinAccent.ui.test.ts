@@ -19,7 +19,7 @@ describe("the pinned tile's accent", () => {
   let root: HTMLElement;
   beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); vi.mocked(sidebarCommand).mockClear(); });
   afterEach(() => { render(null, root); root.remove(); });
-  const tile = (e: SbEntry) => { act(() => { render(h(PinButton, { e }), root); }); return root.querySelector<HTMLButtonElement>(".sb-pin")!; };
+  const tile = (e: SbEntry) => { act(() => { render(h(PinButton, { e }), root); }); const el = root.querySelector<HTMLButtonElement>(".sb-pin"); if (!el) throw new Error("no pinned tile rendered"); return el; };
 
   it("the selected tile carries the site's colour in both schemes", () => {
     const t = tile(pinned({ selected: true, accent: "#2f6fe4" }));

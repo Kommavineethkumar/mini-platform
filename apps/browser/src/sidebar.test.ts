@@ -136,7 +136,8 @@ describe("publishing tabs as shell.sidebar entries", () => {
       await vi.advanceTimersByTimeAsync(50);
       const sent = sidebarCalls().slice(before);
       expect(sent).toHaveLength(1);
-      expect((sent.at(0)?.args.entries as Array<{ id: string; accent?: string }>).map((e) => [e.id, e.accent])).toEqual([["a", "#e4572f"]]);
+      const entries = (sent[0]?.args.entries ?? []) as Array<{ id: string; accent?: string }>;
+      expect(entries.map((e) => [e.id, e.accent])).toEqual([["a", "#e4572f"]]);
     } finally { stop(); vi.useRealTimers(); }
   });
 

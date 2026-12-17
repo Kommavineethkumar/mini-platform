@@ -25,12 +25,12 @@ describe("pinAccent", () => {
   });
 
   it("deepens a pale colour for the light surface and lightens a deep one for the dark surface", () => {
-    const pale = pinAccent("#ffe14d")!;
-    expect(pale.light).not.toBe("rgb(255, 225, 77)");
-    expect(pale.dark).toBe("rgb(255, 225, 77)");
-    const deep = pinAccent("#0a1a5c")!;
-    expect(deep.dark).not.toBe("rgb(10, 26, 92)");
-    expect(deep.light).toBe("rgb(10, 26, 92)");
+    const pale = pinAccent("#ffe14d");
+    expect(pale?.light).not.toBe("rgb(255, 225, 77)");
+    expect(pale?.dark).toBe("rgb(255, 225, 77)");
+    const deep = pinAccent("#0a1a5c");
+    expect(deep?.dark).not.toBe("rgb(10, 26, 92)");
+    expect(deep?.light).toBe("rgb(10, 26, 92)");
   });
 
   it("reaches the bound from either end, so no colour falls through", () => {
