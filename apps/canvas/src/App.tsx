@@ -61,6 +61,8 @@ import { turnLab, wrap, type Corner } from "./turn";
 import { borrowLab, borrowOps, lookOf, type Look } from "./borrow";
 import { cursorSayLab, hueOfId, sayStickyRect } from "./cursorSay";
 import { SayComposer, type SayHandle } from "./SayBubble";
+import { laserLab } from "./laser";
+import type { LaserHandle } from "./LaserLayer";
 import { turnOf } from "./transform";
 import { portsLab } from "./ports";
 import { sentKey } from "./agentReplies";
@@ -276,6 +278,14 @@ export function App() {
   const sayOnRef = useRef(sayOn);
   sayOnRef.current = sayOn;
   const sayHandle = useRef<SayHandle | null>(null);
+  // Laser (Labs, laser.ts): whether the switch is on, and whether the laser is in hand (K, the command menu, Stop).
+  const [laserLabOn, setLaserLabOn] = useState(() => { try { return laserLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const laserLabRef = useRef(laserLabOn);
+  laserLabRef.current = laserLabOn;
+  const [laserOn, setLaserOn] = useState(false);
+  const laserRef = useRef(false);
+  laserRef.current = laserOn && laserLabOn;
+  const laserHandle = useRef<LaserHandle | null>(null);
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
   const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -439,6 +449,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = talliesLab(s); if (on !== talliesRef.current) { talliesRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { gapsRef.current = gapsLab(s); }), []);
   useEffect(() => mini.on("settings", (s) => setSayOn(cursorSayLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => { const on = laserLab(s); setLaserLabOn(on); if (!on) setLaserOn(false); }), []);
 
   const setSelection = (ids: ShapeId[]) => {
     selRef.current = ids;
@@ -586,6 +597,15 @@ export function App() {
     setToast("Look copied. Select other shapes and press Paste look.");
     return true;
   };
+  /** Laser (Labs): K turns it on or off, Escape (`"off"`) only off; false when the key is not the laser's. */
+  const laserKey = (what?: "off"): boolean => {
+    if (!laserLabRef.current) return false;
+    if (what === "off") { if (!laserRef.current) return false; setLaserOn(false); return true; }
+    setLaserOn(!laserRef.current);
+    return true;
+  };
+  const laserAct = useRef(laserKey);
+  laserAct.current = laserKey;
   const borrowAct = useRef(borrowKey);
   borrowAct.current = borrowKey;
   useEffect(() => {
@@ -594,6 +614,8 @@ export function App() {
       commands.register({ id: "look.copy", label: "Copy look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && ctx.selection.length === 1, run: () => void borrowAct.current("copy") }),
       // Cursor chat (Labs): after the menu has closed and given the board its focus back, so the bubble keeps it.
       commands.register({ id: "say.open", label: "Say something to the board", keywords: ["cursor chat", "chat", "message", "bubble", "say"], enabled: (ctx) => sayOnRef.current && !ctx.presenting, run: () => { requestAnimationFrame(() => { sayHandle.current?.open(); }); } }),
+      // Laser (Labs): one entry that turns it on and off.
+      commands.register({ id: "laser.toggle", label: "Laser pointer", keywords: ["laser", "point", "pointer", "show", "highlight", "circle"], enabled: () => laserLabRef.current, run: () => void laserAct.current() }),
       commands.register({ id: "look.paste", label: "Paste look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && needsEditable(ctx) && !!copiedLook.current, run: () => void borrowAct.current("paste") }),
     ];
     return () => { for (const u of undo) u(); };
@@ -709,10 +731,11 @@ export function App() {
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
   };
-  const { dispatch, finishText, keepRemovedText, local, sendCursor, refreshHover, present, say: sayAtPointer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, keepRemovedText, local, sendCursor, refreshHover, present, stopLaser, say: sayAtPointer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
     sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom,
+    laserRef, laserEcho: (l) => laserHandle.current?.mine(l),
     connectorChanged: () => setToast("Someone moved this connector end. Drag it again from its current position."),
     resizeInterrupted: () => {
       gesture.current = false;
@@ -755,6 +778,11 @@ export function App() {
     refreshHover();
     invalidate();
   }), []);
+  // Laser changes what a stationary pointer will do next, just like changing Borrow or Sprout.
+  useLayoutEffect(() => {
+    if (!laserRef.current) stopLaser();
+    refreshHover();
+  }, [laserOn, laserLabOn]);
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
   /** Cursor chat (Labs): open my bubble; false when the switch is off or there is no board, so the key does what it did. */
   const sayKey = () => sayOnRef.current && !!room && (sayHandle.current?.open() ?? false);
@@ -764,8 +792,8 @@ export function App() {
     const v = vpRef.current, world = { x: v.x + at.x / v.zoom, y: v.y + at.y / v.zoom };
     return create("sticky", sayStickyRect(world, DEFAULT_SIZE.sticky), text) !== null;
   };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, mindKey: mind.key };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -1434,6 +1462,7 @@ export function App() {
   };
   return (
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+      laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => setLaserOn(false) } : null}
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       landed={landed && {

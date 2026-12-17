@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, readOnly: false, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
+const presences = vi.hoisted(() => vi.fn());
 const settings = vi.hoisted(() => new Set<(s: Record<string, boolean>) => void>());
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("@mini/sdk", async (actual) => {
@@ -14,7 +15,7 @@ vi.mock("@mini/sdk", async (actual) => {
   return {
     ...real,
     mini: {
-      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return { labsBorrow: true, labsSprout: true }; },
+      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return { labsBorrow: true, labsSprout: true, labsTurn: true, labsLaser: true }; },
       view: { get params() { return mocks.params; } }, on: (name: string, fn: (s: Record<string, boolean>) => void) => {
         if (name === "settings") settings.add(fn);
         return () => { settings.delete(fn); };
@@ -89,13 +90,18 @@ const overlap = [126, 50] as const;
 beforeEach(async () => {
   kv = fakeKv();
   host = { kv: kv as unknown as CollabHost["kv"], scope: () => mocks.readOnly ? { ...scope, capabilities: { ...scope.capabilities, canWrite: false, canArrange: false } } : scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas" };
-  const collab: MiniCollab = { scope: host.scope, onScope: host.onScope, room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, opts)) as MiniCollab["room"], setMode: vi.fn() };
+  const collab: MiniCollab = { scope: host.scope, onScope: host.onScope, room: (async (name: string, opts: CollabRoomOptions<unknown> = {}) => {
+    const r = await createCollabRoom(host, name, opts);
+    const send = r.setPresence.bind(r);
+    vi.spyOn(r, "setPresence").mockImplementation((p) => { presences(p); send(p); });
+    return r;
+  }) as MiniCollab["room"], setMode: vi.fn() };
   mocks.collab = collab;
   const shared = await room();
   await shared.batch([{ op: "set", id: "me1:1", value: rect() }, { op: "set", id: "me1:2", value: rect({ x: 120, fill: "danger", stroke: "progress", parent: { id: "root", pos: "b" } }) }]);
   shared.close();
 });
-afterEach(() => { render(null, el); handlers.clear(); settings.clear(); mocks.readOnly = false; });
+afterEach(() => { render(null, el); handlers.clear(); settings.clear(); presences.mockClear(); mocks.readOnly = false; });
 
 describe("Borrow a look beside Sprout controls", () => {
   it("borrows only the style under a Sprout control, keeps the original selection, and needs only one Undo", async () => {
@@ -205,4 +211,80 @@ describe("Borrow a look beside Sprout controls", () => {
     await click(...overlap);
     expect(await stored()).toEqual(before);
   });
+});
+
+describe("Laser takes over the next Canvas pointer action", () => {
+  it("replaces a stationary Sprout/Turn hint, and Escape restores the hint without moving", async () => {
+    await mount();
+    await click(50, 50);
+    await move(...overlap);
+    expect(canvas().style.cursor).toBe("pointer");
+    expect(sproutGhost()).toBe(true);
+    await key("k");
+    expect({ cursor: canvas().style.cursor, sprout: sproutGhost() }).toEqual({ cursor: "crosshair", sprout: false });
+    await move(112, -12);
+    expect(canvas().style.cursor).toBe("crosshair");
+    await key("Escape");
+    expect(canvas().style.cursor).toBe("grab");
+    expect(label()).toBe("Canvas with 2 shapes, 1 selected");
+  });
+
+  it("draws a temporary laser trail instead of borrowing a style or editing the board", async () => {
+    await mount();
+    const before = await stored();
+    await click(50, 50);
+    await key("k");
+    await move(...overlap, true);
+    expect({ cursor: canvas().style.cursor, sprout: sproutGhost(), borrow: lenderRing() }).toEqual({ cursor: "crosshair", sprout: false, borrow: false });
+    await pointer("pointerdown", ...overlap, true);
+    await move(151, 66, true);
+    await pointer("pointerup", 151, 66, true);
+    await tick(50);
+    expect(el.querySelector(".laser-line")).not.toBeNull();
+    expect(await stored()).toEqual(before);
+    expect(undo()?.disabled).toBe(true);
+    expect(label()).toBe("Canvas with 2 shapes, 1 selected");
+  });
+});
+
+it("does not extend a held trail after pressing Stop", async () => {
+  await mount();
+  await click(50, 50);
+  await key("k");
+  await pointer("pointerdown", 126, 50);
+  await move(151, 66);
+  await tick(60);
+  const lines = () => [...el.querySelectorAll(".laser-line")].map((l) => Number(l.getAttribute("x2")));
+  expect(lines()).toContain(191);
+  const stop = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Stop");
+  if (!stop) throw new Error("The laser is not on");
+  await act(async () => { stop.click(); });
+  expect(el.querySelector(".laser-pill")).toBeNull();
+  await move(206, 70);
+  await pointer("pointerup", 206, 70);
+  await tick(60);
+  expect(lines()).not.toContain(246);
+  expect(undo()?.disabled).toBe(true);
+  expect(label()).toBe("Canvas with 2 shapes, 1 selected");
+});
+
+it("clears the active trail when the Laser lab is switched off during a stroke", async () => {
+  await mount();
+  const before = await stored();
+  await click(50, 50);
+  await key("k");
+  await pointer("pointerdown", 126, 50);
+  await move(151, 66);
+  expect(presences).toHaveBeenCalledWith(expect.objectContaining({ live: expect.objectContaining({ laser: expect.anything() }) }));
+  presences.mockClear();
+  await act(async () => { for (const fn of settings) fn({ labsBorrow: true, labsSprout: true, labsTurn: true, labsLaser: false }); });
+  await tick();
+  expect(el.querySelector(".laser-pill")).toBeNull();
+  expect(presences).toHaveBeenCalledWith({ live: null });
+  await move(206, 70);
+  await pointer("pointerup", 206, 70);
+  await tick(60);
+  expect(presences).not.toHaveBeenCalledWith(expect.objectContaining({ live: expect.objectContaining({ laser: expect.anything() }) }));
+  expect(await stored()).toEqual(before);
+  expect(undo()?.disabled).toBe(true);
 });
