@@ -513,3 +513,10 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** `apps/browser/manifest.json` now sets `outsideLinks: true` on the `main` view, so `mini://open?app=dev.mini.browser&view=main&tab=<id>` works from another program (Raycast script, `docs/apps/browser-raycast.md`). `docs/CONTRACT.md` § 5 and D81 name only the Canvas as opted in.
 - **Needs:** Integrator: (a) `docs/CONTRACT.md` § 5 "Links from outside Mini": where it says a view opted in today is `dev.mini.canvas` `main`, also list `dev.mini.browser` `main` ("it brings one open personal tab forward by id; it writes nothing and ignores an id that is closed, private, an agent's or snoozed"); (b) `docs/DECISIONS.md` D81, consequence column: the same sentence. `developer/manifest.md` needs no change.
 - **Status:** open
+
+## closed-window-and-split-context-DOCS — the Agent's chips from the split carry a note id and `updatedAt`
+
+- **From:** agent (branch `agent/closed-window-and-split-context`).
+- **Why:** `ContextAttachment` (`apps/agent/src/core/types.ts`) gains an optional `updatedAt` (when the note a `doc` chip holds last changed). A chip made from "What's beside this" has `refId` `beside:note:<id>` or `beside:page:<tabId>`; the message wraps a note as `<context kind="doc" label=… note-id=… updated-at=…>` and the system prompt tells the model to write to it with `notes.update.v1` and `expectedUpdatedAt`. The Agent also answers a `beside.add` command from the shell by adding those chips. `docs/CONTRACT.md` § 5 (`beside.list`, `BesideView`) does not mention the command's receiving side.
+- **Needs:** Integrator: (a) `docs/CONTRACT.md` § 5, in the `beside.list` paragraph: "The Agent handles `{type:"command", command:"beside.add"}` by reading each listed view (a page by its tab, a note by `notes.get.v1`) into a chip on the message being written." (b) Nothing for `packages/catalog.json` until the Agent's version is raised at merge. The Agent manifest needs no change (it already holds `notes.get.v1` and `browser.read.v1` reads as ordinary actions).
+- **Status:** open
