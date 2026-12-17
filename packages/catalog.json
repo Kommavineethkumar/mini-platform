@@ -9392,6 +9392,13 @@
           "default": false
         },
         {
+          "key": "labsLantern",
+          "type": "boolean",
+          "title": "Labs: Lit grid",
+          "description": "The board's dots brighten softly around your pointer, and in each collaborator's colour around where they are pointing or what they have selected, so you can see where everyone is working. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsFlow",
           "type": "boolean",
           "title": "Labs: Follow the flow",

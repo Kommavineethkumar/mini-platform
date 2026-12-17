@@ -3,6 +3,7 @@
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { arrowhead, type ConnectorPath } from "./connector";
 import { FLOW_HUSH } from "./flow";
+import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
 import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
@@ -49,6 +50,8 @@ export interface Scene {
   guides?: readonly Guide[];
   /** Paint the dot grid behind the shapes. Only the live board asks for it: pictures and exports are drawn without. */
   grid?: boolean;
+  /** The lit grid (Labs): lights that brighten the grid's dots around your pointer and each collaborator's selection. */
+  lanterns?: readonly Lantern[];
   /** Shapes just placed, settling in (motion.ts `arrival`): drawn a little smaller about their middle, and fainter. Live board only. */
   arriving?: ReadonlyMap<ShapeId, { scale: number; alpha: number }>;
   /** Selection outlines fading in (motion.ts `selectionFade`), by shape. Live board only. */
@@ -481,7 +484,7 @@ export function gridSpacing(zoom: number): { step: number; fade: number; alpha: 
 }
 
 /** The dot grid behind the shapes, in screen space (the context is at device pixels per CSS pixel), only where it shows. */
-function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; h: number }, pal: Palette) {
+function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; h: number }, pal: Palette, lanterns?: readonly Lantern[]) {
   const { step, fade, alpha } = gridSpacing(vp.zoom);
   if (alpha <= 0) return;
   const px = step * vp.zoom, cols = Math.floor(size.w / px) + 1, rows = Math.floor(size.h / px) + 1;
@@ -507,6 +510,50 @@ function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; 
   g.globalAlpha = alpha * weight;
   major.fill(g);
   if (minors) { g.globalAlpha = alpha * weight * fade; minor.fill(g); }
+  g.restore();
+  if (lanterns?.length) lightGrid(g, vp, size, step, fade, alpha, lanterns);
+}
+
+/** How many shades a light is drawn in: each shade one fill, so a light costs a few fills, not one per dot. */
+const LIT_SHADES = 4;
+/** A lit dot at the centre of a light is this much wider than a plain one. */
+export const LIT_GROW = 1.25;
+
+/**
+ * The lit grid: around each light, the grid's dots drawn again in the light's colour, brighter and a little larger the
+ * nearer they are to its centre. The finer in-between dots wake under a light too, a little quieter, so a light shows
+ * where a shape would snap even when the board is zoomed out to its wider grid. Fades with the grid itself.
+ */
+function lightGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; h: number }, step: number, fade: number, alpha: number, lanterns: readonly Lantern[]) {
+  const z = vp.zoom, fine = 0.35 + 0.65 * fade;
+  g.save();
+  for (const l of lanterns) {
+    if (!(l.strength > 0) || !(l.r > 0) || l.x + l.r < 0 || l.y + l.r < 0 || l.x - l.r > size.w || l.y - l.r > size.h) continue;
+    const i0 = Math.ceil((vp.x + (l.x - l.r) / z) / step), i1 = Math.floor((vp.x + (l.x + l.r) / z) / step);
+    const j0 = Math.ceil((vp.y + (l.y - l.r) / z) / step), j1 = Math.floor((vp.y + (l.y + l.r) / z) / step);
+    const shades: number[][] = Array.from({ length: LIT_SHADES }, () => []);
+    for (let j = j0; j <= j1; j++) {
+      const y = (j * step - vp.y) * z;
+      for (let i = i0; i <= i1; i++) {
+        const x = (i * step - vp.x) * z, k = glow(Math.hypot(x - l.x, y - l.y), l.r) * (i % 2 === 0 && j % 2 === 0 ? 1 : fine);
+        if (k <= 0.02) continue;
+        shades[Math.min(LIT_SHADES - 1, Math.floor(k * LIT_SHADES))]?.push(x, y);
+      }
+    }
+    g.fillStyle = l.colour;
+    for (let n = 0; n < LIT_SHADES; n++) {
+      const pts = shades[n];
+      if (!pts?.length) continue;
+      const k = (n + 1) / LIT_SHADES, r = 1 + LIT_GROW * k;
+      g.globalAlpha = Math.min(1, alpha * l.strength * (0.25 + 0.65 * k));
+      g.beginPath();
+      for (let q = 0; q + 1 < pts.length; q += 2) {
+        const x = pts[q] ?? 0, y = pts[q + 1] ?? 0;
+        g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2);
+      }
+      g.fill();
+    }
+  }
   g.restore();
 }
 
@@ -623,7 +670,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
   g.fillStyle = pal.ground;
   g.fillRect(0, 0, size.w, size.h);
-  if (scene.grid) drawGrid(g, vp, size, pal);
+  if (scene.grid) drawGrid(g, vp, size, pal, scene.lanterns);
   const view: Rect = { x: vp.x, y: vp.y, w: size.w / zoom, h: size.h / zoom };
   const hasMoved = moved.size > 0;
   const hidden = layout.hidden;
