@@ -1,5 +1,6 @@
 // Turning Mini actions into model tools: sanitized names (with a map back), schemas passed through,
 // read-mode filtering, and the agent's own actions excluded.
+import { PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION } from "@mini/types";
 import { AGENT_APP_ID, type ActionInfo, type Mode, type ModelMessage, type ToolSpec } from "./types";
 
 const MAX_NAME = 64;
@@ -47,6 +48,9 @@ export interface ToolMap {
  */
 export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1"]);
 export const PROGRESSIVE_TOOL_THRESHOLD = 48;
+/** Always loaded under progressive discovery, like the agent's own tools: the model can ask what Mini can do before it activates anything. */
+const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id)) || (a.appId === PLATFORM_APP_ID && a.id === PLATFORM_GUIDE_ACTION);
+export const PLATFORM_NAMESPACE_HINT = "platform holds Mini's own capabilities (web requests, run a program, git, storage, reminders, notifications).";
 
 export interface ToolFilter {
   mode: Mode;
@@ -81,7 +85,8 @@ export function progressiveCatalog(actions: ActionInfo[], activeActions: Set<str
   const groups = [...counts].sort(([a], [b]) => Number(previouslyUsed.has(b)) - Number(previouslyUsed.has(a)) || a.localeCompare(b));
   if (!groups.length) return "";
   const shown = groups.map(([name, count]) => `${name} (${count})`);
-  return `Additional tool namespaces: ${shown.join(", ")}. Call activate_tools with namespace names to load their schemas.`;
+  const hint = counts.has("platform") ? ` ${PLATFORM_NAMESPACE_HINT}` : "";
+  return `Additional tool namespaces: ${shown.join(", ")}. Call activate_tools with namespace names to load their schemas.${hint}`;
 }
 
 /** Build the initially active subset of `allTools` when progressive tool discovery is enabled. */
@@ -97,7 +102,7 @@ export function initialActiveTools(offered: ActionInfo[], allTools: ToolMap, his
       }
     }
   }
-  const activeActionIds = new Set(offered.filter((a) => usedIds.has(a.id) || (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id))).map((a) => a.id));
+  const activeActionIds = new Set(offered.filter((a) => usedIds.has(a.id) || alwaysActive(a)).map((a) => a.id));
   return {
     activeActionIds,
     tools: {

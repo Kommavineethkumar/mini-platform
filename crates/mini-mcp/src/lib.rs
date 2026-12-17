@@ -2,7 +2,8 @@
 //!
 //! Every action an actor may invoke (from [`ActionGateway::list_actions`]) becomes an MCP tool named
 //! after the action id with `.` replaced by `__` (`notes.create.v1` → `notes__create__v1`), plus the
-//! core tools `mini_list_apps`, `mini_list_actions`, `mini_recent_activity` and `mini_wait_request`.
+//! core tools `mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_wait_request` and
+//! `mini_capabilities` (the Platform tools guide: which `platform.*` tool fits which need).
 //! In compact mode ([`McpServer::with_compact`], `mini mcp --compact`) the per-action tools are not
 //! advertised: the list holds the core tools and `mini_call`, and an agent finds an action with
 //! `mini_list_actions` (`query`) and runs it with `mini_call`. The same gateway checks apply.
@@ -41,6 +42,8 @@ pub const SUPPORTED_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-0
 pub const DEFAULT_WAIT_MS: u64 = 120_000;
 const MAX_WAIT_MS: u64 = 600_000;
 const MAX_TOOL_NAME: usize = 64;
+/// The Platform tools action behind `mini_capabilities`: the guide to Mini's own capabilities.
+const GUIDE_ACTION: &str = "platform.guide.v1";
 /// Actions a `mini_list_actions` search returns when it gives no `limit`, and the most it ever returns.
 const DEFAULT_SEARCH_LIMIT: usize = 10;
 const MAX_SEARCH_LIMIT: usize = 25;
@@ -441,6 +444,16 @@ fn core_tools() -> &'static [Value] {
                 },
                 "annotations": { "readOnlyHint": true, "openWorldHint": false },
             }),
+            json!({
+                "name": "mini_capabilities",
+                "title": "What Mini can do",
+                "description": "Explains Mini's own platform capabilities (web requests, running a program, git, storage, AI models, reminders, notifications, the activity log): what each does, when to use it and which tool to call. Call it before reaching for a platform tool, or with `capability` for one of them.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": { "capability": { "type": "string", "description": "A capability id, e.g. net.fetch. Leave out for all of them." } }
+                },
+                "annotations": ro,
+            }),
         ]
     })
 }
@@ -690,9 +703,9 @@ impl McpServer {
             "capabilities": { "tools": { "listChanged": true }, "resources": {} },
             "serverInfo": { "name": "mini", "title": "Mini", "version": env!("CARGO_PKG_VERSION") },
             "instructions": if self.compact {
-                "The apps installed in Mini have actions. Find one with mini_list_actions {query}, then run it with mini_call {action, arguments}. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps to see the installed apps."
+                "The apps installed in Mini have actions. Find one with mini_list_actions {query}, then run it with mini_call {action, arguments}. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps to see the installed apps. Mini's own platform capabilities (web requests, running a program, git, storage, reminders, notifications, the activity log) are the platform actions. Call mini_capabilities, or mini_call {action: \"platform.guide.v1\"}, to learn which one fits and when. Prefer an app's own action when one fits."
             } else {
-                "Tools are the actions of the apps installed in Mini. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps and mini_list_actions to discover what is available."
+                "Tools are the actions of the apps installed in Mini. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps and mini_list_actions to discover what is available. Mini's own platform capabilities (web requests, running a program, git, storage, reminders, notifications, the activity log) are the platform tools. Call mini_capabilities, or platform__guide__v1, to learn which one fits and when. Prefer an app's own action when one fits."
             },
         })
     }
@@ -827,6 +840,7 @@ impl McpServer {
             "mini_list_actions" => return Ok(self.list_actions(actor, &args).await),
             "mini_recent_activity" => return Ok(self.recent_activity(actor, &args).await),
             "mini_wait_request" => return self.wait_request(actor, &args).await,
+            "mini_capabilities" => return Ok(self.capabilities(actor, session, &args).await),
             "mini_call" if self.compact => {
                 let Some(action_id) = args.get("action").and_then(Value::as_str).map(str::trim).filter(|a| !a.is_empty()).map(String::from) else {
                     return Err(RpcError::new(INVALID_PARAMS, "mini_call needs an action id, e.g. notes.create.v1"));
@@ -1058,6 +1072,43 @@ impl McpServer {
             })
             .collect();
         tool_ok(json!({ "actions": list, "matches": list.len(), "of": in_app.len() }))
+    }
+
+    /// The Platform tools guide, through the gateway like any action, so the person's rules still apply.
+    async fn capabilities(&self, actor: &Actor, session: Option<&str>, args: &Value) -> Value {
+        let mut input = Map::new();
+        if let Some(c) = args
+            .get("capability")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+        {
+            input.insert("capability".into(), Value::String(c.into()));
+        }
+        let request = InvokeRequest {
+            action: GUIDE_ACTION.into(),
+            input: Value::Object(input),
+            context: None,
+            task: session.map(String::from),
+            wait_ms: self.wait_ms,
+            stain: None,
+            claim: None,
+            idempotency_key: None,
+        };
+        let kept = self.waiter.is_some().then(|| request.clone());
+        let missing = || {
+            tool_error(&MiniError::not_found(
+                "Platform tools is not installed in Mini.",
+            ))
+        };
+        match self.gateway.invoke(actor.clone(), request).await {
+            Err(e) if e.code == ErrorCode::NotFound => missing(),
+            Ok(InvokeResponse::Denied { error, .. }) if error.code == ErrorCode::NotFound => {
+                missing()
+            }
+            Ok(resp) => self.map_response(actor, kept, resp),
+            Err(e) => tool_error(&e),
+        }
     }
 
     async fn recent_activity(&self, actor: &Actor, args: &Value) -> Value {

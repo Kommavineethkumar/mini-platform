@@ -166,3 +166,32 @@ describe("zip download", () => {
     expect(() => unzipStored(bytes)).toThrow(/checksum/);
   });
 });
+
+describe("capability brief", () => {
+  it("says what each capability does and how to declare and call it, then the rules", async () => {
+    const { capabilityBrief, capabilityBriefText, CAPABILITY_RULES } = await import("../src/core/capabilityBrief");
+    const all = capabilityBriefText();
+    expect(all).toContain('- net.fetch: HTTP requests made by the host');
+    expect(all).toContain('{"id":"net.fetch","hosts":["api.example.com"],"reason":"…"}; ctx.cap("net.fetch","request"');
+    expect(all).toContain('- host.fs: Reads and writes files inside the folders an app declared');
+    expect(all).toContain('ctx.cap("host.fs","read"|"write"');
+    expect(all).toContain("Declare the least that works: one folder, one host, one command");
+    expect(all).toContain("`vault`, `host.desktop` or `device.microphone`");
+    expect(all).toContain("honest `sideEffect`");
+    // One line per capability, and only the ones asked for.
+    const some = capabilityBrief(["storage.kv", "not.a.capability"]);
+    expect(some.filter((l) => l.startsWith("- storage.kv:"))).toHaveLength(1);
+    expect(some.join("\n")).not.toContain("net.fetch:");
+    expect(some.slice(-CAPABILITY_RULES.length)).toEqual(CAPABILITY_RULES.map((r) => `- ${r}`));
+    expect(capabilityBrief([])[0]).toBe("Rules:");
+  });
+
+  it("goes into the exported README for the capabilities the app declares, with where an agent reads the guide", () => {
+    const readme = scaffoldFiles(draftOf("watch"))["README.md"]!;
+    expect(readme).toContain("## Changing what it can do");
+    expect(readme).toContain("- net.fetch: HTTP requests made by the host");
+    expect(readme).toContain("platform.guide.v1");
+    expect(readme).toContain("mini_capabilities");
+    expect(readme).not.toContain("- host.pty:");
+  });
+});

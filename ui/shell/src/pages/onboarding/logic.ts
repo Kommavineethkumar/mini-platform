@@ -133,7 +133,7 @@ export function workspacePlan(name: string, local: { id: string; name: string }[
 
 // ---------------------------------------------------------------- starter apps
 /** The full first-party starter pack, in sidebar order. Every bundled app is preselected so Mini is complete on day one. */
-export const DEFAULT_APPS = ["dashboard", "browser", "agent", "notes", "editor", "terminal", "files", "sysmon", "recipes", "teamboard", "vault", "builder"];
+export const DEFAULT_APPS = ["dashboard", "browser", "agent", "notes", "editor", "terminal", "files", "sysmon", "recipes", "teamboard", "vault", "builder", "platform"];
 const base = (e: Pick<CatalogEntry, "packageId" | "name">) => (e.packageId.split(".").pop() ?? e.name).toLowerCase();
 
 /** Apps offered on first run: the local (built-in) catalog, without browser engines (the engine step offers those). */

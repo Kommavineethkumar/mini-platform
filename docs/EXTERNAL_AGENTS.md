@@ -50,7 +50,7 @@ args = ["mcp", "--name", "Codex"]
 ## Any other MCP client
 
 * **stdio:** run `mini mcp --name "<agent name>"`. It reads newline-delimited JSON-RPC on stdin and writes responses on stdout. Diagnostics go to stderr only.
-* **Compact tool list:** with many apps installed, one tool per action fills the agent's context. Add `--compact` (`claude mcp add mini -- mini mcp --name "Claude Code" --compact`) and the list holds only `mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_wait_request` and `mini_call`. The agent finds an action with `mini_list_actions` and a `query` (up to `limit` best matches, each with its description and input schema) and runs it with `mini_call` (`action`, `arguments`). Grants, rules and approvals apply exactly as for a direct call, and an action's own tool name still works. It is off by default because some clients let the person pick tools from the list. In compact mode a per-tool allowlist or auto-approve setting in the client applies to `mini_call` as a whole, so it can no longer allow only the read-only actions; the person's rules in Mini still decide each action. Compact mode is for stdio (`mini mcp --compact`); the HTTP `/mcp` endpoint always lists one tool per action.
+* **Compact tool list:** with many apps installed, one tool per action fills the agent's context. Add `--compact` (`claude mcp add mini -- mini mcp --name "Claude Code" --compact`) and the list holds only `mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_wait_request`, `mini_capabilities` and `mini_call`. The agent finds an action with `mini_list_actions` and a `query` (up to `limit` best matches, each with its description and input schema) and runs it with `mini_call` (`action`, `arguments`). Grants, rules and approvals apply exactly as for a direct call, and an action's own tool name still works. It is off by default because some clients let the person pick tools from the list. In compact mode a per-tool allowlist or auto-approve setting in the client applies to `mini_call` as a whole, so it can no longer allow only the read-only actions; the person's rules in Mini still decide each action. Compact mode is for stdio (`mini mcp --compact`); the HTTP `/mcp` endpoint always lists one tool per action.
 * **HTTP:** `POST http://127.0.0.1:<port>/mcp` with `Content-Type: application/json` and `Authorization: Bearer <agent token>`. Responses are JSON (`application/json`). `initialize` returns an `Mcp-Session-Id` header; send it on later requests and `DELETE /mcp` with it to end the session. Sessionless requests are also accepted. `GET /mcp` (a server-sent event stream) is not offered in v1 and returns 405. Requests with an `Origin` header are accepted only from `localhost`, `127.0.0.1` or `[::1]`.
 * **Getting a token for HTTP:** add the agent in **Settings › Connected agents**, or run `mini mcp --name "<agent name>"` once and approve it. The token is then saved in `<profile>/agents/<name>.token` (mode 0600). Treat it like a password.
 
@@ -62,7 +62,32 @@ args = ["mcp", "--name", "Codex"]
   * `mini_list_actions {app?}`: every callable action, with its tool name, side effect and `mayAsk`.
   * `mini_recent_activity {limit?}`: recent activity the agent may see.
   * `mini_wait_request {requestId, timeoutMs?}`: keep waiting for your decision on a request.
+  * `mini_capabilities {capability?}`: what Mini itself can do, and which tool fits which need (the Platform tools guide, below).
 * **A resource:** `mini://activity/recent` (JSON).
+
+### Platform tools
+
+Mini's own capabilities (web requests, running a program, git, storage, AI models, reminders, notifications, the activity log) reach an agent as the actions of one bundled app, **Platform tools** (`dev.mini.platform`). They are ordinary actions, so your mode, your rules and approvals apply to them exactly as to any other action, and each call is in the Activity log. If the app is turned off or not installed, the tools are not listed and `mini_capabilities` says so.
+
+The agent is told to read the guide first (`mini_capabilities`, or the tool `platform__guide__v1`; in compact mode `mini_call {action: "platform.guide.v1"}`) and to prefer an app's own action when one fits: Notes for a note, Files for a file, Browser for a page.
+
+"Asked first" below is the default in **Ask** mode. In **Full** mode only `external` and `destructive` tools ask; in **Read** mode only the `none` tools run.
+
+| Tool | What it does | Side effect | Asked first |
+| --- | --- | --- | --- |
+| `platform__guide__v1` | Says what each capability does, when to use it and which tool to call | `none` | No |
+| `platform__web__fetch__v1` | Makes one web request to a public address and returns the answer | `external` | Yes |
+| `platform__command__run__v1` | Runs one program with arguments and returns its output | `destructive` | Yes |
+| `platform__git__status__v1`, `platform__git__diff__v1`, `platform__git__log__v1` | Reads a repository's state, changes and history | `none` | No |
+| `platform__git__commit__v1` | Commits changes in a repository | `local` | Yes |
+| `platform__notify__v1` | Shows a short message in Mini | `local` | Yes |
+| `platform__store__get__v1`, `platform__store__list__v1` | Reads small values the agent kept | `none` | No |
+| `platform__store__set__v1`, `platform__store__delete__v1` | Keeps or removes a small value | `local` | Yes |
+| `platform__model__list__v1` | Lists the AI models you set up | `none` | No |
+| `platform__model__ask__v1` | Sends text to one of your AI models and returns the answer | `external` | Yes |
+| `platform__activity__recent__v1` | Reads recent activity in Mini | `none` | No |
+| `platform__reminder__list__v1` | Lists reminders | `none` | No |
+| `platform__reminder__set__v1`, `platform__reminder__remove__v1` | Sets or removes a reminder | `local` | Yes |
 
 ### When an action needs your approval
 
