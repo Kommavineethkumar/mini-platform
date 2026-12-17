@@ -37,6 +37,7 @@ let weSetDnd = false;
 let endTimer: ReturnType<typeof setTimeout> | null = null;
 /** A start is saving Do Not Disturb and has not begun its hour yet. */
 let starting = false;
+let endSequence = 0;
 
 /** Your own click or key press in the shell, so a notice that answers it can come through. */
 export function noteInput(at = Date.now()): void { lastInputAt = at; }
@@ -157,6 +158,7 @@ export async function startQuiet(minutes = QUIET_DEFAULT_MINUTES): Promise<boole
 export async function endQuiet(by: QuietEnd): Promise<QuietAccount | null> {
   const run = quietRun.peek();
   if (!run) return null;
+  const turn = ++endSequence;
   if (endTimer) { clearTimeout(endTimer); endTimer = null; }
   const now = Date.now();
   const entries = quietLog.peek();
@@ -189,8 +191,10 @@ export async function endQuiet(by: QuietEnd): Promise<QuietAccount | null> {
     try { dndHeld = dndDiff(countsAtStart, dndCounts(overviewOf(await api.proactive()).apps)); } catch { dndHeld = null; }
   }
   const account: QuietAccount = { startedAt: run.startedAt, endedAt: now, plannedEnd: run.endsAt, endedBy: by, entries, dropped: lost, dndHeld, requestState };
+  // A slow count from an earlier hour must not replace or reopen the newer account.
+  if (turn !== endSequence) return account;
   quietAccount.value = account;
-  quietAccountOpen.value = true;
+  quietAccountOpen.value = !quietRun.peek();
   return account;
 }
 
@@ -229,6 +233,7 @@ export function wireQuiet(): void {
 
 /** Test hook: end everything without an account and forget the last one. */
 export function resetQuietForTest(): void {
+  endSequence++;
   for (const u of unwire) u();
   unwire = [];
   wired = false;

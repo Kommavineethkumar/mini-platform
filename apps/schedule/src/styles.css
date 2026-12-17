@@ -25,6 +25,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .bar .new-ev { position: relative; padding: 0; width: var(--hit-sm); }
   .schedule-app .bar .new-ev-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
+/* Narrower still: Search takes its own full line under the views and buttons, which then stay together on one row. */
+@container sched-app (max-width: 520px) {
+  .schedule-app .bar-search { order: 1; flex: 1 1 100%; width: auto; }
+}
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
 .schedule-app .range { margin: 0 var(--sp-1); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); white-space: nowrap; }
 .schedule-app .notice { flex: none; }

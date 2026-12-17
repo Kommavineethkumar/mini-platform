@@ -311,15 +311,36 @@ export async function entryIntoNote(id: string): Promise<"note" | "pending" | "c
   return "failed";
 }
 
+/** Toast actions can outlive the workspace that created them. */
+function journalUndo(action: () => void): () => void {
+  const ws = loadedWs;
+  return () => {
+    if (ws !== loadedWs || ws !== activeWorkspaceId.peek()) {
+      toast("That Undo belongs to a different workspace.", { icon: "warn" });
+      return;
+    }
+    action();
+  };
+}
+
 /** Keep: on this device for the chosen time, with an Undo. */
 export function keepJournalEntry(id: string): boolean {
   const before = journal.peek();
-  commit(keepEntry(before, id, journalPrefs.peek(), Date.now()));
+  const keptAt = Date.now();
+  commit(keepEntry(before, id, journalPrefs.peek(), keptAt));
   if (journal.peek() === before) return false;
   journalLit.value = id;
   const days = journalPrefs.peek().keepFor;
   toast(`Kept on ${deviceWord()} for ${daysWord(days)}. Nothing in the Journal leaves ${deviceWord()}.`, {
-    action: "Undo", ttl: UNDO_MS, icon: "check", onAction: () => { commit(unkeepEntry(journal.peek(), id)); announce("Back to a draft. It dissolves at midnight"); },
+    action: "Undo", ttl: UNDO_MS, icon: "check", onAction: journalUndo(() => {
+      const current = entryOf(id);
+      if (current?.state !== "kept" || current.keptBy !== "you" || current.keptAt !== keptAt) {
+        toast("That entry has changed since. Mini left it as it is.", { icon: "warn" });
+        return;
+      }
+      commit(unkeepEntry(journal.peek(), id));
+      announce("Back to a draft. It dissolves at midnight");
+    }),
   });
   return true;
 }
@@ -333,7 +354,7 @@ export function notThisEntry(id: string): boolean {
   const name = r.rule?.name ?? r.removed.roomName;
   toast(name ? `Removed. Mini won't draft about ${name} until you press Draft again.` : "Removed.", { private: true,
     action: "Undo", ttl: UNDO_MS, icon: "trash",
-    onAction: () => { commit(undoNotThis(journal.peek(), r.removed!, r.index, r.rule)); announce(name ? `The entry is back and Mini may draft about ${name} again` : "The entry is back"); },
+    onAction: journalUndo(() => { commit(undoNotThis(journal.peek(), r.removed!, r.index, r.rule)); announce(name ? `The entry is back and Mini may draft about ${name} again` : "The entry is back"); }),
   });
   return true;
 }
@@ -365,9 +386,16 @@ export function setKeptFor(days: KeepDays) {
 export function forgetJournal(): boolean {
   const before = journal.peek();
   if (!before.entries.length && !before.quiet.length) return false;
-  commit(clearJournal());
+  const cleared = clearJournal();
+  commit(cleared);
   flushJournal();
-  toast("Forgot the journal.", { action: "Undo", ttl: UNDO_MS, icon: "trash", onAction: () => { commit(before); } });
+  toast("Forgot the journal.", { action: "Undo", ttl: UNDO_MS, icon: "trash", onAction: journalUndo(() => {
+    if (journal.peek() !== cleared) {
+      toast("The journal has changed since. Mini left it as it is.", { icon: "warn" });
+      return;
+    }
+    commit(before);
+  }) });
   return true;
 }
 
