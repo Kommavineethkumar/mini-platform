@@ -8,6 +8,7 @@ import { BarDryRunView, dryMarkFor, useBarDryRun } from "./BarDryRun";
 import { categories, closeHourFromParams, explain, weeklyAnalytics, type Row } from "./core";
 import { PatternsView } from "./PatternsView";
 import { PromoteDialog } from "./PromoteDialog";
+import { ShortcutsSheet, useShortcutKeys } from "./ShortcutsSheet";
 import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
 import { TodayView } from "./TodayView";
 
@@ -85,6 +86,7 @@ export function App() {
     return () => { off(); offVisible(); offLag(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
   }, []);
   useEffect(() => { setTitle(tab); }, [tab]);
+  const shortcuts = useShortcutKeys(TABS, setTab);
   // The bar knows the pane: a dry run of a change, drawn from what the view already holds (BarDryRun.tsx). Records read for
   // another workspace never count: until this one is read again, Capital says it can't tell.
   const dryRun = useBarDryRun(() => ({
@@ -107,6 +109,7 @@ export function App() {
     {tab === "History & backup" && <BackupView hours={hours} call={call} act={act} setError={setError} />}
     </div>
     {dryRun && <BarDryRunView drawn={dryRun} tab={tab} />}
+    {shortcuts.open && <ShortcutsSheet onClose={shortcuts.close} />}
     {promotion && <PromoteDialog title={String(promotion.title)} onClose={() => setPromotion(null)} onShare={(title, notes) => act("promote.teamboard", { title, notes })} />}
   </main>;
 }
