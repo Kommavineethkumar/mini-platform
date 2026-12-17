@@ -410,8 +410,12 @@ export function LibraryPage(props: PageProps) {
         return <Empty icon="check" title="Everything is up to date" sub="When an app has a new version, it shows here with any new permissions." />;
       }
       if (unavailable) return unavailable;
-      return <Empty icon="search" title={query || scope !== "all" || kind !== "all" ? "Nothing matches" : "The catalogue is empty"} sub={query || scope !== "all" || kind !== "all" ? "Try another search, scope or kind." : "No apps are available in this context yet."}
-            action={(query || scope !== "all" || kind !== "all") ? <Button onClick={() => { setQuery(""); setScope("all"); setKind("all"); }}>Clear filters</Button> : undefined} />;
+      // One clear next step: with only a search typed, clearing the search; with a scope or kind picked too, clearing them all.
+      const q = query.trim();
+      const onlySearch = !!q && scope === "all" && kind === "all";
+      return <Empty icon="search" title={filtersActive ? (q ? `No apps match “${q.length > 40 ? `${q.slice(0, 39)}…` : q}”` : "Nothing matches") : "The catalogue is empty"}
+            sub={filtersActive ? (onlySearch ? "Check the spelling, or try a shorter word." : "Try another search, scope or kind.") : "No apps are available in this context yet."}
+            action={filtersActive ? <Button onClick={() => { setQuery(""); setScope("all"); setKind("all"); searchBox.current?.querySelector("input")?.focus(); }}>{onlySearch ? "Clear search" : "Clear filters"}</Button> : undefined} />;
     }
     if (tab === "updates") {
       const batchContext = !checkingContext && !catalog.loading && !catalog.error ? ctxKey : undefined;

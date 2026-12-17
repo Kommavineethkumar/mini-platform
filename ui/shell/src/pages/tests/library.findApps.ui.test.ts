@@ -79,3 +79,16 @@ describe("how many, and in what order", () => {
     expect(localStorage.getItem("mini.library.sort")).toBe("name");
   });
 });
+
+describe("nothing found", () => {
+  it("names the search and offers one step: clear it", async () => {
+    await show();
+    type("zzz");
+    expect(root.textContent).toContain("No apps match “zzz”");
+    const clear = [...root.querySelectorAll("button")].find((b) => b.textContent === "Clear search")!;
+    expect(clear).toBeDefined();
+    act(() => { clear.click(); });
+    expect(names()).toHaveLength(4);
+    expect(document.activeElement).toBe(search());
+  });
+});
