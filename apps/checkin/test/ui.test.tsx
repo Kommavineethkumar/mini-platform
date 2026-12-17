@@ -1236,3 +1236,10 @@ it("searches past check-ins, with / to jump to the search box", async () => {
   await act(() => { must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Clear search"), "clear").click(); });
   expect(host.textContent).toContain("Wrote docs");
 });
+
+it("an empty feed offers one next step that puts the cursor in the form", async () => {
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  await act(() => { must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Write your first check-in"), "start").click(); });
+  expect(document.activeElement).toBe(host.querySelector(".composer textarea"));
+});
