@@ -42,29 +42,71 @@ const fromBrowser = (c: Capture) => c.fromApp === CAPTURE_SOURCE_APP || (!c.from
 /** Ask the shell to close the sheet (an older shell ignores it, and the sheet says what to do instead). */
 const closeSheet = () => { try { mini.ui.close?.(); } catch { /* not hosted */ } };
 
+type CaptureOffer = { capture: Capture; key: number };
+type HeldCapture = { capture: Capture | null; n: number; offer?: CaptureOffer };
+type CaptureHandoff = {
+  offer?: CaptureOffer;
+  typed(dirty: boolean): void;
+  finish(): void;
+  choose(offer: CaptureOffer, replace: boolean): boolean;
+};
+
 export function CaptureView() {
-  // Each hand-off is its own sheet: a new one starts from its own defaults, with nothing left over from the one before.
-  const [held, setHeld] = useState<{ capture: Capture | null; n: number }>(() => ({ capture: parseCapture(mini.view?.params), n: 0 }));
+  const [held, setHeld] = useState<HeldCapture>(() => ({ capture: parseCapture(mini.view?.params), n: 0 }));
+  const latest = useRef(held);
+  const mounted = useRef(false);
   const busy = useRef(false);
+  const typed = useRef(false);
+  const nextOffer = useRef(0);
   const capture = held.capture;
+  const show = (next: HeldCapture) => { latest.current = next; setHeld(next); };
+  const replace = (next: Capture) => { typed.current = false; show({ capture: next, n: latest.current.n + 1 }); };
+  const owned = () => mounted.current && latest.current.n === held.n;
 
   useEffect(() => {
     try { mini.ui?.setTitle?.("Save to Notes", hostOf(capture?.url) || undefined); } catch { /* not hosted */ }
   }, [capture]);
 
-  // A later hand-off to the open sheet (`command view.params`) replaces the capture on screen, unless a save is running.
-  useEffect(() => mini.on("command", ({ name, args }) => {
-    if (name !== "view.params" || busy.current) return;
-    const next = parseCapture(args);
-    if (next) setHeld((h) => ({ capture: next, n: h.n + 1 }));
-  }), []);
+  // Unedited captures still take the new hand-off immediately. Keep at most one preview waiting while local typing is unsaved.
+  useEffect(() => {
+    mounted.current = true;
+    const off = mini.on("command", ({ name, args }) => {
+      if (name !== "view.params" || !mounted.current || busy.current) return;
+      const next = parseCapture(args);
+      if (!next) return;
+      if (typed.current || latest.current.offer) show({ ...latest.current, offer: { capture: next, key: ++nextOffer.current } });
+      else replace(next);
+    });
+    return () => { mounted.current = false; off(); };
+  }, []);
 
-  return capture ? <Sheet key={held.n} capture={capture} busy={busy} /> : <Nothing />;
+  const handoff: CaptureHandoff = {
+    offer: held.offer,
+    typed: dirty => { if (owned()) typed.current = dirty; },
+    finish() {
+      if (!owned()) return;
+      typed.current = false;
+      if (latest.current.offer) show({ capture, n: held.n });
+    },
+    choose(offer, switchPreview) {
+      if (!owned() || busy.current || latest.current.offer !== offer) return false;
+      if (switchPreview) replace(offer.capture);
+      else show({ capture, n: held.n });
+      return true;
+    },
+  };
+  return capture ? <Sheet key={held.n} capture={capture} busy={busy} handoff={handoff} /> : <Nothing />;
 }
 
-function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean } }) {
+function Sheet({ capture, busy, handoff }: { capture: Capture; busy: { current: boolean }; handoff: CaptureHandoff }) {
   const [mode, setMode] = useState<CaptureMode>(() => defaultMode(capture));
   const [line, setLine] = useState("");
+  const inComposition = useRef(false);
+  const editLine = (value: string) => {
+    const next = value.slice(0, MAX_LINE);
+    handoff.typed(inComposition.current || next !== "");
+    setLine(next);
+  };
   const [place, setPlace] = useState<Place>("mine");
   const [existing, setExisting] = useState(false);
   const [target, setTarget] = useState<Target | null>(null);
@@ -91,12 +133,13 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
   const shown = phase === "form" || phase === "saving";
   // Not on opening: a frame may not take the keyboard before the person has acted in it.
   const wasShown = useRef(true);
+  const focusLine = () => {
+    // The line field sits in "More options"; while that is closed, the cursor goes to its summary instead.
+    const field = rootRef.current?.querySelector<HTMLElement>("input.inp");
+    (field?.closest("details:not([open])") ? rootRef.current?.querySelector<HTMLElement>(".capture-more > summary") : field)?.focus();
+  };
   useEffect(() => {
-    if (shown && !wasShown.current) {
-      // The line field sits in "More options"; while that is closed, the cursor goes to its summary instead.
-      const field = rootRef.current?.querySelector<HTMLElement>("input.inp");
-      (field?.closest("details:not([open])") ? rootRef.current?.querySelector<HTMLElement>(".capture-more > summary") : field)?.focus();
-    }
+    if (shown && !wasShown.current) focusLine();
     wasShown.current = shown;
   }, [shown]);
 
@@ -143,6 +186,7 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
     busy.current = true; setPhase("saving"); setError(null); setNotice(null);
     try {
       const result = existing && target ? await store.append(target, capture, mode, line) : await store.create(capture, mode, line);
+      handoff.finish();
       setSaved({ result, place }); setPhase("saved");
       requestAnimationFrame(() => openRef.current?.querySelector<HTMLElement>("button")?.focus());
     } catch (e) {
@@ -156,6 +200,7 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
     setUndoing(true);
     try {
       await saved.result.undo();
+      handoff.typed(line !== "");
       setSaved(null); setPhase("form"); setTarget(null);
       setNotice(saved.result.appended ? "Taken back. The note is as it was." : "Taken back. The new note is in Trash.");
     } catch (e) { setError(explain(e)); }
@@ -191,13 +236,14 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
         <div class="capture-done" role="status">
           <div class="capture-done-head"><span>Nothing was saved</span></div>
           <div class="muted capture-sm">You can close this pane.</div>
-          <div class="capture-actions"><Button onClick={() => setPhase("form")}>Back to the capture</Button></div>
+          <div class="capture-actions"><Button onClick={() => { handoff.typed(line !== ""); setPhase("form"); }}>Back to the capture</Button></div>
         </div>
       </div>
     );
   }
 
   const saving = phase === "saving";
+  const offer = handoff.offer;
   return (
     <div class="capture mini-root" ref={rootRef}>
       <header class="capture-head">
@@ -207,6 +253,20 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
       </header>
 
       {notice && <div class="capture-notice" role="status">{notice}</div>}
+      {offer && <section key={offer.key} class="capture-group" aria-label="New capture waiting">
+        <p class="capture-notice capture-fine" role="status">{line || inComposition.current
+          ? "A new preview is ready. Switching will discard your unsaved line."
+          : "A new preview is ready. Keep editing this capture or switch to the new preview."}</p>
+        <div class="capture-actions">
+          <Button kind="primary" disabled={saving} onClick={e => {
+            const button = e.currentTarget;
+            const ownsFocus = e.detail === 0 && button instanceof HTMLButtonElement && button.ownerDocument.hasFocus()
+              && button.ownerDocument.activeElement === button;
+            if (handoff.choose(offer, false) && ownsFocus) focusLine();
+          }}>Keep editing</Button>
+          <Button kind="ghost" disabled={saving} onClick={() => handoff.choose(offer, true)}>Switch preview</Button>
+        </div>
+      </section>}
 
       {modes.length > 1 ? (
         <fieldset class="capture-group" disabled={saving}>
@@ -224,7 +284,9 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
 
       <details class="set-disc capture-more" open={moreOpen || needsMore} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
         <summary>More options</summary>
-        <Field label="Add a line of your own" value={line} onInput={(v) => setLine(v.slice(0, MAX_LINE))} placeholder="Optional" disabled={saving} />
+        <Field label="Add a line of your own" value={line} onInput={editLine}
+          onCompositionStart={() => { inComposition.current = true; handoff.typed(true); }}
+          onCompositionEnd={value => { inComposition.current = false; editLine(value); }} placeholder="Optional" disabled={saving} />
 
         {team && (
           <fieldset class="capture-group" disabled={saving}>
@@ -246,7 +308,7 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
       {error && <div class="capture-error" role="alert">{error}</div>}
 
       <footer class="capture-actions">
-        <Button onClick={() => { setPhase("cancelled"); closeSheet(); }} disabled={saving}>Cancel</Button>
+        <Button onClick={() => { handoff.finish(); setPhase("cancelled"); closeSheet(); }} disabled={saving}>Cancel</Button>
         <Button kind="primary" onClick={() => void save()} disabled={!canSave} title={`Save (${formatShortcut("Mod+Enter")})`}>{saving ? <><Spinner /> Saving</> : "Save"}</Button>
       </footer>
     </div>

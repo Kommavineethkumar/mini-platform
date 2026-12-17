@@ -271,6 +271,137 @@ describe("the sheet", () => {
     expect(button("Save")?.disabled).toBe(false);
   });
 
+
+  const later = (title: string, tail: string) => ({ capture: { url: `https://collect.example/${tail}`, title, selection: `Synthetic excerpt: ${title}.`, app: "Browser", prefer: "clip" } });
+  const deliver = async (args: unknown) => {
+    await act(() => { sdk.listeners.get("command")?.({ name: "view.params", args }); }); await tick();
+  };
+  const dirtyCapture = async () => {
+    const input = lineField();
+    await click(host.querySelector("details.capture-more summary"));
+    input.focus();
+    await type(input, "Remember this exact unsaved fixture line.");
+    return input;
+  };
+
+  it("keeps the current typed line and keyboard while another capture waits", async () => {
+    await mount();
+    const input = await dirtyCapture();
+    await deliver(later("Next fixture excerpt", "next"));
+    expect(host.querySelector(".capture-title")?.textContent).toBe("Ring buffers");
+    expect(lineField()).toBe(input);
+    expect(input.value).toBe("Remember this exact unsaved fixture line.");
+    expect(document.activeElement).toBe(input);
+    const notice = must(host.querySelector('section[aria-label="New capture waiting"]'));
+    expect(notice.textContent).toContain("Switching will discard your unsaved line.");
+    expect([...notice.querySelectorAll("button")].map(b => b.textContent?.trim())).toEqual(["Keep editing", "Switch preview"]);
+    const keep = must(button("Keep editing"));
+    keep.focus();
+    await act(() => { keep.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); }); await tick();
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("Remember this exact unsaved fixture line.");
+    expect(host.querySelector('section[aria-label="New capture waiting"]')).toBeNull();
+    expect(writes()).toEqual([]);
+    expect(sdk.openView).not.toHaveBeenCalled();
+  });
+
+  it("only switches on the current exact choice, not a newer arrival or an older detached control", async () => {
+    await mount();
+    const input = await dirtyCapture();
+    await deliver(later("Second fixture excerpt", "second"));
+    const retired = must(button("Switch preview"));
+    retired.focus();
+    await deliver(later("Third fixture excerpt", "third"));
+    expect(retired.isConnected).toBe(false);
+    await act(() => { retired.click(); }); await tick();
+    expect(host.querySelector(".capture-title")?.textContent).toBe("Ring buffers");
+    expect(input.value).toBe("Remember this exact unsaved fixture line.");
+    await click(button("Switch preview"));
+    expect(host.querySelector(".capture-title")?.textContent).toBe("Third fixture excerpt");
+    expect(host.querySelector("blockquote.capture-preview")?.textContent).toBe("Synthetic excerpt: Third fixture excerpt.");
+    expect(lineField().value).toBe("");
+    expect(host.querySelector('section[aria-label="New capture waiting"]')).toBeNull();
+    expect(writes()).toEqual([]);
+    expect(sdk.openView).not.toHaveBeenCalled();
+  });
+
+  it("still opens a later clean capture without asking, even when a previously typed line was cleared", async () => {
+    await mount();
+    const input = await dirtyCapture();
+    await type(input, "");
+    await deliver(later("Next fixture excerpt", "next"));
+    expect(host.querySelector(".capture-title")?.textContent).toBe("Next fixture excerpt");
+    expect(lineField().value).toBe("");
+    expect(button("Switch preview")).toBeUndefined();
+    expect(writes()).toEqual([]);
+  });
+
+  it("does not adopt a waiting preview on Cancel, Back, or teardown", async () => {
+    await mount();
+    await dirtyCapture();
+    await deliver(later("Second fixture excerpt", "second"));
+    const retired = must(button("Switch preview"));
+    await click(button("Cancel"));
+    expect(host.textContent).toContain("Nothing was saved");
+    expect(sdk.close).toHaveBeenCalledOnce();
+    await click(button("Back to the capture"));
+    expect(host.querySelector(".capture-title")?.textContent).toBe("Ring buffers");
+    expect(lineField().value).toBe("Remember this exact unsaved fixture line.");
+    expect(button("Switch preview")).toBeUndefined();
+    const oldListener = must(sdk.listeners.get("command"));
+    await act(() => render(null, host));
+    await act(() => { retired.click(); oldListener({ name: "view.params", args: later("Old view", "retired") }); }); await tick();
+    sdk.params = later("Fresh fixture excerpt", "fresh");
+    await mount();
+    expect(host.querySelector(".capture-title")?.textContent).toBe("Fresh fixture excerpt");
+    expect(lineField().value).toBe("");
+    expect(button("Switch preview")).toBeUndefined();
+    expect(writes()).toEqual([]);
+  });
+
+  it("does not interrupt a line while the first composition has not emitted an input yet", async () => {
+    await mount();
+    await click(host.querySelector("details.capture-more summary"));
+    const input = lineField();
+    input.focus();
+    await act(() => {
+      input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      sdk.listeners.get("command")?.({ name: "view.params", args: later("Second fixture excerpt", "second") });
+    }); await tick();
+    expect(document.activeElement).toBe(input);
+    expect(lineField()).toBe(input);
+    expect(button("Keep editing")).toBeDefined();
+    await act(() => {
+      input.value = "完了";
+      input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    }); await tick();
+    await click(button("Keep editing"));
+    expect(lineField().value).toBe("完了");
+    expect(host.querySelector(".capture-title")?.textContent).toBe("Ring buffers");
+    expect(writes()).toEqual([]);
+  });
+
+  it("finishes only the explicitly saved capture without adopting a waiting preview", async () => {
+    await mount();
+    await dirtyCapture();
+    await deliver(later("Second fixture excerpt", "second"));
+    await click(button("Save"));
+    expect(host.textContent).toContain("Saved to Notes");
+    expect(host.textContent).not.toContain("Second fixture excerpt");
+    expect(button("Switch preview")).toBeUndefined();
+    expect(writes()).toEqual([["notes.create.v1", expect.objectContaining({
+      text: expect.stringContaining("Remember this exact unsaved fixture line."),
+    })]]);
+    await click(button("Undo"));
+    expect(host.querySelector(".capture-title")?.textContent).toBe("Ring buffers");
+    expect(lineField().value).toBe("Remember this exact unsaved fixture line.");
+    expect(button("Switch preview")).toBeUndefined();
+    await deliver(later("Fresh fixture excerpt", "fresh"));
+    expect(host.querySelector(".capture-title")?.textContent).toBe("Ring buffers");
+    expect(button("Switch preview")).toBeDefined();
+    expect(writes().map(([action]) => action)).toEqual(["notes.create.v1", "notes.delete.v1"]);
+  });
+
   it("takes a later hand-off to the open sheet", async () => {
     await mount();
     await act(async () => { sdk.listeners.get("command")?.({ name: "view.params", args: { intent: "share.url", data: { url: "https://example.org/a", title: "Another" }, from: "dev.mini.reader" } }); });
