@@ -116,6 +116,17 @@ describe("PDF in Reader: Controller.attach", () => {
     expect(c.attachmentCut(c.state.attachments[0])).toBeUndefined();
   });
 
+  it("a mixed PDF is attached with its words, and the last line names the pages that had none", async () => {
+    const pages = [{ page: 1, label: "1", text: "Intro words" }, { page: 2, label: "2", text: " " }, { page: 3, label: "3", text: "More words" }, { page: 4, label: "4", text: "" }];
+    const { c } = start(async () => pdfOf({ pages, totalPages: 4 }));
+    await c.attach(must(pdfRow(c)));
+    expect(c.state.attachments[0].text).toBe(
+      "[Page 1]\nIntro words\n\n[Page 3]\nMore words\n\nPages 2 and 4 have no text (blank or a scan), so nothing from them is here.",
+    );
+    expect(c.state.error).toBeUndefined();
+    expect(c.attachmentCut(c.state.attachments[0])).toBeUndefined();
+  });
+
   it("puts the same PDF in once: a second read replaces the first chip of that name", async () => {
     const { c } = start(async () => pdfOf());
     await c.attach(must(pdfRow(c)));

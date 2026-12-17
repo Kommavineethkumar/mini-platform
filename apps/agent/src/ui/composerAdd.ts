@@ -379,27 +379,52 @@ export function openPdfError(status: string, message?: string): string {
   return "The PDF couldn't be read. Try again.";
 }
 
+/** How many page numbers the empty-pages line names before it says "and N more". */
+const EMPTY_PAGES_LISTED = 6;
+
+/** The line that names pages with no text, in plain words. `pages` is sorted and not empty. */
+function emptyPagesLine(pages: number[]): string {
+  const shown = pages.slice(0, EMPTY_PAGES_LISTED).map(String);
+  const more = pages.length - shown.length;
+  if (more > 0) shown.push(`${more} more`);
+  if (shown.length === 1) return `Page ${shown[0]} has no text (blank or a scan), so nothing from it is here.`;
+  const list = `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+  return `Pages ${list} have no text (blank or a scan), so nothing from them is here.`;
+}
+
 /**
  * The chip text for what `reader.text.vN` answered: each page under a "[Page N]" heading, never longer than `max`.
- * The Reader budgets only the page text, so the headings and the closing note are made room for here, and a page
- * that does not fit is left out whole. Whenever text was left out, the last line says where it stops; that line is
- * never cut. With no room for any text (`max` under the note's length) the note alone is returned. Undefined when
- * there are no pages with words in them.
+ * The Reader budgets only the page text, so the headings and the closing lines are made room for here, and a page
+ * that does not fit is left out whole. Pages that came back with no text (blank, or a scan) are named in a line
+ * after the text, so the answer cannot pass for the whole document; that line is the first thing dropped when the
+ * cap needs the room. Whenever text was left out, the last line says where it stops; that line is never cut. With no
+ * room for any text (`max` under the note's length) the note alone is returned. Undefined when there are no pages
+ * with words in them.
  */
 export function pdfAttachText(output: unknown, max: number): string | undefined {
   const o = typeof output === "object" && output ? (output as Record<string, unknown>) : undefined;
   if (!o || !Array.isArray(o.pages)) return undefined;
   const blocks: { page: number; text: string }[] = [];
+  const empty: number[] = [];
   for (const p of o.pages) {
     const r = typeof p === "object" && p ? (p as Record<string, unknown>) : undefined;
-    if (!r || typeof r.page !== "number" || typeof r.text !== "string" || !r.text.trim()) continue;
+    if (!r || typeof r.page !== "number" || typeof r.text !== "string") continue;
+    if (!r.text.trim()) {
+      if (Number.isInteger(r.page) && r.page > 0 && !empty.includes(r.page)) empty.push(r.page);
+      continue;
+    }
     const label = tabText(r.label, 40);
     blocks.push({ page: r.page, text: `[Page ${r.page}${label && label !== String(r.page) ? ` (${label})` : ""}]\n${r.text}` });
   }
   if (!blocks.length) return undefined;
+  empty.sort((a, b) => a - b);
   const whole = blocks.map((b) => b.text).join("\n\n");
   const truncated = o.truncated === true;
-  if (!truncated && whole.length <= max) return whole;
+  if (!truncated && whole.length <= max) {
+    if (!empty.length) return whole;
+    const withEmpty = `${whole}\n\n${emptyPagesLine(empty)}`;
+    return withEmpty.length <= max ? withEmpty : whole;
+  }
   const total = typeof o.totalPages === "number" ? o.totalPages : 0;
   const note = (page: number, partial: boolean) => `The PDF goes on: the text stops on page ${page} of ${Math.max(total, page)}${partial ? `, and page ${page} may be cut short` : ""}.`;
   const room = 2 + Math.max(...blocks.map((b) => note(b.page, true).length));
@@ -415,7 +440,12 @@ export function pdfAttachText(output: unknown, max: number): string | undefined 
   const partial = !kept || (truncated && blocks.length === 1);
   const last = blocks[Math.max(kept - 1, 0)].page;
   if (!kept) body = blocks[0].text.slice(0, Math.max(max - room, 0)).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
-  return body ? `${body}\n\n${note(last, partial)}` : note(last, partial);
+  const stop = note(last, partial);
+  // Only pages before the stop are named: the pages after it are covered by the stop line.
+  const before = empty.filter((n) => n <= last);
+  const emptyLine = before.length ? emptyPagesLine(before) : "";
+  const tail = emptyLine && (body ? body.length + 2 : 0) + emptyLine.length + 2 + stop.length <= max ? `${emptyLine}\n\n${stop}` : stop;
+  return body ? `${body}\n\n${tail}` : tail;
 }
 
 // ---------------------------------------------------------------- pick a file by name
