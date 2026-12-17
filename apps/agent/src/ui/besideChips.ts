@@ -54,7 +54,9 @@ export function noteChip(view: Extract<BesideView, { kind: "note" }>, output: un
   const n = note as { title?: unknown; text?: unknown; updatedAt?: unknown };
   if (typeof n.text !== "string") return undefined;
   const label = tabText(typeof n.title === "string" ? n.title : view.title, 40) || "Untitled note";
+  const cut = n.text.length > maxChars;
   const chip: ContextAttachment = { kind: "doc", label, refId: besideChipId(view), text: n.text.slice(0, maxChars), untrusted: true };
-  if (typeof n.updatedAt === "number" && Number.isFinite(n.updatedAt)) chip.updatedAt = n.updatedAt;
+  // A note cut short carries no `updatedAt`: writing it back from a partial copy would drop the rest of the note.
+  if (!cut && typeof n.updatedAt === "number" && Number.isFinite(n.updatedAt)) chip.updatedAt = n.updatedAt;
   return chip;
 }

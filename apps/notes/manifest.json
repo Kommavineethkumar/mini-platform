@@ -270,11 +270,7 @@
         ]
       },
       "sideEffect": "none",
-      "handler": "worker",
-      "preview": {
-        "kind": "text",
-        "template": "Reads note {id}. Changes nothing."
-      }
+      "handler": "worker"
     },
     {
       "id": "notes.update.v1",

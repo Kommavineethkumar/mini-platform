@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BesideView } from "@mini/sdk";
-import { besideChipId, besideNoteId, besideRows } from "../src/ui/besideChips";
+import { besideChipId, besideNoteId, besideRows, noteChip } from "../src/ui/besideChips";
 import { userContent } from "../src/core/vision";
 import { systemPrompt } from "../src/core/prompt";
 import { Controller } from "../src/ui/controller";
@@ -130,5 +130,15 @@ describe("beside chips: the Add menu", () => {
     await act(async () => { add.click(); });
     await settle();
     expect(document.body.textContent).not.toContain("What's beside this");
+  });
+});
+
+describe("a note cut at the limit", () => {
+  it("keeps no updatedAt, so a partial copy cannot be written back over the whole note", () => {
+    const whole = noteChip(NOTE as Extract<BesideView, { kind: "note" }>, { note: { text: "abc", updatedAt: 5 } }, 3);
+    const cut = noteChip(NOTE as Extract<BesideView, { kind: "note" }>, { note: { text: "abcd", updatedAt: 5 } }, 3);
+    expect(whole?.updatedAt).toBe(5);
+    expect(cut?.text).toBe("abc");
+    expect(cut?.updatedAt).toBeUndefined();
   });
 });
