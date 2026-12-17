@@ -9355,6 +9355,13 @@
           "title": "Labs: Describe a diagram",
           "description": "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it for you to preview and insert. Your description and the selected shapes' labels are sent to that model. Off by default.",
           "default": false
+        },
+        {
+          "key": "labsDroplet",
+          "type": "boolean",
+          "title": "Labs: Liquid selection bar",
+          "description": "The bar above a selection becomes liquid glass: it arrives as a drop that names what you picked, splits into its colour, the commands you use most for it, More and Done, and a drop swells into a menu when pressed. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [

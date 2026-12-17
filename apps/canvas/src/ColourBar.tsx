@@ -31,7 +31,7 @@ export interface ColourBarProps {
 }
 
 /** True while the board is moving under the bar: a press on the canvas until it lifts, a wheel, a zoom that eases, a glide. */
-function useBoardMoving(stageRef: RefObject<HTMLDivElement>, vp: Viewport): boolean {
+export function useBoardMoving(stageRef: RefObject<HTMLDivElement>, vp: Viewport): boolean {
   const [pressed, setPressed] = useState(false);
   const [settling, setSettling] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();

@@ -120,6 +120,10 @@ export interface Navigation {
   startPresent: () => void;
   /** The menu and the presentation, when open. */
   overlay: ComponentChildren;
+  /** The commands used last, newest first (what the menu shows under Recent). */
+  recents: readonly string[];
+  /** Runs a command from outside the menu (the liquid selection bar), and remembers it under Recent as the menu does. */
+  runCommand(command: Command): void;
 }
 
 export async function copyText(text: string, current = () => true): Promise<boolean> {
@@ -357,6 +361,9 @@ export function useNavigation(host: NavigationHost): Navigation {
   const run = (command: Command) => {
     if (!menu || activeMenu.current !== menu) return;
     setMenuOpen(false);
+    runCommand(command);
+  };
+  const runCommand = (command: Command) => {
     const next = pushRecent(recents, command.id);
     setRecents(next);
     const kv = live.current.kv;
@@ -554,5 +561,5 @@ export function useNavigation(host: NavigationHost): Navigation {
       {menuOpen && <CommandMenu commands={available} recents={recents} onRun={run} onClose={() => { if (activeMenu.current === menu) setMenuOpen(false); }} />}
     </>
   );
-  return { presenting, openParams, retirePresentation, openMenu: () => setMenuOpen(true), menuOpen, canPresent: hasSlides, startPresent, overlay };
+  return { presenting, openParams, retirePresentation, openMenu: () => setMenuOpen(true), menuOpen, canPresent: hasSlides, startPresent, overlay, recents, runCommand };
 }
