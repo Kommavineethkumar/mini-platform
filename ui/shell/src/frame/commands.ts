@@ -55,21 +55,23 @@ import { framesOf, handleCentrally, post, type FrameCtx } from "./bridge";
 import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from "../state/store";
 import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
 import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, openRecipeSave, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
-import { toggleRuntimeSidebar } from "../state/sidebar";
+import { sidebarLayoutEntries, toggleRuntimeSidebar } from "../state/sidebar";
 import { notifyView } from "./appCommand";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
 import { closeMainWindow } from "./closeMain";
 import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView } from "./focusReturn";
-import { orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
+import { goToWorkspace, orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
+import { askFor, makeStackAsk, pickMoreWords, pickedRows, pickedTabs } from "../state/makeStack";
+import { shortcutOs } from "../state/shortcuts";
 import { quickStyleBlocked, toggleQuickStyle } from "../state/quickStyle";
 import { kitBrowseOpen, kitPublishOpen, kitTeamInfo, kitUpdateFor } from "../state/kitUi";
 import { kitAdoptions } from "../state/kitActions";
 import { activeWorkspaceId } from "../state/store";
 import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
 
-import { PANE_KEYS, paneFocusCommand } from "../state/shortcutsModel";
+import { PANE_KEYS, WORKSPACE_JUMPS, paneFocusCommand, workspaceGoCommand } from "../state/shortcutsModel";
 import { columnSlots } from "../state/layout";
 import { announce } from "../state/announce";
 import { focusView } from "../state/store";
@@ -112,6 +114,16 @@ function switchToWorkspace(id: string): boolean {
   if (!w) { toast("That workspace no longer exists.", { icon: "warn" }); return false; }
   void switchContext(w.context).then(() => { if (contexts.peek()?.active?.workspace === id) focusFrontView(); });
   return true;
+}
+
+/** "Make a stack from the picked tabs…": the name dialog for the tabs picked in the sidebar, or a hint to pick them first. */
+function makeStackFromPicked() {
+  if (makeStackAsk.peek()) return;
+  const list = sidebarLayoutEntries.peek();
+  const tabs = pickedTabs(list, pickedRows.peek());
+  const first = tabs[0];
+  if (!first || tabs.length < 2) { toast(pickMoreWords(shortcutOs), { icon: "layers" }); return; }
+  makeStackAsk.value = askFor(first, list, pickedRows.peek());
 }
 
 /** "Save this workspace as a recipe": asks for its name first, starting from the suggested one (flow ACC-14, RecipeSaveDialog). */
@@ -213,6 +225,9 @@ export const COMMANDS: Record<string, () => void> = {
   workspaceSearch: () => { openWorkspaceSearch("", true); },
   workspacePrev: () => { stepWorkspace(-1); },
   workspaceNext: () => { stepWorkspace(1); },
+  // Jump to workspace 1..9 of the switcher's order (Ctrl+N on a Mac, Alt+N elsewhere; state/shortcutsModel.ts `platformKeys`).
+  ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), () => { void goToWorkspace(i + 1); }])),
+  makeStack: makeStackFromPicked,
   // The layout editor (docs/design/layout-editor/DESIGN.md): always reachable, whatever the layout looks like.
   "layoutEdit.start": () => { paletteOpen.value = false; startEdit(); },
   /** ⇧⌘E from the native menu (View › Edit Layout…), which reaches the shell even while a native page has the keyboard. */
@@ -339,6 +354,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   // One toggle whose title says what it does now (the getter reads the signal each time the palette builds its list).
   { name: "layoutEdit.toggleMine", get title() { return layoutEditSaved.value.enabled ? "My layout: on (turn off)" : "My layout: off (turn on)"; }, get sub() { return layoutEditSaved.value.enabled ? "Turn off your saved edits; they are kept" : "Turn your saved layout back on"; }, keywords: ["my layout", "layout", "custom", "restore", "edits", "revert", "original", "reset", "default", "toggle", "on", "off"], icon: "layers", available: () => hasSavedEdits.value },
   { name: "workspacePrev", title: "Previous workspace", sub: "Switch to the previous workspace", keywords: ["workspace", "profile", "space", "previous", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+[" },
+  { name: "makeStack", title: "Make a stack from the picked tabs…", sub: "Group the tabs you picked in the sidebar", keywords: ["stack", "group", "tabs", "picked", "selected", "folder"], icon: "layers", available: () => pickedTabs(sidebarLayoutEntries.value, pickedRows.value).length >= 2 },
   { name: "workspaceNext", title: "Next workspace", sub: "Switch to the next workspace", keywords: ["workspace", "profile", "space", "next", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+]" },
   // Handled by the palette itself when it is open (it clears the field and stays, in the "All" scope).
   { name: "workspaceSearch", title: "Search this workspace…", sub: "Open tabs, Editor files and Agent chats in the workspace in front", keywords: ["search", "find", "workspace", "tab", "tabs", "file", "files", "chat", "chats", "conversation"], icon: "search", available: () => !isRuntimeWindow },
