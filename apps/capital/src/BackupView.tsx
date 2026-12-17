@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, FilePicker } from "@mini/kit";
-import { explain, hoursCsv, type Row } from "./core";
+import { explain, type Row } from "./core";
+import { hoursToCsv } from "./hoursCsv";
 import { HistoryList } from "./HistoryList";
 import { MoreMenu } from "./MoreMenu";
 function download(name: string, data: string, type: string) { const url = URL.createObjectURL(new Blob([data],{type})); const a = document.createElement("a"); a.href=url; a.download=name; a.click(); URL.revokeObjectURL(url); }
@@ -49,5 +50,5 @@ export function BackupView({hours, call, act, setError}: {hours: Row[]; call: <T
      if (current()) setError(explain(err));
    }
  }
- return <section><h2>History & backup</h2><div class="actions"><Button size="sm" disabled={exporting} busy={exporting} onClick={()=>void exportJson()}>Export JSON</Button><FilePicker ariaLabel="Import backup" buttonLabel={importing ? "Importing backup…" : "Import backup"} disabled={importing} accept="application/json" emptyText="" onFiles={fs=>{const f=fs[0]; if(f) void importFile(f);}}/><MoreMenu label="More" items={[{label:"Export hours as CSV", onSelect:()=>download("capital-hours.csv",hoursCsv(hours),"text/csv")}]}/></div>{hours.length === 0 && <p class="quiet">No hours yet. Plan one on Today.</p>}<HistoryList hours={hours} /></section>;
+ return <section><h2>History & backup</h2><div class="actions"><Button size="sm" disabled={exporting} busy={exporting} onClick={()=>void exportJson()}>Export JSON</Button><FilePicker ariaLabel="Import backup" buttonLabel={importing ? "Importing backup…" : "Import backup"} disabled={importing} accept="application/json" emptyText="" onFiles={fs=>{const f=fs[0]; if(f) void importFile(f);}}/><MoreMenu label="More" items={[{label:"Export hours as CSV", onSelect:()=>download("capital-hours.csv",hoursToCsv(hours),"text/csv;charset=utf-8")}]}/></div>{hours.length === 0 && <p class="quiet">No hours yet. Plan one on Today.</p>}<HistoryList hours={hours} /></section>;
 }
