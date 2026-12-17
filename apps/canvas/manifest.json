@@ -171,6 +171,13 @@
       "default": false
     },
     {
+      "key": "labsSpotlight",
+      "type": "boolean",
+      "title": "Labs: Spotlight",
+      "description": "Ask everyone on a shared board to follow you, for a walkthrough or a review. Run Spotlight from the command menu: each person on the board sees a note in your colour and chooses Follow or Not now; nobody's view moves until they press Follow. Your note says how many people are following, and Stop ends it for everyone. Followers stop on their own by moving the board, as with Follow along. Nothing is kept. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTurn",
       "type": "boolean",
       "title": "Labs: Turn by a corner",

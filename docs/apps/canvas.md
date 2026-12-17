@@ -1022,6 +1022,16 @@ Follow along is a Labs feature and is off by default. Turn it on in Settings ›
 - While the switch is on, the middle of your view and your zoom go out with your presence, so others can follow you. Someone who does not have it on is followed by their pointer instead, at the zoom you have.
 - Nothing is kept.
 
+## Spotlight
+
+Spotlight is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Spotlight`; the Canvas also lists it under its own settings as `Labs: Spotlight`.
+
+- On a shared board, run `Spotlight: ask everyone to follow me` from the command menu. A note at the top says your spotlight is on, then how many people are following you, with `Stop`.
+- Everyone else on the board sees a note in your colour: your name asks everyone to follow along, with `Follow` and `Not now`. Nobody's view moves until they press `Follow`.
+- Following works as in Follow along: your view moves with the presenter's until you press, scroll or zoom the board or press a key. When the presenter stops, followers are told and stop too.
+- `Not now` hides that spotlight for you; if they start a new one later, you are asked again.
+- Nothing is kept.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.
