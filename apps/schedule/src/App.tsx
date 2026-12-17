@@ -616,6 +616,13 @@ export function App() {
   const showsToday = view === "month" ? startOfMonth(anchor) === startOfMonth(now) : days.includes(todayStart);
   const newEventDay = showsToday ? todayStart : startOfDay(anchor);
   const period = oneDay ? "day" : view === "month" ? "month" : "week";
+  const goToToday = () => {
+    portfolio.close();
+    // The display clock can still show yesterday just after local midnight.
+    const current = Date.now();
+    setNow(current);
+    setAnchor(startOfDay(current));
+  };
   const stepBy = (direction: 1 | -1) => {
     portfolio.close();
     setAnchor((current) => (view === "month" ? addMonths(current, direction) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
@@ -1067,7 +1074,7 @@ export function App() {
         <div class="group">
           <IconButton icon="left" label={`Previous ${period}`} onClick={() => stepBy(-1)} />
           <IconButton icon="right" label={`Next ${period}`} onClick={() => stepBy(1)} />
-          {!showsToday && <Button size="sm" onClick={() => { portfolio.close(); setAnchor(startOfDay(now)); }}>Today</Button>}
+          {!showsToday && <Button size="sm" onClick={goToToday}>Today</Button>}
         </div>
         <h1 class="range" aria-live="polite">{view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days)}</h1>
         <span class="grow" />

@@ -589,6 +589,38 @@ describe("the River in Schedule", () => {
     expect(button("River")).toBeUndefined();
   });
 
+  it.each(["River", "Day fallback", "Month"] as const)(
+    "Today uses the current local date before the clock refreshes (%s)",
+    async target => {
+      // New month and day, one second after local midnight, before the 30-second clock refresh.
+      const before = new Date(2024, 1, 29, 23, 59, 59);
+      const today = new Date(2024, 2, 1, 0, 0, 0);
+      vi.setSystemTime(before);
+      await act(async () => render(<App />, root));
+      await vi.waitFor(() => expect(button("River")).toBeTruthy());
+      const view = target === "Month" ? "Month" : "River";
+      await act(() => need(button(view), view).click());
+      const period = view === "Month" ? "month" : "day";
+      const back = need(root.querySelector<HTMLButtonElement>(`button[aria-label="Previous ${period}"]`), "previous period");
+      await act(() => back.click());
+      if (target === "Day fallback") {
+        await act(() => need(mock.onSettings, "live settings listener")({ labsRiver: false }));
+        expect(button("Day")?.getAttribute("aria-selected")).toBe("true");
+      }
+      const jump = need(button("Today"), "Today from previous period");
+      expect(root.querySelector(".range")?.textContent).not.toContain("March");
+      vi.setSystemTime(today);
+      await act(() => jump.click());
+      const picked = target === "Day fallback" ? "Day" : view;
+      expect(button(picked)?.getAttribute("aria-selected")).toBe("true");
+      const heading = view === "Month"
+        ? today.toLocaleDateString(undefined, { month: "long", year: "numeric" })
+        : today.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+      expect(root.querySelector(".range")?.textContent).toBe(heading);
+      expect(button("Today")).toBeUndefined();
+    },
+  );
+
   it("takes River event search to Agenda without hiding busy time", async () => {
     await act(async () => render(<App />, root));
     await vi.waitFor(() => expect(button("River")).toBeTruthy());
