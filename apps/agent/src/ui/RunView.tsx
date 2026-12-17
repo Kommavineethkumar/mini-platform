@@ -32,6 +32,7 @@ import { preciseDur, toastError } from "./common";
 import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
 import { NumbersMasked, shownMasked, stepTitleMasked } from "./numbersShown";
 import { CustomsCarrying } from "./CustomsCarrying";
+import { TimeSplitStrip, useTimeSplit } from "./TimeSplit";
 
 function fmtTime(ms: number) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -274,6 +275,7 @@ function runActivityScope(c: Controller, runId?: string): string {
 
 function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const s = useCtl(c);
+  const timeSplit = useTimeSplit(c);
   const [run, setRun] = useState<Run | null | undefined>(undefined);
   const [readIssue, setReadIssue] = useState<"failed" | "retrying">();
   const readFailed = readIssue !== undefined;
@@ -666,6 +668,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             <span style={{ flex: 1 }} />
             <span class="muted num" style={{ fontSize: textPx(12.5) }}>{elapsed || "Duration unavailable"} · {kTokens(run.tokens.inputTokens)} tokens in{run.tokens.cachedInputTokens ? ` (${kTokens(run.tokens.cachedInputTokens)} cached)` : ""} · {kTokens(run.tokens.outputTokens)} out{run.tokens.reasoningTokens ? ` (${kTokens(run.tokens.reasoningTokens)} reasoning)` : ""}{run.thinking ? ` · thinking ${run.thinking}` : ""}</span>
           </div>
+          {timeSplit && <TimeSplitStrip run={run} />}
           <Trace c={c} run={run} />
         </section>
       </div>

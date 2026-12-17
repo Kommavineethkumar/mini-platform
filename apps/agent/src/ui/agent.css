@@ -304,6 +304,19 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .trace .bar.model { background: var(--agent); }
 .trace .bar.waiting { background: var(--hair2); }
 .trace .bar.denied, .trace .bar.error { background: var(--danger); }
+/* Labs: Where the time went (TimeSplit.tsx). One strip of the run's time, coloured by what it was doing; no motion. */
+.ts { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ts-strip { display: flex; gap: var(--sp-05); height: 10px; border-radius: var(--r-xs); overflow: hidden; }
+.ts-seg { flex-basis: 0; min-width: 2px; background: var(--hair2); }
+.ts-seg.ts-thinking, .ts-dot.ts-thinking { background: var(--agent); }
+.ts-seg.ts-tools, .ts-dot.ts-tools { background: var(--ink); }
+.ts-seg.ts-waiting, .ts-dot.ts-waiting { background: var(--warn); }
+.ts-seg.ts-between, .ts-dot.ts-between { background: var(--hair2); }
+.ts-key { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--muted); }
+.ts-key li { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.ts-dot { width: 8px; height: 8px; border-radius: var(--r-round); flex: none; }
+.ts-words { margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.ts[data-waiting] .ts-words { color: var(--warn-ink); }
 .touch { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
 .touch .id { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
 .touch .s { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
