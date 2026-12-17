@@ -42,6 +42,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .item .title { flex: 1; min-width: 0; font-weight: 550; font-size: var(--fs-body); letter-spacing: -0.008em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .item .pin, .notes .item .kind { display: inline-flex; color: var(--muted); flex: none; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.notes .item .tasks { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
 .notes .item .when { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
 .notes .item .sub { font-size: var(--fs-sm); line-height: 1.35; color: var(--muted); margin-top: var(--sp-05); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .item mark { background: var(--sel); color: var(--ink); border-radius: 3px; font-weight: var(--fw-semibold); }
