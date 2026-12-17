@@ -187,7 +187,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
       title={NEEDS_TITLE}
       sub={waiting > 0 ? <output class="num" aria-label={`${waiting} waiting`}>{waiting}</output> : undefined}
     >
-      {room && (
+      {room && state.status !== "closed" && (
         <div class="pt-need-presence">
           <CollabStatusPill
             scope={room.scope}

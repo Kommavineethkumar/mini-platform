@@ -8,6 +8,8 @@ import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { SessionProvider, type Session } from "./session";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { publishLive } from "./live";
+import { createCollabRoom } from "../../../sdk/js/src/collab";
+import { fakeCollabDriver, fakeCollabHost, teamScope } from "../../../sdk/js/test/harness";
 
 function need<T>(v: T | null | undefined, what: string): T {
 	if (v == null) throw new Error(`missing ${what}`);
@@ -15,6 +17,7 @@ function need<T>(v: T | null | undefined, what: string): T {
 }
 
 const world = vi.hoisted(() => ({
+  presence: undefined as undefined | { room: (name: string) => Promise<unknown>; onScope: (cb: () => void) => () => void },
   request: vi.fn(),
   fresh: vi.fn(),
   openBoard: vi.fn(),
@@ -31,6 +34,7 @@ vi.mock("./host", async (original) => ({
   } },
 }));
 vi.mock("@mini/sdk", async (original) => ({ ...await original<typeof import("@mini/sdk")>(), mini: {
+  get collab() { return world.presence; },
   on(type: string, listener: (event: unknown) => void) {
     const handlers = world.listeners.get(type) ?? new Set();
     handlers.add(listener);
@@ -78,10 +82,48 @@ beforeEach(() => {
   world.openView.mockReset();
   go.mockClear();
   world.listeners.clear();
+  world.presence = undefined;
   root = document.createElement("div");
   document.body.append(root);
 });
 afterEach(() => { render(null, root); root.remove(); });
+
+it.each(["open", "unavailable"])("retires closed Home presence while a replacement room is opening (%s)", async outcome => {
+  // Use the real SDK lifecycle, with in-memory transports and no heartbeat or network.
+  const oldScope = teamScope("member", { projectId: "research", self: false }), newScope = teamScope("member", { projectId: "systems", self: false });
+  const oldHost = fakeCollabHost(oldScope), oldDriver = fakeCollabDriver();
+  const newHost = fakeCollabHost(newScope), newDriver = fakeCollabDriver();
+  const first = await createCollabRoom(oldHost.host, "portal", { driver: oldDriver.factory, presenceMs: 20_000 });
+  const next = await createCollabRoom(newHost.host, "portal", { driver: newDriver.factory, presenceMs: 20_000 });
+  oldDriver.push({ k: "presence", peer: { id: "asha", session: "asha-session", name: "Asha", role: "member", at: 1 } });
+  newDriver.push({ k: "presence", peer: { id: "ben", session: "ben-session", name: "Ben", role: "member", at: 1 } });
+  try {
+    let currentScope: (() => void) | undefined;
+    let finish!: (value: typeof next) => void;
+    let fail!: (reason: unknown) => void;
+    const held = new Promise<typeof next>((resolve, reject) => { finish = resolve; fail = reject; });
+    const getRoom = vi.fn().mockResolvedValueOnce(first).mockReturnValueOnce(held);
+    world.presence = { room: getRoom, onScope: cb => { currentScope = cb; return () => { currentScope = undefined; }; } };
+    world.request.mockResolvedValue({ notifications: [row("Org-wide task")] });
+    await mount("member", "team");
+    const peer = (name: string) => root.querySelector(`[aria-label="${name} (member)"]`);
+    await vi.waitFor(() => expect(peer("Asha")).not.toBeNull());
+    await act(() => oldDriver.push({ k: "status", status: "offline" }));
+    expect(peer("Asha")).not.toBeNull(); // transient offline in the same room is not a scope change
+    await act(() => { currentScope?.(); oldHost.setScope(newScope); });
+    expect(first.status).toBe("closed");
+    expect(root.querySelector(".pt-need-presence"), "the inactive room no longer describes who is here").toBeNull();
+    expect(root.textContent).toContain("Org-wide task");
+    await act(async () => { if (outcome === "open") finish(next); else fail(new Error("Room not available")); });
+    if (outcome === "open") await vi.waitFor(() => expect(peer("Ben")).not.toBeNull());
+    else expect(root.querySelector(".pt-need-presence")).toBeNull();
+    expect(peer("Asha")).toBeNull();
+    expect(root.textContent).toContain("Org-wide task");
+    expect(getRoom.mock.calls).toEqual([["portal"], ["portal"]]);
+    expect(world.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+    expect(oldDriver.sends).toEqual([]); expect(newDriver.sends).toEqual([]);
+  } finally { first.close(); next.close(); }
+});
 
 it("clears the old organization inbox immediately on switch, with no false caught-up state", async () => {
   const newer = deferred();
