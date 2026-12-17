@@ -66,17 +66,25 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
   const copy = (text: string) => run(async () => {
     if (!await copyText(text, current) && current()) quietToast("Browser couldn’t copy to the clipboard.");
   });
+  // A picture inside a link keeps its own rows and only the most used link row at rest (the menu stays within about ten rows,
+  // docs/dev/SIMPLE_FIRST.md); the other link rows wait under "More…". With a selection too, every link row waits there.
+  const hasLink = !!hit.linkUrl && isWebUrl(hit.linkUrl);
+  const linkedImage = hasLink && !!imageSrc;
+  const linkOpenAtRest = !linkedImage || !hit.selectionText;
+  // Peek (lab): a preview of the link without leaving the page.
+  const previewRow = tab && !tab.agent ? <MenuItem icon="eye" onClick={() => run(() => peekLink(tabId, hit.linkUrl ?? ""))}>Preview link</MenuItem> : null;
+  // parentId: the new tab remembers the page it was opened from (Kin), like a link that opens a new tab.
+  const openLinkRow = <MenuItem onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open link in new tab</MenuItem>;
+  const copyLinkRow = <MenuItem onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>;
   return <Popup label="Page actions" x={menu.x} y={menu.y} width={280} onClose={claim}>
     <MenuItem disabled={info?.canBack === false} onClick={() => run(() => control(tabId, "back"))}>Back</MenuItem>
     <MenuItem disabled={info?.canForward === false} onClick={() => run(() => control(tabId, "forward"))}>Forward</MenuItem>
     <MenuItem onClick={() => run(() => control(tabId, "reload"))}>Reload</MenuItem>
-    {hit.linkUrl && isWebUrl(hit.linkUrl) && <>
+    {hasLink && <>
       <MenuSep />
-      {/* Peek (lab): a preview of the link without leaving the page. */}
-      {tab && !tab.agent && <MenuItem icon="eye" onClick={() => run(() => peekLink(tabId, hit.linkUrl ?? ""))}>Preview link</MenuItem>}
-      {/* parentId: the new tab remembers the page it was opened from (Kin), like a link that opens a new tab. */}
-      <MenuItem onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open link in new tab</MenuItem>
-      <MenuItem onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>
+      {!linkedImage && previewRow}
+      {linkOpenAtRest && openLinkRow}
+      {!linkedImage && copyLinkRow}
     </>}
     {imageSrc && <>
       <MenuItem onClick={() => run(() => copyPageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Copy image</MenuItem>
@@ -96,7 +104,12 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
     <PageActions part="daily" tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
     {!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
     <span ref={revealed} hidden />
-    {hit.linkUrl && isWebUrl(hit.linkUrl) && <MenuItem onClick={() => run(async () => {
+    {linkedImage && <>
+      {!linkOpenAtRest && openLinkRow}
+      {previewRow}
+      {copyLinkRow}
+    </>}
+    {hasLink && <MenuItem onClick={() => run(async () => {
         if (tabs.peek().activeId !== tabId) return;
         let stayed = true;
         const stopWatching = tabs.subscribe(state => { if (state.activeId !== tabId) stayed = false; });

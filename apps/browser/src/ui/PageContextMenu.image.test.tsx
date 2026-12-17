@@ -1,6 +1,6 @@
 // Right-click an image (docs/dev/SIMPLE_FIRST.md): Copy image, Save image and Add to chat sit at rest; the address rows wait under
 // "More…". The page menu keeps to its budget on an image.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
@@ -117,4 +117,45 @@ it("an_engine_that_cannot_read_the_page_keeps_the_address_rows_and_no_image_rows
   expect(row("Add to chat")).toBeUndefined();
   more();
   expect(row("Open image in new tab")).toBeDefined();
+});
+
+describe("a picture inside a link", () => {
+  const linked = { ...image, linkUrl: "https://harbourline.example/6c1f" };
+  const linkRows = ["Preview link", "Open link in new tab", "Copy link address"];
+
+  it("counts_the_top_level_rows_for_a_plain_image_a_linked_image_and_a_linked_image_with_a_selection", () => {
+    show(image);
+    expect(labels().length).toBeLessThanOrEqual(10);
+    show(linked);
+    expect(labels().length).toBeLessThanOrEqual(10);
+    show({ ...linked, selectionText: "door" });
+    expect(labels().length).toBeLessThanOrEqual(10);
+  });
+
+  it("keeps_the_image_rows_and_the_most_used_link_row_at_rest", () => {
+    show(linked);
+    for (const l of ["Copy image", "Save image", "Add to chat", "Open link in new tab"]) expect(row(l)).toBeDefined();
+    expect(row("Preview link")).toBeUndefined();
+    expect(row("Copy link address")).toBeUndefined();
+  });
+
+  it("with_a_selection_every_link_row_waits_under_more", () => {
+    show({ ...linked, selectionText: "door" });
+    for (const l of linkRows) expect(row(l)).toBeUndefined();
+    expect(row("Copy")).toBeDefined();
+  });
+
+  it("every_folded_link_row_stays_reachable_under_more", () => {
+    for (const hit of [linked, { ...linked, selectionText: "door" }]) {
+      show(hit);
+      more();
+      for (const l of [...linkRows, "Open link in split pane"]) expect(row(l)).toBeDefined();
+      act(() => render(null, root));
+    }
+  });
+
+  it("a_plain_link_without_a_picture_keeps_all_three_link_rows_at_rest", () => {
+    show({ linkUrl: "https://harbourline.example/6c1f" });
+    for (const l of linkRows) expect(row(l)).toBeDefined();
+  });
 });
