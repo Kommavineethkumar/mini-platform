@@ -234,6 +234,13 @@
       "default": false
     },
     {
+      "key": "labsVote",
+      "type": "boolean",
+      "title": "Labs: Dot vote",
+      "description": "Let the room choose with dots. Start a dot vote from the command menu and everyone on the board gets three dots: click a note or shape to give it one, click again to take it back. Each person sees only their own dots until whoever started the vote shows them all at once, with counts. Nothing is written to the board. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTurn",
       "type": "boolean",
       "title": "Labs: Turn by a corner",

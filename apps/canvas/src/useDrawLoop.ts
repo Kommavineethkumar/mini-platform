@@ -24,6 +24,7 @@ import { borrowPreview, lookOf } from "./borrow";
 import type { Dir } from "./connectorOps";
 import { LANTERN_CARRY, LANTERN_FADE_MS, LANTERN_IDLE_MS, LANTERN_MAX, LANTERN_PEER_MARGIN, LANTERN_PEER_MAX, LANTERN_PEER_STRENGTH, LANTERN_REACH, chase, fadeToward, type Lantern } from "./lantern";
 import { readPalette } from "./palette";
+import type { VoteMark } from "./vote";
 import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type Palette, type Scene } from "./render";
 import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
@@ -94,6 +95,8 @@ export interface DrawLoopHost {
   measureHot?: { current: { over: ShapeId | null } | null };
   /** Focus a frame (Labs, focus.ts): the frame in focus, and when focus began or began to end. */
   focusLook?: { current: FocusLook | null };
+  /** Dot vote (Labs, vote.ts): the dots to draw on the board, worked out by the app from everyone's presence. */
+  votes?: { current: readonly VoteMark[] | null };
   /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
   sayFlow?: (text: string) => void;
 }
@@ -733,6 +736,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(lendBox ? { lender: lendBox } : {}),
       ...(measuring?.guides.length ? { measure: measuring.guides } : {}),
       ...(focusing ? { focus: focusing } : {}),
+      ...(!flat && host.votes?.current?.length ? { votes: host.votes.current } : {}),
       ...(sprouting ? { sprout: { buttons: sprouting.buttons, hot: sproutHot, ghost: sproutHot ? sproutGhost(layout, sprouting.from, sproutHot) : null } } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),

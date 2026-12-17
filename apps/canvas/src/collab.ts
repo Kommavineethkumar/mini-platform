@@ -9,6 +9,7 @@ import type { PresentState } from "./slides";
 import type { LiveSpot } from "./spotlight";
 import type { LiveCheer } from "./cheer";
 import type { LiveTimer } from "./timer";
+import type { LiveBallot, LiveVote } from "./vote";
 import { IDENTITY, localMatrix, multiply, type Mat } from "./transform";
 
 export const CANVAS_ROOM = "canvas";
@@ -147,9 +148,9 @@ export function livePresent(peer: Pick<CollabPeer, "live">): PresentState | null
  * This person's `live`. Presence replaces it whole (`setPresence({ live })`), so everything it carries is sent
  * together: an in-flight drag and a running presentation. Null when there is neither, which withdraws it.
  */
-export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined; view?: LiveView | null | undefined; spot?: LiveSpot | null | undefined; cheer?: LiveCheer | null | undefined; timer?: LiveTimer | null | undefined }): Record<string, unknown> | null {
-  const { drag, present, say, laser, view, spot, cheer, timer } = parts;
-  if (!drag && !present && !say && !laser && !view && !spot && !cheer && !timer) return null;
+export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined; view?: LiveView | null | undefined; spot?: LiveSpot | null | undefined; cheer?: LiveCheer | null | undefined; timer?: LiveTimer | null | undefined; vote?: LiveVote | null | undefined; ballot?: LiveBallot | null | undefined }): Record<string, unknown> | null {
+  const { drag, present, say, laser, view, spot, cheer, timer, vote, ballot } = parts;
+  if (!drag && !present && !say && !laser && !view && !spot && !cheer && !timer && !vote && !ballot) return null;
   return {
     ...(drag ? { drag } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}),
     // Cursor chat (Labs, cursorSay.ts): the words beside this person's pointer.
@@ -164,6 +165,9 @@ export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: Pr
     ...(cheer ? { cheer: { r: cheer.r, x: cheer.x, y: cheer.y, s: cheer.s } } : {}),
     // Board timer (Labs, timer.ts): when this person's timer ends, by their clock, and how long it was set for.
     ...(timer ? { timer: { end: timer.end, len: timer.len } } : {}),
+    // Dot vote (Labs, vote.ts): the vote this person started, and the shapes they gave their dots to.
+    ...(vote ? { vote: { s: vote.s, dots: vote.dots, shown: vote.shown } } : {}),
+    ...(ballot ? { ballot: { v: ballot.v, picks: [...ballot.picks] } } : {}),
   };
 }
 

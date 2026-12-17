@@ -17,6 +17,7 @@ import { sameView as sameLiveView, type LiveView } from "./follow";
 import type { LiveSpot } from "./spotlight";
 import type { LiveCheer } from "./cheer";
 import type { LiveTimer } from "./timer";
+import { votable, type LiveBallot, type LiveVote } from "./vote";
 import { LASER_FADE_MS, boxOf, closesLoop, ringed, sendOf, strokeAdd, type LiveLaser, type Stroke } from "./laser";
 import type { Dir } from "./connectorOps";
 import { boxAtPoint, endAt, handleAt, hitTest, ownBox, within, type Layout } from "./spatial";
@@ -133,6 +134,9 @@ export interface PointerHost {
   measureRef?: { readonly current: boolean };
   measureHot?: { current: { over: ShapeId | null } | null };
   sayMeasure?(text: string): void;
+  /** Dot vote (Labs, vote.ts): while a vote takes dots, a press on a note or shape gives it my dot or takes it back. */
+  voteRef?: { readonly current: boolean };
+  votePick?(id: ShapeId): void;
   /** Laser (Labs, laser.ts): while on, a drag draws a fading trail for everyone instead of selecting; it changes nothing. */
   laserRef?: { readonly current: boolean };
   /** My trail as my presence sends it, so the board shows it to me at once. */
@@ -162,6 +166,10 @@ export interface PointerApi {
   cheer(c: LiveCheer | null): void;
   /** Board timer (Labs): my running timer, or null to take it down. Sent at once. */
   timer(t: LiveTimer | null): void;
+  /** Dot vote (Labs): the vote I started, or null to end it. Sent at once. */
+  vote(v: LiveVote | null): void;
+  /** Dot vote (Labs): my dots in the running vote, or null to take them down. Sent at once. */
+  ballot(b: LiveBallot | null): void;
   onPointerDown(e: PointerEvent): void;
   onPointerMove(e: PointerEvent): void;
   onPointerUp(e: PointerEvent): void;
@@ -195,7 +203,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     room: null, last: 0, timer: null, pending: null,
   });
   // Presence replaces `live` whole, so a drag in flight and a running presentation are always sent together.
-  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null; spot: LiveSpot | null; cheer: LiveCheer | null; timer: LiveTimer | null }>({ drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null });
+  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null; spot: LiveSpot | null; cheer: LiveCheer | null; timer: LiveTimer | null; vote: LiveVote | null; ballot: LiveBallot | null }>({ drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null });
   const liveThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null }>({
     room: null, last: 0, timer: null,
   });
@@ -209,7 +217,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       cancelLive();
       live.room = room;
       live.last = 0;
-      liveParts.current = { drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null };
+      liveParts.current = { drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null };
     }
     return room;
   };
@@ -295,6 +303,18 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const timer = (t: LiveTimer | null) => {
     const room = bindLive();
     liveParts.current.timer = t;
+    sendLiveNow(room);
+  };
+  /** Dot vote (Labs): the vote I started, sent at once; null ends it. */
+  const vote = (v: LiveVote | null) => {
+    const room = bindLive();
+    liveParts.current.vote = v;
+    sendLiveNow(room);
+  };
+  /** Dot vote (Labs): my dots, sent at once; null takes them down. */
+  const ballot = (b: LiveBallot | null) => {
+    const room = bindLive();
+    liveParts.current.ballot = b;
     sendLiveNow(room);
   };
   const present = (state: PresentState | null) => {
@@ -641,6 +661,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (annotating.current.picking && e.button === 0 && !spaceDown.current) { e.preventDefault(); setComposeFor(hitTest(layout, at.x, at.y, 3 / z)); return; }
     // Laser (Labs): a press draws a trail for everyone and does nothing else, on a board I can only read too.
     if (hostRef.current.laserRef?.current && e.button === 0 && !spaceDown.current) { e.preventDefault(); activePointer.current = e.pointerId; laserStart(e.pointerId, at); return; }
+    // Dot vote (Labs): while a vote takes dots, a press on a note or shape gives it my dot, or takes it back, and does
+    // nothing else; a press on the empty board or a frame still pans and selects as ever.
+    if (hostRef.current.voteRef?.current && e.button === 0 && !spaceDown.current && toolRef.current === "select") {
+      const picked = hitTest(layout, at.x, at.y, 3 / z);
+      if (picked && votable(layout.doc.get(picked)?.kind)) { e.preventDefault(); hostRef.current.votePick?.(picked); return; }
+    }
     // Borrow a look (Labs): Alt and a click on another shape gives the selection its look, and does nothing else.
     const lends = e.button === 0 && !spaceDown.current ? borrowUnder(at, e.altKey) : null;
     if (lends) { e.preventDefault(); setBorrowHot(null); hostRef.current.borrow?.(lends); return; }
@@ -806,5 +832,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); }
   };
 
-  return { dispatch, finishText, keepRemovedText, local, sendCursor, present, say, shareView, spotlight, cheer, timer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { dispatch, finishText, keepRemovedText, local, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }

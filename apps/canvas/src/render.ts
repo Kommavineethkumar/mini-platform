@@ -9,6 +9,7 @@ import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
 import { PORT_DOT, PORT_DOT_ON, type PortMark } from "./ports";
 import { TALLY_BAR, TALLY_GAP, TALLY_SIZE, type ShownTally } from "./tallies";
 import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
+import { VOTE_DOTS_SHOWN, type VoteMark } from "./vote";
 import type { Dir } from "./connectorOps";
 import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
@@ -67,6 +68,8 @@ export interface Scene {
   lender?: Rect;
   /** Measure spacing (Labs, measure.ts): the spaces round the selection while Alt is held, each with its size. */
   measure?: readonly Guide[];
+  /** Dot vote (Labs, vote.ts): the dots on each shape, and once shown the counts. */
+  votes?: readonly VoteMark[];
   /** Focus a frame (Labs, focus.ts): the frame and what it holds, drawn at full strength; the rest at `alpha`. */
   focus?: { keep: ReadonlySet<ShapeId>; alpha: number };
   /** The lit grid (Labs): lights that brighten the grid's dots around your pointer and each collaborator's selection. */
@@ -502,6 +505,50 @@ function drawTally(g: CanvasRenderingContext2D, t: ShownTally, x: number, y: num
       from += part;
     }
     g.restore();
+  }
+  g.restore();
+}
+
+/** Dot vote (Labs): the size of a voter's dot, the overlap between dots, and the space kept from the shape's corner, in screen pixels. */
+const VOTE_R = 6;
+const VOTE_STEP = 9;
+const VOTE_INSET = 6;
+const VOTE_LABEL = 11;
+
+/**
+ * Dot vote (Labs): on each shape that has dots, a row of round dots in its top right corner, one per voter in their
+ * colour with a ring of the ground colour so dots that overlap stay apart, and, once the votes are shown, the count
+ * beside them, in the accent colour for the shapes that lead.
+ */
+function drawVotes(g: CanvasRenderingContext2D, layout: Layout, marks: readonly VoteMark[], pal: Palette, zoom: number, dpr: number) {
+  const k = 1 / zoom;
+  g.save();
+  for (const m of marks) {
+    const b = layout.bounds(m.id);
+    if (!b) continue;
+    const small = b.w * zoom < 48 || b.h * zoom < 24;
+    const hues = small ? m.hues.slice(0, 1) : m.hues.slice(0, VOTE_DOTS_SHOWN);
+    const cy = b.y + (VOTE_INSET + VOTE_R) * k;
+    let cx = b.x + b.w - (VOTE_INSET + VOTE_R) * k;
+    g.lineWidth = hairline(2, zoom, dpr); g.strokeStyle = pal.ground;
+    for (let i = hues.length - 1; i >= 0; i--) {
+      const x = cx - i * VOTE_STEP * k;
+      g.beginPath(); g.arc(x, cy, VOTE_R * k, 0, Math.PI * 2);
+      g.fillStyle = pal.peers[(hues[i] ?? 0) % 8] ?? pal.accent; g.fill(); g.stroke();
+    }
+    cx -= (hues.length - 1) * VOTE_STEP * k;
+    if (m.count > 1 || m.lead || m.count > hues.length) {
+      const text = String(m.count);
+      g.font = `600 ${VOTE_LABEL * k}px ${pal.font}`;
+      const w = cachedTextWidth(g, text) + 10 * k, h = (VOTE_LABEL + 6) * k, x = cx - VOTE_R * k - 3 * k - w;
+      g.fillStyle = m.lead ? pal.accent : pal.ink;
+      g.beginPath();
+      if (typeof g.roundRect === "function") g.roundRect(x, cy - h / 2, w, h, h / 2); else g.rect(x, cy - h / 2, w, h);
+      g.fill();
+      g.fillStyle = pal.ground; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(text, x + w / 2, cy);
+      g.textAlign = "start";
+    }
   }
   g.restore();
 }
@@ -1092,6 +1139,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   if (scene.turnHint) drawTurnHint(g, scene.turnHint, pal, zoom, dpr);
   if (scene.lender) drawLender(g, scene.lender, pal, zoom, dpr);
   if (scene.measure?.length) { g.save(); for (const l of scene.measure) drawGap(g, l, pal, zoom, dpr); g.restore(); }
+  if (scene.votes?.length) drawVotes(g, scene.layout, scene.votes, pal, zoom, dpr);
   if (scene.draft) {
     g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
     path(g, scene.draft.kind, scene.draft.rect);

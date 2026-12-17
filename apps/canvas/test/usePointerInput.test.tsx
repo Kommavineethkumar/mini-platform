@@ -445,3 +445,23 @@ describe("measure spacing (Labs)", () => {
     expect(said).not.toHaveBeenCalled();
   });
 });
+
+describe("dot vote (Labs)", () => {
+  it("while a vote takes dots, a press on a shape gives it my dot and does nothing else; a frame still selects", () => {
+    const pick = vi.fn();
+    Object.assign(host, { voteRef: { current: true }, votePick: pick });
+    act(() => { api.onPointerDown(at(50, 50)); });
+    expect(pick).toHaveBeenCalledWith(R);
+    expect(host.setSelection).not.toHaveBeenCalled();
+    act(() => { api.onPointerDown(at(320, 320)); api.onPointerUp(at(320, 320)); });
+    expect(pick).toHaveBeenCalledTimes(1);
+  });
+
+  it("with no vote taking dots, a press selects as ever", () => {
+    const pick = vi.fn();
+    Object.assign(host, { voteRef: { current: false }, votePick: pick });
+    act(() => { api.onPointerDown(at(50, 50)); api.onPointerUp(at(50, 50)); });
+    expect(pick).not.toHaveBeenCalled();
+    expect(host.setSelection).toHaveBeenCalled();
+  });
+});
