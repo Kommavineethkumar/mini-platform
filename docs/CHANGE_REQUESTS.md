@@ -397,14 +397,10 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** the CEF integration work (plan `docs/research/cef-integration-2026-12-14/00-PLAN.md`, phase C1)
 - **Why:** the engine phases add new, optional fields to the `host.webview` contract. They are all additive, and the Browser app treats a missing field as false, so no phase breaks if this row is applied late. `docs/CONTRACT.md` belongs to the integrator, so the phases do not edit it.
-- **Needs:** integrator: add these to `docs/CONTRACT.md` (`host.webview`) and `sdk/types` when the phase that builds each one lands.
-  - `features.page.evalReturnsValues` (added by C4, set to true by C5).
-  - `features.page.download`, `popupWidgets`, `contextMenu`, `find` and `fullscreen`, each added by the phase that builds it.
-  - `features.media` (C19) and `features.sandbox` (C16).
-  - `fellBackFrom` on the `create` response (C23).
-  - Events `contextMenu`, `fullscreen`, `focus` and `certError` (C21, C35, C38, C53), and the `create` flags `contextMenu: true`, `fullscreen: true` and `shellKeys: true`. The host emits `contextMenu`, `fullscreen` and `focus` only when `create` asked for them.
+- **Needs:** integrator: `features.page` and its flags (`evalReturnsValues`, `find`, `contextMenu`, `download`, `fullscreen`, `print`, `popupWidgets`, `capture`) in `docs/CONTRACT.md` (`host.webview`) and `sdk/types/engines.ts`. Nothing else is asked for.
+- **Removed from this request (2026-12-17):** the row used to also ask to document `features.media`, `features.sandbox`, `fellBackFrom` on the `create` response, the events `contextMenu`, `fullscreen`, `focus` and `certError`, and the `create` flags `contextMenu`, `fullscreen` and `shellKeys`. None of them exists in `crates/mini-host/src/engines/`, `sdk/types/engines.ts` or the Browser app (checked with a search of `crates`, `sdk`, `ui/shell/src` and `apps/browser/src`), so there is nothing to document. When a phase builds one, that phase adds its own row.
 - **Not part of this row:** `ack`, `evalResult` and `cdp` are messages on the private socket between `crates/mini-host/src/engines/cef.rs` and the helper. They are not part of the app contract and need no entry.
-- **Status:** partly done 2026-12-17 (close-out): `features.page` and its flags are in `docs/CONTRACT.md` and `sdk/types/engines.ts`. Still open: `features.media`, `features.sandbox`, `fellBackFrom`, the `certError` event and the `create` flags `contextMenu`, `fullscreen` and `shellKeys` are not in the code yet, so they are not documented.
+- **Status:** done 2026-12-17: `features.page` and its flags are in `docs/CONTRACT.md` (line 435) and `sdk/types/engines.ts`; the asks for features that do not exist are removed.
 
 ## cef-C2 — the Browser can keep a Chromium (CEF) tab out of hibernation, and hears when one is hibernated
 
@@ -426,14 +422,15 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** the Library's app settings card (`ui/shell/src/pages/library/AppSettings.tsx`, `SettingField`) lists every `settings` row of a manifest in one flat card, in manifest order. The Agent declares about sixty, about fifteen of them for memory, so one more plain row ("Sites to never remember from") lands in a card already far over the six-row budget in `docs/dev/SIMPLE_FIRST.md`. The Agent cannot hide it itself: a manifest setting has no `advanced` or `group` field, and the shell is not the Agent's area.
 - **Needs:** Shell (library page): an optional field on a manifest setting (for example `"advanced": true`, additive in `crates/mini-contract`, `sdk/types`, `docs/CONTRACT.md`) that puts the row under a `MoreOptions` fold ("More options") in `AppSettings.tsx`, rows still in the DOM so settings search finds them. Then the Agent marks its rarely changed memory rows (`memoryNeverHosts`, `memoryMaxSavesPerRun`, `memoryEpisodeDays`, `memoryKeptDays`, `memoryFactDays`, `memoryFading`, `memoryDreamModel`, `memoryOnePagerTokens`, `memoryDigestWeeklyDays`) with it.
 - **Close-out audit (2026-12-17):** the Browser's page no longer repeats the seven tab rows (they live in Settings › Tabs) and keeps four rarely used rows under More options, by a list in `ui/shell/src/pages/library/labKeys.ts`. That is a stopgap for one app: the general field on a manifest setting is still wanted.
-- **Status:** open
+- **Smallest change (2026-12-17, checked against the code):** shell only, no contract change. `FOLDED` in `ui/shell/src/pages/library/labKeys.ts` is a map from an app id to the keys it folds, and `AppSettings.tsx` already puts those under `MoreOptions` (still in the DOM). Add `"dev.mini.agent"` there with the nine keys named above (all nine are in `apps/agent/manifest.json`, which has 69 settings in all), and one case in `labKeys.test.ts`. The general `advanced` field on a manifest setting (`SettingDef` in `crates/mini-contract/src/lib.rs` has none today) is the bigger, cleaner change and is not needed for the Agent.
+- **Status:** open (needs shell code in `ui/shell/src/pages/library/labKeys.ts`; owner of the shell, not this stream)
 
 ## chat-links-peek — `open.url` carries an optional `peek`
 
 - **From:** agent + browser (branch `agent/chat-links-peek`).
 - **Why:** a link in an Agent answer now opens in the Browser, and Shift-click shows it as a temporary preview over the page in front. The Agent sends the existing `open.url` intent with `peek: true`; the Browser's handler (`apps/browser/src/openUrlIntent.ts`) reads it, and ignores any value but `true`. No new action, permission or manifest row. The Agent builds the data as its own typed value, so the code compiles without the type change.
 - **Needs:** Integrator: add `peek?: boolean` to `IntentDataMap["open.url"]` in `sdk/types/index.ts`; update the `open.url` row of `docs/CONTRACT.md` § 3.8 ("`peek: true` asks for a temporary preview over the page the Browser is showing; only honoured for a personal profile and a live web page in front, otherwise a normal tab opens in front"); add one line to `docs/DECISIONS.md`: "Web links in Agent answers open in Browser (`open.url`); Shift previews; Cmd/Ctrl/Alt-click and middle-click keep the system browser."
-- **Status:** the `peek` field and the `docs/CONTRACT.md` § 3.8 row are done on `dia/integration`. The `docs/DECISIONS.md` line is left for the owner, because that file records the owner's own decisions.
+- **Status:** the `peek` field and the `docs/CONTRACT.md` § 3.8 row are done on `dia/integration`. The `docs/DECISIONS.md` line is not in the file yet (checked 2026-12-17): it needs an owner decision, because that file records the owner's own decisions. Wording to paste if the owner agrees is in **Needs** above.
 
 ## import-bookmarks-host-IB1 — Moving day reads a chosen bookmarks file from Chrome, Firefox and Safari
 
