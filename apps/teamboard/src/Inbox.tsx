@@ -425,6 +425,21 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const narrow = width > 0 && width < NARROW;
   const open = convs.find((c) => c.id === openId);
   const listRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const filtersActive = attention !== "all" || kind !== "all" || !!q.trim();
+  const canClearFilters = !error && filtersActive && convs.length > 0;
+  const filterEmpty = draftsOnly
+    ? (kind !== "all" || q.trim() ? "No local drafts match these filters." : "No drafts in this open Inbox.")
+    : unreadOnly
+    ? (kind !== "all" || q.trim() ? "No unread items in the loaded conversations matching these filters." : "No unread in the loaded conversations.")
+    : "Nothing matches.";
+  const clearFilters = (event: MouseEvent) => {
+    const field = searchRef.current;
+    if (field && event.detail === 0 && field.ownerDocument.activeElement === event.currentTarget && field.ownerDocument.hasFocus()) field.focus();
+    setQ("");
+    setKind("all");
+    setAttention("all");
+  };
   const backFocus = useRef<{ id: string; revision: number }>();
   const backToList = (cid: string, keyboard: boolean) => {
     if (!navigation.open || openIdRef.current !== cid) return;
@@ -469,7 +484,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       </div>
       <search class="tb-in-tools">
         <div class="tb-in-search-row">
-          <input class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+          <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
           {(convs.length > 0 || unreadOnly) && <Button size="sm" kind="ghost" pressed={unreadOnly} onClick={() => toggleAttention("unread")}>Unread</Button>}
           {(draftRows.size > 0 || draftsOnly) && <Button size="sm" kind="ghost" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={() => toggleAttention("drafts")}>Drafts</Button>}
         </div>
@@ -483,12 +498,11 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       {state === "ready" && !shown.length && (
         error?.source === "conversations"
           ? <p class="tb-in-note">The current conversation list can’t be confirmed.</p>
-          : draftsOnly
-          ? <p class="tb-in-note">{kind !== "all" || q.trim() ? "No local drafts match these filters." : "No drafts in this open Inbox."}</p>
-          : unreadOnly
-          ? <p class="tb-in-note">{kind !== "all" || q.trim() ? "No unread items in the loaded conversations matching these filters." : "No unread in the loaded conversations."}</p>
-          : convs.length
-          ? <p class="tb-in-note">Nothing matches. Try another search or show all kinds.</p>
+          : draftsOnly || unreadOnly || convs.length
+          ? <div class="tb-in-note">
+            <span role="status">{filterEmpty}</span>
+            {canClearFilters && <Button size="sm" onClick={clearFilters}>Clear filters</Button>}
+          </div>
           : <Empty icon="mail" title="No conversations yet" sub={id.personal ? "Message one of your bots, start a channel or send mail." : "Message someone on your team, start a channel or send mail."} action={<Button kind="primary" onClick={() => setCreating("dm")}>New conversation</Button>} />
       )}
       {state === "ready" && shown.length > 0 && (

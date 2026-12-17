@@ -310,6 +310,44 @@ describe("local drafts in the Inbox list", () => {
 });
 
 describe("the list", () => {
+  it.each(["search", "Unread", "Drafts"] as const)("clears local Inbox filters from an empty %s view without opening or writing", async attention => {
+    seedTeam();
+    const list = vi.spyOn(sdk.mini.messages, "conversations");
+    const mailbox = vi.spyOn(sdk.mini.messages.mail, "inbox");
+    fake.convs[2] = { ...need(fake.convs[2]), mine: [{ address: ME, readSeq: 1, unread: 0 }] };
+    try {
+      await mount(TEAM);
+      const mail = () => need(rows().find(row => row.dataset.conversation === "c3"));
+      const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'));
+      let draft: HTMLTextAreaElement | undefined;
+      if (attention === "Drafts") {
+        await click(mail());
+        draft = need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+        await type(draft, "This stays an unsubmitted draft");
+        await click(btn("Drafts"));
+      } else if (attention === "Unread") await click(btn("Unread"));
+      await click(tab("Channels"));
+      await type(search, "nothing like this");
+      expect(rows()).toHaveLength(0);
+      await click(need(btn("Clear filters")));
+      expect(search.value).toBe("");
+      expect(tab("All")?.getAttribute("aria-selected")).toBe("true");
+      expect(btn("Clear filters")).toBeUndefined();
+      expect(btn("Unread")?.getAttribute("aria-pressed")).toBe("false");
+      expect(rowTitles()).toEqual(["# design", "Priya Raman", "Launch"]);
+      if (draft) {
+        expect(mail().getAttribute("aria-current")).toBe("true");
+        expect(host.querySelector('textarea[aria-label="Message"]')).toBe(draft);
+        expect(draft.value).toBe("This stays an unsubmitted draft");
+      } else expect(host.querySelector('[role="log"]')).toBeNull();
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(mailbox).toHaveBeenCalledTimes(1);
+      expect(fake.created).toEqual([]);
+      expect(fake.sent).toEqual([]);
+      expect(fake.read).toEqual([]);
+    } finally { list.mockRestore(); mailbox.mockRestore(); }
+  });
+
   it.each(["empty list", "no search matches"] as const)("does not treat an old %s as current after a conversation refresh fails", async mode => {
     seedTeam();
     if (mode === "empty list") fake.convs = [];
