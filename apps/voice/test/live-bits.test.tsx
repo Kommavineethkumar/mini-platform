@@ -167,3 +167,14 @@ describe("word count on a recent request", () => {
     expect(must(r.querySelector(".hist-words")).textContent).toBe("· 3 words");
   });
 });
+
+describe("empty recent requests", () => {
+  it("says what shows here when nothing was asked yet", async () => {
+    const r = await mount(<HistoryList s={state({ history: [] })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} empty />);
+    expect(must(r.querySelector(".hist-empty")).textContent).toMatch(/Nothing yet/);
+  });
+  it("stays out when the caller does not ask for it", async () => {
+    const r = await mount(<HistoryList s={state({ history: [] })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} />);
+    expect(r.querySelector(".hist-empty")).toBeNull();
+  });
+});
