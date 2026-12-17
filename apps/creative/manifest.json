@@ -82,7 +82,7 @@
       "key": "labsStacks",
       "type": "boolean",
       "title": "Labs: Card stacks",
-      "description": "Similar cards can sit in a pile under one card, so a crowded lane reads as a few themes. Drag a card onto the middle of another, or use the card's menu › Stack onto. The top card says how many more are under it and their votes together; press that to look through the pile. Take a card back out, or spread the whole stack, from the menu. Off by default; also in Settings › Labs.",
+      "description": "Similar cards can sit in a pile under one card, so a crowded lane reads as a few themes. Drag a card onto the middle of another, or use the card's menu › Stack onto. The top card says how many more are under it and their votes together; press that to look through the pile. Take a card back out, or spread the whole stack, from the menu. Name a stack from its top card's menu; the recap and the copied summary list the stacks as themes. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

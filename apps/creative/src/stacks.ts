@@ -6,7 +6,7 @@
 // Mini's own: you build a stack by dropping one card on another, or from the card's menu with the keyboard; the stack
 // stays in its lane and opens in place; each card keeps its own votes and the stack shows what they add up to; and
 // nothing is lost, since taking a card out of a stack (or deleting the top card) puts it back as it was.
-import { oneLine, type Board, type CardView, type Entry, type Item, type Stack, itemProblem } from "./model";
+import { cardCount, oneLine, voteCount, type Board, type CardView, type Entry, type Item, type Stack, type StackName, itemProblem } from "./model";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const STACKS_SETTING = "labsStacks";
@@ -123,3 +123,54 @@ export function stackChoices(lane: readonly CardView[], card: string, stacks: St
 export const stackedText = (card: string, onto: string): string => `Stacked ${oneLine(card, 40)} with ${oneLine(onto, 40)}`;
 export const unstackedText = (card: string): string => `Took ${oneLine(card, 40)} out of its stack`;
 export const spreadText = (n: number): string => (n === 1 ? "Took 1 card out of the stack" : `Took ${n} cards out of the stack`);
+
+/**
+ * Each stack's name, by its top card: the newest name kept for a card that is on top of a stack now. A name kept for a
+ * card that has no stack under it any more is not shown, and comes back if the stack does.
+ */
+export function stackNamesOf(entries: Iterable<Entry<Item>>, stacks: Stacks): ReadonlyMap<string, string> {
+  if (stacks.piles.size === 0) return NO_NAMES;
+  const best = new Map<string, StackName>();
+  for (const e of entries) {
+    const v = e.value;
+    if (v.t !== "stackname" || !stacks.piles.has(v.card) || itemProblem(v) !== null) continue;
+    const was = best.get(v.card);
+    if (!was || was.at < v.at) best.set(v.card, v);
+  }
+  if (best.size === 0) return NO_NAMES;
+  return new Map([...best].map(([id, v]) => [id, oneLine(v.name, 60)]));
+}
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+
+/** A stack as the recap names it: its name (or its top card's words), how many cards it holds, and their votes. */
+export interface Theme { top: string; name: string; named: boolean; lane: string; cards: number; votes: number }
+
+/** The board's stacks as themes, the ones with the most votes first, then the biggest, then in board order. */
+export function themesOf(board: Board, stacks: Stacks, names: ReadonlyMap<string, string>): Theme[] {
+  if (stacks.piles.size === 0) return [];
+  const out: (Theme & { at: number })[] = [];
+  let at = 0;
+  for (const l of board.lanes) {
+    const views = new Map(l.cards.map((c) => [c.id, c] as const));
+    for (const c of l.cards) {
+      at++;
+      const facts = stackFacts(c, stacks.piles.get(c.id), views);
+      if (!facts) continue;
+      const name = names.get(c.id);
+      out.push({ top: c.id, name: name ?? oneLine(c.card.text, 60), named: name !== undefined, lane: l.lane.title, cards: facts.more + 1, votes: facts.votes, at });
+    }
+  }
+  out.sort((a, b) => b.votes - a.votes || b.cards - a.cards || a.at - b.at);
+  return out.map(({ at: _, ...t }) => t);
+}
+
+/** The themes as the copied summary gives them: a Themes section, or nothing when there are no stacks. */
+export function themesText(themes: readonly Theme[], veiled: boolean): string {
+  if (themes.length === 0) return "";
+  const lines = themes.map((t) => `- ${t.name} (${t.lane}): ${cardCount(t.cards)}${veiled ? "" : `, ${voteCount(t.votes)}`}`);
+  return `\n## Themes\n\n${lines.join("\n")}\n`;
+}
+
+/** What is read out once a stack is named, renamed or its name is taken off. */
+export const namedText = (name: string): string => `Named the stack ${name}`;
+export const unnamedText = "Took the stack's name off";

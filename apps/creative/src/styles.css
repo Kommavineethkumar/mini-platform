@@ -906,3 +906,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (prefers-reduced-motion: reduce) { .creative-app :is(.stack-edge, .stack-more, .stack-n) { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app :is(.stack-edge, .stack-more, .stack-n), :root[data-motion-off] .creative-app :is(.stack-edge, .stack-more, .stack-n) { transition: none; animation: none; }
 @media (forced-colors: active) { .creative-app .stack-edge { border-color: CanvasText; } .creative-app .card.stack-over { outline-color: Highlight; } }
+
+/* A stack's name (Labs, stacks.ts): a small line above the top card's text, kept with the stack mark so it reads as the
+   pile's theme, not the card's. Naming opens a short field in its place. */
+.creative-app .stack-name { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-flat); overflow-wrap: anywhere; animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .stack-name-mark { display: inline-flex; flex: none; }
+.creative-app .stack-name-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.creative-app .stack-name-field { flex: 1 1 100%; min-width: 0; }
+/* The recap's Themes: one line per stack, its name, lane, cards and votes. */
+.creative-app .recap-themes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); max-width: 60ch; }
+.creative-app .recap-theme { display: flex; align-items: flex-start; gap: var(--sp-2); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
+.creative-app .recap-theme-mark { display: inline-flex; flex: none; margin-top: var(--sp-05); color: var(--muted); }
+@media (pointer: coarse) { .creative-app .stack-name-edit .btn { min-width: 44px; min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .creative-app :is(.stack-name, .recap-theme) { animation: none; } }
+:root[data-motion="reduced"] .creative-app :is(.stack-name, .recap-theme), :root[data-motion-off] .creative-app :is(.stack-name, .recap-theme) { animation: none; }

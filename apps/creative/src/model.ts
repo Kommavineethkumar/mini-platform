@@ -133,8 +133,16 @@ export const reactId = (card: string, person: string, kind: ReactionKind): strin
  */
 export interface Stack { t: "stack"; card: string; onto: string; by: Person; at: number }
 export const stackId = (card: string): string => `s:${card}`;
+/**
+ * Card stacks (Labs): the name of the stack a card is on top of, a theme in a few words ("Onboarding"). Kept by the top
+ * card, so a stack whose top card goes keeps no name, and its Undo brings the name back.
+ */
+export interface StackName { t: "stackname"; card: string; name: string; by: Person; at: number }
+export const stackNameId = (card: string): string => `sn:${card}`;
+/** The longest name a stack can have: a theme, not a sentence. */
+export const STACK_NAME_MAX = 40;
 
-export type Item = Card | Vote | Rules | CardReaction | Stack;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -174,6 +182,7 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "vote") return isText(x.card, LIMITS.id) ? null : "The vote does not say which card it is for.";
   if (x.t === "react") return isText(x.card, LIMITS.id) && isReaction(x.kind) ? null : "Choose one of the reactions for a card.";
   if (x.t === "stack") return isText(x.card, LIMITS.id) && isText(x.onto, LIMITS.id) && x.card !== x.onto ? null : "Choose another card to stack this one on.";
+  if (x.t === "stackname") return isText(x.card, LIMITS.id) && isText(x.name, STACK_NAME_MAX) ? null : `Give the stack a name of up to ${STACK_NAME_MAX} characters.`;
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -292,13 +301,13 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** What goes with each card when it is deleted: its votes, its reactions and its place in a stack, by entry id. */
+/** What goes with each card when it is deleted: its votes, its reactions, its place in a stack and its stack's name, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
   let idx = votesByCardCache.get(entries);
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack") {
+    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname") {
       let list = idx.get(e.value.card);
       if (!list) {
         list = [];
@@ -511,7 +520,7 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname") && e.value.card === card) ops.push({ op: "del", id: e.id });
   return ops;
 }
 
