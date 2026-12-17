@@ -4,7 +4,8 @@
 // project in Trail's book on this device, and reads each session's cards from its own room: the one a session screen already
 // has open, or one it opens just to read, with presence off, so nobody is shown in the session.
 //
-// What leaves: each card's words and when it was written; and the session as the way back. Never who wrote it, a vote, a count
+// What leaves: each card's words and when it was written, and for a card about a part of the app's screen (aboutPart.ts) that
+// part's words, the app's own; and the session as the way back. Never who wrote it, a vote, a count
 // of votes or the vote order (so hidden votes stay hidden), a reaction, a lane's id or a card's id. Off, nothing answers.
 //
 // Closing the loop (1.1, `answered`): when the person presses Done on a note in Builder, the card it came from is marked
@@ -54,7 +55,8 @@ export function sessionNotes(session: string, entries: Iterable<{ id: string; va
     if (c.fromApp) continue;
     const q = answers.get(e.id);
     notes.push({
-      id: feedbackNoteId("creative", session, e.id), text: c.text, at: c.at, ...(c.changed ? { answered: true } : {}), ...(q ? { answers: questionId(session, q) } : {}),
+      id: feedbackNoteId("creative", session, e.id), text: c.text, at: c.at, ...(c.about ? { part: c.about.t } : {}),
+      ...(c.changed ? { answered: true } : {}), ...(q ? { answers: questionId(session, q) } : {}),
     });
   }
   return notes;

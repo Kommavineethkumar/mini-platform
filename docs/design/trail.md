@@ -359,8 +359,8 @@ front of them. With Trail on in Builder and Creative, the session gets the same 
 - Under the session's title, beside where it came from, one quiet line: **The app's screen** (with Builder's icon), a button that
   is closed at first. Pressed, it opens a small card shaped like a phone with the app's parts top to bottom in the order they
   appear on the page: a heading as text, a button as a small filled pill in the accent colour, a field as an outlined box with its
-  label inside like a placeholder. The app's name sits small on top. It is only a picture: nothing in it can be pressed or typed
-  in. A screen reader hears each part with its kind ("Button: Add one"), and the card is named "Sketch of Tally".
+  label inside like a placeholder. The app's name sits small on top. It is only a picture: nothing in it can be typed in, and a part
+  can be pressed only to write a card about it (A card about a part, below). A screen reader hears each part with its kind ("Button: Add one"), and the card is named "Sketch of Tally".
 - Open or closed is remembered for that session on this device, so a sketch someone opened stays open when they come back.
 - When the person in Builder presses **Update**, the session's screen is the app's screen now, and the open sketch shows it. A
   part that is not in what the session was first shown (what the "What changed in <app>" card is measured from, its name
@@ -385,6 +385,37 @@ front of them. With Trail on in Builder and Creative, the session gets the same 
   earlier screen back with the rest. Entries without it read as before.
 - **Lab off.** Builder with its lab off sends no screen; Creative with its lab off reads none, does not serve the link, and shows
   no line. A screen already kept stays in the session's room and shows again when the lab is turned on.
+
+## A card about a part
+
+Part of the same lab, with no switch of its own. A comment on the board's sketch comes home to Builder with the part it is on ("On
+“Save”: …"), but a card in the review session came home with no part, so Builder could not say what it was about. Now the sketch
+in the session is also where a card about one part starts:
+
+- **Press a part.** In the opened sketch (The screen in the session), each heading, button and field is a real button, reached
+  with Tab and named for what it does, "Write a card about the button “Save”". Pressing it brings the person to the add field of
+  the review's **To change** lane ("What to change, and why.": feedback on one part is a change to it; a kind without that lane
+  would use its first lane, where every new card starts), on a narrow window switching to that lane, and gives the field the focus.
+  Above the field one small, quiet chip says **About: Button “Save”**, and the field reads "Add a change, about the button “Save”".
+  Nothing is written: the person writes the card and posts it as any other (Enter, or the + button). The chip's x, or Escape on
+  an empty field, takes the part off before posting; pressing another part changes it. Posted, the chip goes with the card.
+- **On the card.** The card keeps the part and shows the same chip, plain text in the muted meta type, so everyone in the session
+  sees what it is about. It is not a button: the sketch is one press away above.
+- **How many.** A part that cards are about shows a small count beside it in the sketch, "2" (read out as "2 cards about this"),
+  once per part when an app repeats a label. It counts cards, never votes or people, and every card in a session is seen by
+  everyone in it (hidden votes hide votes, not cards), so it gives nothing away.
+- **Only where the person can write.** A session that is view only for this person, or whose live session has ended, keeps the
+  sketch a picture: no part can be pressed, though the counts still show.
+- **Coming home.** `notes` gives such a card's note `part`, the part's words (at most 60, within the note's 80), so Builder shows
+  "On Save" beside it and Change this fills the box with "On “Save”: Call it Save draft". The note shape is unchanged (`part` was
+  already optional), so `work.feedback` keeps its version.
+- **How the card is kept.** One optional field on the card, `about: { k, t }`: the part's kind (`heading`, `button` or `field`) and
+  its words, exactly as the kept screen has them, one line of at most 60 characters. The room's validator refuses an `about` with
+  any other key, kind or length, and one on a card an app wrote (`fromApp`). Cards without it read as before; an older Creative
+  ignores the field. Edits, moves, labels, Undo and Catch up keep the card whole, so the part stays with it.
+- **Only the app's words.** The part is the app's own words; nothing about who wrote the card, voted or reacted travels with it.
+- **Lab off.** Creative with its `labsTrail` off shows no sketch, no chip on a card that has a part, and keeps no part on a new
+  card. A part already kept stays on the card and shows again when the lab is turned on.
 
 ## New cards from the session
 
@@ -533,7 +564,7 @@ On the board:
 `apps/canvas/src/ChangedMark.tsx` and `apps/creative/src/ChangedMark.tsx`); `apps/canvas/src/boardInStep.ts`,
 `apps/creative/src/sessionInStep.ts`, `apps/builder/src/core/inStep.ts` and `ui/BoardInStep.tsx` (Keeping the board and session
 in step); `apps/canvas/src/screenSketch.ts` (A sketch of the screen); `apps/creative/src/ScreenPeek.tsx` and `ScreenPeek.css` (The
-screen in the session); `apps/canvas/src/sketchChanges.ts` (Changes drawn on the sketch
+screen in the session); `apps/creative/src/aboutPart.ts`, `AboutChip.tsx` and `AboutChip.css` (A card about a part); `apps/canvas/src/sketchChanges.ts` (Changes drawn on the sketch
 come home); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/canvas/src/sessionInStep.ts` and `SessionNews.tsx`
 (New cards from the session); `apps/creative/src/askLink.ts`, `apps/canvas/src/askLink.ts`, `AskedMark.tsx` and `askedMark.css`,
 `apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the board and the session); the Labs
@@ -545,7 +576,8 @@ for Feedback comes home `sdk/js/test/workFeedback.test.ts`, `apps/canvas/test/fe
 for Keeping the board and session in step `apps/canvas/test/boardInStep.test.tsx`, `apps/creative/test/sessionInStep.test.tsx`,
 `apps/creative/test/session-told.test.tsx` and `apps/builder/test/inStep.test.tsx`; for A sketch of the screen
 `apps/canvas/test/screenSketch.test.tsx`; for The screen in the session `apps/creative/test/screenPeek.test.tsx`,
-`sessionInStep.test.tsx`, `session-told.test.tsx`, `apps/builder/test/handoff.test.tsx` and `inStep.test.tsx`; for Changes drawn on the sketch come home `apps/canvas/test/sketchChanges.test.tsx` and
+`sessionInStep.test.tsx`, `session-told.test.tsx`, `apps/builder/test/handoff.test.tsx` and `inStep.test.tsx`; for A card about
+a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.test.tsx`; for Changes drawn on the sketch come home `apps/canvas/test/sketchChanges.test.tsx` and
 `apps/builder/test/inStep.test.tsx`; for New cards from the session
 `sdk/js/test/workCards.test.ts`, `apps/creative/test/cardsLink.test.tsx`, `apps/canvas/test/sessionInStep.test.tsx` and
 `ui/shell/src/state/workCardsMixed.test.ts`; for Ask the board and the session `apps/creative/test/askLink.test.tsx`, `session-told.test.tsx`,

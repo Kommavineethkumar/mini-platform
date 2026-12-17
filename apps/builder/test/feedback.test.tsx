@@ -52,6 +52,10 @@ describe("Feedback comes home, as Builder reads it", () => {
     expect(changeRequest({ from: "canvas", text: "make it say Join free", part: "Sign up" })).toBe("On “Sign up”: make it say Join free");
     expect(changeRequest({ from: "canvas", text: "Bigger" })).toBe("From the board: Bigger");
     expect(changeRequest({ from: "creative", text: "Sort by date" })).toBe("From the review session: Sort by date");
+    // A card about a part of the screen in the review session (Creative, Trail) comes home with that part, as a board comment does.
+    const [card] = homeNotes({ canvas: null, creative: { notes: [{ id: "n4", text: "Call it Save draft", part: "Save", at: 40 }], place: SESSION } });
+    expect(card?.part).toBe("Save");
+    expect(changeRequest(card ?? { from: "creative", text: "" })).toBe("On “Save”: Call it Save draft");
     // A change drawn on the board's sketch of the screen names its parts in its own words, so it carries no part.
     expect(changeRequest({ from: "canvas", text: "Moved “Save” above “Name”" })).toBe("From the board: Moved “Save” above “Name”");
   });

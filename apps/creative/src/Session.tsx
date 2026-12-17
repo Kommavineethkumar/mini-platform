@@ -16,7 +16,7 @@ import {
 import {
   boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, RULES_ID, rulesOf,
   spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
-  cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
+  cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
 import { KEYS, SESSION_SHORTCUTS } from "./shortcuts";
 import { AWARD_TITLE, awardsOf, awardsText, peopleCount, reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL, type Award } from "./reactions";
@@ -45,6 +45,8 @@ import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
 import { cardIdOf } from "./cardsLink";
 import { ChangedMark } from "./ChangedMark";
 import { ScreenPeek } from "./ScreenPeek";
+import { AboutChip, AboutDraftChip } from "./AboutChip";
+import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -548,6 +550,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
     >
       {label && <span class="label-chip" data-label={label}><Icon name={LABEL_ICON[label]} size={12} />{LABEL_TEXT[label]}</span>}
+      {/* A card about a part (Trail, Labs; AboutChip.tsx): which part of the app's screen it is about. */}
+      <AboutChip about={card.about} />
       {mark && <span class="catch-mark">{mark}</span>}
       {pulse !== undefined && <span key={pulse} class="catch-pulse" aria-hidden="true" onAnimationEnd={settled} />}
       {lit && flick.current > 0 && heat > 0 && <span key={flick.current} class="card-flick" aria-hidden="true" onAnimationEnd={settled} />}
@@ -724,7 +728,10 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
 
 interface LaneProps {
   view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions;
-  onAdd: (lane: string, text: string) => void;
+  onAdd: (lane: string, text: string, about?: CardAbout) => void;
+  /** A card about a part (Trail, Labs): the part the next card written here is about; `n` changes on each press of a part. */
+  about?: AboutAsk;
+  onAboutClear?: () => void;
   /** First cards to offer while the whole board is empty; pressing one adds it here. */
   starters?: readonly string[];
   /** The lane that "/" jumps to: its add field says so with a small key hint. */
@@ -784,9 +791,16 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
+  // A card about a part: a press on a part in the sketch brings the person here, to write the card.
+  useEffect(() => {
+    if (!about) return;
+    const input = field();
+    input?.focus();
+    input?.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+  }, [about?.n]);
   const { lane, cards } = view;
   // A lane that can take the dragged card shows it softly; the one under the pointer says "Drop here" in a dashed edge.
   const takes = dropsOn(drag, lane.id, readonly);
@@ -865,7 +879,8 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const addAll = () => {
     if (!offer) return;
     wrote.current = true;
-    for (const line of offer) onAdd(lane.id, line);
+    for (const line of offer) onAdd(lane.id, line, about?.about);
+    if (about) onAboutClear?.();
     setOffer(null);
     setText("");
     field()?.focus();
@@ -874,7 +889,8 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
     const t = text.trim();
     if (t === "") return;
     wrote.current = true;
-    onAdd(lane.id, t);
+    onAdd(lane.id, t, about?.about);
+    if (about) onAboutClear?.();
     setOffer(null);
     setText("");
     // The + button goes away with the text it sent: the field keeps focus so the next card can follow straight away.
@@ -886,6 +902,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
     e.preventDefault();
     setOffer(null);
     if (text !== "") setText("");
+    else if (about) onAboutClear?.();
     else field()?.blur();
   };
   const offered = !readonly && cards.length === 0 && starters !== undefined && starters.length > 0;
@@ -1002,10 +1019,11 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
           {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
         </ul>
       )}
+      {!readonly && about && <AboutDraftChip about={about.about} onRemove={() => { onAboutClear?.(); field()?.focus(); }} />}
       {!readonly && (
         <form ref={form} class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
           <CardField
-            ariaLabel={lane.add} placeholder={lane.add} value={text} onInput={onType} onEnter={add} onPaste={onPaste}
+            ariaLabel={about ? aboutFieldLabel(lane.add, about.about) : lane.add} placeholder={lane.add} value={text} onInput={onType} onEnter={add} onPaste={onPaste}
             offer={offer && <Button size="sm" onClick={addAll}>{`Add ${offer.length} cards`}</Button>}
             trailing={shortcut && text === "" ? <span class="kbd key-hint" aria-hidden="true" title="Press / to add a card here">/</span> : undefined}
           />
@@ -2318,11 +2336,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return () => { for (const remove of off) remove?.(); retire(); };
   }, [room, opening.session, me.id]);
 
-  const add = useCallback((lane: string, text: string) => {
+  const add = useCallback((lane: string, text: string, about?: CardAbout) => {
     const { room: r, me: self, session } = ctxRef.current;
     if (!r) return;
     const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
-    const card: Card = { t: "card", text, lane, by: self, at: Date.now() };
+    // A card about a part keeps it only while Creative's Trail lab is on (the chip that offered it is gone otherwise).
+    const keep = about && (() => { try { return trailLab(mini.settings); } catch { return false; } })();
+    const card: Card = { t: "card", text, lane, by: self, at: Date.now(), ...(keep ? { about } : {}) };
     void track(r.update(id, card)).catch((e: unknown) => {
       if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
         ctxRef.current.me.id !== self.id || r.readOnly || !r.capabilities.canRead ||
@@ -2534,6 +2554,20 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setEnterFrom(to > at ? "next" : "prev");
     setLaneAt(to);
   }, [at, laneCount]);
+  // A card about a part (Trail, Labs; aboutPart.ts): a press on a part in the sketch starts a card about it in the lane where
+  // such cards go (a review's "To change"), with a chip the person can take off before posting. Nothing is written until they
+  // write and post the card as any other. Only where they can write, and not once the session has ended.
+  const [aboutAsk, setAboutAsk] = useState<AboutAsk | null>(null);
+  const aboutOpen = writable && !ended;
+  const aboutTo = aboutLane(kind);
+  useEffect(() => { setAboutAsk(null); }, [opening.session, kind]);
+  useEffect(() => { if (!aboutOpen) setAboutAsk(null); }, [aboutOpen]);
+  const clearAbout = useCallback(() => setAboutAsk(null), []);
+  const startAbout = useCallback((about: CardAbout) => {
+    setAboutAsk((was) => ({ about, n: (was?.n ?? 0) + 1 }));
+    const i = board.lanes.findIndex((l) => l.lane.id === aboutTo);
+    if (narrow && i >= 0) showLane(i);
+  }, [board.lanes, aboutTo, narrow, showLane]);
   useSwipe(lanesRef, narrow && room !== null, (step) => showLane(laneStep(at, laneCount, step)));
 
   // Card reactions (Labs): each card's reactions, kept card by card so a reaction re-renders only its own card. While
@@ -2797,7 +2831,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             </div>
           )}
           {/* The screen in the session (Labs, ScreenPeek.tsx): a small sketch of the Builder app a review session is about. */}
-          <ScreenPeek session={opening.session} kind={kind} entries={rs.entries} />
+          <ScreenPeek session={opening.session} kind={kind} entries={rs.entries} onPart={aboutOpen ? startAbout : undefined} />
         </div>
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}
@@ -2920,6 +2954,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 marks={marks} pulse={pulse} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
                 stacks={stacks} stackNames={stackNames} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} revealing={revealing}
+                about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}
               />
             ))}
             {live && <ReactionFloatM live={live} />}

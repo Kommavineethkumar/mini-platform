@@ -115,7 +115,11 @@ export interface Card {
    * Creative when Builder said the app changed. Only which app and when; a card has either `by` or this, never both.
    */
   fromApp?: FromApp;
+  /** A card about a part (Trail, Labs; aboutPart.ts): the part of the app's screen it is about, the app's own words only. */
+  about?: CardAbout;
 }
+/** The part of a Builder app's screen a card is about: its kind and its words, as the kept screen has them. Nothing else. */
+export interface CardAbout { k: ScreenWords[number]["k"]; t: string }
 /** The apps that may write a card of their own into a session. */
 export const CARD_APPS = ["builder"] as const;
 export type CardApp = (typeof CARD_APPS)[number];
@@ -247,7 +251,14 @@ export function itemProblem(x: unknown): string | null {
   if (!isText(x.lane, 64)) return "The card does not say where it belongs.";
   if (x.label !== undefined && x.label !== null && !isLabel(x.label)) return "Choose one of the card labels.";
   if (x.changed !== undefined && x.changed !== null && !isChangedMark(x.changed)) return "The card's Builder mark cannot be read.";
+  // A card about a part is a person's card: an app's own card is about the whole app.
+  if (x.about !== undefined && (x.fromApp !== undefined || !isCardAbout(x.about))) return "The part of the app this card is about cannot be read.";
   return null;
+}
+
+/** A part a card is about, read strictly: exactly `{ k, t }`, a known kind and words on one line of at most 60. */
+export function isCardAbout(a: unknown): a is CardAbout {
+  return isRecord(a) && Object.keys(a).length === 2 && (SCREEN_KINDS as readonly unknown[]).includes(a.k) && isText(a.t, SCREEN_LIMITS.text) && !/[\n\r]/.test(a.t);
 }
 
 /** Which app wrote a card and when, nothing else: no person can ride along in it. */
@@ -480,7 +491,7 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
