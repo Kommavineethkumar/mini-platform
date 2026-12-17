@@ -106,6 +106,57 @@ describe("the Memory sheet's Import form", () => {
     expect(c.closeMemoryImport).not.toHaveBeenCalled();
   });
 
+  describe("where focus lands", () => {
+    // The controller is a mock, so the form is closed by showing the sheet again with `importing` off, as the real state does.
+    const reshow = (importing: boolean, c: ReturnType<typeof make>["c"]) => show(
+      <MemorySheet c={c as unknown as Controller} s={{ memory: { open: true, loading: false, items: [], files: [], commits: [], personWide: false, ctx: {}, importing }, convs: [] } as unknown as UiState} />,
+    );
+
+    it("puts the cursor in the paste box when the form opens", async () => {
+      const { c, ui } = make({ importing: false });
+      await show(ui);
+      await reshow(true, c);
+      expect(document.activeElement).toBe(box());
+    });
+
+    it("returns to the Import button when Escape leaves the form, and the draft is still there", async () => {
+      const { c, ui } = make({ importing: true });
+      await show(ui);
+      await type("Likes tea");
+      await pressEscape();
+      expect(c.closeMemoryImport).toHaveBeenCalledOnce();
+      await reshow(false, c);
+      expect(document.activeElement).toBe(button("Import"));
+      await reshow(true, c);
+      expect(box()?.value).toBe("Likes tea");
+      expect(document.activeElement).toBe(box());
+    });
+
+    it("returns to the Import button when Cancel leaves the form", async () => {
+      const { c, ui } = make({ importing: true });
+      await show(ui);
+      await act(() => button("Cancel")?.click());
+      await reshow(false, c);
+      expect(document.activeElement).toBe(button("Import"));
+    });
+
+    it("does not pull focus to Import when the form was never open", async () => {
+      const { c, ui } = make({ importing: false });
+      await show(ui);
+      await reshow(false, c);
+      expect(document.activeElement).not.toBe(button("Import"));
+    });
+  });
+
+  it("the close button closes the whole sheet even with the form open", async () => {
+    const { c, ui } = make({ importing: true });
+    await show(ui);
+    await type("Likes tea");
+    await act(() => document.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
+    expect(c.closeMemory).toHaveBeenCalledOnce();
+    expect(c.closeMemoryImport).not.toHaveBeenCalled();
+  });
+
   it("Escape does nothing while an import runs", async () => {
     const { c, ui } = make({ importing: true, importBusy: true });
     await show(ui);

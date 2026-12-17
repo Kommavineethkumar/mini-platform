@@ -467,6 +467,11 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     }
     setTab(t);
   };
+  const formRef = useRef<HTMLDivElement>(null);
+  const footRef = useRef<HTMLDivElement>(null);
+  const formWasShown = useRef(false);
+  const returnToImport = useRef(false);
+  const leaveForm = () => { returnToImport.current = true; c.closeMemoryImport(); };
   // Escape in the paste form leaves the form first (the draft stays); the next Escape closes the sheet. While a paste is being read
   // the form holds. Listens on the window, before the sheet's own Escape, so the X button still closes the whole sheet.
   const leavePasteOnEscape = m.importing && canImport && !moreAt;
@@ -476,11 +481,24 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
       e.stopPropagation();
       e.preventDefault();
-      if (!m.importBusy) c.closeMemoryImport();
+      if (!m.importBusy) leaveForm();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [leavePasteOnEscape, m.importBusy, c]);
+  // Focus follows the form: the paste box when it opens, the Import button when Escape or Cancel leaves it (a tab pick keeps
+  // the focus the person chose). Without this the box disappears under the cursor and the keyboard falls back to the page.
+  const formShown = !!m.importing && canImport && !m.loading && !m.readFailed;
+  useEffect(() => {
+    const was = formWasShown.current;
+    formWasShown.current = formShown;
+    if (formShown && !was) formRef.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+    if (!formShown && was && returnToImport.current) {
+      const importBtn = [...(footRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Import");
+      importBtn?.focus();
+    }
+    if (!formShown) returnToImport.current = false;
+  }, [formShown]);
   const moreViews = views.filter((v) => !v.shown && v.value !== tab);
   return (
     <Sheet title="Memory" sub="What the agent knows, and where it learned it." width={560} onClose={close} label="Agent memory">
@@ -517,13 +535,13 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       {m.loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
       ) : m.readFailed ? null : m.importing && canImport ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+        <div ref={formRef} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
           <TextArea label="Memories to import" value={paste} onInput={setPaste} rows={8} disabled={m.importBusy}
             placeholder="Paste the list here, one note per line"
             hint="In ChatGPT, ask: What do you remember about me? Copy the answer and paste it here. Mini adds each note to Suggested so you can keep or skip it." />
           <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center" }}>
             {m.importBusy && <Spinner size={14} />}
-            <Button kind="ghost" onClick={() => c.closeMemoryImport()} disabled={m.importBusy}>Cancel</Button>
+            <Button kind="ghost" onClick={leaveForm} disabled={m.importBusy}>Cancel</Button>
             <Button onClick={() => void importNow()} disabled={m.importBusy || !paste.trim()}>Add for review</Button>
           </div>
         </div>
@@ -564,7 +582,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       ) : (
         list(faded, "Faded", { title: "Nothing has faded", sub: "Items nobody uses fade out of the agent's view before they are deleted. They come back when you pin or edit them." })
       )}
-      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", paddingTop: "var(--sp-1)" }}>
+      <div ref={footRef} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", paddingTop: "var(--sp-1)" }}>
         <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>
           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
         </span>
