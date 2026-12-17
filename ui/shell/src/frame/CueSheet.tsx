@@ -107,10 +107,14 @@ function CueSheetPanel() {
   const s = cueSheet.value;
   const roomName = cueRoom.value?.name ?? "";
   const wrap = useRef<HTMLDivElement>(null);
+  const opener = useRef<{ button: HTMLElement; room: Room }>();
   const [style, setStyle] = useState<Record<string, string>>(anchorStyle);
   useLayoutEffect(() => {
     const place = () => setStyle(anchorStyle());
     window.addEventListener("resize", place);
+    const from = document.activeElement;
+    const room = cueRoom.peek();
+    if (from instanceof HTMLElement && from.matches("[data-cuesheet-chip]") && room) opener.current = { button: from, room };
     wrap.current?.querySelector<HTMLElement>("[aria-current='step'], .cs-cue button, .cs-start")?.focus();
     return () => window.removeEventListener("resize", place);
   }, []);
@@ -134,6 +138,15 @@ function CueSheetPanel() {
     return () => { document.removeEventListener("keydown", key, true); document.removeEventListener("pointerdown", down, true); };
   }, []);
 
+  const hide = (e: MouseEvent) => {
+    const from = opener.current;
+    const doc = wrap.current?.ownerDocument;
+    cueOpen.value = false;
+    if (e.detail === 0 && from && from.room === cueRoom.peek() && from.button.isConnected &&
+        doc === from.button.ownerDocument && doc.hasFocus() && doc.activeElement === e.currentTarget) {
+      from.button.focus({ preventScroll: true });
+    }
+  };
   const scrub = cueScrub.value;
   const replay = s && scrub !== null ? replayAt(s, scrub) : null;
   const ahead = s && !replay && cueAhead.value !== null && s.cues[cueAhead.value] ? cueAhead.value : null;
@@ -144,7 +157,7 @@ function CueSheetPanel() {
         <section class="cs-panel" role="dialog" aria-label={`Cue sheet for ${roomName}`}>
           <header class="cs-head">
             <span class="cs-title">Cue sheet · {roomName}</span>
-            <button type="button" class="cs-x" aria-label="Close the cue sheet" onClick={() => { cueOpen.value = false; }}><Icon name="x" size={12} /></button>
+            <button type="button" class="cs-x" aria-label="Close the cue sheet" onClick={hide}><Icon name="x" size={12} /></button>
           </header>
           {!s?.cues.length ? <Empty /> : (
             <>

@@ -385,6 +385,29 @@ describe("with the lab on", () => {
     expect(toasts.value.filter((t) => /could not be saved on this device/.test(JSON.stringify(t)))).toHaveLength(1);
   });
 
+  it.each(["expanded", "rail", "two chips", "pointer", "outside focus"] as const)("Close cue sheet focus from %s", (kind) => {
+    makeTwoCues();
+    act(() => render(h("div", {},
+      kind === "two chips" && h(CueSheetChip, { rail: true }),
+      h(CueSheetChip, { rail: kind === "rail" }), h(CueSheetMount, {}), h("input", { value: "Draft notes" }),
+    ), root));
+    const chip = must([...root.querySelectorAll<HTMLButtonElement>("[data-cuesheet-chip]")].at(-1));
+    chip.focus();
+    click(chip);
+    const close = must(document.querySelector<HTMLButtonElement>(".cs-x"));
+    const outside = must(root.querySelector<HTMLInputElement>("input"));
+    const stored = localStorage.getItem(bookKey(""));
+    (kind === "outside focus" ? outside : close).focus();
+    act(() => { close.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: kind === "pointer" ? 1 : 0 })); });
+    expect(cueOpen.value).toBe(false);
+    expect(document.querySelector(".cs-panel")).toBeNull();
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(kind === "outside focus" ? outside : kind === "pointer" ? document.body : chip);
+    expect(outside.value).toBe("Draft notes");
+    expect(localStorage.getItem(bookKey(""))).toBe(stored);
+    expect(layout.peek()).toBe(before);
+  });
+
   it("the sheet opens empty with one way in, and closes on Escape", () => {
     cueOpen.value = true;
     act(() => render(h(CueSheetMount, {}), root));
