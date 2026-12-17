@@ -33,6 +33,9 @@ import { AnotherDialog } from "./AnotherDialog";
 import { MAX_NOTES, cleanNotes, hasNote, notesLine, notesOn, standingNote } from "../core/appnotes";
 import { NotesDialog } from "./NotesDialog";
 import { waysOn } from "../core/ways";
+import { versionsOf, versionsOn } from "../core/versions";
+import { type Asked, askAbout, askOn } from "../core/askabout";
+import { Versions } from "./Versions";
 import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
@@ -41,7 +44,7 @@ import { StartScreen, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
 import { FeedbackHome, useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
 import { changeRequest, type HomeNote } from "../core/feedback";
-import { canGoTo, canRedo, canUndo, commit, goTo, redo, undo, withApp } from "../core/app/history";
+import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
 import { Header, type MoreTarget } from "./Header";
@@ -308,8 +311,19 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const notesLabNow = useRef(notesLab);
   const [notesOpen, setNotesOpen] = useState(false);
   const [notesSkipped, setNotesSkipped] = useState<string | null>(null);
+  // Labs: Ask without changing. Off unless the Builder setting `labsAskAbout` is on. Questions and answers live only while the app
+  // is open; nothing in the app changes.
+  const [askLab, setAskLab] = useState(() => { try { return askOn(host.settings?.()); } catch { return false; } });
+  const [asked, setAsked] = useState<(Asked & { after: number })[]>([]);
+  const [answering, setAnswering] = useState<{ q: string; soFar: string } | undefined>(undefined);
+  const [askProblem, setAskProblem] = useState<string | undefined>(undefined);
+  const askCtl = useRef<AbortController | null>(null);
+  // A stopped stream can close without another chunk, so also invalidate its pending answer.
+  const stopAsking = () => { askCtl.current?.abort(); askCtl.current = null; setAnswering(undefined); };
   // Labs: Other ways kept together. Off unless the Builder setting `labsOtherWays` is on.
   const [waysLab, setWaysLab] = useState(() => { try { return waysOn(host.settings?.()); } catch { return false; } });
+  // Labs: Versions in pictures. Off unless the Builder setting `labsVersions` is on.
+  const [versionsLab, setVersionsLab] = useState(() => { try { return versionsOn(host.settings?.()); } catch { return false; } });
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
@@ -345,6 +359,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const another = anotherOn(s); setAnotherLab(another); if (!another) setAnotherAt(null);
     setPicturesLab(picturesOn(s));
     setWaysLab(waysOn(s));
+    setVersionsLab(versionsOn(s));
+    const ask = askOn(s); setAskLab(ask); if (!ask && askCtl.current) stopAsking();
     notesLabNow.current = notesOn(s);
     setNotesLab(notesLabNow.current);
     if (!notesLabNow.current) setNotesOpen(false);
@@ -750,6 +766,46 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setProblem(undefined);
     setChangesAt(null);
   };
+  // Ask without changing (Labs): one question about the app as it is on show. A new app, or a new question, stops the last one.
+  const askedFor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (askedFor.current === draft.projectId) return;
+    askedFor.current = draft.projectId;
+    stopAsking();
+    setAsked([]); setAskProblem(undefined);
+  }, [draft.projectId]);
+  useEffect(() => () => askCtl.current?.abort(), []);
+  const askQuestion = async (q: string) => {
+    const d = currentDraft.current;
+    const model = host.model;
+    if (!d?.app || !model) return;
+    askCtl.current?.abort();
+    const ctl = new AbortController();
+    askCtl.current = ctl;
+    setAskProblem(undefined);
+    setAnswering({ q, soFar: "" });
+    try {
+      const a = await askAbout(model.complete, d.app.html, q, {
+        signal: ctl.signal, asked,
+        ...(notesLab && d.notes?.length ? { notes: d.notes } : {}),
+        onText: (soFar) => { if (askCtl.current === ctl) setAnswering({ q, soFar }); },
+      });
+      if (askCtl.current !== ctl) return;
+      setAsked((now) => [...now, { ...a, after: d.app?.turns.length ?? 0 }]);
+    } catch (e) {
+      if (askCtl.current !== ctl || ctl.signal.aborted) return;
+      setAskProblem(`That question got no answer: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      if (askCtl.current === ctl) { askCtl.current = null; setAnswering(undefined); }
+    }
+  };
+  /** Versions in pictures (Labs): back to an earlier version, or forward to an undone one. */
+  const versionTo = (i: number) => {
+    const d = currentDraft.current;
+    if (!d?.app || running) return;
+    if (canGoForwardTo(d.app, i)) { update(withApp(d, goForwardTo(d.app, i))); setProblem(undefined); setChangesAt(null); return; }
+    goToTurn(i);
+  };
   /**
    * Try another way (Labs): copy the open app from turn `at` into a new project and open it, then send `ask` there when one was
    * given. What was open is saved first and not changed. The copy keeps the turns up to `at`, so its own Undo still works.
@@ -1075,7 +1131,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {...(project ? { composer: { initial: unsentAsks.current.get(project) ?? "", keep: (value: string) => {
               if (value) unsentAsks.current.set(project, value); else unsentAsks.current.delete(project);
             } } } : {})}
-            {...(trailLab && fillAsk && fillAsk.project === project ? { fill: fillAsk } : {})} />
+            {...(trailLab && fillAsk && fillAsk.project === project ? { fill: fillAsk } : {})}
+            {...(askLab && draft.app && host.model ? { ask: {
+              asked, ...(answering ? { answering } : {}), ...(askProblem ? { problem: askProblem } : {}),
+              onAsk: (q: string) => { void askQuestion(q); }, onStop: stopAsking,
+            } } : {})}
+            {...(versionsLab && draft.app ? { top: <Versions row={versionsOf(draft.app)} onGoTo={versionTo} busy={running !== undefined} /> } : {})} />
           {!narrow && (
             // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
             <div class="bd-work-split" role="separator" aria-orientation="vertical" aria-label="Chat width" tabIndex={0}

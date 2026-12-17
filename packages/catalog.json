@@ -8883,6 +8883,20 @@
           "title": "Labs: Other ways kept together",
           "description": "In Your apps, copies made with Try another way sit under the app they came from, behind one button that counts them, instead of each taking a card of its own.",
           "default": false
+        },
+        {
+          "key": "labsVersions",
+          "type": "boolean",
+          "title": "Labs: Versions in pictures",
+          "description": "Above the chat, a row of small pictures shows every version of the app. Press one to go back to it; the later ones stay until a new change.",
+          "default": false
+        },
+        {
+          "key": "labsAskAbout",
+          "type": "boolean",
+          "title": "Labs: Ask without changing",
+          "description": "Beside Send in the chat, Ask sends your words as a question about the app. The answer is short and plain, and nothing in the app changes.",
+          "default": false
         }
       ],
       "roles": [
@@ -9453,6 +9467,13 @@
           "type": "boolean",
           "title": "Labs: Pour in from the top",
           "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of shapes to add, and the new shape pours out of the pill into the middle of the view. Drag shapes onto the pill to keep a copy in its pocket, and pour the copy back out later. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSprout",
+          "type": "boolean",
+          "title": "Labs: Sprout",
+          "description": "With one shape selected, a small round + sits just outside each of its sides. Point at one to see, faintly, the shape that would grow there; click it to add that shape, joined by an arrow, and selected so you can type into it or click again. It is the same as quick-add with Alt and an arrow key. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

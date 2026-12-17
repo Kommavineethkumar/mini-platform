@@ -197,6 +197,56 @@ describe("Feedback comes home on the working screen (Labs, Trail)", () => {
     expect(complete).not.toHaveBeenCalled();
   });
 
+  it("merges a quick Done with a slow device read, preserving this app's and other apps' ticks on reopen", async () => {
+    const f = fakeHost();
+    const prior = markDone(markDone([], "other", "canvas:old"), PROJECT, "canvas:n2");
+    let release!: (v: unknown) => void;
+    const pending = new Promise<unknown>((resolve) => { release = resolve; });
+    if (!f.host.feedback?.done) throw new Error("Missing Done storage");
+    f.host.feedback.done.get = () => pending;
+    await mount(f);
+    await openList();
+    await act(async () => { button("Done")?.click(); });
+    expect(line()?.textContent).toContain("2 notes came back");
+    expect(f.stored).toEqual([]);
+    await act(async () => { release(storedDone(prior)); await pending; });
+    await settle();
+    expect(line()?.textContent).toContain("1 note came back from the review session");
+    expect(f.stored).toEqual([storedDone(markDone(prior, PROJECT, "canvas:n1"))]);
+    render(null, root);
+    await mount(fakeHost(undefined, BACK, f.stored[0]));
+    expect(line()?.textContent).toContain("1 note came back from the review session");
+  });
+
+  it("serializes consecutive Done clicks so an older write cannot finish last", async () => {
+    const f = fakeHost();
+    if (!f.host.feedback?.done) throw new Error("Missing Done storage");
+    let release!: () => void;
+    const first = new Promise<void>((resolve) => { release = resolve; });
+    const save = f.host.feedback.done.set;
+    const write = vi.spyOn(f.host.feedback.done, "set").mockImplementationOnce(async (value) => { await first; await save(value); });
+    await mount(f);
+    await openList();
+    await act(async () => { button("Done")?.click(); });
+    await act(async () => { button("Done")?.click(); });
+    expect(line()?.textContent).toContain("1 note came back from the board");
+    expect(write).toHaveBeenCalledOnce();
+    await act(async () => { release(); await first; });
+    await settle();
+    expect(f.stored.at(-1)).toEqual({ v: 1, projects: [{ project: PROJECT, notes: ["canvas:n1", "creative:n9"] }] });
+  });
+
+  it("does not replace unreadable device history with a single tick", async () => {
+    const f = fakeHost();
+    if (!f.host.feedback?.done) throw new Error("Missing Done storage");
+    f.host.feedback.done.get = async () => { throw new Error("Read failed"); };
+    await mount(f);
+    await openList();
+    await act(async () => { button("Done")?.click(); });
+    expect(line()?.textContent).toContain("2 notes came back");
+    expect(f.stored).toEqual([]);
+  });
+
   it("Done ticks a note off for this app on this device; Not now sets one aside for this visit", async () => {
     const f = fakeHost();
     await mount(f);
@@ -224,6 +274,27 @@ describe("Feedback comes home on the working screen (Labs, Trail)", () => {
     await act(async () => { button("Creative · Review: Launch tracker", list ?? root)?.click(); });
     await settle();
     expect(f.opened.at(-1)).toEqual({ app: "dev.mini.creative", view: "main", params: SESSION.back });
+  });
+
+  it.each(["Done", "Not now"])("%s restores lost focus but respects a newer move to the composer", async (action) => {
+    await mount(fakeHost());
+    await openList();
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]');
+    if (!box) throw new Error("Missing change box");
+    const dismiss = async () => {
+      const control = button(action);
+      if (!control) throw new Error("Missing feedback action");
+      control.focus();
+      await act(async () => { control.click(); });
+      expect(control.isConnected).toBe(false);
+    };
+    await dismiss();
+    await new Promise(requestAnimationFrame);
+    expect(document.activeElement).toBe(button("Change this"));
+    await dismiss();
+    box.focus();
+    await new Promise(requestAnimationFrame);
+    expect(document.activeElement).toBe(box);
   });
 
   it("works from the keyboard: Escape closes the list and gives the line the focus back", async () => {

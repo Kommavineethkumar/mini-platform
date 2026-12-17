@@ -4,7 +4,7 @@
 // Change this, that puts a change request in the chat box and waits for the person. Done ticks a note off for good (on this
 // device); Not now sets it aside for this visit. New notes step in a beat apart, like people arriving through a Doorway; with
 // reduced motion, or in a hidden frame, they simply appear.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, frameHidden, Icon, motionLevel, TRAIL_APP_ICON, TRAIL_APP_NAME } from "@mini/kit";
 import { WORK_FEEDBACK_POLL_MS, type WorkFeedbackBack } from "@mini/sdk";
 import { doneFor, feedbackLine, homeNotes, markDone, readDoneBook, storedDone, type DoneBook, type HomeNote } from "../core/feedback";
@@ -26,17 +26,27 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
   const [back, setBack] = useState<WorkFeedbackBack>({ canvas: null, creative: null });
   const [book, setBook] = useState<DoneBook>([]);
   const [later, setLater] = useState<ReadonlySet<string>>(() => new Set());
-  const bookRef = useRef(book);
-  bookRef.current = book;
+  // The device stores one book for all projects. Fold each click onto the initial read, never
+  // onto a partial screen snapshot. Only the tail can reconcile the optimistic ticks below.
+  const tail = useRef<Promise<DoneBook | null>>(Promise.resolve(null));
+  const follow = useCallback((task: Promise<DoneBook | null>) => {
+    tail.current = task;
+    void task.then((next) => {
+      if (!next || tail.current !== task) return;
+      // An empty read must not redraw newly arriving notes and cancel their entrance.
+      setBook((prev) => !prev.length && !next.length ? prev : next);
+    });
+  }, []);
   const live = on && !!project && !!host;
   const source = useMemo(() => (live ? host?.source() ?? null : null), [live, host]);
 
   useEffect(() => {
-    if (!live || !host?.done) return;
-    let alive = true;
-    host.done.get().then((stored) => { if (alive) setBook(readDoneBook(stored)); }, () => {});
-    return () => { alive = false; };
-  }, [live, host]);
+    const storage = host?.done;
+    if (!live || !storage) return;
+    follow(tail.current.then(() => storage.get()).then(readDoneBook).catch(() => null));
+    // A new visit waits for outstanding writes, but the old visit cannot update the screen.
+    return () => { tail.current = tail.current.then(() => null); };
+  }, [live, host, follow]);
 
   useEffect(() => {
     setBack({ canvas: null, creative: null });
@@ -62,9 +72,15 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
     notes,
     done: (key: string) => {
       if (!project) return;
-      const next = markDone(bookRef.current, project, key);
-      setBook(next);
-      void host?.done?.set(storedDone(next)).catch(() => {});
+      setBook((prev) => markDone(prev, project, key));
+      const storage = host?.done;
+      if (!storage) return;
+      follow(tail.current.then(async (prev) => {
+        if (!prev) return null; // A failed read is not an empty book; keep this tick local.
+        const next = markDone(prev, project, key);
+        await storage.set(storedDone(next)).catch(() => {});
+        return next;
+      }));
     },
     later: (key: string) => setLater((s) => new Set([...s, key])),
   };
@@ -103,6 +119,9 @@ export function FeedbackHome({ notes, onChange, onDone, onLater, onOpen }: Feedb
   const leave = (i: number, key: string, act: (key: string) => void) => {
     act(key);
     requestAnimationFrame(() => {
+      // A deliberate focus move before the next frame wins over restoring lost focus.
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== document.documentElement && active.isConnected) return;
       const rows = list.current?.querySelectorAll<HTMLButtonElement>(".bd-feedback-change");
       const next = rows?.[Math.min(i, (rows?.length ?? 1) - 1)];
       if (next) next.focus(); else toggle.current?.focus();
