@@ -34,6 +34,9 @@ export interface KeyActs {
   /** The view keys: Mod+= and Mod+- step in and out, Shift+1 fits the board, Shift+0 (or Mod+0) shows it at 100%,
    * and Shift+2 fits the selection. They change only the view, so they work on a board I can only read too. */
   zoom?(what: ZoomKey): void;
+  /** Frame hop (Labs): after a nudge left the selection over another frame, Enter puts it in (or takes it out) and
+   * Escape sets the offer aside; true when the key was the hop's. Any other key sets the offer aside and goes on. */
+  hopKey?(e: KeyboardEvent): boolean;
   /** The mind map's own keys: true when it took this one. */
   mindKey(e: KeyboardEvent): boolean;
 }
@@ -90,6 +93,7 @@ export function useBoardKeys(host: KeyHost): void {
         if (onStage) { spaceDown.current = true; e.preventDefault(); }
         return;
       }
+      if (onCanvas && !mod && !e.altKey && mode.current.kind === "idle" && a.hopKey?.(e)) { if (e.key === "Enter") e.preventDefault(); return; }
       if (e.key === "Escape") { if (onCanvas && a.laserKey?.("off")) return; if (mode.current.kind !== "idle") a.dispatch({ type: "cancel" }); else if (onCanvas) a.setSelection([]); return; }
       if (mode.current.kind !== "idle") return;
       if (mod && k === "z") { e.preventDefault(); a.travel(e.shiftKey ? "redo" : "undo"); return; }

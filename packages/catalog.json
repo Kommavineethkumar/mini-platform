@@ -9554,6 +9554,13 @@
           "default": false
         },
         {
+          "key": "labsFrameHop",
+          "type": "boolean",
+          "title": "Labs: Frame hop",
+          "description": "Put a shape in or out of a frame from the keyboard. Arrow keys only move a shape; with this on, when a nudge leaves the selection over another frame (or off its own), that frame is outlined and a note says Press Enter to put it in (or take it out), and Escape leaves it as is. The command menu also has Put selection in the frame under it and Take selection out of its frame. The shapes never move on the board. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTurn",
           "type": "boolean",
           "title": "Labs: Turn by a corner",

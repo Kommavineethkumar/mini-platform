@@ -1042,6 +1042,15 @@ Roll call is a Labs feature and is off by default. Turn it on in Settings › La
 - Escape or a press outside closes the list.
 - Everything is read from presence as it arrives; nothing is kept.
 
+## Frame hop
+
+Frame hop is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Frame hop`; the Canvas also lists it under its own settings as `Labs: Frame hop`.
+
+- The arrow keys move a shape and never change its frame. With Frame hop on, when a nudge leaves the selection over another frame, that frame gets a dashed outline and a note near the bottom says `Press Enter to put it in`. When a nudge takes it off its own frame, the note offers to take it out.
+- Enter does it; Escape, or a key that is not an arrow, leaves the shapes as they are. Either way they stay exactly where they are on the board.
+- The command menu has `Put selection in the frame under it` and `Take selection out of its frame`, which also work for a shape that already sits inside a frame's edges.
+- A connector follows its ends, and a shape of a kind this Canvas does not know keeps its frame, as with a drag.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.
@@ -1335,7 +1344,7 @@ These things are not built on this branch.
 
 - A mind map written as Mermaid mind map text keeps each node's text, shape and colour. A diamond or cylinder is written as a box, and a node's size, fold and side of the root are not written, because the format has nowhere to put them. This text is only used by `Describe a diagram`, which puts those back from the map on the board for every node it can match.
 - Rotating by a handle with Labs › Turn by a corner off. Without it, a shape is rotated only from the `Rotation` field in Inspect.
-- Moving a shape into or out of a frame from the keyboard. The arrow keys never change a shape's frame, so this needs a drag.
+- Moving a shape into or out of a frame from the keyboard with Labs › Frame hop off. Without it, the arrow keys never change a shape's frame, so this needs a drag.
 - Linux and Windows handling of a `mini://` link clicked outside Mini is written but was not run; only macOS was tried in a built app.
 
 ## Older versions on the same board

@@ -65,6 +65,7 @@ import { laserLab } from "./laser";
 import { centredOn, edgeLab } from "./edgeMarks";
 import { FOLLOW_EASE_MS, FOLLOW_OFFER_MS, followLab, followTarget, sameView as sameLiveView, stopsFollowing, viewOf, type FollowWho } from "./follow";
 import { rollLab, rollOf, type RollRow } from "./rollcall";
+import { hopLab, hopOps, hopTarget, outOf } from "./framehop";
 import { invite as spotInvite, liveSpot, riders, spotKey, spotlightLab, type LiveSpot } from "./spotlight";
 import type { LaserHandle } from "./LaserLayer";
 import { turnOf } from "./transform";
@@ -297,6 +298,11 @@ export function App() {
   // Edge marks (Labs, edgeMarks.ts): tabs on the edge of the view for teammates whose pointers are out of it.
   const [edgeOn, setEdgeOn] = useState(() => { try { return edgeLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Follow along (Labs, follow.ts): whether the switch is on, whom I ride along with, and whom a tab just took me to.
+  const [hopOn, setHopOn] = useState(() => { try { return hopLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const hopOnRef = useRef(hopOn);
+  hopOnRef.current = hopOn;
+  // Frame hop (Labs): the selection a nudge left over another frame, and that frame; Enter acts on it.
+  const [hop, setHop] = useState<{ ids: ShapeId[]; to: ParentId; moving: number } | null>(null);
   const [rollOn, setRollOn] = useState(() => { try { return rollLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [followOn, setFollowOn] = useState(() => { try { return followLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [following, setFollowing] = useState<FollowWho | null>(null);
@@ -477,6 +483,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = laserLab(s); setLaserLabOn(on); if (!on) setLaserOn(false); }), []);
   useEffect(() => mini.on("settings", (s) => setEdgeOn(edgeLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setRollOn(rollLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => { const on = hopLab(s); setHopOn(on); if (!on) setHop(null); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = followLab(s); setFollowOn(on); if (!on) { setFollowing(null); setFollowOffer(null); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = spotlightLab(s); setSpotOn(on); if (!on) setMySpot(null); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = borrowLab(s); if (on !== borrowRef.current) { borrowRef.current = on; borrowHot.current = null; if (!on) copiedLook.current = null; invalidate(); } }), []);
@@ -646,6 +653,7 @@ export function App() {
   spotAct.current = spotToggle;
   const laserAct = useRef(laserKey);
   laserAct.current = laserKey;
+  const hopAct = useRef((ids: ShapeId[], to: ParentId) => { hopTo([...ids], to); });
   const borrowAct = useRef(borrowKey);
   borrowAct.current = borrowKey;
   useEffect(() => {
@@ -654,9 +662,12 @@ export function App() {
       commands.register({ id: "look.copy", label: "Copy look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && ctx.selection.length === 1, run: () => void borrowAct.current("copy") }),
       // Cursor chat (Labs): after the menu has closed and given the board its focus back, so the bubble keeps it.
       commands.register({ id: "say.open", label: "Say something to the board", keywords: ["cursor chat", "chat", "message", "bubble", "say"], enabled: (ctx) => sayOnRef.current && !ctx.presenting, run: () => { requestAnimationFrame(() => { sayHandle.current?.open(); }); } }),
-      // Laser (Labs): one entry that turns it on and off.
       // Spotlight (Labs): one entry that asks everyone to follow me, and ends it.
       commands.register({ id: "spotlight.toggle", label: "Spotlight: ask everyone to follow me", keywords: ["spotlight", "follow me", "present", "lead", "everyone", "bring everyone"], enabled: () => spotOnRef.current && !!roomRef.current, run: () => spotAct.current() }),
+      // Frame hop (Labs): the two steps a drop takes, for the keyboard and for a shape already inside a frame's edges.
+      commands.register({ id: "hop.in", label: "Put selection in the frame under it", keywords: ["frame", "into frame", "group", "move into", "reparent", "hop"], enabled: (ctx) => hopOnRef.current && needsEditable(ctx) && !ctx.presenting && (hopTarget(store.current, selRef.current)?.to ?? "root") !== "root", run: () => { const t = hopTarget(store.current, selRef.current); if (t) hopAct.current(selRef.current, t.to); } }),
+      commands.register({ id: "hop.out", label: "Take selection out of its frame", keywords: ["frame", "out of frame", "ungroup", "move out", "reparent", "hop"], enabled: (ctx) => hopOnRef.current && needsEditable(ctx) && !ctx.presenting && !!outOf(store.current, selRef.current), run: () => { const o = outOf(store.current, selRef.current); if (o) hopAct.current(selRef.current, o.to); } }),
+      // Laser (Labs): one entry that turns it on and off.
       commands.register({ id: "laser.toggle", label: "Laser pointer", keywords: ["laser", "point", "pointer", "show", "highlight", "circle"], enabled: () => laserLabRef.current, run: () => void laserAct.current() }),
       commands.register({ id: "look.paste", label: "Paste look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && needsEditable(ctx) && !!copiedLook.current, run: () => void borrowAct.current("paste") }),
     ];
@@ -728,7 +739,44 @@ export function App() {
   const undoDelete = () => { setDeleted(null); travel("undo"); };
   const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; commit(reorder(doc, tree, topLevel(tree, selRef.current), side)); };
   // A nudge moves and nothing else: only letting go of a drag puts a shape in the frame under it or takes it out.
-  const nudge = (dx: number, dy: number) => { if (selRef.current.length) commit(moveOps(store.current, selRef.current, dx, dy, false)); };
+  const nudge = (dx: number, dy: number) => {
+    if (!selRef.current.length) return;
+    commit(moveOps(store.current, selRef.current, dx, dy, false));
+    // Frame hop (Labs): a nudge only moves; when it leaves the selection over another frame, offer the step a drop takes.
+    if (hopOnRef.current) { const ids = [...selRef.current], t = hopTarget(store.current, ids); setHop(t && { ids, ...t }); }
+  };
+  // The frame a hop goes into, or (for "root" or the frame around it) the one it leaves, by the name people see.
+  const hopName = (id: ParentId): string => {
+    if (id === "root") return "the board";
+    const name = (textOf(store.current.doc.get(id as ShapeId) as Shape) ?? "").trim();
+    return name || frameName(id as ShapeId);
+  };
+  // Puts the selection in `to` where it is on the board, says so, and sets the offer aside. False when nothing moved.
+  const hopTo = (ids: ShapeId[], to: ParentId): boolean => {
+    setHop(null);
+    const ops = hopOps(store.current, ids, to);
+    if (!ops.length || !commit(ops)) return false;
+    setToast(to === "root" ? "Taken out onto the board." : `Put in ${hopName(to)}.`);
+    return true;
+  };
+  const hopKey = (e: KeyboardEvent): boolean => {
+    const h = hopRef.current;
+    if (!h) return false;
+    if (e.key === "Escape") { setHop(null); return true; }
+    if (e.key === "Enter" && !e.shiftKey) {
+      // Read again: an undo or a teammate may have moved things since the offer.
+      const same = h.ids.length === selRef.current.length && h.ids.every((id, i) => selRef.current[i] === id);
+      const t = same ? hopTarget(store.current, h.ids) : null;
+      if (!t) { setHop(null); return false; }
+      hopTo(h.ids, t.to);
+      return true;
+    }
+    if (!e.key.startsWith("Arrow") && e.key !== "Shift") setHop(null);
+    return false;
+  };
+  const hopRef = useRef(hop);
+  hopRef.current = hop;
+  useEffect(() => { setHop((h) => (h && (h.ids.length !== selection.length || h.ids.some((id, i) => selection[i] !== id)) ? null : h)); }, [selection]);
   // Align and distribute (align.ts): one commit each, so one undo step. The doc moves at once; the picture glides there.
   const tidy = (a: TidyAction) => {
     if (mode.current.kind !== "idle") return;
@@ -877,8 +925,8 @@ export function App() {
     else if (what === "actual") zoomBy(1 / vpRef.current.zoom);
     else if (selRef.current.length) nav.goTo(selRef.current);
   };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, zoom: zoomKey, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, zoom: zoomKey, mindKey: mind.key };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, hopKey, zoom: zoomKey, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, hopKey, zoom: zoomKey, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -1613,6 +1661,16 @@ export function App() {
         if (!followOn) return;
         if (shift) { setFollowing(who); setFollowOffer(null); } else setFollowOffer(who);
       } } : null}
+      hop={hop && !nav.presenting ? (() => {
+        const into = hop.to !== "root", ring = into ? hop.to as ShapeId : (hop.ids[0] ? store.current.tree.parents.get(hop.ids[0]) as ShapeId | undefined : undefined);
+        const b = ring && ring !== ("root" as ShapeId) ? store.current.bounds(ring) : undefined;
+        return {
+          way: into ? "in" as const : "out" as const,
+          frame: into ? hopName(hop.to) : ring ? hopName(ring) : "its frame",
+          count: hop.moving,
+          ring: b ? { x: (b.x - vp.x) * vp.zoom, y: (b.y - vp.y) * vp.zoom, w: b.w * vp.zoom, h: b.h * vp.zoom } : null,
+        };
+      })() : null}
       roll={rollOn && room ? {
         rows: rollOf(rs.peers, (pt) => {
           const id = frameAt(store.current, pt);

@@ -494,6 +494,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .follow-ring, .canvas-app .follow-pill { animation: none; }
   .canvas-app .spotlight-pill, .canvas-app .spotlight-dot { animation: none; }
   .canvas-app .rollcall-list { animation: none; }
+  .canvas-app .hop-ring, .canvas-app .hop-note { animation: none; }
 }
 /* Forced colours (Windows contrast themes): washes and shadows are dropped there, so the newer pieces keep an edge or a
    state with system colours, as the kit does (tokens.css). The colour chips all look alike there; each keeps its name
@@ -532,6 +533,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   /* Roll call (Labs): the list keeps an edge; a presenter's row is marked by its border, not a wash. */
   .canvas-app .rollcall-list { border: 1px solid CanvasText; }
   .canvas-app .rollcall-row[data-leading] { outline: 1px solid Highlight; }
+  /* Frame hop (Labs): the frame to go into or leave in the highlight, the note with an edge. */
+  .canvas-app .hop-ring { border-color: Highlight; }
+  .canvas-app .hop-note { border: 1px solid CanvasText; }
 }
 
 /* Cursor chat (Labs, SayBubble.tsx): a bubble in the writer's colour just below their pointer's name tag. It takes no
@@ -593,3 +597,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .rollcall-row[data-leading] { background: var(--wash); }
 .canvas-app .rollcall-who { display: grid; flex: 1; min-width: 0; }
 .canvas-app .rollcall-line { color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+
+/* Frame hop (Labs, HopNote.tsx): after a nudge leaves the selection over another frame, that frame gets a dashed
+   accent outline (or, to leave one, a dashed muted outline) and a note near the bottom says what Enter does. */
+.canvas-app .hop-ring { position: absolute; z-index: 7; box-sizing: border-box; border: 2px dashed var(--accent); border-radius: var(--r-sm); pointer-events: none; animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; } /* style-ok: z-index 7 draws the outline over the shapes and bubbles (6), under the toasts (10) */
+.canvas-app .hop-ring[data-way="out"] { border-color: var(--muted); }
+.canvas-app .hop-note { position: absolute; left: 50%; bottom: var(--sp-6); z-index: 7; max-width: min(32em, calc(100% - 2 * var(--sp-4))); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--side); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); transform: translateX(-50%); pointer-events: none; animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 keeps the note over the bubbles (6), under the toasts (10) */
+.canvas-app .hop-keys { color: var(--muted); }
