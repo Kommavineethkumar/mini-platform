@@ -122,6 +122,9 @@ export function inspectResult(actionId: string, output: unknown): WebCheck {
     const reasons = Array.isArray(inj.reasons) ? inj.reasons.filter((r): r is string => typeof r === "string").slice(0, 5) : [];
     // Dialog and prompt text comes from the page too: scan it here as well, whatever the Browser's verdict was.
     const words = promptWords(output);
+    // An app that cannot run the scanner (Schedule: event notes written by other people) sends the envelope with no verdict.
+    // Its text is scanned here, the same as web text. A result that carries a verdict keeps it.
+    if (!isRecord(output.injection)) stringsOf(output, words);
     const own = words.length ? scanText(words.join("\n")) : { flagged: false, reasons: [] };
     for (const r of own.reasons) if (!reasons.includes(r) && reasons.length < 5) reasons.push(r);
     return {
