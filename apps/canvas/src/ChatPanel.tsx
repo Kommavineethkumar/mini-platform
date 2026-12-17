@@ -384,6 +384,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
       const address = currentActive.current;
       const index = address === null ? 0 : choices.findIndex(p => p.address === address);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        // Modified arrows belong to the text field's native selection and caret commands.
+        if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
         e.preventDefault();
         const next = index < 0 ? (e.key === "ArrowDown" ? 0 : choices.length - 1)
           : (index + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length;
