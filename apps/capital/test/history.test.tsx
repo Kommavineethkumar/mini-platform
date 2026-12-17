@@ -1,0 +1,57 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it } from "vitest";
+import { categoryCounts, dayLabel, filterHours, groupByDay, weekSummary } from "../src/history";
+import { HistoryList } from "../src/HistoryList";
+import type { Row } from "../src/core";
+
+const hours: Row[] = [
+  { id: "a", date: "2026-12-17", startTime: "09:00", intention: "Draft the pricing page", category: "Artifact Creation", status: "completed" },
+  { id: "b", date: "2026-12-17", startTime: "14:00", intention: "Read the paper", category: "Learning", status: "completed", output: "Notes" },
+  { id: "c", date: "2026-12-16", startTime: "10:00", intention: "Read chapter two", category: "Learning", status: "completed" },
+  { id: "d", date: "2026-12-14", startTime: "10:00", intention: "Plan week", category: "Reflection & Optimization", status: "planned" },
+];
+const today = "2026-12-17";
+const host = document.body.appendChild(document.createElement("div"));
+afterEach(() => render(null, host));
+
+describe("history helpers", () => {
+  it("labels days plainly", () => {
+    expect(dayLabel("2026-12-17", today)).toBe("Today");
+    expect(dayLabel("2026-12-16", today)).toBe("Yesterday");
+    expect(dayLabel("2026-12-14", today)).toBe("Mon 14 Dec");
+    expect(dayLabel("2025-12-14", today)).toBe("Sun 14 Dec 2025");
+  });
+  it("searches every word and filters by category", () => {
+    expect(filterHours(hours, "read", null).map(h => h.id)).toEqual(["b", "c"]);
+    expect(filterHours(hours, "read notes", null).map(h => h.id)).toEqual(["b"]);
+    expect(filterHours(hours, "", "Learning").map(h => h.id)).toEqual(["b", "c"]);
+  });
+  it("counts categories, groups newest first and sums the week", () => {
+    expect(categoryCounts(hours)[0]).toEqual({ category: "Learning", count: 2 });
+    expect(groupByDay(hours, today).map(g => [g.label, g.hours.map(h => h.id)])).toEqual([["Today", ["b", "a"]], ["Yesterday", ["c"]], ["Mon 14 Dec", ["d"]]]);
+    expect(weekSummary(hours, today)).toEqual({ logged: 3, topCategory: "Learning" });
+  });
+});
+
+describe("HistoryList", () => {
+  it("focuses search with /, clears with Escape, and filters with chips", async () => {
+    await act(() => render(<HistoryList hours={hours} today={today} />, host));
+    expect([...host.querySelectorAll("h3")].map(h => h.firstChild?.textContent)).toEqual(["Today", "Yesterday", "Mon 14 Dec"]);
+    expect(host.textContent).toContain("3 hours logged this week");
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Search hours"]');
+    if (!input) throw new Error("no search");
+    await act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })); });
+    expect(document.activeElement).toBe(input);
+    await act(() => { input.value = "chapter"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(host.querySelectorAll("article")).toHaveLength(1);
+    await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(input.value).toBe("");
+    expect(host.querySelectorAll("article")).toHaveLength(4);
+    const learning = [...host.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find(b => b.textContent?.includes("Learning"));
+    await act(() => { learning?.click(); });
+    expect(learning?.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelectorAll("article")).toHaveLength(2);
+  });
+});
