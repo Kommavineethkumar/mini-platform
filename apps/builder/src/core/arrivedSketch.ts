@@ -18,8 +18,11 @@ export const SKETCHES_KEY = "mini.builder.sketches.v1";
 /** At most this many apps are remembered, the newest; each sketch is at most 40 parts of 60 characters. */
 export const SKETCHES_LIMITS = { projects: 20 } as const;
 
-/** The sketch an app was made from: when it arrived, the board's name for it, its parts in page order, and the way back. */
-export interface SketchRecord { project: string; at: number; title: string; screen: WorkScreen; back?: Extract<Back, { app: "canvas" }>["params"] }
+/**
+ * The sketch an app was made from: when it arrived, the board's name for it, its parts in page order, and the way back. `told`:
+ * Canvas has been told which app the sketch's frame became (The sketch knows its app, `made`), so it is not told again.
+ */
+export interface SketchRecord { project: string; at: number; title: string; screen: WorkScreen; back?: Extract<Back, { app: "canvas" }>["params"]; told?: true }
 export type SketchBook = SketchRecord[];
 
 const PROJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
@@ -35,7 +38,8 @@ function readRecord(v: unknown): SketchRecord | null {
   const screen = readWorkScreen(o.screen);
   if (!title || !screen) return null;
   const back = o.back === undefined ? undefined : readBack("canvas", o.back);
-  return { project: o.project, at: Math.round(o.at), title, screen, ...(back?.app === "canvas" ? { back: back.params } : {}) };
+  // `told` is exactly true or left off: anything else reads as not told, and Canvas, which keeps a frame once, is told again.
+  return { project: o.project, at: Math.round(o.at), title, screen, ...(back?.app === "canvas" ? { back: back.params } : {}), ...(o.told === true ? { told: true as const } : {}) };
 }
 
 /** The book as stored (`{ v: 1, projects }`): well-formed records only, each app once (the last kept), the newest last. */
@@ -143,4 +147,26 @@ export function sketchNote(r: SketchRecord | null, parts: readonly Part[] | null
     place: { title: r.title, ...(r.back ? { back: { app: "canvas" as const, params: r.back } } : {}) },
     act: ADD_THEM_WORDS, ask: addThemRequest(r.screen, missing),
   };
+}
+
+// ------------------------------------------------------------------ the sketch knows its app (`made`, work.feedback 1.5)
+
+/** The app's name as `made` carries it: one line, at most 120 characters (as a hand-off's title). */
+export const MADE_NAME_MAX = 120;
+
+/**
+ * What Builder tells Canvas once the app made from a sketch is built: which frame (the sketch's way back) became which app. Null
+ * when there is nothing to tell: no sketch kept, no way back to a frame, already told, or no name yet. Only the app's words and
+ * the board's own ids: no person.
+ */
+export function madeArgs(r: SketchRecord | null, name: string): { frame: string; board?: string; project: string; name: string } | null {
+  const n = cut(line(name), MADE_NAME_MAX);
+  if (!r || r.told || !r.back || !n) return null;
+  return { frame: r.back.go, ...(r.back.board ? { board: r.back.board } : {}), project: r.project, name: n };
+}
+
+/** The book with the sketch of `project` marked as told; the same book when there is none or it already was. */
+export function markTold(book: SketchBook, project: string): SketchBook {
+  const r = sketchFor(book, project);
+  return !r || r.told ? book : book.map((e) => (e.project === project ? { ...e, told: true as const } : e));
 }

@@ -3,8 +3,8 @@
 // `parseWorkFeedback`. Provider absent, switched off, undeclared, or with nothing from that project: Builder reads nothing.
 import { describe, expect, it } from "vitest";
 import {
-  parseWorkFeedback, parseWorkFeedbackAnswered, parseWorkFeedbackAsked, parseWorkFeedbackUpdated, serveWorkFeedback, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_VERSION, type FeedbackAnswer,
-  type WorkFeedback, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts,
+  parseWorkFeedback, parseWorkFeedbackAnswered, parseWorkFeedbackAsked, parseWorkFeedbackMadeAnswer, parseWorkFeedbackUpdated, serveWorkFeedback, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_VERSION, type FeedbackAnswer,
+  type WorkFeedback, type WorkMade, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts,
 } from "@mini/sdk";
 import type { ProvideOptions } from "@mini/sdk/link";
 import { LinkBroker, type BrokerApp, type BrokerFrame } from "./islandLink";
@@ -322,5 +322,39 @@ describe("work.feedback through the shell", () => {
     const back = await ask(w, builder, WORK_FEEDBACK_LINKS.canvas, "p1");
     expect(back?.notes.find((n) => n.text === "Tour first")).toEqual({ id: "n8", text: "Tour first", at: 8, answers: "n0123456789abcdef" });
     expect(JSON.stringify(back)).not.toContain("Asha");
+  });
+
+  it("the sketch knows its app (1.5): `made` reaches a Canvas that serves it with the app's words only", async () => {
+    const kept: WorkMade[] = [];
+    let opts: ProvideOptions | undefined;
+    serveWorkFeedback({ provide: (_id, o) => { opts = o; return { publish() {}, signal() {}, close() {} }; } }, "canvas", { notes: () => null, made: (m) => { kept.push(m); return m.frame === "f:1"; } }, { freshMs: 0 });
+    const w = world([app("dev.mini.builder"), app("dev.mini.canvas", WORK_FEEDBACK_LINKS.canvas)]);
+    const canvas = w.add({
+      frameId: "f-cv", appId: "dev.mini.canvas", posted: [] as Record<string, unknown>[], post(m: Record<string, unknown>) { this.posted.push(m); },
+      command: async (name: string, args: unknown) => {
+        const a = args as { name?: string; args?: unknown; from?: { appId: string } };
+        if (name === "link.open") return { output: { accept: true, version: opts?.version, features: opts?.features ?? [] } };
+        if (name === "link.call") return { output: (await opts?.onCall?.(String(a.name), a.args, a.from ?? { appId: "" })) ?? null };
+        return { output: null };
+      },
+    });
+    expect(opts?.features).toEqual(["made"]);
+    w.b.hello(canvas, { type: "link.hello", link: WORK_FEEDBACK_LINKS.canvas, role: "provider", version: "1.5.0", features: ["made"] });
+    const builder = w.consumer("f-bd", "dev.mini.builder");
+    w.b.hello(builder, { type: "link.hello", link: WORK_FEEDBACK_LINKS.canvas, role: "consumer", range: "^1.0.0", features: [] });
+    await tick();
+    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.canvas)).toMatchObject({ state: "up", peer: { features: ["made"] } });
+    const made = async (args: unknown) => {
+      await w.b.call(builder.frameId, { type: "link.call", id: `m${builder.posted.length}`, link: WORK_FEEDBACK_LINKS.canvas, name: "made", args });
+      for (let i = 0; i < 5; i++) await tick();
+      const r = result(builder) as { ok?: boolean; output?: unknown } | undefined;
+      return r?.ok ? parseWorkFeedbackMadeAnswer(r.output) : "absent";
+    };
+    expect(await made({ frame: "f:1", project: "p1", name: "Tally" })).toBe("made");
+    expect(await made({ frame: "f:2", board: "copy-1", project: "p1", name: "Tally" })).toBe("refused");
+    // Anything besides the frame, board, project and the app's name is refused unread.
+    expect(await made({ frame: "f:1", project: "p1", name: "Tally", by: "Asha" })).toBe("refused");
+    expect(kept).toEqual([{ frame: "f:1", project: "p1", name: "Tally" }, { frame: "f:2", board: "copy-1", project: "p1", name: "Tally" }]);
+    expect(JSON.stringify(kept)).not.toContain("Asha");
   });
 });

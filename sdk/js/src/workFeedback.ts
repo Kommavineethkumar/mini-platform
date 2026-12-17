@@ -33,6 +33,12 @@
 // Creative, which keeps the screen with the review session for its small sketch of the app ("The screen in the session"). A
 // consumer sends `screen` only to a provider that says `screen`; a provider without it refuses a call that carries it.
 //
+// 1.5 ("The sketch knows its app") adds `made` with exactly `{ frame, board?, project, name }`: a screen drawn on a board went to
+// Builder with "Make an app from this", and Builder made an app from it; this says which frame became which app (the frame as the
+// hand-off's way back named it, the board only for a copy board, and the app's name, words only). Canvas only (feature `made`):
+// it checks the frame is on that board and is a frame, keeps it on this device as that app's sketch (so Update keeps it in step
+// and its comments come home), and answers `{ ok }` and nothing else. A provider without the feature is never asked.
+//
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
 //
@@ -48,7 +54,7 @@
 import type { LinkConsumer, LinkProvider, LinkStatus, MiniLink } from "./link";
 import { LINK_LIMITS } from "./link";
 
-export const WORK_FEEDBACK_VERSION = "1.4.0";
+export const WORK_FEEDBACK_VERSION = "1.5.0";
 export const WORK_FEEDBACK_RANGE = "^1.0.0";
 /** The link each providing app serves. */
 export const WORK_FEEDBACK_LINKS = { canvas: "work.feedback.canvas", creative: "work.feedback.creative" } as const;
@@ -70,6 +76,10 @@ export const WORK_FEEDBACK_ASK_CALL = "ask";
 export const WORK_FEEDBACK_ASK_FEATURE = "ask";
 /** 1.4: the feature a provider whose `update` takes the app's parts in page order (`screen`) says it has. */
 export const WORK_FEEDBACK_SCREEN_FEATURE = "screen";
+/** 1.5: the call that says which frame on a board became which Builder app (Canvas). */
+export const WORK_FEEDBACK_MADE_CALL = "made";
+/** The feature a 1.5 provider that takes `made` says it has. */
+export const WORK_FEEDBACK_MADE_FEATURE = "made";
 /** The longest question, in characters: one line, a sentence. */
 export const WORK_QUESTION_MAX = 140;
 /** How often a consumer asks while the app's working screen is on screen and focused. */
@@ -407,6 +417,57 @@ export function parseWorkFeedbackAsked(v: unknown): WorkAsked {
   return typeof o.id === "string" && NOTE_ID.test(o.id) ? { state: "asked", id: o.id } : { state: "absent" };
 }
 
+// ------------------------------------------------------------------ 1.5: the sketch knows its app
+
+/** What `made` carries: the frame a sketch was drawn in (Canvas shape ids, as a link's `go`), its copy board when it is on one, the Builder project made from it and the app's name. */
+export interface WorkMade { frame: string; board?: string; project: string; name: string }
+/** The app's name, at most 120 characters (as a hand-off's title); the whole call well within the link. */
+export const WORK_MADE_LIMITS = { name: 120, argsChars: 1024 } as const;
+/** Canvas shape ids as a link's `go` takes them (apps/canvas/src/links.ts `LINK_RULES.go`), and a copy board's name. */
+const MADE_FRAME = /^[a-z0-9]{1,16}:\d{1,9}(,[a-z0-9]{1,16}:\d{1,9}){0,23}$/;
+const MADE_BOARD = /^[A-Za-z0-9._-]{1,64}$/;
+
+/**
+ * The app's name as it may travel: one line (no line break, tab or other control character), spaces at either end dropped, not
+ * empty, at most 120 characters. Null otherwise; never throws. Nothing is cut, so the name people read is the app's.
+ */
+function madeName(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+  if (/[\u0000-\u001f\u007f\u2028\u2029]/.test(v)) return null;
+  const n = v.trim();
+  return n && n.length <= WORK_MADE_LIMITS.name ? n : null;
+}
+
+/**
+ * The `made` call's args, as a provider reads them: exactly `{ frame, project, name }` or `{ frame, board, project, name }`,
+ * within 1 KB: shape ids as a Canvas link takes them, a copy board's name, a Builder project id and the app's name. Null
+ * otherwise (an unknown key, a bad id, a name with a line break or too long); never throws.
+ */
+export function parseWorkFeedbackMade(args: unknown): WorkMade | null {
+  try {
+    const o = rec(args);
+    if (!o || !(exactly(o, ["frame", "project", "name"]) || exactly(o, ["frame", "board", "project", "name"])) || jsonLen(o) > WORK_MADE_LIMITS.argsChars) return null;
+    const { frame, board, project } = o;
+    if (typeof frame !== "string" || !MADE_FRAME.test(frame) || typeof project !== "string" || !PROJECT.test(project)) return null;
+    if ("board" in o && (typeof board !== "string" || !MADE_BOARD.test(board))) return null;
+    const name = madeName(o.name);
+    return name ? { frame, ...(typeof board === "string" ? { board } : {}), project, name } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What came of a `made`: kept by Canvas, refused (no such frame there, not a frame, another board), or no answer. */
+export type WorkMadeResult = "made" | "refused" | "absent";
+
+/** A provider's reply to `made`, as the consumer reads it: `{ ok: true }` kept, `{ ok: false }` refused, anything else no answer. */
+export function parseWorkFeedbackMadeAnswer(v: unknown): WorkMadeResult {
+  const o = rec(v);
+  if (!o || typeof o.ok !== "boolean") return "absent";
+  return o.ok ? "made" : "refused";
+}
+
 export interface ServeOptions {
   /** How long a call waits for a fresh answer before it answers with the last one (or nothing). Below the shell's 2.5 s. */
   deadlineMs?: number;
@@ -437,6 +498,12 @@ export interface WorkFeedbackHandlers {
    * that carries a screen is refused, as a 1.3 provider would.
    */
   screen?: boolean;
+  /**
+   * 1.5: keep frame `m.frame` as the sketch of the app `m.project` made from it (Canvas). True when it did (or already had),
+   * false when it would not (no such frame on that board, not a frame, a board that is not open here). Says so with the feature
+   * `made`. Nothing may change once `until` has passed.
+   */
+  made?: (m: WorkMade, until: number) => boolean | Promise<boolean>;
 }
 
 /**
@@ -455,6 +522,7 @@ export function serveWorkFeedback(
   const bring = typeof handlers === "function" ? undefined : handlers.update;
   const put = typeof handlers === "function" ? undefined : handlers.ask;
   const screens = typeof handlers === "function" ? false : handlers.screen === true && !!handlers.update;
+  const keep = typeof handlers === "function" ? undefined : handlers.made;
   const deadlineMs = o.deadlineMs ?? 2000, freshMs = o.freshMs ?? 5000, now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; value: WorkFeedback | null }>();
   const reading = new Map<string, Promise<WorkFeedback | null>>();
@@ -507,9 +575,20 @@ export function serveWorkFeedback(
     kept.delete(q.project);
     return { ok: true, id };
   };
+  const adopted = async (args: unknown): Promise<{ ok: boolean }> => {
+    const m = parseWorkFeedbackMade(args);
+    if (!m || !keep) return { ok: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), deadlineMs); });
+    const ok = await Promise.race([Promise.resolve().then(() => keep(m, now() + deadlineMs)).then((v) => v === true, () => false), late]);
+    clearTimeout(timer);
+    // What was kept for this project no longer says the truth: the sketch's comments come home now.
+    if (ok) kept.delete(m.project);
+    return { ok };
+  };
   const features = [
     ...(mark ? [WORK_FEEDBACK_ANSWER_FEATURE] : []), ...(bring ? [WORK_FEEDBACK_UPDATE_FEATURE] : []), ...(put ? [WORK_FEEDBACK_ASK_FEATURE] : []),
-    ...(screens ? [WORK_FEEDBACK_SCREEN_FEATURE] : []),
+    ...(screens ? [WORK_FEEDBACK_SCREEN_FEATURE] : []), ...(keep ? [WORK_FEEDBACK_MADE_FEATURE] : []),
   ];
   return link.provide(WORK_FEEDBACK_LINKS[app], {
     version: WORK_FEEDBACK_VERSION,
@@ -518,6 +597,7 @@ export function serveWorkFeedback(
       if (name === WORK_FEEDBACK_ANSWER_CALL) return marked(args);
       if (name === WORK_FEEDBACK_UPDATE_CALL) return bring ? updated(args) : null;
       if (name === WORK_FEEDBACK_ASK_CALL) return put ? asked(args) : null;
+      if (name === WORK_FEEDBACK_MADE_CALL) return keep ? adopted(args) : null;
       if (name !== WORK_FEEDBACK_CALL) return null;
       const project = parseWorkFeedbackAsk(args);
       if (!project) return null;
@@ -567,6 +647,11 @@ export interface WorkFeedbackSource {
    * a timeout; "refused" when the app would not; never throws.
    */
   question(project: string, question: string, app?: WorkFeedbackApp): Promise<WorkAsked>;
+  /**
+   * 1.5: tell Canvas which frame became the app `m.project` (read again by `parseWorkFeedbackMade`). "absent" for no provider, a
+   * Canvas without the feature `made`, bad args, an error or a timeout; "refused" when Canvas would not; never throws.
+   */
+  made(m: WorkMade): Promise<WorkMadeResult>;
   /** Close the links, until the next ask opens them again. */
   rest(): void;
 }
@@ -674,6 +759,21 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         return parseWorkFeedbackAsked(await held.c.call(WORK_FEEDBACK_ASK_CALL, { project, question: q }, timeoutMs));
       } catch {
         return absent;
+      }
+    },
+    async made(m) {
+      const args = parseWorkFeedbackMade(m);
+      if (!args) return "absent";
+      try {
+        const held = consumer("canvas");
+        if (!held) return "absent";
+        await held.known;
+        const st = held.c.status;
+        // Only a Canvas that says it takes `made` is told: an older one would answer the unknown call with nothing.
+        if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_MADE_FEATURE)) return "absent";
+        return parseWorkFeedbackMadeAnswer(await held.c.call(WORK_FEEDBACK_MADE_CALL, args, timeoutMs));
+      } catch {
+        return "absent";
       }
     },
     rest() {

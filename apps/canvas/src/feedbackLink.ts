@@ -40,6 +40,7 @@ import { textOf, type Doc, type ShapeId } from "./model";
 import type { FeedbackRoom } from "./panelHooks";
 import { INSTEP_KEY, readInStep, type InStepRecord } from "./boardInStep";
 import { fitBoardNotes, keepSketchDone, readSketchDone, SKETCH_DONE_KEY, sketchChanges } from "./sketchChanges";
+import { keepMade } from "./sketchMade";
 import { checkBack, readBook, TRAIL_BOOK_KEY } from "./trail";
 
 /** The key Trail's book files an arrival on the shared board of a scope under (App.tsx `boardKey` with no copy board). */
@@ -151,6 +152,8 @@ export interface BoardFeedbackPane {
   update?: (u: WorkOutlineUpdate, until: number) => Promise<WorkUpdateCounts | null>;
   /** Ask the board (askLink.ts): open the question on that project's arrival on the board open here; its id, or null. */
   ask?: (q: WorkQuestion, until: number) => Promise<string | null>;
+  /** The sketch knows its app (sketchMade.ts): a copy board open here, by its name, for a `made` that names it. */
+  copy?: { board: string; doc: Doc } | null;
 }
 
 /**
@@ -300,6 +303,8 @@ export function useServeBoardFeedback(on: boolean, pane: () => BoardFeedbackPane
         ask: (q, until) => now.current().ask?.(q, until) ?? null,
         // A sketch of the screen: `update` takes the app's parts in page order (1.4 feature `screen`).
         screen: true,
+        // The sketch knows its app (1.5 feature `made`, sketchMade.ts): the frame a Builder app was made from becomes its sketch.
+        made: (m, until) => keepMade(m, now.current(), until),
       });
     } catch { return; }
     return () => served?.close();

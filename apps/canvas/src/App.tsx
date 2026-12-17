@@ -106,6 +106,8 @@ import { arrivalsFrom, useServeBoardFeedback } from "./feedbackLink";
 import { askBoardRoom } from "./askLink";
 import { arrivalRecord, INSTEP_KEY, inStepPlan, inStepWords, keepInStep, readInStep } from "./boardInStep";
 import { sketchInStepPlan } from "./screenSketch";
+import { MadeMarks, useMadeMarks } from "./MadeMark";
+import { heldSketch } from "./sketchMade";
 import {
   arrivalCardIds, bringInPlan, broughtText, broughtWhere, keepSessionCards, litOnArrival, newCards, newsText, readSessionCards, restoreSessionCards, SESSION_CARDS_KEY,
   sessionArrivalRecord, sessionArrivals, useSessionNews, type SessionNews,
@@ -391,6 +393,8 @@ export function App() {
   /** Comments to the Agent (Labs): `allowed` while the switch is on and I can edit; `picking` while a click on a shape opens the composer instead of selecting or dragging it. */
   const annotating = useRef({ allowed: false, picking: false });
   const annotPinsRef = useRef<HTMLDivElement>(null);
+  /** The sketch knows its app (Labs, Trail; MadeMark.tsx): the layer of "Made in Builder" marks. */
+  const madePinsRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const layersRef = useRef<HTMLUListElement>(null);
@@ -444,6 +448,8 @@ export function App() {
     // Keeping the board in step (boardInStep.ts): set below, once the board's edits exist.
     update: (u, until) => inStepActs.current(u, until),
     ask: (q, until) => askActs.current(q, until),
+    // The sketch knows its app (sketchMade.ts): a `made` that names a copy board is kept only while it is the board open here.
+    copy: copyBoard && roomRef.current && roomRef.current.status !== "loading" ? { board: copyBoard, doc: store.current.doc } : null,
   }));
   const views = useMemo(
     () => threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame"),
@@ -458,6 +464,8 @@ export function App() {
   const workshop = useWorkshopRoom(collab, room);
   const ws = useCollabRoom<WorkshopEntry, never>(workshop.room);
   const [kv] = useState(kvApi);
+  // The sketch knows its app (Labs, Trail; sketchMade.ts): the frames on this board that Builder apps were made from.
+  const madeHere = useMadeMarks(trailOn, kv, room ? `${room.scope.key}|${copyBoard ?? ""}` : null, store.current.doc);
   const [portal] = useState(portalApi);
   const account = room?.scope.account;
   const request: PortalRequest | undefined = portal && account ? (method, path, body) => portal.request(account, method, path, body) : undefined;
@@ -518,7 +526,7 @@ export function App() {
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
   const { invalidate, arrive, leave, rejoin, glide, grow, light, moved, localRect, pinsRef, placePins } = useDrawLoop({
-    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
+    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
     flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook,
@@ -1395,7 +1403,37 @@ export function App() {
     // The board's helpers belong to the render of the room that is open now: wait until that render has them (its edits are
     // set up a moment after the room opens), and let that render's own helpers do the rest.
     for (let i = 0; i < 40 && !arrivalReady.current(); i++) await new Promise((ok) => setTimeout(ok, 50));
+    // The sketch knows its app (Labs, Trail; sketchMade.ts): an app whose sketch is on this board already is kept in step there.
+    if (trailRef.current && h.from === "builder" && h.back?.app === "builder" && k && (await arrivalStep.current(h, seen, k, h.back.params.project))) return;
     arrivalPut.current(h, seen, k, trailRef.current ? boardTrail(params) : null, trailRef.current ? arrivalCardIds(params) : null);
+  };
+  /**
+   * Put on a board from a Builder app whose sketch this board already keeps (a frame the app was made from, or a "Screen" it drew
+   * earlier): that frame is brought in step, as Update does, instead of a second sketch being drawn. False when there is no such
+   * frame on the shared board open here, or the update could not be made: the arrival is then drawn as always.
+   */
+  const arrivalStep = useRef<(h: BoardArrival, seen: string[], k: Kv, project: string) => Promise<boolean>>(async () => false);
+  arrivalStep.current = async (h, seen, k, project) => {
+    const r = roomRef.current, board = boardKey(r);
+    if (!r || !board || copyBoard !== null) return false;
+    let held: ReturnType<typeof heldSketch>;
+    try { held = heldSketch(readBook(await k.get(TRAIL_BOOK_KEY)), readInStep(await k.get(INSTEP_KEY)), store.current.doc, board, project); } catch { return false; }
+    if (!held) return false;
+    const out = await inStepActs.current({ project, outline: { title: h.title, groups: h.groups }, ...(h.screen ? { screen: h.screen } : {}) }, Date.now() + 2000);
+    if (!out) return false;
+    void k.set(HANDOFF_SEEN_KEY, addSeen(seen, h.id)).catch(() => { /* this pane still remembers it */ });
+    setTool("select");
+    setSelection([held.frame]);
+    const b = store.current.bounds(held.frame), s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
+    if (b && w && hh) easeTo(fitViewport(b, { width: w, height: hh, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+    if (!out.added && !out.gone && !frameHidden()) {
+      // Nothing changed: say so, rather than nothing at all after a press in Builder.
+      const text = `From Builder: ${h.title}`;
+      setDeleted(null);
+      setLanded({ text, sub: "Its sketch on the board already shows it as it is now.", from: "builder", at: Date.now() });
+      say(`${text}. Its sketch on the board already shows it as it is now.`);
+    }
+    return true;
   };
   const arrivalReady = useRef<() => boolean>(() => false);
   arrivalReady.current = () => room !== null && room === roomRef.current && edits.current !== null;
@@ -1906,6 +1944,7 @@ export function App() {
           here={{ app: "Canvas", icon: TRAIL_APP_ICON.canvas, title: landed.title ?? landed.text }} />,
       }}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { const b = landed?.back; if (b) void openBack(b); }}
+      madeMarks={trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })} />}
       sessionNews={sessionNews.news && { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn() }}
       sendSelection={(to) => void sendSelection(to)}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}

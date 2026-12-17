@@ -58,6 +58,8 @@ export interface DrawLoopHost {
   stageRef: { current: HTMLDivElement | null };
   /** Comments to the Agent pins (Labs): placed with the comment markers. */
   annotPinsRef: { current: HTMLDivElement | null };
+  /** The sketch knows its app (Labs; MadeMark.tsx): "Made in Builder" marks, placed below their frame's bottom-left corner. */
+  madePinsRef?: { current: HTMLDivElement | null };
   /** The theme's colours as last read; null to read them again at the next paint. */
   palette: { current: Palette | null };
   /** Where the canvas is on screen, as last measured; forgotten when the stage or the window moves. */
@@ -191,20 +193,21 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const off = (x: number, y: number) => sw > 0 && sh > 0 && (x < -PIN_MARGIN || y < -PIN_MARGIN || x > sw + PIN_MARGIN || y > sh + PIN_MARGIN);
     const focused = typeof document !== "undefined" ? document.activeElement : null;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
-    for (const [box, right] of [[pinsRef.current, true], [annotPinsRef.current, false]] as const) {
+    // "Made in Builder" marks (Labs) just below a frame's bottom-left one.
+    for (const [box, corner] of [[pinsRef.current, "tr"], [annotPinsRef.current, "tl"], [host.madePinsRef?.current ?? null, "bl"]] as const) {
       for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
         const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
         const b = hidden.has(id) ? undefined : p ? placedBounds(p) : layout.bounds(id);
         el.style.visibility = b ? "" : "hidden";
         if (!b) continue;
-        const x = (b.x + (right ? b.w : 0) - v.x) * v.zoom, y = (b.y - v.y) * v.zoom, was = at.get(el);
+        const x = (b.x + (corner === "tr" ? b.w : 0) - v.x) * v.zoom, y = (b.y + (corner === "bl" ? b.h : 0) - v.y) * v.zoom, was = at.get(el);
         // What moves is the marker's plain wrapper (`.pin-at`), so the styled button inside is not restyled each frame.
         // Each moved wrapper still costs a style recalc: a marker that was off the stage and still is cannot be seen
         // either way, so a pan or zoom over a board with many of them moves only those that show. The focused one is
         // always placed.
         if (was && off(was.x, was.y) && off(x, y) && !(focused && el.contains(focused))) continue;
         at.set(el, { x, y });
-        el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+        el.style.transform = corner === "bl" ? `translate(${x}px, ${y}px)` : `translate(${x}px, ${y}px) translate(-50%, -50%)`;
       }
     }
   };

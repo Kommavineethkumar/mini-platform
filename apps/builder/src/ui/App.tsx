@@ -68,7 +68,7 @@ import {
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
-import { useSketchBook, useSketchNotes } from "./sketchHome";
+import { useSketchBook, useSketchNotes, useTellMade } from "./sketchHome";
 import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFront, together } from "../core/lineUp";
 import { claimsAfter, forFrame, leftSearches, toggleLeft, type Tracked, type WatchPhase, watchOn } from "../core/watchWork";
 import { type Toured, whereOn, whereWords } from "../core/whereChanged";
@@ -1243,6 +1243,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Feedback comes home (Labs, Trail): notes left on this app's board frames or in its review session, on its working screen.
   // Make an app from a sketch: while the app lacks parts its sketch has, one note says which, among the others.
   const sketchNotes = useSketchNotes(trailLab && working && !atStart, sketches.book, draft.projectId, parts0);
+  // The sketch knows its app (Labs, Trail): once the app is built and named, Canvas hears which frame became it, once.
+  useTellMade(trailLab && working && !atStart, sketches.book, draft.projectId, appName0, parts0 !== null && !running, host.feedback?.source, sketches.told);
   const feedbackHome = useFeedbackHome(working && !atStart ? draft.projectId : null, trailLab, host.feedback, sketchNotes);
   // Point at the part (Trail, Labs; core/pointAt.ts): the part a note in the list is about, while it has the pointer or focus.
   const [pointedPart, setPointedPart] = useState<string | null>(null);

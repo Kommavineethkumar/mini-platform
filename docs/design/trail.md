@@ -288,7 +288,7 @@ the app:
   left means no sketch.
 - **How the update asks.** `work.feedback` 1.4 (feature `screen`) lets `update` carry the same `screen` beside the outline,
   read strictly (any other key refuses the call). Canvas's manifest and the catalog say `1.4.0` with `answered`, `update`, `ask`
-  and `screen`; Builder sends it only when the board's Canvas says `screen`, and cuts the words of both to fit the link (or
+  and `screen` (since 1.5.0 also `made`, The sketch knows its app); Builder sends it only when the board's Canvas says `screen`, and cuts the words of both to fit the link (or
   leaves the screen out rather than send half of one). An update without a screen still works on a sketch: its words are
   matched whatever their kind, and new parts go at the bottom.
 - **What Canvas keeps.** The in-step record (`mini.canvas.instep.v1`) gains an optional `sketch`: the frame and, for each part,
@@ -623,6 +623,43 @@ selected, **Make an app from this** sends Builder the screen as well as the word
 - **Lab off.** Canvas with its `labsTrail` off sends no screen and the prompt as before; Builder with its lab off reads none,
   shows no card, keeps nothing and shows no note.
 
+## The sketch knows its app
+
+Part of the same lab, with no switch of its own. Make an app from a sketch sent a person's own frame to Builder, but until now the
+two forgot each other once the app was made: the frame stayed a drawing, and Put on a board drew the app again beside it as a
+second "Screen". Now the frame a person drew and the app made from it stay one thing.
+
+- **Builder says which frame became which app.** Once the app made from a sketch is built and named (the app exists, its project
+  is known, nothing is building), Builder tells Canvas once over `work.feedback.canvas`: `made` (1.5, feature `made`) with
+  exactly `{ frame, board?, project, name }`, the frame and board as the hand-off's way back named them, the app's name one line
+  of at most 120 characters. Builder offers it only to a Canvas that lists `made`; an older or absent Canvas reads as no answer,
+  quietly, and is tried again the next time the app is opened. An answer, kept or refused, marks the sketch `told: true` in
+  `mini.builder.sketches.v1` (read as exactly `true`, else as not told; older records read as before), so it is never sent twice.
+  Nothing shows in Builder either way.
+- **Canvas keeps the frame as the app's sketch.** It checks the frame is one shape on that board and a frame (else `{ ok: false }`:
+  no such frame, not a frame, a board that is not open here, or a frame with nothing in it), then writes what a "Screen" Builder
+  drew would have left: an entry in Trail's book against the frame whose last stop is the app (its name and way back), and an
+  in-step record whose `sketch` holds the frame and each text or box in it by kind and words, top to bottom
+  (`apps/canvas/src/sketchMade.ts`). So the changes people draw on it come home, comments on it reach that app, and Update keeps it
+  in step, all unchanged. Told twice, the record already kept stays, so changes drawn since are still measured from it. The shared
+  board is read with presence off when it is not open; a copy board only while it is the board open here.
+- **The mark.** Just below the frame's bottom-left corner, a quiet pill: Builder's icon and **Made in Builder · Tally**, in the
+  muted meta type of the "Changed in Builder" mark. It is a real button named for what it does ("Made in Builder · Tally, open it in
+  Builder") that opens the app in Builder through its way back (`{ project }`), checked again by Builder. It follows the frame
+  through a pan, a zoom or a drag, placed by the board's draw loop beside the comment markers. A mark that arrives while the board
+  is on screen fades up once, the way comment markers drop in; with reduced motion (the Settings choice, else the system's), or in
+  a hidden frame, it simply appears; marks already there when the board opens do not move; print leaves it out. It is kept on the
+  device that told Canvas.
+- **One frame, not two.** When Builder later puts that app on the board (Put on a board) and this board already keeps a sketch for
+  it (one a person drew, or a "Screen" Builder drew earlier), Canvas brings that frame in step, as Update does, instead of drawing
+  a second: new parts at their place in page order, gone ones dimmed "Not in the app now", a person's moves never undone, one Undo
+  step. The frame is selected and brought into view; when nothing changed, the notice says "Its sketch on the board already shows
+  it as it is now." A sketch someone deleted, or a copy board, is drawn anew as always.
+- **What travels.** Only the board's own ids for the frame, the copy board's name, the project and the app's own name: never who
+  drew the frame, a cursor, a vote or a comment.
+- **Lab off.** Builder with its `labsTrail` off tells nothing; Canvas with its lab off does not serve `made`, shows no mark and
+  draws an arrival as before.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -646,7 +683,8 @@ come home); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/c
 (New cards from the session); `apps/creative/src/askLink.ts`, `apps/canvas/src/askLink.ts`, `AskedMark.tsx` and `askedMark.css`,
 `apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the board and the session); `apps/canvas/src/sketchToApp.ts`,
 `apps/builder/src/core/arrivedSketch.ts`, `ui/ArrivedSketch.tsx`, `ArrivedSketch.css` and `ui/sketchHome.ts` (Make an app from a
-sketch); the Labs
+sketch); `apps/canvas/src/sketchMade.ts`, `MadeMark.tsx` and `madeMark.css`, with `madeArgs` in `apps/builder/src/core/arrivedSketch.ts`
+and `useTellMade` in `ui/sketchHome.ts` (The sketch knows its app); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -661,7 +699,9 @@ a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.t
 `sdk/js/test/workCards.test.ts`, `apps/creative/test/cardsLink.test.tsx`, `apps/canvas/test/sessionInStep.test.tsx` and
 `ui/shell/src/state/workCardsMixed.test.ts`; for Ask the board and the session `apps/creative/test/askLink.test.tsx`, `session-told.test.tsx`,
 `apps/canvas/test/askLink.test.tsx` and `apps/builder/test/ask.test.tsx`; for Make an app from a sketch
-`apps/canvas/test/sketchToApp.test.tsx` and `apps/builder/test/arrivedSketch.test.tsx`; for the one strip
+`apps/canvas/test/sketchToApp.test.tsx` and `apps/builder/test/arrivedSketch.test.tsx`; for The sketch knows its app
+`apps/canvas/test/sketchMade.test.tsx`, `apps/builder/test/sketchMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and
+`ui/shell/src/state/workFeedbackMixed.test.ts`; for the one strip
 `apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.
