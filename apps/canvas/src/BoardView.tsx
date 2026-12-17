@@ -226,7 +226,7 @@ export interface BoardViewProps {
   dismissLanded?: () => void;
   openLandedBack?: () => void;
   /** New cards from the session (Trail, Labs; sessionInStep.ts): the quiet line, when a session has cards the board does not. */
-  sessionNews?: { text: string; onBring: () => void } | null;
+  sessionNews?: { arrival: string; text: string; onBring: () => void } | null;
   /** Make an app from this (Builder), Start a session about this (Creative): the selection's words to another app. */
   sendSelection?: (to: "builder" | "creative") => void;
   setToast: Dispatch<StateUpdater<string | null>>;
@@ -540,7 +540,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       : exported ? { key: "exported", cls: "toast-wrap export-notice", node: <Toast icon="check" text={exported.text} onDismiss={dismissExported} /> }
         : null;
   // Last, and quiet: new cards from a session on this board (Labs, Trail; sessionInStep.ts) wait behind every other notice.
-  const news = p.sessionNews ? { key: "session-news", cls: "toast-wrap", node: <SessionNewsLine {...p.sessionNews} /> } : null;
+  const news = p.sessionNews ? { key: `session-news:${p.sessionNews.arrival}`, cls: "toast-wrap", node: <SessionNewsLine {...p.sessionNews} /> } : null;
   const bottomNotice = useLeavingValue(notice ?? news, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 
   // The notes under the toolbar share one slot, most urgent first; the rest wait behind "Show N more notes".

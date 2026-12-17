@@ -257,13 +257,15 @@ function fakeCollab() {
 function fakeLink() {
   const asked: unknown[] = [];
   let answer: WorkCards | null = null;
+  const bySession = new Map<string, WorkCards>();
   return {
     asked,
     set answer(a: WorkCards | null) { answer = a; },
+    setAnswer(session: string, cards: WorkCards) { bySession.set(session, cards); },
     link: {
       provide: () => ({ publish() {}, signal() {}, close() {} }),
       consume: (id: string) => (id === "work.cards.creative"
-        ? { status: { link: id, state: "up" }, on: () => () => {}, call: async (_name: string, args: unknown) => { asked.push(args); return answer; }, close: () => {} }
+        ? { status: { link: id, state: "up" }, on: () => () => {}, call: async (_name: string, args: unknown) => { asked.push(args); return bySession.get((args as { back?: { session?: string } }).back?.session ?? "") ?? answer; }, close: () => {} }
         : { status: { link: id, state: "down", reason: "no_provider" }, on: () => () => {}, call: async () => null, close: () => {} }),
     },
   };
@@ -366,6 +368,66 @@ describe("Bring them in, in Canvas (Labs, Trail)", () => {
     await look();
     expect(line()).toBeNull();
     expect((await board()).size).toBe(mid.size + 3);
+  });
+
+  it("retires keyboard focus when a different Creative arrival takes over the same-named offer", async () => {
+    const oldCards = new Set(IDS.flat());
+    const unchanged = { ...NOW, lanes: NOW.lanes.map(lane => ({ ...lane, cards: lane.cards.filter(card => oldCards.has(card.id)) })) };
+    l.setAnswer("s1", NOW);
+    l.setAnswer("s2", unchanged);
+    await putOnBoard();
+    await dismiss();
+    await act(async () => {
+      for (const cb of mocks.listeners.get("command") ?? []) cb({ name: "view.params", args: SENT({ id: "crt12345def", back: { ...BACK, session: "s2" } }) });
+    });
+    await tick(120);
+    await dismiss();
+    await look();
+    expect(l.asked.at(-2)).toEqual({ back: { ...BACK, session: "s2" } });
+    expect(l.asked.at(-1)).toEqual({ back: BACK });
+    const original = must(line()?.querySelector<HTMLButtonElement>("button"), "Bring from the first session");
+    expect(line()?.textContent).toBe("2 new cards in Spring launch · Bring them in");
+    original.focus();
+    expect(document.activeElement).toBe(original);
+    const unchangedBoard = await board();
+    // A refresh of the exact same offer leaves the user's keyboard position intact.
+    await look();
+    expect(document.activeElement).toBe(original);
+    expect(line()?.querySelector("button")).toBe(original);
+    const changed = { ...NOW, lanes: [...unchanged.lanes, { title: "Friday follow-up", cards: [
+      { id: "cnew2a", text: "Launch session two on Friday" }, { id: "cnew2b", text: "Prepare the Friday review" },
+    ] }] };
+    l.setAnswer("s2", changed);
+    await look();
+    expect(l.asked.at(-1)).toEqual({ back: { ...BACK, session: "s2" } });
+    expect(line()?.textContent).toBe("2 new cards in Spring launch · Bring them in");
+    expect(await board()).toEqual(unchangedBoard);
+    const replacement = must(line()?.querySelector<HTMLButtonElement>("button"), "Bring from the second session");
+    expect(replacement, "the focused control must not change to an exact different arrival").not.toBe(original);
+    expect(document.activeElement).toBe(root.querySelector("canvas"));
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      outside.focus();
+      l.setAnswer("s2", unchanged);
+      await look();
+      expect(document.activeElement).toBe(outside);
+      l.setAnswer("s2", changed);
+      await look();
+      expect(document.activeElement).toBe(outside);
+      expect(await board()).toEqual(unchangedBoard);
+    } finally { outside.remove(); }
+    const current = must(line()?.querySelector<HTMLButtonElement>("button"), "Bring after a deliberate refocus");
+    current.focus();
+    await act(async () => { current.click(); });
+    await tick(120);
+    const after = await board();
+    expect([...after.values()].map(v => v.text)).toContain("Launch session two on Friday");
+    expect([...after.values()].map(v => v.text)).not.toContain("Pop-up shop");
+    const undo = must([...must(notice(), "notice after second source import").querySelectorAll("button")].find(b => b.textContent?.trim() === "Undo"), "Undo");
+    await act(async () => { undo.click(); });
+    await tick(120);
+    expect(await board()).toEqual(unchangedBoard);
   });
 
   it("a card taken out of the session leaves its sticky as it is, with no mark, and offers nothing", async () => {
