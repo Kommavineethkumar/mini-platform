@@ -334,6 +334,75 @@ describe("Canvas in a team workspace", () => {
     expect(net.log).toHaveLength(writes + 1); // The teammate's removal is the only board write.
   });
 
+  it.each(["single frame", "mixed selection"] as const)("does not copy a stale link after a confirmed teammate deletion (%s)", async which => {
+    const asha = await teammate(), removed = "asha1:1", survivor = "asha1:2";
+    await asha.batch([
+      { op: "set", id: removed, value: rect({ kind: "frame", text: "Original frame", parent: { id: "root", pos: "A" } }), ifSeq: 0 },
+      { op: "set", id: survivor, value: rect({ text: "Retained selection", parent: { id: "root", pos: "B" }, x: 400 }), ifSeq: 0 },
+    ]);
+    const driverFor = net.driver;
+    let receiveDelete: (() => void) | undefined, raced = 0;
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const driver = driverFor(ctx);
+      if (ctx.room !== "canvas" || ctx.scope.self?.id !== "usr_me") return driver;
+      return { ...driver, listen(next) {
+        return driver.listen(event => {
+          next(event);
+          if (!receiveDelete || event.k !== "ops" || !event.ops.some(op => op.op === "del" && op.id === removed)) return;
+          const clickPainted = receiveDelete;
+          receiveDelete = undefined;
+          raced++;
+          clickPainted();
+        });
+      } };
+    });
+    let appRoom: CanvasRoom | undefined;
+    await mount(teamScope("member"), c => {
+      const open = c.collab.room.bind(c.collab);
+      c.collab.room = (async (name, opts) => {
+        const room = await open(name, opts);
+        if (name === "canvas") appRoom = room as unknown as CanvasRoom;
+        return room;
+      }) as MiniCollab["room"];
+    });
+    await click(await reachButton("Layers"));
+    const layer = (id: string) => must(host.querySelector<HTMLButtonElement>(`.layers [data-layer-id="${id}"]`));
+    await click(layer(removed));
+    if (which === "mixed selection") {
+      await act(() => { layer(survivor).dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })); });
+    }
+    const triggerLabel = which === "single frame" ? "Copy link to this frame" : "Copy link to selection";
+    await waitFor(() => expect(button(triggerLabel)).toBeTruthy());
+    const painted = must(button(triggerLabel));
+    const writeText = vi.fn(async (_text: string) => undefined);
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      const before = net.log.length;
+      receiveDelete = () => {
+        expect(must(appRoom).get(removed)).toBeUndefined();
+        expect(painted.isConnected).toBe(true);
+        painted.click();
+      };
+      await act(async () => { await asha.remove(removed); });
+      await tick();
+      expect(raced).toBe(1);
+      expect(net.log).toHaveLength(before + 1);
+      expect(writeText).not.toHaveBeenCalled();
+      const problem = which === "single frame" ? "That frame is no longer on this board." : "The selection changed.";
+      expect(host.querySelector(".toast-wrap")?.textContent).toContain(problem);
+      await click(layer(survivor));
+      await click(button("Copy link to selection"));
+      expect(writeText).toHaveBeenCalledTimes(1);
+      const link = must(writeText.mock.calls[0]?.[0]);
+      expect(new URL(link).searchParams.get("go")).toBe(survivor);
+      expect(net.log).toHaveLength(before + 1);
+    } finally {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it.each(["before a checkpoint", "after a checkpoint", "unrelated color", "unrelated color after a checkpoint"] as const)(
     "preserves a teammate's edit when rectangle resize sees %s", async change => {
       const checkpoint = change.includes("after a checkpoint"), color = change.startsWith("unrelated color");

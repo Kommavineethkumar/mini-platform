@@ -232,6 +232,11 @@ export function useNavigation(host: NavigationHost): Navigation {
     const h = live.current, { doc: d, tree: t } = h.layout();
     const target = h.linkCopyTarget();
     if (!h.ready || !target?.()) return;
+    // The clicked toolbar can still show a selection that a teammate has already changed.
+    if (ids.some(id => !d.has(id))) {
+      h.toast(what === "frame" ? "That frame is no longer on this board." : "The selection changed. Select what you want to share and copy the link again.");
+      return;
+    }
     // A link never names only some of what was selected: past its limit it names the one frame they all sit in, or there is no link.
     const plan = what === "frame" ? { kind: "shapes" as const, ids: [...ids] } : planLink(ids, (id) => frameOf(d, t, id));
     if (plan.kind === "none") return;
