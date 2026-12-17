@@ -62,6 +62,9 @@ export function TurnRail({ items }: { items: readonly ConvItem[] }) {
   const active = hovered >= 0 ? hovered : focused && selected >= 0 ? selected : null;
   const move = (to: number) => {
     const next = Math.max(0, Math.min(turns.length - 1, to));
+    // The keyboard now owns the preview, even if its chosen dash already has DOM focus.
+    setHover(undefined);
+    setFocused(true);
     setAt(turns[next]?.id);
     (list.current?.children[next]?.firstElementChild as HTMLElement | undefined)?.focus();
   };
@@ -75,7 +78,13 @@ export function TurnRail({ items }: { items: readonly ConvItem[] }) {
               onPointerUp={() => releasePointer(t.id)}
               onPointerCancel={() => releasePointer(t.id)}
               onClick={(e) => { releasePointer(t.id); scrollToItem(t.id); if (e.detail > 0) setFocused(false); }}
-              onFocus={() => { setAt(t.id); setFocused(pointerDown.current !== t.id); pointerDown.current = undefined; }}
+              onFocus={() => {
+                const fromPointer = pointerDown.current === t.id;
+                pointerDown.current = undefined;
+                if (!fromPointer) setHover(undefined);
+                setAt(t.id);
+                setFocused(!fromPointer);
+              }}
               onBlur={() => setFocused(false)}
               onKeyDown={(e) => {
                 // Leave modified keys to workspace shortcuts or the platform.

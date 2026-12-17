@@ -115,6 +115,53 @@ describe("TurnRail", () => {
     } finally { document.removeEventListener(REVEAL_ITEM, reveal); }
   });
 
+  it("shows the focused rail preview when keyboard focus arrives with the pointer on another message", async () => {
+    await show(chat(6));
+    await act(() => { el(dash(1).closest("li")).dispatchEvent(new Event("pointerenter")); });
+    expect(root.querySelector(".ag-turnrail-text")?.textContent).toBe("Question 2");
+
+    await act(() => { dash(5).focus(); });
+    expect(document.activeElement).toBe(dash(5));
+    expect(root.querySelector(".ag-turnrail-text")?.textContent).toBe("Question 6");
+    expect(dashes().filter(b => b.tabIndex === 0)).toEqual([dash(5)]);
+  });
+
+  it("switches the rail preview with keyboard movement after hover without opening the wrong message", async () => {
+    await show(chat(6));
+    const preview = () => root.querySelector(".ag-turnrail-text")?.textContent;
+    const enter = (i: number) => act(() => { el(dash(i).closest("li")).dispatchEvent(new Event("pointerenter")); });
+    const key = async (k: string, extra: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...extra });
+      await act(() => { document.activeElement?.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    const ids: string[] = [];
+    const onReveal = (event: Event) => { ids.push((event as CustomEvent<string>).detail); };
+    document.addEventListener(REVEAL_ITEM, onReveal);
+    try {
+      await act(() => { dash(5).focus(); });
+      await enter(0);
+      expect(preview()).toBe("Question 1");
+      expect(await key("ArrowUp", { ctrlKey: true })).toBe(false);
+      expect(preview()).toBe("Question 1");
+      expect(await key("ArrowUp")).toBe(true);
+      expect(document.activeElement).toBe(dash(4));
+      expect(preview()).toBe("Question 5");
+      expect(dashes().filter(b => b.tabIndex === 0)).toEqual([dash(4)]);
+      await enter(3);
+      expect(preview()).toBe("Question 4");
+      await key("End");
+      expect(preview()).toBe("Question 6");
+      await enter(2);
+      await key("End");
+      expect(preview()).toBe("Question 6");
+      expect(ids).toEqual([]);
+      await act(() => { dash(5).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
+      expect(ids).toEqual(["u6"]);
+    } finally { document.removeEventListener(REVEAL_ITEM, onReveal); }
+  });
+
+
   it("is one tab stop, moved with the arrow keys, and shows the preview on focus", async () => {
     await show(chat(4));
     expect(dashes().map((b) => b.tabIndex)).toEqual([-1, -1, -1, 0]);
