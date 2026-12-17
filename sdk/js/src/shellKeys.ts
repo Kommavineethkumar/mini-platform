@@ -6,7 +6,7 @@
 // The app keeps first claim: the listener is on the window in the bubble phase, so the app's own element and document
 // listeners run first, and a key the app took (`defaultPrevented`) is left alone, as the native menu leaves it alone in
 // the macOS window. A forwarded key is `preventDefault`ed, which also keeps the native menu from running it a second time.
-import { ALT_TAP_MS, CHROME_TICK_MS, chromeActOfKey, hyperCodeOf, isGlideChord, isRecentAct, labKeyOf, runKeyOf, shellKeyOf, type LabKey, type RunKey } from "@mini/types/shellKeys";
+import { ALT_TAP_MS, CHROME_TICK_MS, chromeActOfKey, hyperCodeOf, isGlideChord, isRecentAct, labKeyOf, runChordMatches, runKeyOf, shellKeyOf, type LabKey, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import type { ShellKeyPoint } from "@mini/types/pointParts";
 
 export interface ShellKeysTransport { post(type: string, payload: Record<string, unknown>): void }
@@ -76,19 +76,21 @@ export function installLabKeys(t: ShellKeysTransport, doc: Document, keys: reado
  * The shell's run keys (a workspace jump, Make a stack, full screen) pressed while this frame has the keyboard. Installed for
  * exactly the list the shell kept (`shell.runkeys`), so with none kept, or in a shell that never sends it, they are the app's own.
  * Same manners as the lab keys: bubble phase, the app keeps first claim, a held key is one press. Only the key's name leaves:
- * `shell.run {key}`.
+ * `shell.run {key}`. A key the person moved comes as a chord in `opts.chords` and goes the same way.
  */
-export function installRunKeys(t: ShellKeysTransport, doc: Document, keys: readonly RunKey[], opts: { mac?: boolean } = {}): () => void {
+export function installRunKeys(t: ShellKeysTransport, doc: Document, keys: readonly RunKey[], opts: { mac?: boolean; chords?: readonly RunChord[] } = {}): () => void {
   const win = doc.defaultView;
-  if (!win || !keys.length) return () => {};
+  const chords = opts.chords ?? [];
+  if (!win || (!keys.length && !chords.length)) return () => {};
   const mac = opts.mac ?? isMacPlatform(doc);
   const kept = new Set<RunKey>(keys);
   const onKey = (e: KeyboardEvent) => {
     if (!e.isTrusted || e.defaultPrevented || e.isComposing) return;
     // AltGr types a character on many keyboards (Windows reports it as Ctrl+Alt).
     if (e.getModifierState?.("AltGraph")) return;
-    const key = runKeyOf(e, mac);
-    if (!key || !kept.has(key)) return;
+    const named = runKeyOf(e, mac);
+    const key = named && kept.has(named) ? named : chords.find((c) => runChordMatches(e, c))?.key;
+    if (!key) return;
     e.preventDefault();
     if (e.repeat) return;
     t.post("shell.run", { key });

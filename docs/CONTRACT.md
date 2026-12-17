@@ -524,7 +524,7 @@ type Entry = {
   state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };   // asks: the agent waits on the person
   thumbnail?: string;               // data: URL ≤ 64 KB (Stacks piles)
   order?: number;
-  actions?: { id: string; label: string; destructive?: boolean }[];   // context menu
+  actions?: { id: string; label: string; destructive?: boolean; hint?: string }[];   // context menu; hint = key shown beside it (≤24 chars)
   spark?: { values: number[]; max?: number; tint?: "accent" | "ok" | "warn" | "danger"; label?: string };   // a tiny live line on the row
   accent?: string;   // pinned tabs: the site's colour as `#rrggbb` (tint and ring on the selected tile)
   from?: { rel: "opened" | "found" | "made" | "cites" | "forked"; id: string; appId?: string; page?: string }[];   // Kin: where it came from, at most 3; `page` on `cites` only

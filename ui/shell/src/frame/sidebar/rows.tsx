@@ -430,13 +430,13 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
       {canSnooze && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
       {folded ? <><MenuSep /><MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem></> : <>
         {appActs.length > 0 && <MenuSep />}
-        {appActs.map((a) => <MenuItem key={a.id} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
+        {appActs.map((a) => <MenuItem key={a.id} shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
         {run && runAppActs.length > 0 && <MenuSep />}
         {run && runAppActs.map((a) => <MenuItem key={`run:${a.id}`} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
       </>}
       {hasDanger && <MenuSep />}
       {canClose && <MenuItem icon="x" onClick={() => { onClose(); void closeRow(e); }}>Close</MenuItem>}
-      {dangerActs.map((a) => <MenuItem key={a.id} danger onClick={() => runAct(a)}>{a.label}</MenuItem>)}
+      {dangerActs.map((a) => <MenuItem key={a.id} danger shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
       {run && runDangerActs.map((a) => <MenuItem key={`run:${a.id}`} danger onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
     </Popover>
   );

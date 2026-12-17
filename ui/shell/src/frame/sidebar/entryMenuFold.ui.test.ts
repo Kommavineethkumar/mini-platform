@@ -134,3 +134,12 @@ describe("a row's marks", () => {
     expect([...root.querySelectorAll(".sb-hov .sb-x")].map((b) => [b.getAttribute("aria-label"), b.getAttribute("data-rest")])).toEqual([["Snooze Design doc", "hover"], ["Close Design doc", "hover"]]);
   });
 });
+
+describe("a key hint on an app's own row", () => {
+  it("draws the key the app sent beside its row, and nothing beside a row without one", () => {
+    open(tab({ actions: [{ id: "pin", label: "Pin tab", hint: "⌘D" }, { id: "copyLink", label: "Copy link" }] }));
+    act(() => { (row(MORE_LABEL) as HTMLElement | undefined)?.click(); });
+    expect(row("Pin tab")?.textContent).toContain("⌘D");
+    expect(row("Copy link")?.textContent).not.toContain("⌘");
+  });
+});

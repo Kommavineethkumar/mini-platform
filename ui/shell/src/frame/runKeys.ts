@@ -4,18 +4,21 @@
 // (`shell.runkeys {keys}`, right behind `init` and again when the list changes) and the frame's SDK runtime forwards only those
 // (`shell.run {key}`, its name only; sdk/js/src/shellKeys.ts `installRunKeys`).
 //
-// Only this platform's default keys travel. A key the person moved in Settings › Shortcuts is not forwarded (it is the shell's
-// only while the shell's own window has the keyboard), and neither is one an app uses for itself (RUN_KEYS_KEEP).
-// A forwarded key runs the same command the key runs in the shell, under the same rules.
+// The keys that travel are the ones the person has now. A key still on its default goes by name (`keys`); one the person moved in
+// Settings › Shortcuts goes as a chord (`chords`: the physical key and the four modifiers, `runChordOf`), and the list is sent
+// again whenever a binding changes, to the frames that are open. An app's own keys are never taken (RUN_KEYS_KEEP, RUN_CHORDS_KEEP).
+// A forwarded key runs the same command the key runs in the shell, under the same rules, and only when the frame that sent it is
+// the one the person is using: on screen, with the keyboard in it, in a window that is in use (`frameHasKeyboard`).
 import { computed, effect } from "@preact/signals";
-import { RUN_KEYS, isRunKey, type RunKey } from "@mini/types/shellKeys";
+import { RUN_KEYS, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullScreen";
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { activeBindings, recordingChord, shortcutOs, tapKeyRun } from "../state/shortcuts";
-import { WORKSPACE_JUMPS, canonical, dispatchFor, workspaceGoCommand } from "../state/shortcutsModel";
+import { WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
 import { shellStageMode } from "../state/stageMode";
-import { paletteOpen } from "../state/store";
+import { visibleFrames } from "../state/frames";
+import { paletteOpen, windowAttended } from "../state/store";
 import { allFrames, handleCentrally, onFrameReady, post, type FrameCtx } from "./bridge";
 import { runCommandSoon } from "./commandsLoader";
 
@@ -51,6 +54,41 @@ export const runKeysOn = computed<RunKey[]>(() => {
   });
 });
 
+/** The commands a run key may run: the jumps to workspace 1..9 and Make a stack (F11 is not a binding). */
+const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => workspaceGoCommand(i + 1))]);
+
+/**
+ * The chords the person has moved a run command to, that a frame may take (`runChordOf`), in a fixed order: each is the key of
+ * its action now, not another action's. A command still on its default key is not here: that key goes by name (`runKeysOn`).
+ */
+export const runChordsOn = computed<RunChord[]>(() => {
+  const list = activeBindings.value;
+  const defaults = platformKeys(shortcutOs);
+  const out: RunChord[] = [];
+  for (const b of list) {
+    if (b.slot !== "key" || !RUN_COMMANDS.has(b.cmd) || b.chord === canonical(defaults[b.cmd] ?? "", shortcutOs)) continue;
+    const d = dispatchFor(b.chord, list, shortcutOs);
+    const chord = d.kind === "run" && d.cmd === b.cmd ? runChordOf(b.chord, shortcutOs) : null;
+    if (chord) out.push(chord);
+  }
+  return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+});
+
+/**
+ * Chords an app keeps for itself even when the person moved a run command onto one: the Terminal hands every Ctrl and Alt key to
+ * the program it runs, Capital switches section with Alt+1..9 (apps/capital/src/shortcuts.ts).
+ */
+export const RUN_CHORDS_KEEP: Readonly<Record<string, (c: RunChord) => boolean>> = {
+  "dev.mini.terminal": () => true,
+  "dev.mini.capital": (c) => c.alt && !c.ctrl && !c.meta && !c.shift && /^Digit[1-9]$/.test(c.code),
+};
+
+/** The moved chords a frame of `appId` forwards: those kept now, less the ones that app keeps for itself. */
+export function runChordsFor(appId: string, on: readonly RunChord[] = runChordsOn.peek()): RunChord[] {
+  const keep = RUN_CHORDS_KEEP[appId];
+  return keep ? on.filter((c) => !keep(c)) : [...on];
+}
+
 /** The run keys a frame of `appId` forwards: those kept now (and F11 where it is the key), less the ones that app keeps for itself. */
 export function runKeysFor(appId: string, on: readonly RunKey[] = runKeysOn.peek()): RunKey[] {
   const keep = RUN_KEYS_KEEP[appId] ?? [];
@@ -61,40 +99,66 @@ export function runKeysFor(appId: string, on: readonly RunKey[] = runKeysOn.peek
 /** Tell a frame that just got its `init` (every new document) which run keys to forward. */
 export function postRunKeysTo(ctx: FrameCtx): void {
   const keys = runKeysFor(ctx.appId);
-  if (keys.length) post(ctx, { type: "shell.runkeys", keys });
+  const chords = runChordsFor(ctx.appId);
+  if (keys.length || chords.length) post(ctx, chords.length ? { type: "shell.runkeys", keys, chords } : { type: "shell.runkeys", keys });
+}
+
+/** Is `ctx` the frame the person is using: on screen, with the keyboard in it, in a window that is in use? A frame that is parked
+ * (another workspace, another tab), behind, or beside the one with the keyboard cannot run a shell command. */
+export function frameHasKeyboard(ctx: FrameCtx): boolean {
+  if (!visibleFrames.peek().has(ctx.itemId) || !windowAttended()) return false;
+  return (document.activeElement as { contentWindow?: Window | null } | null)?.contentWindow === ctx.win;
+}
+
+/** What a command's name means now: the command of a default or moved run chord as it is bound at this moment, null for none. */
+function commandOfName(key: string): string | null {
+  if (key === "F11") return "toggleFullScreen";
+  const chord = canonical(key, shortcutOs);
+  const d = chord ? dispatchFor(chord, activeBindings.peek(), shortcutOs) : null;
+  return d?.kind === "run" && RUN_COMMANDS.has(d.cmd) ? d.cmd : null;
 }
 
 /** A forwarded run key: run its command, as the shell's own handler does for the same press. False when it waits or is not ours to run. */
-export function runRunKey(key: RunKey): boolean {
+export function runRunKey(key: string): boolean {
   if (recordingChord.peek() || paletteOpen.peek() || launcherOpen.peek() || layoutEditPhase.peek() !== "off") return false;
   if (key === "F11") {
     // F11 is also the way out, so it is never refused for the launcher strip while the window is full screen.
     if (!f11IsFullScreen() || !(fullScreen.peek() || fullScreenAvailable(shellStageMode.peek() === "launcher-strip"))) return false;
-  } else if (!runKeysOn.peek().includes(key)) return false;
-  const cmd = runKeyCommand(key);
+  } else if (!(runKeysOn.peek() as readonly string[]).includes(key) && !runChordsOn.peek().some((c) => c.key === key)) return false;
+  const cmd = commandOfName(key);
   if (!cmd) return false;
   runCommandSoon(cmd);
   tapKeyRun(cmd);
   return true;
 }
 
+/** Every name a frame of `appId` was told: its default keys and the chords it was sent. */
+const namesFor = (appId: string): string[] => [...runKeysFor(appId), ...runChordsFor(appId).map((c) => c.key)];
+
 let dispose: (() => void) | null = null;
 /** Hear forwarded run keys and keep every frame told which ones to forward. Idempotent; called once by Frame.tsx. */
 export function wireRunKeys(): () => void {
   if (dispose) return dispose;
   // Only from an app the shell asked: a frame of an app that keeps the key never forwards it, and one that sends it anyway is ignored.
-  handleCentrally("shell.run", (ctx, msg) => { if (isRunKey(msg.key) && runKeysFor(ctx.appId).includes(msg.key)) runRunKey(msg.key); });
+  handleCentrally("shell.run", (ctx, msg) => { if (frameHasKeyboard(ctx) && namesFor(ctx.appId).includes(msg.key)) runRunKey(msg.key); });
   const offReady = onFrameReady(postRunKeysTo);
   let before: readonly RunKey[] = [];
+  let beforeChords: readonly RunChord[] = [];
   const off = effect(() => {
     const now = runKeysOn.value;
+    const nowChords = runChordsOn.value;
     const prev = before;
+    const prevChords = beforeChords;
     before = now;
+    beforeChords = nowChords;
     for (const c of allFrames()) {
       if (!c.ready) continue;
       const was = runKeysFor(c.appId, prev);
       const keys = runKeysFor(c.appId, now);
-      if (keys.length !== was.length || keys.some((k, i) => k !== was[i])) post(c, { type: "shell.runkeys", keys });
+      const wasChords = runChordsFor(c.appId, prevChords);
+      const chords = runChordsFor(c.appId, nowChords);
+      const same = keys.length === was.length && keys.every((k, i) => k === was[i]) && JSON.stringify(chords) === JSON.stringify(wasChords);
+      if (!same) post(c, chords.length ? { type: "shell.runkeys", keys, chords } : { type: "shell.runkeys", keys });
     }
   });
   dispose = () => { off(); offReady(); dispose = null; };

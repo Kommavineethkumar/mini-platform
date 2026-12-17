@@ -7,6 +7,8 @@
 // Mac, and `Hyper` is ⌃⌥⇧⌘ held together, treated as one modifier. The key is read from the physical key
 // (`KeyboardEvent.code`), so Shift and the keyboard layout do not change which chord a press is.
 
+import type { RunChord } from "@mini/types/shellKeys";
+
 export type Os = "mac" | "windows" | "linux";
 export type Slot = "key" | "hyper";
 type Mod = "Hyper" | "Mod" | "Ctrl" | "Alt" | "Shift" | "Super";
@@ -107,6 +109,34 @@ export function chordFromEvent(e: KeyLike, os: Os, capsHyper = false): string | 
   if (e.shiftKey) mods.push("Shift");
   if (os !== "mac" && e.metaKey) mods.push("Super");
   return [...MOD_ORDER.filter((m) => mods.includes(m)), key].join("+");
+}
+
+/**
+ * A chord the shell may ask an app frame to forward, as what its press looks like (`RunChord` of @mini/types/shellKeys: the
+ * physical key and the four modifiers), or null when a frame must not take it. A frame forwards a press while an app has the
+ * keyboard, so the chord needs a command key (Ctrl or ⌘; Alt too off a Mac, where Alt+digit is the default jump) and a key
+ * that types nothing alone: never a bare, shifted or Mac-Alt key (those type characters), and never Hyper (it has its own path).
+ */
+export function runChordOf(chord: string, os: Os): RunChord | null {
+  const key = canonical(chord, os);
+  const c = key ? parseChord(key) : null;
+  if (!key || !c || c.mods.includes("Hyper")) return null;
+  const has = (m: Mod): boolean => c.mods.includes(m);
+  const ctrl = os === "mac" ? has("Ctrl") : has("Mod");
+  const meta = os === "mac" ? has("Mod") : has("Super");
+  const alt = has("Alt");
+  if (!ctrl && !meta && !(alt && os !== "mac")) return null;
+  const code = codeOfKey(c.key);
+  return code ? { key, code, ctrl, alt, shift: has("Shift"), meta } : null;
+}
+
+/** The `KeyboardEvent.code` of the key a chord ends in (`eventKey` read the other way), or null for none we know. */
+function codeOfKey(key: string): string | null {
+  if (/^[A-Z]$/.test(key)) return `Key${key}`;
+  if (/^[0-9]$/.test(key)) return `Digit${key}`;
+  const punct = Object.entries(CODE_KEYS).find(([code, k]) => k === key && code !== "NumpadEnter")?.[0];
+  if (punct) return punct;
+  return NAMED.has(key) ? key : null;
 }
 
 /** Is every modifier of Hyper held (⌃⌥⇧⌘, or Ctrl Alt Shift and the Windows or Super key)? */

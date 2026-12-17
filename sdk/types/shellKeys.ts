@@ -75,7 +75,7 @@ export function labKeyOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" |
 // Run keys: the shell's own keys that run a command (a workspace jump, Make a stack, full screen) and mean nothing while an
 // app frame has the keyboard. Like the lab keys above, the shell says which of them it keeps in a frame right now
 // (`shell.runkeys {keys}`) and the runtime forwards only those, by name: `shell.run {key}`. They are the platform's default
-// keys; a key the person moved is the shell's to hear only while the shell's own window has the keyboard.
+// keys; a key the person moved travels as a `RunChord` (below).
 
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 /** Mac: Ctrl+1..9 (jump) and Ctrl+⌘N (stack). Windows and Linux: Alt+1..9, Ctrl+Shift+S and F11. Names are the registry's chord text. */
@@ -85,6 +85,25 @@ export const RUN_KEYS = [
 ] as const;
 export type RunKey = (typeof RUN_KEYS)[number];
 export const isRunKey = (v: unknown): v is RunKey => typeof v === "string" && (RUN_KEYS as readonly string[]).includes(v);
+
+/**
+ * A run key the person moved to a chord of their own (Settings › Shortcuts). The shell sends each one beside the default
+ * names in `shell.runkeys {chords}` as what a key press looks like (`code`, the physical key, and the four modifiers), so a
+ * frame needs no key table of its own, and the frame answers with `key` alone: `shell.run {key}`. `key` is the chord as
+ * the shell writes it ("Mod+Shift+Y"), a name only the shell reads; the shell runs it only if it told that frame.
+ */
+export interface RunChord { key: string; code: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean }
+export const isRunChord = (v: unknown): v is RunChord => {
+  if (!v || typeof v !== "object") return false;
+  const c = v as Record<string, unknown>;
+  return typeof c.key === "string" && c.key.length > 0 && c.key.length <= 40 && typeof c.code === "string" && c.code.length > 0 && c.code.length <= 24
+    && typeof c.ctrl === "boolean" && typeof c.alt === "boolean" && typeof c.shift === "boolean" && typeof c.meta === "boolean";
+};
+/** Is this press exactly the chord: the same physical key and the same four modifiers? */
+export const runChordMatches = (e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, c: RunChord): boolean =>
+  e.code === c.code && e.ctrlKey === c.ctrl && e.altKey === c.alt && e.shiftKey === c.shift && e.metaKey === c.meta;
+/** What `shell.run {key}` may carry: a default name or the name of a moved chord. Whether it is one the shell told is for the shell to check. */
+export const isRunName = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 40;
 
 /**
  * Which run key `e` is on this platform, or null. By the physical key (`code`) so the layout and Shift do not change it.

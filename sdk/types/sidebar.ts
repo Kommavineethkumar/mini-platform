@@ -44,8 +44,10 @@ export interface SidebarEntry {
   order?: number;
   /** `true`: this row holds private data and is shown as a neutral placeholder while Mini is locked or Presenting. `false`: it may show. Absent: follows the app's `shell.sidebar` `privacy` declaration (`private` or nothing = public). */
   private?: boolean;
-  /** Context menu items; picking one sends `sidebar.action {id, action}`. */
-  actions?: { id: string; label: string; destructive?: boolean }[];
+  /** Context menu items; picking one sends `sidebar.action {id, action}`. `hint` (added 2026-12-18, additive): the key the app
+   * already binds to the row, as text of at most 24 characters (for example "⌘D"); the menu draws it beside the label and
+   * never acts on it. Blank or not text: dropped. */
+  actions?: { id: string; label: string; destructive?: boolean; hint?: string }[];
 }
 
 // ---------------------------------------------------------------- Kin (ROOMS-SPEC.md 3.8; contract cases: sdk/js/contract/sidebar-kin.cases.json)

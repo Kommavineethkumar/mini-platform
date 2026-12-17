@@ -38,7 +38,7 @@ import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection, selectionPlace } from "./selection";
 import { installChromeWatch, installDismissWatch, installGlideKeys, installRecentsListener, installRunKeys, installShellKeys, installLabKeys } from "./shellKeys";
-import { isLabKey, isRunKey } from "@mini/types/shellKeys";
+import { isLabKey, isRunChord, isRunKey } from "@mini/types/shellKeys";
 import { installSwipeWatch } from "./swipes";
 import { installInk } from "./ink";
 import { installTail } from "./tail";
@@ -356,8 +356,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const doc = getEnv().document;
     stopRunKeys?.(); stopRunKeys = null;
     const keys = Array.isArray(m.keys) ? [...new Set(m.keys.filter(isRunKey))] : [];
-    if (!keys.length || !bridge || !doc?.defaultView) return;
-    stopRunKeys = installRunKeys(bridge, doc, keys);
+    // A key the person moved comes as a chord; at most as many as the shell has run keys, so a long list is malformed and ignored.
+    const chords = Array.isArray(m.chords) && m.chords.length <= 32 ? m.chords.filter(isRunChord) : [];
+    if ((!keys.length && !chords.length) || !bridge || !doc?.defaultView) return;
+    stopRunKeys = installRunKeys(bridge, doc, keys, { chords });
   }
 
   /** `shell.recents {act}`: the Browser's Ctrl+Tab list heard from the shell (the keyboard is in the shell or on a native page). */

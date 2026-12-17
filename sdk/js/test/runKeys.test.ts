@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RECENT_ACTS, RUN_KEYS, isRecentAct, isRunKey, runKeyOf } from "@mini/types/shellKeys";
+import { RECENT_ACTS, RUN_KEYS, isRecentAct, isRunChord, isRunKey, runChordMatches, runKeyOf, type RunChord } from "@mini/types/shellKeys";
 import { installRecentsListener, installRunKeys } from "../src/shellKeys";
 
 const mods = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
@@ -89,6 +89,43 @@ describe("installRunKeys", () => {
     expect(s.handlers.size).toBe(1);
     s.stop();
     expect(s.handlers.size).toBe(0);
+  });
+});
+
+const chord = (key: string, code: string, over: Partial<RunChord> = {}): RunChord => ({ key, code, ctrl: false, alt: false, shift: false, meta: false, ...over });
+
+describe("a run chord the person moved", () => {
+  const y = chord("Mod+Shift+Y", "KeyY", { ctrl: true, shift: true });
+  it("matches the physical key with exactly its modifiers", () => {
+    expect(runChordMatches(k("KeyY", { ctrlKey: true, shiftKey: true }), y)).toBe(true);
+    expect(runChordMatches(k("KeyY", { ctrlKey: true }), y)).toBe(false);
+    expect(runChordMatches(k("KeyY", { ctrlKey: true, shiftKey: true, altKey: true }), y)).toBe(false);
+    expect(runChordMatches(k("KeyU", { ctrlKey: true, shiftKey: true }), y)).toBe(false);
+  });
+  it("is read from the shell's message only when it is well formed", () => {
+    expect(isRunChord(y)).toBe(true);
+    for (const bad of [null, "Mod+K", {}, { ...y, code: "" }, { ...y, ctrl: "yes" }, { ...y, key: 3 }, { ...y, key: "x".repeat(41) }, { ...y, code: "x".repeat(25) }]) expect(isRunChord(bad)).toBe(false);
+  });
+  it("is forwarded by its name only, with the default keys still working beside it", () => {
+    const posts: { type: string; payload: Record<string, unknown> }[] = [];
+    const f = fakeDoc();
+    installRunKeys({ post: (type, payload) => { posts.push({ type, payload }); } }, f.doc, ["Alt+2"], { mac: false, chords: [y] });
+    const press = (code: string, over: Partial<KeyboardEvent> = {}) => {
+      let prevented = false;
+      f.handlers.get("keydown")?.({ isTrusted: true, defaultPrevented: false, isComposing: false, repeat: false, key: "", code, ...mods, ...over,
+        getModifierState: () => false, preventDefault() { prevented = true; } } as unknown as KeyboardEvent);
+      return prevented;
+    };
+    expect(press("KeyY", { ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(press("Digit2", { altKey: true })).toBe(true);
+    expect(press("Digit3", { altKey: true })).toBe(false);
+    expect(press("KeyY", { ctrlKey: true, shiftKey: true, defaultPrevented: true })).toBe(false);
+    expect(posts).toEqual([{ type: "shell.run", payload: { key: "Mod+Shift+Y" } }, { type: "shell.run", payload: { key: "Alt+2" } }]);
+  });
+  it("installs for a list of chords alone", () => {
+    const f = fakeDoc();
+    installRunKeys({ post: () => {} }, f.doc, [], { mac: false, chords: [y] });
+    expect(f.handlers.size).toBe(1);
   });
 });
 

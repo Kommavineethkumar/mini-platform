@@ -59,7 +59,7 @@ export interface SbEntry {
   /** A live mini-chart on the row (§ 3.4): 2 to 60 numbers, the top of the box is `max` (default the largest). */
   spark?: { values: number[]; max?: number; tint?: "accent" | "ok" | "warn" | "danger"; label?: string };
   order?: number;
-  actions?: { id: string; label: string; destructive?: boolean }[];
+  actions?: { id: string; label: string; destructive?: boolean; hint?: string }[];
   /** The app marked this row private (or not); see `sidebarPrivacy`. */
   private?: boolean;
   /** Set by the shell when the row was replaced by a neutral placeholder (Presenting, locked). */
