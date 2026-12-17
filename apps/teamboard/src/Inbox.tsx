@@ -151,6 +151,8 @@ function threadDrafts(paint: () => void) {
   };
   return {
     get, replace,
+    unsentIds: () => new Set([...drafts].filter(([cid, draft]) =>
+      !sending.has(cid) && (draft.draft.trim() || draft.subject.trim())).map(([cid]) => cid)),
     isSending: (cid: string) => sending.has(cid),
     begin: (cid: string, reviewed: ThreadDraft) => {
       if (!live || sending.has(cid) || get(cid) !== reviewed) return false;
@@ -171,7 +173,7 @@ function threadDrafts(paint: () => void) {
 type Drafts = ReturnType<typeof threadDrafts>;
 
 function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Address }) {
-  const [, paintDrafts] = useState(0);
+  const [draftRevision, paintDrafts] = useState(0);
   const [drafts] = useState(() => threadDrafts(() => paintDrafts(n => n + 1)));
   useLayoutEffect(() => () => drafts.close(), [drafts]);
   const msgs = mini.messages;
@@ -361,11 +363,22 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
   const [kind, setKind] = useState<KindFilter>("all");
   const [q, setQ] = useState("");
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  // This uses the same current person's count as the row badge, not the unread totals of their bots.
-  const shown = useMemo(() => filterConversations(
-    unreadOnly ? convs.filter(c => unreadOf(c, me) > 0) : convs, kind, q, names, me,
-  ), [convs, kind, q, names, me, unreadOnly]);
+  const [attention, setAttention] = useState<"all" | "unread" | "drafts">("all");
+  const unreadOnly = attention === "unread";
+  const draftsOnly = attention === "drafts";
+  const toggleAttention = (next: "unread" | "drafts") => setAttention(current => current === next ? "all" : next);
+  const draftRows = useMemo(() => {
+    // The list gets exact IDs only. Neither message text nor mail subjects become list previews or search data.
+    if (!draftRevision || state !== "ready" || error?.source === "conversations") return new Set<string>();
+    const ids = drafts.unsentIds();
+    return new Set(convs.filter(c => ids.has(c.id) && canWrite(c, me)).map(c => c.id));
+  }, [drafts, draftRevision, convs, state, error?.source, me]);
+  // Unread uses the same current person's count as the row badge, not the unread totals of their bots.
+  const shown = useMemo(() => {
+    const matching = draftsOnly ? convs.filter(c => draftRows.has(c.id))
+      : unreadOnly ? convs.filter(c => unreadOf(c, me) > 0) : convs;
+    return filterConversations(matching, kind, q, names, me);
+  }, [convs, kind, q, names, me, unreadOnly, draftsOnly, draftRows]);
   const [creating, setCreating] = useState<ConversationKind | null>(null);
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;
@@ -416,7 +429,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       <search class="tb-in-tools">
         <div class="tb-in-search-row">
           <input class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-          {(convs.length > 0 || unreadOnly) && <Button size="sm" kind="ghost" pressed={unreadOnly} onClick={() => setUnreadOnly(value => !value)}>Unread</Button>}
+          {(convs.length > 0 || unreadOnly) && <Button size="sm" kind="ghost" pressed={unreadOnly} onClick={() => toggleAttention("unread")}>Unread</Button>}
+          {(draftRows.size > 0 || draftsOnly) && <Button size="sm" kind="ghost" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={() => toggleAttention("drafts")}>Drafts</Button>}
         </div>
         {(kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
@@ -428,6 +442,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       {state === "ready" && !shown.length && (
         error?.source === "conversations"
           ? <p class="tb-in-note">The current conversation list can’t be confirmed.</p>
+          : draftsOnly
+          ? <p class="tb-in-note">{kind !== "all" || q.trim() ? "No local drafts match these filters." : "No drafts in this open Inbox."}</p>
           : unreadOnly
           ? <p class="tb-in-note">{kind !== "all" || q.trim() ? "No unread items in the loaded conversations matching these filters." : "No unread in the loaded conversations."}</p>
           : convs.length
@@ -438,6 +454,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         <ul class="tb-in-rows">
           {shown.map((c) => {
             const unread = unreadOf(c, me);
+            const localDraft = draftRows.has(c.id);
             const title = conversationTitle(c, names, me);
             const preview = previews[c.id];
             const line = c.kind === "mail" && c.last ? `${whoText(c.last.from, names, me)}: ${c.last.preview}`
@@ -446,11 +463,12 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             return (
               <li key={c.id}>
                 <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => chooseConversation(c.id)}
-                  aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
+                  aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${localDraft ? ". Local draft" : ""}${line ? `. ${line}` : ""}`}>
                   <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
                   <span class="tb-in-main">
                     <span class="tb-in-top">
                       <span class="tb-in-title ell">{c.kind === "channel" ? `# ${title}` : title}</span>
+                      {localDraft && <Badge>Draft</Badge>}
                       {remote && <Icon name="globe" size={11} color="var(--muted)" />}
                       <span class="tb-in-time num">{c.head > 0 ? when(c.lastAt) : ""}</span>
                     </span>

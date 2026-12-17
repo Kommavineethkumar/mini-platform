@@ -227,6 +227,88 @@ describe("the unread Inbox", () => {
   });
 });
 
+describe("local drafts in the Inbox list", () => {
+  const row = (id: string) => need(rows().find(button => button.dataset.conversation === id));
+  const onlyIds = () => rows().map(button => button.dataset.conversation);
+  const draftFilter = () => btn("Drafts");
+  const field = () => need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+  const hasDraft = (id: string) => row(id).getAttribute("aria-label")?.includes("Local draft");
+
+  it("finds unfinished channel text and mail subject without revealing either in rows", async () => {
+    seedTeam();
+    const query = "Private channel draft that must not leak into the list";
+    const subject = "Private mail subject that must not leak";
+    const list = vi.spyOn(sdk.mini.messages, "conversations");
+    try {
+      await mount(TEAM);
+      expect(draftFilter()).toBeUndefined();
+      await click(row("c1"));
+      await type(field(), query);
+      await click(row("c3"));
+      await type(need(host.querySelector<HTMLInputElement>('input[aria-label="Subject"]')), subject);
+      await click(row("c2"));
+      expect.soft(hasDraft("c1")).toBe(true);
+      expect.soft(hasDraft("c3")).toBe(true);
+      expect.soft(hasDraft("c2")).toBe(false);
+      expect(row("c1").textContent).not.toContain(query);
+      expect(row("c3").textContent).not.toContain(subject);
+      expect(row("c1").getAttribute("aria-label")).not.toContain(query);
+      expect(row("c3").getAttribute("aria-label")).not.toContain(subject);
+      expect(field().value).toBe("");
+      const beforeReads = fake.read.length;
+      await click(need(draftFilter()));
+      expect(draftFilter()?.getAttribute("aria-pressed")).toBe("true");
+      expect(onlyIds()).toEqual(["c1","c3"]);
+      await click(tab("Mail"));
+      expect(onlyIds()).toEqual(["c3"]);
+      await click(need(btn("Unread")));
+      expect(draftFilter()?.getAttribute("aria-pressed")).toBe("false");
+      expect(fake.read).toHaveLength(beforeReads);
+      expect(fake.sent).toEqual([]);
+      expect(list).toHaveBeenCalledTimes(1);
+    } finally { list.mockRestore(); }
+  });
+
+  it("does not label an in-flight send a draft and restores only the newer edit on settlement", async () => {
+    seedTeam();
+    const open = sdk.mini.messages.open;
+    let finish = () => {};
+    const delay = new Promise<void>(resolve => { finish = resolve; });
+    const posts = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+      const h = open(id);
+      return { ...h, send: async m => { await delay; return h.send(m); } };
+    });
+    try {
+      await mount(TEAM);
+      await click(row("c1"));
+      await type(field(), "The exact first reviewed text");
+      expect.soft(hasDraft("c1")).toBe(true);
+      await click(btn("Send"));
+      expect(hasDraft("c1")).toBe(false);
+      await type(field(), "A different unsent draft");
+      expect(hasDraft("c1")).toBe(false);
+      await act(async () => { finish(); await delay; });
+      await vi.waitFor(() => expect(hasDraft("c1")).toBe(true));
+      expect(field().value).toBe("A different unsent draft");
+      expect(fake.sent).toEqual([{ conversation:"c1", body:"The exact first reviewed text" }]);
+    } finally { finish(); posts.mockRestore(); }
+  });
+
+  it("does not offer a local draft when a new Inbox scope reuses the conversation ID", async () => {
+    seedTeam();
+    await mount(TEAM);
+    await click(row("c1"));
+    await type(field(), "Not shared with another project");
+    expect.soft(hasDraft("c1")).toBe(true);
+    await mount({ ...TEAM, project:"acct/other-project" });
+    expect(draftFilter()).toBeUndefined();
+    expect(hasDraft("c1")).toBe(false);
+    await click(row("c1"));
+    expect(field().value).toBe("");
+    expect(fake.sent).toEqual([]);
+  });
+});
+
 describe("the list", () => {
   it.each(["empty list", "no search matches"] as const)("does not treat an old %s as current after a conversation refresh fails", async mode => {
     seedTeam();
