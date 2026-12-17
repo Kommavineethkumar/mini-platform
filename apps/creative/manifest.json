@@ -45,6 +45,13 @@
       "title": "Labs: Cards light up with votes",
       "description": "Cards glow in the session's colour as they gather votes, brightest for the most-voted card, with the faces of the people who voted on the card's edge. A vote that lands flicks the card once. Dim cards without votes, in the session's More menu, lets the lit ones stand out on your screen. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsCatchUp",
+      "type": "boolean",
+      "title": "Labs: Catch up on a session",
+      "description": "Opening a session you have been in before says in one line what other people added since you were last here, and from whom: new cards are marked New, cards with new votes say how many, and Show me walks you through them one at a time. Votes are left out while they are hidden. When you were last here is kept on this device only. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
