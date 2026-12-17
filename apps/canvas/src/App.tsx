@@ -1013,6 +1013,14 @@ export function App() {
     say("Stepped back out of focus.");
     invalidate();
   };
+  const finishFocus = (button: HTMLButtonElement) => {
+    const board = canvasRef.current, doc = button.ownerDocument;
+    const ownsFocus = doc.hasFocus() && doc.activeElement === button;
+    leaveFocus();
+    // The focused Done button disappears. Return to its board, without taking focus from another control or pane.
+    if (!ownsFocus || !board?.isConnected || board.hidden || canvasRef.current !== board || board.ownerDocument !== doc || !doc.hasFocus()) return;
+    if (doc.activeElement === button || doc.activeElement === doc.body) board.focus({ preventScroll: true });
+  };
   const focusKey = (what: "toggle" | "escape"): boolean => {
     if (!focusOnRef.current || nav.presenting) return false;
     if (focusedRef.current) { leaveFocus(); return true; }
@@ -1886,7 +1894,7 @@ export function App() {
       laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => setLaserOn(false) } : null}
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       cheer={cheerOn && room && room.scope.kind !== "personal" ? <><CheerBursts peers={rs.peers} vp={vp} handle={burstHandle} /><CheerPicker handle={cheerHandle} canvasRef={canvasRef} send={cheerSend} /></> : null}
-      focusNote={focusOn && focused ? <FocusPill name={frameName(focused.id)} people={(() => { const b = store.current.bounds(focused.id); return b && room && room.scope.kind !== "personal" ? peopleIn(rs.peers, b) : []; })()} onDone={() => leaveFocus()} /> : null}
+      focusNote={focusOn && focused ? <FocusPill name={frameName(focused.id)} people={(() => { const b = store.current.bounds(focused.id); return b && room && room.scope.kind !== "personal" ? peopleIn(rs.peers, b) : []; })()} onDone={finishFocus} /> : null}
       timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}
       peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}

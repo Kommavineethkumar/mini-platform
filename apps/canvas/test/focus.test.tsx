@@ -107,9 +107,11 @@ describe("Focus a frame: the note", () => {
     expect(el.querySelector(".focus-name")?.textContent).toBe("Focused on Frame 2");
     expect(el.querySelector(".focus-here")).toBeNull();
     const done = el.querySelector<HTMLButtonElement>("button.focus-done");
-    expect(done?.getAttribute("aria-label")).toBe("Leave focus");
+    expect(done?.textContent).toBe("Done");
+    expect(done?.getAttribute("aria-label")).toBe("Done focusing");
     act(() => { done?.click(); });
     expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(done);
   });
 
   it("shows who else is in the frame as dots in their colour and in words, at most four dots", () => {

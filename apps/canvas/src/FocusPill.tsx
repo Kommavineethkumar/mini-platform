@@ -8,7 +8,7 @@ export interface FocusPillProps {
   name: string;
   /** Teammates whose pointer is in the frame now. */
   people: readonly { id: string; name: string; hue: number }[];
-  onDone(): void;
+  onDone(button: HTMLButtonElement): void;
 }
 
 /** The most dots drawn; past this the words say how many. */
@@ -27,7 +27,7 @@ export function FocusPill({ name, people, onDone }: FocusPillProps) {
           {here}
         </span>
       ) : null}
-      <button type="button" class="focus-done" onClick={onDone} aria-label="Leave focus" title="Leave focus (Escape)">Done</button>
+      <button type="button" class="focus-done" onClick={(e) => onDone(e.currentTarget)} aria-label="Done focusing" title="Leave frame focus">Done</button>
     </div>
   );
 }
