@@ -141,6 +141,16 @@ describe("the Browser's fixed chords", () => {
   });
 });
 
+describe("Linux's Unicode entry", () => {
+  it("reserves Ctrl+Shift+U on Linux (GTK and IBus start a code-point entry with it) and nowhere else", () => {
+    const has = (os: "mac" | "windows" | "linux") => reservedChords(os).find((r) => r.chord === canonical("Mod+Shift+U", os));
+    expect(has("linux")?.owner).toBe("your desktop");
+    expect(has("linux")?.note).toMatch(/Unicode/);
+    expect(has("mac")).toBeUndefined();
+    expect(has("windows")).toBeUndefined();
+  });
+});
+
 describe("recording", () => {
   it("accepts a free chord and says when it is already the key", () => {
     expect(checkChord("Mod+Shift+J", "closeView", "key", {}, mac)).toEqual({ kind: "ok", chord: "Mod+Shift+J" });
