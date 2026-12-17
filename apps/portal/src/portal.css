@@ -822,3 +822,5 @@
 
 /* Find a page: the part of a found row's name that matched the words typed. */
 .portal-find-hit { background: transparent; color: inherit; font-weight: var(--fw-semibold); text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 2px; }
+.portal-find-tip { all: unset; cursor: pointer; color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.portal-find-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r-xs); }
