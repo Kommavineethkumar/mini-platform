@@ -18,7 +18,7 @@ import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, typ
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
-import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type FileMatch, type OpenTab, type SlashFilter } from "./composerAdd";
+import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import { foreignRunWords, viewKind, type RecoveredDraft } from "./uiState";
@@ -494,7 +494,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
 // ---------------------------------------------------------------- @ mentions
 
 /** A row of the "@" list. A tab group's row is a `tab` row that carries the group's not-yet-attached tabs in `tabs`. */
-export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string; tabs?: OpenTab[] }
+export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string; tabs?: OpenTab[]; /** A visited or bookmarked page: what a pick attaches. */ page?: PagePick }
 
 /** The person's tab groups with at least two open tabs not attached yet, named, in the order the Browser lists them. */
 function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | undefined>, q: string): MentionItem[] {
@@ -516,9 +516,11 @@ function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | 
  * person's open tabs (`tabs`, already safe to show) to attach as a page, or a whole tab group, which attaches each of its
  * tabs. Group rows come before single tabs, and tabs take the room the other rows leave in the eight, and at least three;
  * a tab already attached is not offered again. An earlier chat (two letters of its title, or `@chat:`) comes last, in at
- * most three of the rows left over, and is not offered again once it is a chip.
+ * most three of the rows left over, and is not offered again once it is a chip. A page the person visited or bookmarked (`pages`,
+ * from two typed letters or `@history:`) comes between the tabs and the chats, two of the rows left over, or all of them for
+ * `@history:`; the list never holds more than eight rows.
  */
-export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = []): MentionItem[] {
+export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = [], pages: readonly PagePick[] = []): MentionItem[] {
   const explicit = text.slice(m.start + 1).toLowerCase().startsWith(`${m.kind}:`);
   const q = m.query.toLowerCase();
   const out: MentionItem[] = [];
@@ -547,9 +549,15 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
       .map((x) => ({ kind: "chat", id: x.id, label: x.title || "Untitled chat", sub: x.updatedAt ? `Earlier chat · ${dayLabel(x.updatedAt)}` : "Earlier chat", icon: "history" }))
     : [];
+  const links = new Set((s.attachments ?? []).filter((a) => a.kind === "page" && a.refId).map((a) => a.refId));
+  const visited: MentionItem[] = want("history") && (explicit || q.length >= 2)
+    ? suggestPages(pages, q, { open: tabs, attached: links }).map((p) => ({ kind: "history", id: p.key, label: p.title, page: p, sub: p.from === "bookmark" ? `Bookmark · ${p.host}` : `Visited ${dayLabel(p.at)} · ${p.host}`, icon: p.from === "bookmark" ? "bookmark" : "globe" }))
+    : [];
   const others = out.slice(0, 8 - shown.length);
-  const room = explicit ? 8 : Math.min(3, 8 - others.length - shown.length);
-  return [...others, ...shown, ...chats.slice(0, Math.max(0, room))];
+  const left = Math.max(0, 8 - others.length - shown.length);
+  const places = visited.slice(0, explicit ? left : Math.min(2, left));
+  const room = explicit ? left - places.length : Math.min(3, left - places.length);
+  return [...others, ...shown, ...places, ...chats.slice(0, Math.max(0, room))];
 }
 
 export function MentionMenu({ s, items, active, onPick }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void }) {
