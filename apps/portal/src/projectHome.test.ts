@@ -470,3 +470,46 @@ it.each([false, true])("does not describe a cached empty evidence read as curren
     read.mockReset();
   }
 });
+
+it("reveals loaded cross-project dependencies past six without expanding the portfolio scan", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = linkedProject();
+  const ids = ["main", "two", "three", "four", "five", "six", "seven", "eight", "outside-cap"];
+  const source = fixtureLink("main", "Shared commitment");
+  const names = Array.from({ length: 13 }, (_, i) => `Dependency ${String(i + 1).padStart(2, "0")}`);
+  read.mockResolvedValue([]);
+  fresh.mockImplementation(async (_method, path) => {
+    if (path === listed) return { portfolios: ids.map(id => ({ id })) };
+    const id = path.split("/").pop();
+    return id === "main" ? { ...source,
+      items: names.map(title => ({ ...source.items[0], shareId: title, title })),
+      dependencies: names.map(id => ({ ...source.dependencies[0], id, shareId: id })),
+    } : { ...fixtureLink(id, "Unrelated work"), projects: [] };
+  });
+  const rows = () => [...root.querySelectorAll('ul[aria-label="Work in other projects linked to Project"] > li')];
+  const button = () => [...root.querySelectorAll("button")].find(b => /^Show (?:first |\d+ more linked)/.test(b.textContent?.trim() ?? ""));
+  try {
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await vi.waitFor(() => expect(rows()).toHaveLength(6));
+    expect(root.textContent).toContain("6 of 13 loaded");
+    const more = must(button(), "reveal linked items");
+    more.focus();
+    expect(more.textContent?.trim()).toBe("Show 6 more linked items");
+    await act(() => more.click());
+    expect(rows()).toHaveLength(12);
+    expect(more.textContent?.trim()).toBe("Show 1 more linked item");
+    await act(() => more.click());
+    expect(rows().map(li => names.find(name => li.textContent?.includes(name)))).toEqual(names);
+    expect(more.textContent?.trim()).toBe("Show first 6 linked items");
+    expect(root.textContent).toContain("13 of 13 loaded");
+    expect(root.textContent).toContain("This view checks at most the first 8 portfolios.");
+    expect(document.activeElement).toBe(more);
+    await act(() => more.click());
+    expect(rows()).toHaveLength(6);
+    expect(root.textContent).not.toContain("Dependency 13");
+    expect(document.activeElement).toBe(more);
+    expect(fresh.mock.calls.map(([method, path, body, options]) => [method, path, body, options.cache])).toEqual(
+      [listed, ...ids.slice(0, 8).map(id => `/api/v1/portal/fixture-account/portfolios/${id}`)].map(path => ["GET", path, undefined, "no-store"]));
+    expect(pin).not.toHaveBeenCalled();
+  } finally { await act(() => render(null, root)); root.remove(); read.mockReset(); }
+});

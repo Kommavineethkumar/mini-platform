@@ -104,17 +104,24 @@ function AcrossProjects({ account, org, project, projectName }: { account: strin
   };
   const data = !links.error && current() ? links.data : undefined;
   const rows = useMemo(() => projectLinks(project, data?.data ?? []), [project, data]);
+  const [limit, setLimit] = useState(LINK_LIMIT);
+  const shown = Math.min(limit, rows.length);
+  const next = Math.min(LINK_LIMIT, rows.length - shown);
   const checkingLinkedWork = current() && checking;
   if (!rows.length && !data?.incomplete && !data?.bounded && !links.error && !checkingLinkedWork) return null;
-  return <Section title="Across projects" sub={rows.length > LINK_LIMIT ? `${LINK_LIMIT} of ${rows.length}` : undefined}>
+  return <Section title="Across projects" sub={rows.length > LINK_LIMIT ? `${shown} of ${rows.length} loaded` : undefined}>
     {(data?.incomplete || links.error || checkingLinkedWork) && <Note icon="warn">
       {checkingLinkedWork ? <span role="status">Checking linked work…</span> : "Some linked work could not be checked."}{" "}
       <Button size="sm" disabled={links.loading || checkingLinkedWork} onClick={() => void retry()}>Retry linked work</Button>
     </Note>}
     {data?.bounded && <p class="muted">This view checks at most the first {MAX_PORTFOLIOS_READ} portfolios.</p>}
     {rows.length > 0 && <ul class="portal-list" aria-label={`Work in other projects linked to ${projectName}`}>
-      {rows.slice(0, LINK_LIMIT).map(r => <LinkItemRow key={r.key} r={r} />)}
+      {rows.slice(0, shown).map(r => <LinkItemRow key={r.key} r={r} />)}
     </ul>}
+    {rows.length > LINK_LIMIT && <div><Button size="sm" kind="ghost"
+      onClick={() => setLimit(next ? shown + next : LINK_LIMIT)}>
+      {next ? `Show ${next} more linked ${next === 1 ? "item" : "items"}` : `Show first ${LINK_LIMIT} linked items`}
+    </Button></div>}
   </Section>;
 }
 
