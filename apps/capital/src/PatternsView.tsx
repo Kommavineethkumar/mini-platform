@@ -1,6 +1,8 @@
 import { Segmented } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Weekly } from "./core";
+import { categoryShares, streakDays, streakLabel } from "./patternsMath";
+import "./patterns.css";
 import { PlainSentences } from "./PlainSentences";
 import { sentenceRows, type Sentence } from "./sentences";
 import { NARROW_MAX_PX, NARROW_QUERY, readWordsView, saveWordsView, WORDS_VIEWS, wordsLayout, type WordsView } from "./wordsView";
@@ -26,7 +28,8 @@ function useNarrow(): boolean {
 }
 
 export function PatternsView({weekly, sentences}: {weekly: Weekly; sentences?: Sentence[] | null}) {
-  const max = Math.max(weekly.count, 1);
+  const shares = categoryShares(weekly.categoryCounts);
+  const streak = streakDays(weekly.days);
   const dayMax = Math.max(1, ...weekly.days.map((d) => d.hours));
   // Capital in plain sentences: the rows lit by a pressed number (one) or a selected sentence (all it was built from).
   const [lit, setLit] = useState<string[]>([]);
@@ -72,7 +75,21 @@ export function PatternsView({weekly, sentences}: {weekly: Weekly; sentences?: S
       <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.averageValue?.toFixed(1) ?? "—"}</dd></div>
       <div class={kpi("outputs")} data-ref="outputs"><dt class="kpi-l">Outputs</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.outputCount}</dd></div>
       <div class={kpi("interruptions")} data-ref="interruptions"><dt class="kpi-l">Interruptions</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.interruptions}</dd></div>
+      {streak > 0 && <div class="kpi pt-streak"><dt class="kpi-l">Streak</dt><dd class="kpi-v" style={{ margin: 0 }}>{streakLabel(streak, weekly.days.length)}</dd></div>}
     </dl>
+    {weekly.days.some((d) => d.hours > 0) && <ol class="pt-strip" aria-label="Closed hours, last 7 days">
+      {weekly.days.map((d, i) => {
+        const at = new Date(`${d.date}T00:00:00Z`);
+        const long = at.toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" });
+        const short = at.toLocaleDateString(undefined, { weekday: "narrow", timeZone: "UTC" });
+        const today = i === weekly.days.length - 1;
+        return <li key={d.date} class={`${d.hours ? "" : "pt-none"}${today ? " pt-today" : ""}`.trim() || undefined}>
+          <span class="pt-col" aria-hidden="true"><span style={{ height: `${d.hours ? Math.max(12, Math.round((d.hours / dayMax) * 100)) : 0}%` }} /></span>
+          <span class="pt-day" aria-hidden="true">{short}</span>
+          <span class="sr-only">{`${today ? "Today" : long}: ${d.hours} closed ${d.hours === 1 ? "hour" : "hours"}`}</span>
+        </li>;
+      })}
+    </ol>}
     {weekly.days.some((d) => d.hours > 0) && <>
     <h3>Weekly leverage</h3>
     <ul class="leverage" aria-label="Closed hours per day, and how many compound">
@@ -82,8 +99,16 @@ export function PatternsView({weekly, sentences}: {weekly: Weekly; sentences?: S
       })}
     </ul>
     </>}
-    {Object.keys(weekly.categoryCounts).length > 0 && <h3>Categories</h3>}
-    {Object.entries(weekly.categoryCounts).map(([k, v]) => <p key={k} data-ref={`cat:${k}`} class={`cat${on(`cat:${k}`) ? " cw-lit" : ""}`}><span>{k}</span><span class="cat-n">{v}</span><progress max={max} value={v} aria-label={`${k}: ${v} of ${weekly.count} closed hours`} /></p>)}
+    {shares.length > 0 && <>
+    <h3>Categories</h3>
+    <ul class="pt-cats" aria-label="Closed hours by category">
+      {shares.map(({ name, hours, share }) => <li key={name} data-ref={`cat:${name}`} class={`cat${on(`cat:${name}`) ? " cw-lit" : ""}`}>
+        <span>{name}</span>
+        <span class="pt-cat-nums"><span class="cat-n">{hours}</span><span class="pt-unit"> h</span><span class="pt-share">{share}%</span></span>
+        <span class="pt-bar" aria-hidden="true"><span style={{ width: `${hours ? Math.max(share, 2) : 0}%` }} /></span>
+      </li>)}
+    </ul>
+    </>}
     {human + agent + oversight > 0 && <>
     <h3>Work modes</h3>
     <ul class="splits">{split("Human", human, "mode:human")}{split("Agent", agent, "mode:agent")}{split("Oversight", oversight, "mode:oversight")}</ul>
