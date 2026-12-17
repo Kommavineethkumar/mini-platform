@@ -41,7 +41,8 @@ const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, 
 /** What the person with the board open is told: "Builder asked: Should sign-up come before the tour?". */
 export const askedText = (question: string): string => `Builder asked: ${cut(line(question), 80)}`;
 /** What Undo says when someone already took the question up. */
-export const ASK_UNDO_REFUSED = "Someone already replied, so the question stays.";
+const ASK_UNDO_REPLIED = "Someone already replied, so the question stays.";
+const ASK_UNDO_UNCONFIRMED = "Undo wasn't confirmed. Check the question in Comments.";
 
 /** The line an arrival writes under the app's name ("From Builder · <day>"): never taken for the heading. */
 const SOURCE_LINE = /^From (Creative|Builder) · /;
@@ -105,8 +106,8 @@ export interface AskBoardInput {
   until: number;
   clock: () => number;
   newId?: () => ThreadId;
-  /** The person has this board open here: tell them, with an Undo that is true when it took the question back. */
-  tell?: (said: string, undo: () => Promise<boolean>) => void;
+  /** The person has this board open here. Undo can return a notice, not a guessed reason. */
+  tell?: (said: string, undo: () => Promise<string | null>) => void;
 }
 
 /**
@@ -129,12 +130,18 @@ export async function askBoardRoom(input: AskBoardInput): Promise<string | null>
   } catch { return null; }
   // Offered back only once the room confirmed it: Undo must take back exactly what was written, and only while nobody replied.
   if (input.tell && seq !== undefined) {
-    const undo = async (): Promise<boolean> => {
+    const undo = async (): Promise<string | null> => {
       const now = room.get(id);
-      if (!now || now.pending || now.seq !== seq || !same(now.value, thread) || hasReplies(room.entries(), id)) return false;
-      if (room.readOnly || room.status === "closed" || room.status === "access-removed") return false;
-      try { await room.batch([{ op: "del", id, ifSeq: seq ?? 0 }]); } catch { return false; }
-      return true;
+      if (!now || now.pending || now.seq !== seq || !same(now.value, thread)) return ASK_UNDO_UNCONFIRMED;
+      const replies = room.entries();
+      if (room.readOnly || room.status === "closed" || room.status === "access-removed") return ASK_UNDO_UNCONFIRMED;
+      // A pending reply still protects the question, but is not proof that someone replied.
+      if (hasReplies(replies, id)) {
+        return hasReplies(replies.filter(e => !e.pending && Number.isSafeInteger(e.seq) && e.seq > 0), id)
+          ? ASK_UNDO_REPLIED : ASK_UNDO_UNCONFIRMED;
+      }
+      try { await room.batch([{ op: "del", id, ifSeq: seq ?? 0 }]); } catch { return ASK_UNDO_UNCONFIRMED; }
+      return null;
     };
     input.tell(askedText(input.question), undo);
   }

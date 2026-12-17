@@ -186,17 +186,36 @@ describe("askBoardRoom", () => {
   it("offers Undo once written; Undo takes it back, but not once someone replied", async () => {
     const f = fakeCollab();
     const room = await comments(f);
-    const told: { said: string; undo: () => Promise<boolean> }[] = [];
+    const told: { said: string; undo: () => Promise<string | null> }[] = [];
     await askBoardRoom(input(room, { tell: (said, undo) => told.push({ said, undo }) }));
     expect(told.map((t) => t.said)).toEqual([`Builder asked: ${Q}`]);
-    expect(await must(told[0]).undo()).toBe(true);
+    expect(await must(told[0]).undo()).toBeNull();
     expect(room.entries()).toEqual([]);
     await askBoardRoom(input(room, { tell: (said, undo) => told.push({ said, undo }) }));
     const q = must(room.entries()[0]);
     await room.batch([{ op: "set", id: "r:aaaaaaaa", value: newReply(q.id as `t:${string}`, ASHA, "Yes", 5), ifSeq: 0 }]);
-    expect(await must(told[1]).undo()).toBe(false);
+    expect(await must(told[1]).undo()).toBe("Someone already replied, so the question stays.");
     expect(room.get(q.id)).toBeTruthy();
     room.close();
+  });
+  it("keeps a question with a current pending reply without presenting it as confirmed", async () => {
+    const f = fakeCollab();
+    const room = await comments(f);
+    const told: { undo: () => Promise<string | null> }[] = [];
+    let pending: ReturnType<typeof room.entries>[number] | undefined;
+    const batch = vi.fn(room.batch.bind(room));
+    const local = {
+      ...room, get: room.get.bind(room), batch,
+      entries: () => pending ? [...room.entries(), pending] : room.entries(),
+    };
+    try {
+      await askBoardRoom(input(room, { room: local, tell: (_said, undo) => told.push({ undo }) }));
+      const q = must(room.entries()[0]);
+      pending = { id: "r:aaaaaaaa", value: newReply(q.id as `t:${string}`, ASHA, "Yes", 5), seq: 0, by: ASHA.id, at: 5, pending: true };
+      expect(await must(told[0]).undo()).toBe("Undo wasn't confirmed. Check the question in Comments.");
+      expect(batch).toHaveBeenCalledTimes(1);
+      expect(room.get(q.id)).toEqual(q);
+    } finally { room.close(); }
   });
 });
 
@@ -271,6 +290,10 @@ describe("Ask the board, in Canvas (Labs, Trail)", () => {
   };
   const ask = (question = Q, project = "p1") => call("ask", { project, question });
   const notice = () => root.querySelector(".toast-wrap:not([data-leaving]) .handoff-notice");
+  const questionRow = async () => {
+    for (let i = 0; i < 30 && !root.querySelector(".fb-thread[data-asked]"); i++) await tick(45);
+    return must(root.querySelector(".fb-thread[data-asked]"), "question row");
+  };
   const threadsNow = async () => { const r = await comments(f); try { return r.entries(); } finally { r.close(); } };
   const shapesNow = async () => { const c = await f.collab.room<Shape, never>("canvas", { validate: validShape }); try { return c.entries(); } finally { c.close(); } };
 
@@ -303,7 +326,7 @@ describe("Ask the board, in Canvas (Labs, Trail)", () => {
     const toggle = must([...root.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().startsWith("Comments")), "Comments");
     await act(async () => { toggle.click(); });
     await tick(120);
-    const row = must(root.querySelector(".fb-thread[data-asked]"), "question row");
+    const row = await questionRow();
     expect(row.querySelector(".chat-meta")?.textContent).toContain(QUESTION_FROM);
     expect(row.querySelector(".chat-who")).toBeNull();
     expect(row.textContent).not.toContain("Someone");
@@ -336,6 +359,38 @@ describe("Ask the board, in Canvas (Labs, Trail)", () => {
     await tick(80);
     expect(await threadsNow()).toEqual([]);
     expect(await shapesNow()).toEqual(shapes);
+  });
+
+  it("does not invent a reply if the asked question was resolved without one before Undo", async () => {
+    await putOnBoard();
+    await ask();
+    const originalQuestion = must((await threadsNow())[0], "confirmed original question");
+    expect(originalQuestion.pending).not.toBe(true);
+    const n = must(notice(), "Builder asked notice");
+    const undo = must([...n.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Undo"), "Undo");
+    const toggle = must([...root.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().startsWith("Comments")), "Comments");
+    await act(async () => { toggle.click(); });
+    await tick(120);
+    const row = await questionRow();
+    const resolve = must(row.querySelector<HTMLButtonElement>(".fb-resolve"), "Resolve");
+    expect(resolve.textContent).toBe("Resolve");
+    expect(resolve.disabled).toBe(false);
+    await act(async () => { resolve.click(); });
+    await tick(100);
+    const resolved = await threadsNow();
+    expect(resolved).toHaveLength(1);
+    expect(resolved[0]).toMatchObject({ id: originalQuestion.id, value: { kind: "thread", resolved: expect.any(Object) } });
+    expect(must(resolved[0]).pending).not.toBe(true);
+    expect(must(resolved[0]).seq).toBeGreaterThan(originalQuestion.seq);
+    expect((await call("notes", { project: "p1" })) as object).toMatchObject({ notes: [] });
+    expect(undo.isConnected).toBe(true);
+    const shapes = await shapesNow();
+    await act(async () => { undo.click(); });
+    await tick(80);
+    expect(await threadsNow()).toEqual(resolved);
+    expect(await shapesNow()).toEqual(shapes);
+    expect(root.textContent).not.toContain("Someone already replied");
+    expect(root.textContent).toContain("Undo wasn't confirmed. Check the question in Comments.");
   });
 
   it("at most three open questions from Builder on a board", async () => {

@@ -95,7 +95,7 @@ import { boundsOfAll } from "./fit";
 import { linkParams } from "./links";
 import { boardHere, boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
 import { arrivalsFrom, useServeBoardFeedback } from "./feedbackLink";
-import { askBoardRoom, ASK_UNDO_REFUSED } from "./askLink";
+import { askBoardRoom } from "./askLink";
 import { arrivalRecord, INSTEP_KEY, inStepPlan, inStepWords, keepInStep, readInStep } from "./boardInStep";
 import {
   arrivalCardIds, bringInPlan, broughtText, broughtWhere, keepSessionCards, litOnArrival, newCards, newsText, readSessionCards, restoreSessionCards, SESSION_CARDS_KEY,
@@ -1387,7 +1387,7 @@ export function App() {
         // The person on this board sees the notice when Canvas is in front; everyone else just sees the thread arrive.
         if (!frameHidden()) {
           setDeleted(null);
-          setLanded({ text, sub: title, from: "builder", at: Date.now(), undo: () => { void undo().then((ok) => { if (!ok) setToast(ASK_UNDO_REFUSED); }); } });
+          setLanded({ text, sub: title, from: "builder", at: Date.now(), undo: () => { void undo().then(message => { if (message) setToast(message); }); } });
         }
         say(`${text}.`);
       },
