@@ -11,7 +11,7 @@ import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTim
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
-import { COUNTDOWN_AHEAD, freeLeft, shortLength, startsIn, timeLeft, workDay } from "./lengths";
+import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, workDay } from "./lengths";
 import { River } from "./RiverView";
 import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
@@ -1062,6 +1062,7 @@ export function App() {
           {!showsToday && <Button size="sm" title="Go to today (T)" onClick={goToday}>Today</Button>}
         </div>
         <h1 class="range" aria-live="polite">{view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days)}</h1>
+        {view === "week" && days.length > 3 && <Pill>Week {isoWeek(days[3]!)}</Pill>}
         <span class="grow" />
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
         <div ref={searchRegion} class="bar-search"><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width="100%"
