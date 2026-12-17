@@ -12,7 +12,7 @@ import { AppTiles, type CatalogueStatus, StatusPill, useData } from "./parts";
 import { RoutineSheet } from "./RoutineSheet";
 import { useSidebarRows } from "./sidebarRows";
 import { isSlashToFocus } from "./slash";
-import { isNewRecipe } from "./fresh";
+import { isNewRecipe, lastRunLine } from "./fresh";
 
 type Tab = "recipes" | "routines";
 /** The label of the Undo button on the toast after a routine is deleted; the shell sends it back as `command toast.action`. */
@@ -280,6 +280,7 @@ export function App() {
 function RecipeCard({ r, routines, installed, catalogue, tz, dry, onOpen }: { r: Recipe; routines: RoutineRow[]; installed: Set<string>; catalogue?: CatalogueStatus; tz: number; dry?: boolean; onOpen: () => void }) {
   const active = routines.find((x) => x.enabled);
   const fresh = isNewRecipe(r, Date.now());
+  const lastRun = lastRunLine(routines, Date.now());
   return (
     <div class={`card rc-card${dry ? " dry-mark" : ""}`} role="button" tabIndex={0} aria-label={`${r.title}${fresh ? " (new)" : ""}. ${r.description}`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
       <div class="top">
@@ -295,6 +296,7 @@ function RecipeCard({ r, routines, installed, catalogue, tz, dry, onOpen }: { r:
         {active && <span><Icon name="clock" size={11} />{active.host?.nextAt ? `Next ${formatWhen(active.host.nextAt, tz, Date.now())}` : describeSchedule(active.schedule)}</span>}
         {r.mode === "full" && <span><Icon name="shield" size={11} />Full mode</span>}
         {r.steps.length > 0 && <span><Icon name="list" size={11} />{r.steps.length} {r.steps.length === 1 ? "step" : "steps"}</span>}
+        {lastRun && <span title={new Date(lastRun.at).toLocaleString()}>{lastRun.text}</span>}
       </div>
     </div>
   );
