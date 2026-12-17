@@ -42,7 +42,7 @@ export function ReactionFloat({ live }: { live: LiveSessionLike }) {
   const still = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [floats, setFloats] = useState<Float[]>([]);
   const [line, setLine] = useState("");
-  const [said, setSaid] = useState("");
+  const [said, setSaid] = useState<{ seq: number; text: string } | null>(null);
 
   useEffect(() => () => {
     for (const t of timers.current) clearTimeout(t);
@@ -77,7 +77,8 @@ export function ReactionFloat({ live }: { live: LiveSessionLike }) {
       burst.current = null;
       const text = reactedText(pending.current);
       pending.current = [];
-      setSaid(text);
+      // Distinct bursts can have the same words. Add a new child to the same live region each time.
+      setSaid(was => ({ seq: (was?.seq ?? 0) + 1, text }));
       if (!full) {
         setLine(text);
         if (still.current) clearTimeout(still.current);
@@ -94,7 +95,7 @@ export function ReactionFloat({ live }: { live: LiveSessionLike }) {
           {line && <span class="react-float-line">{line}</span>}
         </div>
       )}
-      <span class="sr-only" aria-live="polite">{said}</span>
+      <span class="sr-only" aria-live="polite">{said && <span key={said.seq}>{said.text}</span>}</span>
     </>
   );
 }
