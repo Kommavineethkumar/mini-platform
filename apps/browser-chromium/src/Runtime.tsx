@@ -216,7 +216,7 @@ export function App() {
         </dl>}
         {profiles.length ? profiles.map(({ label, rows }) => <div class="runtime-profile" key={label}>
           <strong>{label}</strong> · {tabsOpen(rows.reduce((n, r) => n + r.pages, 0))}
-          {rows.every((r) => r.stats) && <span class="runtime-profile-meta"> · {rows.reduce((n, r) => n + (r.stats?.processes ?? 0), 0)} processes · {formatBytes(rows.reduce((n, r) => n + (r.stats?.memoryBytes ?? 0), 0))} memory</span>}
+          {rows.every((r) => r.stats) && <span class="runtime-profile-meta"> · {((p) => `${p} ${p === 1 ? "process" : "processes"}`)(rows.reduce((n, r) => n + (r.stats?.processes ?? 0), 0))} · {formatBytes(rows.reduce((n, r) => n + (r.stats?.memoryBytes ?? 0), 0))} memory</span>}
         </div>) : <p>No Chromium tabs are open.</p>}
         <div class="runtime-actions"><Button kind="ghost" size="sm" onClick={() => {
           // What a bug report needs, as plain lines: the engine, its state and how much is running.
