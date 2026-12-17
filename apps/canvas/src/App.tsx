@@ -53,6 +53,7 @@ import { annotateLab, queueKey, target } from "./annotate";
 import { dropletLab } from "./SelectionDroplet";
 import { flowLab } from "./flow";
 import { lanternLab } from "./lantern";
+import { portsLab } from "./ports";
 import { sentKey } from "./agentReplies";
 import { boardPicture } from "./boardPicture";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
@@ -233,6 +234,7 @@ export function App() {
   // dots travel down its arrows and each shape it reaches wears a step number; off, the board is drawn as before.
   const flowRef = useRef((() => { try { return flowLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const lanternRef = useRef((() => { try { return lanternLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
+  const portsRef = useRef((() => { try { return portsLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
   const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -367,10 +369,11 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
-    flowRef, sayFlow: (text) => say(text), lanternRef,
+    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = portsLab(s); if (on !== portsRef.current) { portsRef.current = on; invalidate(); } }), []);
 
   const setSelection = (ids: ShapeId[]) => {
     selRef.current = ids;
@@ -599,7 +602,7 @@ export function App() {
   };
   const { dispatch, finishText, keepRemovedText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
-    invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind,
+    invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
     connectorChanged: () => setToast("Someone moved this connector end. Drag it again from its current position."),
     resizeInterrupted: () => {
       gesture.current = false;

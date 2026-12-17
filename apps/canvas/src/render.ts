@@ -5,6 +5,7 @@ import { arrowhead, type ConnectorPath } from "./connector";
 import { FLOW_HUSH } from "./flow";
 import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
+import { PORT_DOT, PORT_DOT_ON, type PortMark } from "./ports";
 import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
@@ -52,6 +53,8 @@ export interface Scene {
   grid?: boolean;
   /** The lit grid (Labs): lights that brighten the grid's dots around your pointer and each collaborator's selection. */
   lanterns?: readonly Lantern[];
+  /** Side dots (Labs): the dots a line in hand can land on, `on` easing from 0 to 1 as a taken one grows in. */
+  ports?: readonly (PortMark & { on: number })[];
   /** Shapes just placed, settling in (motion.ts `arrival`): drawn a little smaller about their middle, and fainter. Live board only. */
   arriving?: ReadonlyMap<ShapeId, { scale: number; alpha: number }>;
   /** Selection outlines fading in (motion.ts `selectionFade`), by shape. Live board only. */
@@ -483,6 +486,30 @@ export function gridSpacing(zoom: number): { step: number; fade: number; alpha: 
   };
 }
 
+/**
+ * Side dots (Labs, ports.ts), in canvas space at a steady size on screen: a small ring on each side a line can land on,
+ * fainter on shapes further from the pointer, and the taken side filled with the accent and a soft halo around it.
+ */
+function drawPorts(g: CanvasRenderingContext2D, ports: readonly (PortMark & { on: number })[], pal: Palette, zoom: number, dpr: number) {
+  g.save();
+  g.lineWidth = hairline(1.25, zoom, dpr);
+  g.strokeStyle = pal.accent;
+  for (const p of ports) {
+    const k = Math.max(0, Math.min(1, p.k)), on = p.taken ? Math.max(0, Math.min(1, p.on)) : 0;
+    if (k <= 0) continue;
+    if (on > 0) {
+      g.globalAlpha = 0.2 * on;
+      g.fillStyle = pal.accent;
+      g.beginPath(); g.arc(p.at.x, p.at.y, (PORT_DOT_ON + 5 * on) / zoom, 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = k * (0.55 + 0.45 * Math.max(on, p.taken ? 1 : 0));
+    g.fillStyle = p.taken ? pal.accent : pal.ground;
+    g.beginPath(); g.arc(p.at.x, p.at.y, (PORT_DOT + (PORT_DOT_ON - PORT_DOT) * on) / zoom, 0, Math.PI * 2);
+    g.fill(); g.stroke();
+  }
+  g.restore();
+}
+
 /** The dot grid behind the shapes, in screen space (the context is at device pixels per CSS pixel), only where it shows. */
 function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; h: number }, pal: Palette, lanterns?: readonly Lantern[]) {
   const { step, fade, alpha } = gridSpacing(vp.zoom);
@@ -839,6 +866,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       g.restore();
     }
   }
+  if (scene.ports) drawPorts(g, scene.ports, pal, zoom, dpr);
   if (scene.marquee) {
     const m = scene.marquee;
     g.fillStyle = pal.sel; g.fillRect(m.x, m.y, m.w, m.h);

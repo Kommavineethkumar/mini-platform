@@ -9399,6 +9399,13 @@
           "default": false
         },
         {
+          "key": "labsPorts",
+          "type": "boolean",
+          "title": "Labs: Side dots",
+          "description": "While you draw a line, or drag one of its ends, the shapes near your pointer show a small dot on each side. Aim at a dot and the line lands on that side and stays there; a dot also catches the line from just outside its shape. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsLantern",
           "type": "boolean",
           "title": "Labs: Lit grid",
