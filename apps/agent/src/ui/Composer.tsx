@@ -1451,6 +1451,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const wantPages = mentionOpen >= 0 && typeof c.recentPages === "function" && (visited || queryTerm.length >= 2);
   useEffect(() => {
     if (!wantPages) { setPages((p) => (p.length ? [] : p)); setPagesFor(undefined); return; }
+    // Visited pages that an earlier `@history:` brought in are not offered for a plain word.
+    if (!visited) setPages((p) => (p.some((x) => x.from === "history") ? p.filter((x) => x.from !== "history") : p));
     let stale = false;
     const t = setTimeout(() => {
       c.recentPages(queryTerm, { visited }).then((p) => { if (!stale) { setPages(p); setPagesFor(queryTerm); } }, () => { if (!stale) { setPages([]); setPagesFor(queryTerm); } });
