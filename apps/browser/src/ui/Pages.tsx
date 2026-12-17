@@ -8,8 +8,6 @@ import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, type BookmarkImport } from "../core/bookmarkImport";
 import { ImportPreviewDialog, ImportTabsDialog } from "./ImportPreview";
 import { TAB_IMPORT_MAX, parseTabFile, selectTabs, type TabImport } from "../core/tabImport";
-import { CLOSE_UNDO_MS } from "../closeUndo";
-import { closeImportedTabs, openImportedTabs } from "../tabActions";
 import { quietToast } from "../live";
 import { RenameField, type RenameResult } from "./RenameField";
 import { createPortal } from "preact/compat";
@@ -369,6 +367,8 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
   const doImportTabs = async (pick: Pick, imp: TabImport, choice: { pinned: boolean; other: boolean }) => {
     if (!current(pick)) { changed(pick); return; }
     const { tabs: chosen, overCap } = selectTabs(imp, choice);
+    // Loaded when a person imports tabs, not with every page that draws this button.
+    const [{ openImportedTabs, closeImportedTabs }, { CLOSE_UNDO_MS }] = await Promise.all([import("../tabActions"), import("../closeUndo")]);
     const { ids } = await openImportedTabs(chosen);
     if (!current(pick)) { changed(pick); return; }
     if (!ids.length) {
