@@ -69,6 +69,8 @@ import { peekLab } from "./peek";
 import { PeekLayer, type PeekHandle } from "./PeekLayer";
 import { addMinute, newTimer, TIMER_CHOICES, TIMER_UP_MS, timerLab, type LiveTimer } from "./timer";
 import { TimerPill } from "./TimerPill";
+import { newVote, resultWords, runningVote, togglePick, voteLab, votedCount, voteMarks, voters, type LiveVote, type VoteMark } from "./vote";
+import { VotePill } from "./VotePill";
 import { SayComposer, type SayHandle } from "./SayBubble";
 import { laserLab } from "./laser";
 import { centredOn, edgeLab } from "./edgeMarks";
@@ -328,6 +330,19 @@ export function App() {
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   const focusLook = useRef<FocusLook | null>(null);
+  // Dot vote (Labs, vote.ts): the vote I started (if any), my dots in the running one, and what the board draws.
+  const [voteOn, setVoteOn] = useState(() => { try { return voteLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const voteOnRef = useRef(voteOn);
+  voteOnRef.current = voteOn;
+  const [myVote, setMyVote] = useState<LiveVote | null>(null);
+  const myVoteRef = useRef(myVote);
+  myVoteRef.current = myVote;
+  const [myPicks, setMyPicks] = useState<{ v: string; picks: ShapeId[] } | null>(null);
+  const myPicksRef = useRef(myPicks);
+  myPicksRef.current = myPicks;
+  const voteTaking = useRef(false);
+  const voteDrawn = useRef<readonly VoteMark[] | null>(null);
+  const voteAct = useRef({ start: () => {}, show: () => {}, end: () => {}, clear: () => {}, running: (): boolean => false, mine: (): boolean => false, shown: (): boolean => false });
   const [myTimer, setMyTimer] = useState<LiveTimer | null>(null);
   const myTimerRef = useRef(myTimer);
   myTimerRef.current = myTimer;
@@ -529,7 +544,7 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
-    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook,
+    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
@@ -545,6 +560,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => setRollOn(rollLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setCheerOn(cheerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setPeekOn(peekLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => setVoteOn(voteLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = focusLab(s); setFocusOn(on); if (!on && focusedRef.current) focusAct.current.leave(); }), []);
   useEffect(() => mini.on("settings", (s) => setTimerOn(timerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setFacesOn(facesLab(s))), []);
@@ -734,6 +750,10 @@ export function App() {
       // Focus a frame (Labs): one entry to focus on the frame in hand, one to step back out.
       commands.register({ id: "focus.enter", label: "Focus on this frame", keywords: ["focus", "isolate", "frame", "dim the rest"], enabled: (ctx) => focusOnRef.current && !ctx.presenting && !focusedRef.current && focusAct.current.target() !== null, run: () => focusAct.current.enter() }),
       commands.register({ id: "focus.leave", label: "Leave focus", keywords: ["focus", "unfocus", "back"], enabled: () => focusOnRef.current && !!focusedRef.current, run: () => focusAct.current.leave() }),
+      commands.register({ id: "vote.start", label: "Start a dot vote", keywords: ["vote", "dot vote", "dot voting", "poll", "choose"], enabled: (ctx) => voteOnRef.current && !ctx.presenting && !voteAct.current.running(), run: () => voteAct.current.start() }),
+      commands.register({ id: "vote.show", label: "Show the votes", keywords: ["vote", "reveal", "results"], enabled: () => voteOnRef.current && voteAct.current.mine() && !voteAct.current.shown(), run: () => voteAct.current.show() }),
+      commands.register({ id: "vote.end", label: "End the vote", keywords: ["vote", "stop", "finish"], enabled: () => voteOnRef.current && voteAct.current.mine(), run: () => voteAct.current.end() }),
+      commands.register({ id: "vote.clear", label: "Take back my dots", keywords: ["vote", "clear", "undo dots"], enabled: () => voteOnRef.current && voteAct.current.running() && !voteAct.current.shown() && !!myPicksRef.current?.picks.length, run: () => voteAct.current.clear() }),
       commands.register({ id: "timer.stop", label: "Stop the timer", keywords: ["timer", "countdown", "cancel"], enabled: () => timerOnRef.current && !!myTimerRef.current, run: () => timerAct.current.stop() }),
       commands.register({ id: "cheer.open", label: "React on the board", keywords: ["reaction", "emoji", "thumbs up", "celebrate", "quick reactions"], enabled: (ctx) => cheerOnRef.current && !!roomRef.current && roomRef.current.scope.kind !== "personal" && !ctx.presenting, run: () => { requestAnimationFrame(() => { cheerHandle.current?.open(); }); } }),
       // Spotlight (Labs): one entry that asks everyone to follow me, and ends it.
@@ -895,10 +915,10 @@ export function App() {
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
   };
-  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
-    sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom, measureRef, measureHot, sayMeasure: (text) => say(text),
+    sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom, measureRef, measureHot, sayMeasure: (text) => say(text), voteRef: voteTaking, votePick: (id) => votePickRef.current(id),
     laserRef, laserEcho: (l) => laserHandle.current?.mine(l),
     connectorChanged: () => setToast("Someone moved this connector end. Drag it again from its current position."),
     resizeInterrupted: () => {
@@ -1079,6 +1099,48 @@ export function App() {
     const id = setTimeout(() => timerAct.current.stop(), Math.max(0, myTimer.end + TIMER_UP_MS - Date.now()));
     return () => clearTimeout(id);
   }, [myTimer, timerOn]);
+  // Dot vote (Labs): which vote runs, everyone's dots in it, and what a press on a shape does.
+  const voteSelf = { key: room?.scope.self?.id ?? "me", hue: hueOfId(room?.scope.self?.id ?? "me") };
+  const votePeers = voteOn && room && room.scope.kind !== "personal" ? rs.peers : [];
+  const running = voteOn ? runningVote(myVote, voteSelf, votePeers) : null;
+  const myDots = running && myPicks?.v === running.key ? myPicks.picks : [];
+  const votedBy = running ? voters(running, { hue: voteSelf.hue, picks: myDots }, votePeers) : [];
+  const marks = running ? voteMarks(running, votedBy, (id) => store.current.doc.has(id)) : null;
+  voteDrawn.current = marks;
+  voteTaking.current = !!running && !running.shown;
+  useEffect(() => { invalidate(); }, [marks?.map((m) => `${m.id}:${m.count}:${m.lead}`).join(",")]);
+  const shapeWords = (id: ShapeId) => { const s = store.current.doc.get(id); const words = s ? (textOf(s) ?? "").trim() : ""; return words ? (words.length > 40 ? `${words.slice(0, 39)}…` : words) : "an untitled shape"; };
+  const setBallot = (next: { v: string; picks: ShapeId[] } | null) => { myPicksRef.current = next; setMyPicks(next); sendBallot(next?.picks.length ? next : null); };
+  const votePickRef = useRef((_id: ShapeId) => {});
+  votePickRef.current = (id) => {
+    if (!running || running.shown) return;
+    const was = myPicksRef.current?.v === running.key ? myPicksRef.current.picks : [];
+    const next = togglePick(was, id, running.dots);
+    if (next.full) { setToast(`You have used all ${running.dots} dots. Click one of your dots to move it.`); return; }
+    setBallot({ v: running.key, picks: next.picks });
+    const left = running.dots - next.picks.length;
+    say(next.given ? `Dot given to ${shapeWords(id)}. ${left === 1 ? "1 dot" : `${left} dots`} left.` : `Dot taken back from ${shapeWords(id)}.`);
+  };
+  const setVote = (v: LiveVote | null) => { myVoteRef.current = v; setMyVote(v); sendVote(v); };
+  voteAct.current = {
+    start: () => { setVote(newVote(Date.now(), myVoteRef.current?.s ?? 0)); say("Dot vote started. Everyone has 3 dots: click a note to give it one."); },
+    show: () => { const v = myVoteRef.current; if (v && !v.shown) setVote({ ...v, shown: true }); },
+    end: () => { if (myVoteRef.current) { setVote(null); say("Vote ended."); } },
+    clear: () => { if (myPicksRef.current) { setBallot(null); say("Your dots are taken back."); } },
+    running: () => !!running,
+    mine: () => !!running?.mine,
+    shown: () => !!running?.shown,
+  };
+  // My dots belong to one vote: a new vote, or none, takes them down. The switch going off ends mine too.
+  useEffect(() => { if (myPicksRef.current && myPicksRef.current.v !== running?.key) setBallot(null); }, [running?.key]);
+  useEffect(() => { if (!voteOn) { if (myVoteRef.current) setVote(null); if (myPicksRef.current) setBallot(null); } }, [voteOn]);
+  // Once the votes are shown, a screen reader hears the leaders; once, for each vote.
+  const voteSaid = useRef("");
+  useEffect(() => {
+    if (!running?.shown || !marks || voteSaid.current === running.key) return;
+    voteSaid.current = running.key;
+    say(resultWords(marks, shapeWords));
+  }, [running?.shown, running?.key]);
   /** Mod+Enter in my bubble: the words become a sticky note where my pointer is, on a board I can change. */
   const keepSay = (text: string, at: { x: number; y: number }): boolean => {
     if (readOnly || mode.current.kind !== "idle") return false;
@@ -1933,6 +1995,7 @@ export function App() {
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       cheer={cheerOn && room && room.scope.kind !== "personal" ? <><CheerBursts peers={rs.peers} vp={vp} handle={burstHandle} /><CheerPicker handle={cheerHandle} canvasRef={canvasRef} send={cheerSend} /></> : null}
       focusNote={focusOn && focused ? <FocusPill name={frameName(focused.id)} people={(() => { const b = store.current.bounds(focused.id); return b && room && room.scope.kind !== "personal" ? peopleIn(rs.peers, b) : []; })()} onDone={finishFocus} /> : null}
+      voteNote={running ? <VotePill run={running} mine={myDots.length} voted={votedCount(votedBy)} onShow={() => voteAct.current.show()} onEnd={() => voteAct.current.end()} onClear={() => voteAct.current.clear()} /> : null}
       timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}
       peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}

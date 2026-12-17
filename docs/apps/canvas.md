@@ -1112,6 +1112,16 @@ Focus a frame is a Labs feature and is off by default. Turn it on in Settings â€
 - `Escape` with nothing selected, `Shift+F` again, `Done` on the note or `Leave focus` in the command menu steps back out, and the view goes back to where you were. If the frame is taken off the board, focus ends where you are.
 - Only your own view changes: nothing on the board is changed, nobody else sees the fade, and you can still select and edit anything, faded or not. `F` on its own is still the Frame tool.
 
+## Dot vote
+
+Dot vote is a Labs feature and is off by default. Turn it on in Settings â€º Labs with the switch named `Dot vote`; the Canvas also lists it under its own settings as `Labs: Dot vote`.
+
+- Open the command menu (`/`) and choose `Start a dot vote`. A note at the top of the board says the vote is on, for you and, on a shared board, for everyone in the room with the switch on.
+- Everyone has three dots. While the vote is on, click a sticky note or shape to give it one of your dots, in your colour, and click it again to take the dot back. You can give each shape one dot. Frames, connectors and the empty board still select and pan as usual.
+- Until the votes are shown, each person sees only their own dots, so nobody follows the crowd. The note says how many dots you have left and how many people have voted.
+- Whoever started the vote chooses `Show votes` on the note, or `Show the votes` in the command menu: every dot appears at once, with a count on each shape, and the shapes with the most dots are marked in the accent colour. A screen reader hears the leaders and their counts.
+- `End` on the note, or `End the vote`, takes the vote down for everyone. Nothing is written to the board: the vote travels with its starter's presence, so it also ends if they leave. `Take back my dots` clears yours while the vote is on.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.
