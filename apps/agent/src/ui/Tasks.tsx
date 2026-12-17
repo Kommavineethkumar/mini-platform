@@ -276,6 +276,8 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   const [recentPick, setRecentPick] = useState<RecentPick>("all");
   const recentShown = recentOf(recent, recentPick);
   const { limit, running, queued } = s.slots;
+  // A local slot can be occupied before a run appears in the stored list.
+  const slotsWithoutRow = running > 0 && going.length === 0;
   // This view's own waiting runs are counted by its slots; the published list adds those of other Agent panes.
   const waiting = queued + t.queued.filter((q) => !c.ownsWaiting(q)).length;
   const removed = (s.queueRemoved ?? []).filter((r) => removals.started.has(r.id) && c.canUndoRemoveWaiting(r.id));
@@ -290,7 +292,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}
           <h1 class={hosted ? "visually-hidden" : "t-head"} style={{ margin: 0 }}>Tasks</h1>
           <span class="muted" style={{ fontSize: textPx(12.5) }} title={totalsStatus ? undefined : `Up to ${limit} runs at once. 7-day use: the last seven days' bars against the busiest day.`}>
-            {totalsStatus ?? <>Running {going.length} · queued {t.queueReadError ? queueChecking ? `${queued} here, checking shared count…` : `${queued} here, shared count unavailable` : waiting} · 7-day use {sevenDayUse(t.days)}%</>}
+            {totalsStatus ?? <>{slotsWithoutRow ? `${running} local run slot${running === 1 ? "" : "s"} in use` : `Running ${going.length}`} · queued {t.queueReadError ? queueChecking ? `${queued} here, checking shared count…` : `${queued} here, shared count unavailable` : waiting} · 7-day use {sevenDayUse(t.days)}%</>}
           </span>
           <span style={{ flex: 1 }} />
           <Button size="sm" icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>
@@ -312,10 +314,12 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
         ) : (
           <>
             <Group title="In progress" label="tasks-in-progress" count={going.length} sub={`up to ${limit} at once`}>
-              {!t.readError && going.length === 0 && shownQueued.length === 0 && (
-                t.queueReadError ? <p class="muted">No active runs are listed. {queueChecking ? "Checking the shared queue…" : "The shared queue couldn’t be checked."}</p>
-                  : <Empty icon="agent" title="Nothing is running" sub="Start a task in a chat. Several can run side by side, each in its own tab." />
-              )}
+              {!t.readError && (slotsWithoutRow
+                ? <p class="muted" role="status">A local run slot is in use. No active run is listed here yet.</p>
+                : going.length === 0 && shownQueued.length === 0 && (
+                  t.queueReadError ? <p class="muted">No active runs are listed. {queueChecking ? "Checking the shared queue…" : "The shared queue couldn’t be checked."}</p>
+                    : <Empty icon="agent" title="Nothing is running" sub="Start a task in a chat. Several can run side by side, each in its own tab." />
+                ))}
               {going.map(runRow)}
             </Group>
             {(shownQueued.length > 0 || removed.length > 0) && (

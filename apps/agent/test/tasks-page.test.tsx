@@ -4,11 +4,14 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RunSlots } from "../src/core/control";
+import { AgentSession } from "../src/core/session";
 import { K, runSummary } from "../src/core/store";
 import type { Conversation, Run } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import { Tasks } from "../src/ui/Tasks";
 import { sevenDayUse, type DayUsage, type QueuedTask } from "../src/ui/uiState";
+import { FakePlatform, opts } from "./fake";
 
 type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } };
 
@@ -212,6 +215,63 @@ describe("Tasks count read evidence", () => {
     expect(head()).not.toMatch(/Running \d|queued \d|7-day use \d/);
     expect(root.textContent).not.toContain("Nothing is running");
   };
+
+  it.each(["no active run listed", "an active run appears", "shared queue unavailable"] as const)(
+    "reports a reserved local slot separately from Tasks rows when %s", async scenario => {
+      const { c, mini, streams } = await setup();
+      const watch = vi.spyOn(c, "watchTasks").mockReturnValue(() => {});
+      const read = vi.spyOn(c.store, "listRuns");
+      const invoke = vi.spyOn(mini, "invoke");
+      const p = new FakePlatform({ script: [] });
+      const slots = new RunSlots(() => 3);
+      const off = slots.onChange(() => c.set({ slots: { limit: slots.limit, running: slots.running, queued: slots.queued } }));
+      const session = new AgentSession(p, () => opts(), undefined, undefined, slots);
+      let decide!: (admitted: boolean) => void;
+      const held = new Promise<boolean>(resolve => { decide = resolve; });
+      const admit = vi.fn(() => held);
+      const progress = () => root.querySelector('[aria-labelledby="tasks-in-progress"]');
+      c.set({ tasks: { ...c.state.tasks, loaded: true, ...(scenario === "shared queue unavailable" ? { queueReadError: true } : {}) } });
+      try {
+        await act(() => { session.send("Prepare the launch review", undefined, "queue", { admit, interactionMode: "plan" }); });
+        await until(() => expect(admit).toHaveBeenCalledTimes(1));
+        expect(slots.running).toBe(1);
+        expect(c.state.tasks.runs).toHaveLength(0);
+        await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+        expect(head()).toContain("1 local run slot in use");
+        expect(head()).not.toContain("Running 0");
+        expect(progress()?.querySelector('[role="status"]')?.textContent).toBe("A local run slot is in use. No active run is listed here yet.");
+        expect(progress()?.textContent).not.toContain("Nothing is running");
+
+        if (scenario === "an active run appears") {
+          const listed = run("listed", { status: "running", title: "Confirmed run in the list", endedAt: undefined });
+          await act(() => c.set({ tasks: { ...c.state.tasks, runs: [runSummary(listed)] } }));
+          expect(head()).toContain("Running 1");
+          expect(progress()?.textContent).toContain(listed.title);
+          expect(progress()?.textContent).not.toContain("A local run slot is in use");
+        }
+        if (scenario === "shared queue unavailable") expect(head()).toContain("shared count unavailable");
+
+        await act(async () => { decide(false); await session.idle(); });
+        expect(slots.running).toBe(0);
+        expect(progress()?.textContent).not.toContain("A local run slot is in use");
+        if (scenario === "no active run listed") {
+          expect(head()).toContain("Running 0");
+          expect(progress()?.textContent).toContain("Nothing is running");
+        }
+        if (scenario === "shared queue unavailable") expect(progress()?.textContent).toContain("The shared queue couldn’t be checked.");
+        expect(watch).toHaveBeenCalledTimes(1);
+        expect(read).not.toHaveBeenCalled();
+        expect(admit).toHaveBeenCalledTimes(1);
+        expect(invoke).not.toHaveBeenCalled();
+        expect(p.requests).toEqual([]);
+        expect(streams()).toBe(0);
+      } finally {
+        decide(false);
+        await session.idle();
+        off();
+      }
+    },
+  );
 
   it("shows checking rather than zero before the first exact Tasks read settles", async () => {
     const { c, mini, streams } = await setup();
