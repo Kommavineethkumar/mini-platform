@@ -29,7 +29,7 @@ Coming back from a session, the keyboard returns to that session's row, or to th
 
 `All sessions` (the back arrow), the title, the kind and a tally (`12 cards · 5 votes`). A view-only member also reads `View only` there. People who can write rename the session by pressing the title, or F2 on it; if someone else renames it meanwhile, the draft stays and Save waits until they look. Beside the title, a quiet word says `Saving…`, `Saved` or `Not saved`, only when a save is slow or fails.
 
-On the right: who is here (up to four faces, then `+N`, which opens People), the connection pill, and `More`. `More` holds, when they apply: `Copy summary`, `Show votes` (while votes are hidden, for whoever runs the session), `Show people` or `Hide people`, `Voting` (for whoever runs the session), `Keyboard shortcuts`, and, once a card has a vote and votes are not hidden, the order `Oldest first` or `Most votes first`.
+On the right: who is here (up to four faces, then `+N`, which opens People), the connection pill, and `More`. `More` holds, when they apply: `Copy summary`, `Put on a board`, `Make an app from this` (see Hand-offs below), `Show votes` (while votes are hidden, for whoever runs the session), `Show people` or `Hide people`, `Voting` (for whoever runs the session), `Keyboard shortcuts`, and, once a card has a vote and votes are not hidden, the order `Oldest first` or `Most votes first`.
 
 ### Lanes and cards
 
@@ -47,7 +47,7 @@ Each kind has three lanes, and a card always starts in the first:
 - **On a card.** Its label, if it has one, the author, the vote button with its count, and the card's `⋯` menu. Marks may show: `On screen`, `New` (someone else just added it, for 3 seconds), `Moved here`, `Top` (the clear leader by votes in a lane of 3 cards or more) and `Saved`. A long card folds behind `Show more`.
 - **The card menu.** Who voted (`Voted by Asha, Ben and 4 others`), then `Put on screen` or `Take off screen` (the host, while the session runs), `Edit`, `Label`, `Move to <lane>` for each other lane, and `Delete`.
 - **Labels.** A card can carry one label: `Idea`, `Question`, `Risk` or `Action`. It shows at the top of the card as a small chip with its icon and word (colour is never the only signal). `Label` in the card menu opens the four labels and `No label` in place, with `Back`; L on a card steps to the next label and, after `Action`, back to none. The summary and the recap name each card's label. Cards written before labels existed have none.
-- **Delete and Undo.** `Card deleted` with `Undo` for 6 seconds. Undo brings the card back with its votes and gives it the keyboard.
+- **Delete and Undo.** `Card deleted` with `Undo` for 6 seconds. Undo brings the card back with its votes and gives it the keyboard. A deleted card, whoever deleted it, folds away where it stood (it fades and shrinks a little) while the cards under it close the gap; a card moved to another lane does not. A picture of the card does this, so nothing in it can be pressed or is read out, and when more than 3 cards go at once they simply go.
 - **Drag.** With a mouse or a pen, a card can be dragged onto another lane. Lanes that take it are marked, the one under the pointer says `Drop here`, and a line shows where the card will stand. A lane's list scrolls when the card is held near its top or bottom. Escape calls the drag off. A drop does what `Move to` does, and the status line says `Moved to <lane>.`
 
 ### Voting
@@ -88,9 +88,42 @@ While it runs, the live bar shows `Live`, the title, the kind and the running cl
 
 Once the board has cards, a folded `Recap` sits under it. Open, it shows `Most votes` (the three cards with the most votes, with their labels, lanes and counts), then `By lane`: each lane with its card count and its cards, most votes first, with labels and counts (five a lane, then `And N more cards`), and the total. `Copy summary` (the recap's main button) copies a Markdown outline (title, kind and day, then each lane with its cards, most votes first, each with its label as `Risk: …`) and reads `Copied`. If the clipboard is refused, it says `Could not copy. Select the text instead.` and selects the recap. `Save as file` hands the same outline to the downloads as `<title>.md` (`Sent to your downloads`), or says `Could not save a file here. Copy the summary instead.` `Copy summary` in `More` copies the same outline. While votes are hidden, the recap and both outputs leave the counts out. When a session ends, the recap opens by itself once per session in each tab.
 
+### Hand-offs to Canvas and Builder, and from them
+
+One press hands a session's work to another app, with the same words and icons Canvas and Builder use
+([cross-app flow](../design/cross-app-flow.md#canvas-creative-and-builder)). Nothing of who wrote or voted leaves Creative.
+
+- `Put on a board` (`More`, and the recap's foot, once the board has cards) opens Canvas and puts the session there: the title,
+  a frame per lane named for it, and a sticky note per card with its label word first (`Risk: …`), most votes first and
+  `3 votes` on the note. While votes are hidden, no count goes and the cards keep the order they were written in.
+- `Make an app from this` (`More`, the recap's foot, and each card's own `More`) opens Builder's Start screen with the prompt
+  box filled in: for the session, a sentence and the cards as an outline, the lanes that say what to build first (Decided, To
+  build, To change, Actions); for a card, its words. Builder makes nothing until the person presses `Make it` there.
+- When Canvas or Builder is not installed or is turned off, the session says so in its message line, with what to do. Where
+  Creative may not read the list of installed apps, it opens the other app anyway and its own line says nothing: the shell
+  says so if the open is refused.
+- `Start a session about this` (Canvas, with a frame or shapes selected) and `Get feedback in a session` (Builder) open the
+  `Start a session about this` sheet here, over the list of sessions (a session that was open stays as it is, listed there, and
+  comes back on `Cancel`): `From Canvas: <name>` with `Open in Canvas`, the title, the kind (Brainstorm unless
+  the other app chose, Review from Builder) and the starting cards, each ticked so any can be left out. Nothing is added until
+  `Start session`; `Cancel` changes nothing. Started, the kept cards go into the first lane as the person's own (`3 cards from
+  Canvas added to Ideas.`), and the header says `From Canvas: <name>` with the way back for as long as Creative stays open.
+  A send Creative cannot read, or one sent more than 10 minutes ago, is said on the list and offered nowhere; the same send is
+  offered once.
+
 ### Labs: Cards light up with votes
 
 Off by default. Turn it on in Settings › Labs (`Cards light up with votes`) or in Creative's own settings. Cards then glow in the session's colour as they gather votes, in four steps against the most-voted card on the board, which is always the brightest; the count stays in words on the vote button. A vote that lands flicks the card once. The first three people who voted show as small faces on the card's top edge, in the colour they have in the header (a steady colour of their own if they are not here), with `+N` for the rest; the faces are pictures only, since the vote button and the card's menu already say the names. While any card has a vote, `More` adds `Dim cards without votes`: on your screen only, the cards nobody voted for fade back so the lit ones stand out; a dim card comes back under the pointer or the keyboard, and the card on screen is never dimmed. While a session's votes are hidden the lights stay off and the faces are not shown, since either would tell what the counts hide; they come on when the votes are shown. Under reduced motion there is no flick and the faces simply appear; under forced colours a lit card keeps an edge that thickens with its light.
+
+### Labs: Catch up on a session
+
+Off by default. Turn it on in Settings › Labs (`Catch up on a session`) or in Creative's own settings. Opening a session you have been in before shows one quiet line over the board: the faces of who added things, then `Since you were here: 3 new cards and 5 votes, from Asha and Ben.` The new cards are marked `New`, and cards with new votes say how many (`2 new votes`). `Show me` walks through them one at a time in board order: each press brings the next card into sight (its lane first on a narrow window), lights a ring round it for a moment and says it in the status line, while the keyboard stays on the button; the button then reads `Next (2 of 3)`, and `Done` closes the line. The `X` dismisses it at once. Only other people's cards and votes count, cards that have since left the board are skipped, and while the votes are hidden they are left out of the line and the marks. A first visit says nothing. When you were last here is kept on this device only (local storage), set when the board loads and again as you leave or hide the window; nothing is sent to anyone.
+
+### Labs: Card reactions
+
+Off by default. Turn it on in Settings › Labs (`Card reactions`) or in Creative's own settings. Each card gets a `React` button beside its vote (it shows with the card's menu: under the pointer, with the keyboard in the card, and always on touch). It opens one row of the same five marks a live session's reactions use, Agree, Applause, Love, Laugh and Not sure, so a session has one set of reactions; Left and Right move along the row as well as Up and Down. A reaction shows as a small pill under the card's text with its count; yours is pressed and on the session's colour. Pointing at a pill says who reacted (`Agree: Asha, Ben and you`), and a screen reader hears the same with what pressing does (`Press to add yours.`, `Press to take yours back.`). Pressing a pill adds yours or takes it back, and the status line says so. Reactions are kept apart from the votes: they never count toward a vote limit or the order by votes. While the votes are hidden, each person sees only their own reactions, because a heart can give a favourite away as surely as a count; everyone's come back when the votes are shown. A deleted card takes its reactions with it, and its Undo brings them back. People who can only read the board see the pills but cannot press them.
+
+The recap then gives a few small awards under `Most votes`, headed `Reactions`: for each mark, the card with clearly the most of it (`Most loved`, `Most laughs`, `Most agreed with`, `Most applause`, `Most doubts`), with how many people gave it. A tie names nobody, and a card can win more than one. `Copy summary` and `Save as file` add the same as a `Reactions` section after the lanes. While the votes are hidden there are no awards, in the recap or the summary.
 
 ### Messages
 
@@ -113,7 +146,7 @@ The session has one hidden status line. It says what a key press did (`Voted for
 
 ### Reduced motion and high contrast
 
-Under reduced motion (the system setting or Mini's own), nothing slides, eases or floats: cards, notices, the stage and the recap simply appear, lists do not scroll on their own while dragging, and a reaction shows as one still line (`Amy reacted`) for 2 seconds. Under forced colours, each mark, chip, dot, pressed vote, pressed `Raise hand`, drop line and the card on screen keeps an edge or fill in a system colour.
+Under reduced motion (the system setting or Mini's own), nothing slides, eases or floats: cards, notices, the stage and the recap simply appear, a deleted card simply goes, lists do not scroll on their own while dragging, and a reaction shows as one still line (`Amy reacted`) for 2 seconds. Under forced colours, each mark, chip, dot, pressed vote, pressed `Raise hand`, drop line and the card on screen keeps an edge or fill in a system colour.
 
 ## Keyboard
 
@@ -182,8 +215,10 @@ Creative's tests hold most of these; keep them when changing it.
 | Title and save word | `apps/creative/src/SessionTitle.tsx` |
 | Who is here, reactions, Reconnecting | `apps/creative/src/PeopleHere.tsx`, `liveSignals.tsx`, `Reconnecting.tsx` |
 | Undo and notices | `apps/creative/src/undo.tsx`, `slide.ts` |
-| Focus and list motion helpers | `apps/creative/src/keepFocus.ts`, `flipSettled.ts` |
+| Focus and list motion helpers | `apps/creative/src/keepFocus.ts`, `flipSettled.ts`, `cardLeave.ts` |
 | Live bar and People list | `ui/kit/src/live.tsx` |
 | Cards light up with votes (Labs) | `apps/creative/src/lightUp.ts`, `Session.tsx`, `styles.css` |
+| Catch up on a session (Labs) | `apps/creative/src/catchUp.ts`, `Session.tsx`, `styles.css` |
+| Card reactions (Labs) | `apps/creative/src/reactions.ts`, `model.ts` (`reactionsOf`), `Session.tsx`, `styles.css` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

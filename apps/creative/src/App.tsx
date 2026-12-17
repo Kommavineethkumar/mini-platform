@@ -6,7 +6,9 @@ import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { useCollabRoom } from "@mini/kit";
 import { Home } from "./Home";
-import { parseParams, sameSession, SESSIONS_ROOM, validSession, type Opening, type SessionInfo } from "./model";
+import { newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
+import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
+import { StartOffer } from "./StartOffer";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
@@ -23,6 +25,14 @@ export function App() {
   /** The session the person last came back from, so the list brings its row into view. */
   const [back, setBack] = useState<{ session: string; to?: "title" }>();
   const [now, setNow] = useState(() => Date.now());
+  // Start a session about this (Canvas), Get feedback in a session (Builder): a session to start, offered on a sheet until the
+  // person starts it or not (handoff.ts). A send that cannot be used is said on the list. Started, the session shows where
+  // it came from and adds the starting cards the person kept, once. Each hand-off is offered once on this device.
+  const [offer, setOffer] = useState<SessionArrival | null>(null);
+  const [offerFailed, setOfferFailed] = useState<string | undefined>(undefined);
+  const [offerBusy, setOfferBusy] = useState(false);
+  const [handoffProblem, setHandoffProblem] = useState<string | undefined>(undefined);
+  const [started, setStarted] = useState<Map<string, { from: string; title: string; back?: Back; cards: string[] }>>(() => new Map());
   const index = useRoom<SessionInfo>(SESSIONS_ROOM, validSession);
   const list = useCollabRoom<SessionInfo, unknown>(index.room);
 
@@ -33,7 +43,22 @@ export function App() {
       setSent(current => current?.scope === key ? current : null);
       setRefused(false);
     });
-    const offParams = mini.onViewParams((params) => {
+    const handedIn = new Set<string>();
+    const offParams = mini.onViewParams(async (params) => {
+      const arrival = readSessionArrival(params, Date.now());
+      if (arrival) {
+        // Said on the list, where nothing else covers it.
+        if (!arrival.ok) { setOffer(null); setOpen(null); setHandoffProblem(arrival.reason); return; }
+        const h = arrival.value;
+        if (handedIn.has(h.id)) return;
+        handedIn.add(h.id);
+        let seen: string[] = [];
+        try { seen = readSeen(await mini.kv.get(HANDOFF_SEEN_KEY)); } catch { /* this view still remembers it */ }
+        if (seen.includes(h.id)) return;
+        void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, h.id))).catch(() => undefined);
+        setHandoffProblem(undefined); setOfferFailed(undefined); setOffer(h);
+        return;
+      }
       const opening = parseParams(params);
       if (opening && collab) {
         const next = { opening, scope: collab.scope().key };
@@ -43,16 +68,20 @@ export function App() {
     return () => { offScope?.(); offParams(); };
   }, []);
 
+  // A session offered by another app is offered over the list (Home), never over whichever session happens to be open: the
+  // open one stays as it is, listed there, and comes back on Cancel.
+  const home = !open || !!offer;
+
   // The list sorts by what is on now, so it needs the time; a minute is fine for that.
   useEffect(() => {
-    if (open) return;
+    if (!home) return;
     // Active means the shell shows this frame and the document is visible; a parked frame keeps no timer.
     return mini.activeInterval(() => setNow(Date.now()), 60_000, { immediate: true, resume: "always" });
-  }, [open]);
+  }, [home]);
 
   useEffect(() => {
-    if (!open) try { mini.ui.setTitle("Creative"); } catch { /* a host without titles */ }
-  }, [open]);
+    if (home) try { mini.ui.setTitle("Creative"); } catch { /* a host without titles */ }
+  }, [home]);
 
   useEffect(() => {
     const room = index.room;
@@ -64,6 +93,34 @@ export function App() {
     // Listing the session is a convenience: when it cannot be written the session itself still opens, so say nothing.
     room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now() }).catch(() => undefined);
   }, [sent, index.room, list.status, list.readOnly]);
+
+  const sendHost = { request: (m: string, path: string) => mini.request(m, path), openView: (o: { app: string; view: string; params: unknown }) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) };
+  const openBack = async (back: Back) => {
+    const sent = await sendTo(back.app, back.params, sendHost);
+    if (!sent.ok) setHandoffProblem(sent.message);
+  };
+  const offerBlocked = !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
+    : list.readOnly ? "You can only view the sessions here, so a new one cannot be started. Ask for edit access." : null;
+  const startOffered = async (o: { title: string; kind: Kind; cards: string[] }) => {
+    const room = index.room, h = offer;
+    if (!room || !h || offerBlocked) return;
+    setOfferBusy(true); setOfferFailed(undefined);
+    try {
+      const session = newSessionId(Date.now(), Math.random());
+      await room.update(session, { title: o.title, kind: o.kind, by: room.scope.self ?? ME, at: Date.now() });
+      setStarted((m) => new Map(m).set(session, { from: APP_NAME[h.from], title: h.title, ...(h.back ? { back: h.back } : {}), cards: o.cards }));
+      setOffer(null);
+      setOpen({ opening: { session, title: o.title, kind: o.kind }, scope: room.scope.key });
+    } catch (e) {
+      setOfferFailed(`The session could not be started: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setOfferBusy(false);
+    }
+  };
+  const offerSheet = offer && (
+    <StartOffer key={offer.id} offer={offer} blocked={offerBlocked} failed={offerFailed} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
+      onBack={offer.back ? () => { const b = offer.back; if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
+  );
 
   // The title the list holds now, so a rename shows on the session screen as soon as it is written.
   const listed = open ? list.entries.find((e) => e.id === open.opening.session)?.value : undefined;
@@ -80,14 +137,25 @@ export function App() {
     return room.update(session, { ...rest, title: next, by: room.scope.self ?? ME, at: Date.now() });
   }, [index.room, open]);
 
-  if (open && opening) return <SessionScope.Provider value={open.scope}>
+  const origin = open ? started.get(open.opening.session) : undefined;
+  const originBack = origin?.back;
+  if (open && opening && !offer) return <SessionScope.Provider value={open.scope}>
     <Session key={open.opening.session} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
+      origin={origin && {
+        from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards,
+        ...(originBack ? { back: `Open in ${APP_NAME[originBack.app]}`, onBack: () => sendTo(originBack.app, originBack.params, sendHost) } : {}),
+      }}
+      onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length ? new Map(m).set(open.opening.session, { ...was, cards: [] }) : m; })}
       onBack={() => { slideOut(document.querySelector("main.creative-app.session")); setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined }); setOpen(null); }} />
   </SessionScope.Provider>;
   return (
-    <Home room={index.room} state={list} error={index.error} now={now} refused={refused} back={back?.session} backTo={back?.to} onOpen={(opening, via) => {
+    <>
+    {offerSheet}
+    <Home room={index.room} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
+      back={open ? open.opening.session : back?.session} backTo={open ? undefined : back?.to} onOpen={(opening, via) => {
       const scope = index.room?.scope.key;
       if (scope && scope === mini.collab.scope().key) setOpen({ opening, scope, from: "home", via });
     }} />
+    </>
   );
 }

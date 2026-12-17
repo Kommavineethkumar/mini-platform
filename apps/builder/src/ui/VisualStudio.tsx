@@ -8,6 +8,7 @@ import {
   block,
   BLOCKS,
   generatedFiles,
+  uniqueId,
   visualOf,
   type InstalledAction,
   type VisualBlock,
@@ -17,6 +18,7 @@ import type { Draft } from "../core/types";
 import type { Store, ProjectInfo } from "../core/persist";
 import { draftOf } from "../core/blueprints";
 import { suggestId } from "../core/validate";
+import { StudioPour } from "./StudioPour";
 
 export function VisualStudio({
   draft,
@@ -24,12 +26,15 @@ export function VisualStudio({
   store,
   actions = [],
   onPreview,
+  pour = false,
 }: {
   draft: Draft;
   set(d: Draft): void;
   store: Store;
   actions?: InstalledAction[];
   onPreview(): void;
+  /** Pour (Labs): the hovering Add menu at the top of the canvas (StudioPour.tsx); off by default. */
+  pour?: boolean;
 }) {
   const visual = useMemo(() => visualOf(draft), [draft]);
   const [selected, select] = useState<string | null>(null);
@@ -43,6 +48,7 @@ export function VisualStudio({
   const [codeFile, setCodeFile] = useState(0);
   const drag = useRef<string | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  const center = useRef<HTMLDivElement>(null);
   const panCleanup = useRef<() => void>(() => {});
   useEdgeCue(viewport);
   useEffect(() => () => panCleanup.current(), []);
@@ -267,7 +273,13 @@ export function VisualStudio({
             ))}
           </ol>
         </aside>
-        <div class="studio-center">
+        <div ref={center} class={pour && visual.intent !== "skill" ? "studio-center pour-host" : "studio-center"}>
+          {pour && visual.intent !== "skill" && (
+            <StudioPour intent={visual.intent} blocks={visual.blocks} selected={selected} root={center} add={add}
+              pourBack={(b) => { const next = { ...b, id: uniqueId() }; change({ blocks: [...visual.blocks, next] }); select(next.id); }}
+              dragging={() => drag.current !== null}
+              takeDrag={() => { const id = drag.current; drag.current = null; return visual.blocks.find((b) => b.id === id) ?? null; }} />
+          )}
           <Toolbar roving={false} class="canvas-toolbar">
             <b>
               {visual.intent === "bot"

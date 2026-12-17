@@ -31,6 +31,26 @@ describe("placing the colour bar", () => {
     expect(at.y).toBe(stage.h - bar.h - BAR_MARGIN);
   });
 
+  it("flips below the selection when the place above would cover the shape just above it, and room is there", () => {
+    const sel = { x: 300, y: 200, w: 200, h: 100 };
+    const above = 200 - BAR_GAP - bar.h;
+    // A shape sits in the strip just above the selection: the bar goes below instead.
+    const neighbour = (r: { y: number }) => r.y !== above;
+    expect(placeBar(sel, bar, stage, neighbour)).toEqual({ x: 400 - 93, y: 300 + BAR_GAP, below: true });
+    // Nothing above: it stays above.
+    expect(placeBar(sel, bar, stage, () => true).below).toBe(false);
+    // Covered above and below (a note on each side, as in a column of notes): beside it, on the right, level with its middle.
+    const column = (r: { x: number; y: number }) => r.x !== 400 - 93;
+    expect(placeBar(sel, bar, stage, column)).toEqual({ x: 500 + BAR_GAP, y: 250 - bar.h / 2, below: false });
+    // No room on the right: on the left.
+    expect(placeBar({ x: 560, y: 200, w: 200, h: 100 }, bar, stage, (r) => r.x < 560 - 93)).toEqual({ x: 560 - BAR_GAP - bar.w, y: 250 - bar.h / 2, below: false });
+    // Covered every way: above, as before.
+    expect(placeBar(sel, bar, stage, () => false).below).toBe(false);
+    expect(placeBar(sel, bar, stage, () => false).y).toBe(above);
+    // No room below the selection: above, even though it covers something.
+    expect(placeBar({ x: 300, y: 200, w: 200, h: 380 }, bar, stage, neighbour).below).toBe(false);
+  });
+
   it("measures the selection on screen from the viewport", () => {
     expect(screenBounds([{ x: 10, y: 20, w: 30, h: 40 }, { x: 100, y: 0, w: 10, h: 10 }], { x: 0, y: 10, zoom: 2 }))
       .toEqual({ x: 20, y: -20, w: 200, h: 120 });

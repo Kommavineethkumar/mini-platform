@@ -2,8 +2,10 @@
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { arrowhead, type ConnectorPath } from "./connector";
+import { FLOW_HUSH } from "./flow";
+import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
-import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
+import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
@@ -48,6 +50,8 @@ export interface Scene {
   guides?: readonly Guide[];
   /** Paint the dot grid behind the shapes. Only the live board asks for it: pictures and exports are drawn without. */
   grid?: boolean;
+  /** The lit grid (Labs): lights that brighten the grid's dots around your pointer and each collaborator's selection. */
+  lanterns?: readonly Lantern[];
   /** Shapes just placed, settling in (motion.ts `arrival`): drawn a little smaller about their middle, and fainter. Live board only. */
   arriving?: ReadonlyMap<ShapeId, { scale: number; alpha: number }>;
   /** Selection outlines fading in (motion.ts `selectionFade`), by shape. Live board only. */
@@ -80,7 +84,36 @@ export interface Scene {
   lift?: ReadonlyMap<ShapeId, number>;
   /** How far a sticky in hand leans with the drag, in radians (motion.ts `sway`), times how far it is lifted. Live board only. */
   sway?: number;
+  /** Follow the flow (Labs, flow.ts): where the selection leads, drawn as moving dots and step numbers. Live board only. */
+  flow?: FlowLook | null;
 }
+
+/** The flow from the selection as drawn this frame. */
+export interface FlowLook {
+  /** Connectors downstream, by which way along the line the dots run and how many steps out they are. */
+  out: ReadonlyMap<ShapeId, { reverse: boolean; step: number }>;
+  /** Connectors that lead in: quieter dots coming in. */
+  in: ReadonlyMap<ShapeId, { reverse: boolean; from?: ShapeId }>;
+  /** Shapes downstream, by their step number. */
+  steps: ReadonlyMap<ShapeId, number>;
+  /** How far the dots have travelled, in gaps between dots (0..1 repeats). */
+  phase: number;
+  /** How much of the flow has rippled out from the selection, in steps (fractions fade the next step in); Infinity is all of it. */
+  reach: number;
+  /** How far the shapes off the path have stepped back (0 not at all, 1 to `FLOW_HUSH`); absent is 0. */
+  hush?: number;
+}
+
+/** What stays at full strength while the flow hushes the board: the selection, the shapes and lines on its path, and the lines that lead in with the shapes they come from. */
+function hushOf(flow: FlowLook, selection: readonly ShapeId[]): ReadonlySet<ShapeId> {
+  const keep = new Set<ShapeId>([...selection, ...flow.steps.keys(), ...flow.out.keys(), ...flow.in.keys()]);
+  for (const { from } of flow.in.values()) if (from) keep.add(from);
+  return keep;
+}
+
+/** The gap between two dots on a line of the flow, and a dot's radius, in screen pixels. */
+export const FLOW_GAP = 22;
+export const FLOW_DOT = 2.25;
 
 /** Past this many shapes in view the resting shadows are left out: a busy board stays quick. Shapes in hand keep theirs. */
 export const DEPTH_MAX_SHAPES = 400;
@@ -451,7 +484,7 @@ export function gridSpacing(zoom: number): { step: number; fade: number; alpha: 
 }
 
 /** The dot grid behind the shapes, in screen space (the context is at device pixels per CSS pixel), only where it shows. */
-function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; h: number }, pal: Palette) {
+function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; h: number }, pal: Palette, lanterns?: readonly Lantern[]) {
   const { step, fade, alpha } = gridSpacing(vp.zoom);
   if (alpha <= 0) return;
   const px = step * vp.zoom, cols = Math.floor(size.w / px) + 1, rows = Math.floor(size.h / px) + 1;
@@ -478,6 +511,50 @@ function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; 
   major.fill(g);
   if (minors) { g.globalAlpha = alpha * weight * fade; minor.fill(g); }
   g.restore();
+  if (lanterns?.length) lightGrid(g, vp, size, step, fade, alpha, lanterns);
+}
+
+/** How many shades a light is drawn in: each shade one fill, so a light costs a few fills, not one per dot. */
+const LIT_SHADES = 4;
+/** A lit dot at the centre of a light is this much wider than a plain one. */
+export const LIT_GROW = 1.25;
+
+/**
+ * The lit grid: around each light, the grid's dots drawn again in the light's colour, brighter and a little larger the
+ * nearer they are to its centre. The finer in-between dots wake under a light too, a little quieter, so a light shows
+ * where a shape would snap even when the board is zoomed out to its wider grid. Fades with the grid itself.
+ */
+function lightGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; h: number }, step: number, fade: number, alpha: number, lanterns: readonly Lantern[]) {
+  const z = vp.zoom, fine = 0.35 + 0.65 * fade;
+  g.save();
+  for (const l of lanterns) {
+    if (!(l.strength > 0) || !(l.r > 0) || l.x + l.r < 0 || l.y + l.r < 0 || l.x - l.r > size.w || l.y - l.r > size.h) continue;
+    const i0 = Math.ceil((vp.x + (l.x - l.r) / z) / step), i1 = Math.floor((vp.x + (l.x + l.r) / z) / step);
+    const j0 = Math.ceil((vp.y + (l.y - l.r) / z) / step), j1 = Math.floor((vp.y + (l.y + l.r) / z) / step);
+    const shades: number[][] = Array.from({ length: LIT_SHADES }, () => []);
+    for (let j = j0; j <= j1; j++) {
+      const y = (j * step - vp.y) * z;
+      for (let i = i0; i <= i1; i++) {
+        const x = (i * step - vp.x) * z, k = glow(Math.hypot(x - l.x, y - l.y), l.r) * (i % 2 === 0 && j % 2 === 0 ? 1 : fine);
+        if (k <= 0.02) continue;
+        shades[Math.min(LIT_SHADES - 1, Math.floor(k * LIT_SHADES))]?.push(x, y);
+      }
+    }
+    g.fillStyle = l.colour;
+    for (let n = 0; n < LIT_SHADES; n++) {
+      const pts = shades[n];
+      if (!pts?.length) continue;
+      const k = (n + 1) / LIT_SHADES, r = 1 + LIT_GROW * k;
+      g.globalAlpha = Math.min(1, alpha * l.strength * (0.25 + 0.65 * k));
+      g.beginPath();
+      for (let q = 0; q + 1 < pts.length; q += 2) {
+        const x = pts[q] ?? 0, y = pts[q + 1] ?? 0;
+        g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2);
+      }
+      g.fill();
+    }
+  }
+  g.restore();
 }
 
 /** Dots gathered as points and filled as one path: one fill a layer, however many dots. */
@@ -498,6 +575,62 @@ class DotBatch {
 }
 
 /** `m`, then made `k` times as large about the point `cx`, `cy` of the shape's own box. */
+/** The points `gap` apart along a line, starting `offset` in from its start (or its end, `reverse`). */
+export function dotsAlong(points: readonly Pt[], gap: number, offset: number, reverse: boolean): Pt[] {
+  const pts = reverse ? [...points].reverse() : points, out: Pt[] = [];
+  if (!(gap > 0) || pts.length < 2) return out;
+  let next = ((offset % gap) + gap) % gap, run = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    if (!a || !b) continue;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    while (next <= run + len && len > 0) {
+      const k = (next - run) / len;
+      out.push({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+      next += gap;
+      if (out.length > 2000) return out;
+    }
+    run += len;
+  }
+  return out;
+}
+
+/** How visible step `step` of the flow is while it ripples out to `reach` steps: 0 before it, 1 once it is there. */
+export const flowShown = (step: number, reach: number): number => Math.min(1, Math.max(0, reach - (step - 1)));
+
+/**
+ * Follow the flow (Labs): dots travel along each connector downstream of the selection in the accent colour, and along
+ * each one that leads in, quieter, in the muted ink; each shape downstream wears its step number on its top-right corner.
+ */
+function drawFlow(g: CanvasRenderingContext2D, f: FlowLook, lineOf: (id: ShapeId) => ConnectorPath | null | undefined, boundsOf: (id: ShapeId) => Rect | undefined, pal: Palette, zoom: number) {
+  const gap = FLOW_GAP / zoom, r = FLOW_DOT / zoom, offset = f.phase * gap;
+  g.save();
+  const dots = (id: ShapeId, reverse: boolean, colour: string, alpha: number) => {
+    const line = lineOf(id);
+    if (!line || alpha <= 0) return;
+    g.globalAlpha = alpha; g.fillStyle = colour;
+    g.beginPath();
+    for (const p of dotsAlong(line.points, gap, offset, reverse)) { g.moveTo(p.x + r, p.y); g.arc(p.x, p.y, r, 0, Math.PI * 2); }
+    g.fill();
+  };
+  for (const [id, d] of f.in) dots(id, d.reverse, pal.muted, 0.7 * flowShown(1, f.reach));
+  for (const [id, d] of f.out) dots(id, d.reverse, pal.accent, flowShown(d.step, f.reach));
+  if (zoom >= 0.25) {
+    // A small round badge with the step number, on the shape's top-right corner, the same size at every zoom.
+    const size = 16 / zoom;
+    g.font = `600 ${10 / zoom}px ${pal.font}`; g.textAlign = "center"; g.textBaseline = "middle";
+    for (const [id, step] of f.steps) {
+      const b = boundsOf(id), alpha = flowShown(step, f.reach);
+      if (!b || alpha <= 0) continue;
+      const x = b.x + b.w, y = b.y;
+      g.globalAlpha = alpha;
+      g.fillStyle = pal.accent; g.beginPath(); g.arc(x, y, size / 2, 0, Math.PI * 2); g.fill();
+      g.fillStyle = pal.ground; g.fillText(String(step), x, y + 0.5 / zoom);
+    }
+  }
+  g.restore();
+}
+
 /** `m`, then turned by `a` radians about the point `cx`, `cy` of the shape's own box. */
 function turnedAbout(m: Mat, cx: number, cy: number, a: number): Mat {
   const c = Math.cos(a), s = Math.sin(a);
@@ -537,7 +670,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
   g.fillStyle = pal.ground;
   g.fillRect(0, 0, size.w, size.h);
-  if (scene.grid) drawGrid(g, vp, size, pal);
+  if (scene.grid) drawGrid(g, vp, size, pal, scene.lanterns);
   const view: Rect = { x: vp.x, y: vp.y, w: size.w / zoom, h: size.h / zoom };
   const hasMoved = moved.size > 0;
   const hidden = layout.hidden;
@@ -594,23 +727,32 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     under = want;
   };
   const editing = scene.editing, arriving = scene.arriving, lifted = scene.lift;
+  // Follow the flow: while its dots run, the shapes off the path step back so the path reads first.
+  const hushed = scene.flow?.hush ? hushOf(scene.flow, scene.selection) : null;
+  const hushAlpha = 1 - (1 - FLOW_HUSH) * (scene.flow?.hush ?? 0);
   const resting = !!scene.depth && !!pal.shadow && zoom >= DEPTH_MIN_ZOOM && list.length <= DEPTH_MAX_SHAPES;
-  for (const id of list) {
-    const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
-    cutTo(p ? p.clips : layout.clipOf(id));
-    if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing); continue; }
+  const paintOne = (id: ShapeId, p: Placed | undefined, s: Shape, dim: number): void => {
+    if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing); return; }
     const at = p ? p.m : layout.transform(id)!;
-    if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); continue; }
+    if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); return; }
     const held = lifted?.get(id), up = held ?? (resting && s.kind === "sticky" ? 0 : -1), m = leaning(at, s, held, scene.sway);
     const a = arriving?.get(id);
     if (a) {
       g.save();
-      g.globalAlpha = a.alpha;
+      g.globalAlpha = a.alpha * dim;
       drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up);
       g.restore();
-      continue;
+      return;
     }
     drawShape(g, s, m, pal, zoom, id === editing, dpr, up);
+  };
+  for (const id of list) {
+    const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
+    cutTo(p ? p.clips : layout.clipOf(id));
+    const quiet = hushed !== null && !hushed.has(id);
+    if (quiet) { g.save(); g.globalAlpha = hushAlpha; }
+    paintOne(id, p, s, quiet ? hushAlpha : 1);
+    if (quiet) g.restore();
   }
   for (const ghost of scene.leaving ?? []) {
     cutTo(ghost.clips);
@@ -621,6 +763,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.restore();
   }
   cutTo(NO_CLIP);
+  if (scene.flow) drawFlow(g, scene.flow, lineOf, (id) => (layout.hidden.has(id) ? undefined : boundsOf(id)), pal, zoom);
 
   for (const p of scene.peers) {
     const color = pal.peers[p.hue % 8]!;

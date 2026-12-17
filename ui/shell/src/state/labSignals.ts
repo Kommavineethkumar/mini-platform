@@ -174,3 +174,5 @@ export const labTypedFields = signal(false);
 
 /** Preview cards for tabs (labs.tabcards): a tab row at rest in the sidebar opens a small card with its title, site and picture. Off: the row's own title only. */
 export const labTabCards = signal(false);
+/** Molt (labs.molt): an open app that gets a new version changes in place, under a ripple, without a blank pane. */
+export const labMolt = signal(false);

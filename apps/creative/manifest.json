@@ -29,6 +29,10 @@
     {
       "id": "storage.kv",
       "reason": "Keep your sessions, their cards and votes, and the changes you make offline, on this device"
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, and open the board or app a new session came from"
     }
   ],
   "settings": [
@@ -44,6 +48,34 @@
       "type": "boolean",
       "title": "Labs: Cards light up with votes",
       "description": "Cards glow in the session's colour as they gather votes, brightest for the most-voted card, with the faces of the people who voted on the card's edge. A vote that lands flicks the card once. Dim cards without votes, in the session's More menu, lets the lit ones stand out on your screen. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCatchUp",
+      "type": "boolean",
+      "title": "Labs: Catch up on a session",
+      "description": "Opening a session you have been in before says in one line what other people added since you were last here, and from whom: new cards are marked New, cards with new votes say how many, and Show me walks you through them one at a time. Votes are left out while they are hidden. When you were last here is kept on this device only. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFanOut",
+      "type": "boolean",
+      "title": "Labs: Fan out in Builder",
+      "description": "In a build session, More › Fan out in Builder sends the cards in To build to Builder, which makes an app for each one side by side; the cards then move to Building. Builder's own Fan out switch has to be on too. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReactions",
+      "type": "boolean",
+      "title": "Labs: Card reactions",
+      "description": "Each card can take a quick reaction, apart from the votes: the same five marks as a live session's reactions (Agree, Applause, Love, Laugh, Not sure), counted on small pills under the card that say who reacted. Press a pill to add yours or take it back. While the votes are hidden, you see only your own reactions until they are shown. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPour",
+      "type": "boolean",
+      "title": "Labs: Pour in from the top",
+      "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of the board's lanes; pick one and its Add box pours out of the pill, ready to type. Drag a card onto the pill to keep a copy in its pocket, and pour it back out as a new card later. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

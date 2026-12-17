@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, ListRow, Segmented, Skeleton, Spinner } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, ListRow, pourLab, Segmented, Skeleton, Spinner } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -10,7 +10,7 @@ import { History, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
-import type { InstalledAction } from "../core/visual";
+import { uniqueId, type InstalledAction } from "../core/visual";
 import { CopyButton } from "./CopyButton";
 import type { OrgShare, WorkshopStore } from "../core/workshopStore";
 import { Problems } from "./Problems";
@@ -20,15 +20,19 @@ import { DraftBar, type Ask } from "./DraftBar";
 import { readiness } from "../core/readiness";
 import { applyImprovement, improvements, pageOf, type ImprovementId } from "../core/improve";
 import { rapidOn } from "../core/rapid";
+import { fanOutOn } from "../core/fanOut";
+import type { FanOutStart } from "./FanOut";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
 import { pinNext, pointOn, pointedPaths, withPointed, type Pointed } from "../core/point";
 import { beforeOf, compareOn } from "../core/compare";
+import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
+import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { StartScreen, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
-import { canGoTo, canRedo, canUndo, goTo, redo, undo, withApp } from "../core/app/history";
+import { canGoTo, canRedo, canUndo, commit, goTo, redo, undo, withApp } from "../core/app/history";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
 import { Header, type MoreTarget } from "./Header";
@@ -37,6 +41,10 @@ import { useShortcuts } from "./useShortcuts";
 import type { SmokeResult } from "../core/app/smoke";
 import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
+import { partsOf } from "../core/app/changes";
+import {
+  APP_NAME, addSeen, handoffId, projectParam, readPromptArrival, readSeen, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
+} from "../core/handoff";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
@@ -56,6 +64,7 @@ const loadShip = () => import("./Ship");
 const loadSetupTalk = () => import("./SetupTalk");
 const loadSentenceApp = () => import("./SentenceApp");
 const loadRapid = () => import("./Rapid");
+const loadFanOut = () => import("./FanOut");
 // The html app engine and the smoke run load on the first ask, not with Builder's first frame.
 const loadEngine = () => import("../core/app/engine");
 const loadSmoke = () => import("./usePreview");
@@ -147,6 +156,10 @@ export interface Host {
   onSettings?: (f: (s: Record<string, unknown>) => void) => void;
   /** A sentence Builder was opened with (a suggestion on the Dashboard). It starts in the sentence box and nothing is made from it until the person asks. */
   prefill?: string;
+  /** Lines another app sent to fan out (intent `builder.fanout`), when Builder was opened with them. */
+  fanOut?: FanOutStart | null;
+  /** Lines another app sent while Builder was already open. */
+  onFanOut?: (f: (start: FanOutStart) => void) => void;
   /** What it can touch: the person took one of Builder's areas back on Mini's map, or put it back (`mini.on("access")`). Returns a way to stop listening. */
   onAccess?: (f: (change: AccessWord) => void) => () => void;
   /** Whether the workspace folder can be written now: the same check Builder makes when it opens. */
@@ -165,6 +178,12 @@ export interface Host {
   installed?: () => Promise<InstalledApp[]>;
   /** Publish › share with the organisation project. Absent outside one, and for viewers. */
   share?: OrgShare | null;
+  /** The view params Builder is opened with, now and later (`mini.onViewParams`): hand-offs and `{ project }`. Absent outside Mini. */
+  onViewParams?: (f: (params: unknown) => void | Promise<void>) => () => void;
+  /** The ids of hand-offs already offered on this device (core/handoff.ts), kept so a reload does not offer one again. */
+  handoffsSeen?: { get(): Promise<unknown>; set(ids: string[]): Promise<void> };
+  /** Ask Mini (`mini.request`): which apps are installed, before a hand-off opens one. Absent outside Mini. */
+  request?: (method: string, path: string) => Promise<unknown>;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -193,6 +212,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [appsNotice, setAppsNotice] = useState<string | undefined>(undefined);
   const [changesAt, setChangesAt] = useState<number | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
+  // A prompt another app sent (Make an app from this, core/handoff.ts): it fills Start's box with a note of where it came
+  // from; a send that could not be used is said on Start instead. A hand-off from here that did not open says why.
+  const [arrival, setArrival] = useState<(PromptArrival & { quiet?: true }) | null>(null);
+  const [arrivalProblem, setArrivalProblem] = useState<string | undefined>(undefined);
+  const [sendNote, setSendNote] = useState<string | null>(null);
   const narrow = useNarrow();
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
@@ -234,6 +258,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [rapidLab, setRapidLab] = useState(() => { try { return rapidOn(host.settings?.()); } catch { return false; } });
   const [rapiding, setRapiding] = useState(() => rapidLab && Boolean(host.prefill));
   const [picked, setPicked] = useState("");
+  // Labs: Fan out. Off unless the Builder setting `labsFanOut` is on. Lines another app sends wait here until it is.
+  const [fanOutLab, setFanOutLab] = useState(() => { try { return fanOutOn(host.settings?.()); } catch { return false; } });
+  const [fanStart, setFanStart] = useState<{ n: number; start: FanOutStart } | null>(() => (host.fanOut ? { n: 1, start: host.fanOut } : null));
+  const [fanning, setFanning] = useState(() => fanOutLab && Boolean(host.fanOut));
+  const [fanSaid, setFanSaid] = useState("");
   // BLD-01: the "What are you making?" sheet, opened from Compose's New… button.
   const [starting, setStarting] = useState(false);
   // Labs: Point at your app. Off unless the Builder setting `labsPointAt` is on.
@@ -241,25 +270,44 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [pointing, setPointing] = useState(false);
   // Labs: Before and now. Off unless the Builder setting `labsCompare` is on.
   const [compareLab, setCompareLab] = useState(() => { try { return compareOn(host.settings?.()); } catch { return false; } });
+  // Labs: Change the words. Off unless the Builder setting `labsWords` is on.
+  const [wordsLab, setWordsLab] = useState(() => { try { return wordsOn(host.settings?.()); } catch { return false; } });
+  const [editingWords, setEditingWords] = useState(false);
+  // Labs: Quick style. Off unless the Builder setting `labsLook` is on.
+  const [lookLab, setLookLab] = useState(() => { try { return lookOn(host.settings?.()); } catch { return false; } });
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
   const [glow, setGlow] = useState<{ key: number; paths: string[] } | undefined>(undefined);
+  // Labs: Pour in from the top. Off unless the Builder setting `labsPour` is on.
+  const [pourOn, setPourOn] = useState(() => { try { return pourLab(host.settings?.()); } catch { return false; } });
   // One listener for Builder's Labs switches (Set up by talking, First look, From sentence to app, Rapid): a host may keep only the last one it was given.
   useEffect(() => { host.onSettings?.((s) => {
     const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true);
+    setPourOn(pourLab(s));
     const said = sentenceAppOn(s); setSentenceLab(said); if (!said) { setSentencing(false); setPublished(""); }
     const rapid = rapidOn(s); setRapidLab(rapid); if (!rapid) { setRapiding(false); setPicked(""); }
     const point = pointOn(s); setPointLab(point); if (!point) { setPointing(false); setPins([]); }
     setCompareLab(compareOn(s));
+    const fan = fanOutOn(s); setFanOutLab(fan); if (!fan) { setFanning(false); setFanSaid(""); }
+    const words = wordsOn(s); setWordsLab(words); if (!words) setEditingWords(false);
+    setLookLab(lookOn(s));
   }); }, []);
-  // Esc stops pointing from anywhere in Builder (inside the app the frame says so itself).
+  // Lines that waited while the switch was off open as soon as it is turned on.
+  useEffect(() => { if (fanOutLab && fanStart) setFanning(true); }, [fanOutLab]);
+  // Lines sent from another app (Creative's "Fan out in Builder"): they open Fan out with the lines made at once.
+  useEffect(() => { host.onFanOut?.((start) => {
+    // The shell may hand the lines Builder was opened with to this listener too; the same lines still waiting are not sent twice.
+    setFanStart((prev) => (prev && JSON.stringify(prev.start) === JSON.stringify(start) ? prev : { n: (prev?.n ?? 0) + 1, start }));
+    setFanSaid(""); setTalking(false); setSentencing(false); setRapiding(false); setFanning(true);
+  }); }, []);
+  // Esc stops pointing or editing text from anywhere in Builder (inside the app the frame says so itself).
   useEffect(() => {
-    if (!pointing) return;
-    const off = (e: KeyboardEvent) => { if (e.key === "Escape") setPointing(false); };
+    if (!pointing && !editingWords) return;
+    const off = (e: KeyboardEvent) => { if (e.key === "Escape") { setPointing(false); setEditingWords(false); } };
     window.addEventListener("keydown", off);
     return () => window.removeEventListener("keydown", off);
-  }, [pointing]);
+  }, [pointing, editingWords]);
 
   // What it can touch (core/accessTaken.ts): the workspace folder the person took back on Mini's map. While it is taken Ship
   // offers only the download and says why, and a write under way stops at the next file. Put back (or found allowed again when
@@ -365,11 +413,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const workshopMod = useLazy(loadWorkshopUI, pane === "workshop");
   const composeMod = useLazy(loadCompose, showCompose);
   const codeMod = useLazy(loadCodeEditor, showCode && lens === "build");
-  const previewMod = useLazy(loadPreviewPane, (working && Boolean(draft.app)) || showPreview || (talkLab && talking) || (sentenceLab && sentencing) || (rapidLab && rapiding));
+  const previewMod = useLazy(loadPreviewPane, (working && Boolean(draft.app)) || showPreview || (talkLab && talking) || (sentenceLab && sentencing) || (rapidLab && rapiding) || (fanOutLab && fanning));
   const shipMod = useLazy(loadShip, showShip);
   const talkMod = useLazy(loadSetupTalk, talkLab && talking);
   const sentenceMod = useLazy(loadSentenceApp, sentenceLab && sentencing);
   const rapidMod = useLazy(loadRapid, rapidLab && rapiding);
+  const fanOutMod = useLazy(loadFanOut, fanOutLab && fanning);
 
   // Validation, readiness and the manifest each rebuild the manifest and scaffold. A burst of typing runs them twice (its first key
   // and once after it), not per key. A fix, or another project or blueprint, is checked at once so no stale fix is offered.
@@ -419,6 +468,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     cancelPendingSave();
     await host.store.save(base);
     return applyDrafted(next, base);
+  };
+  // Fan out keeps the drafts it made as projects; the one on screen stays the one on screen.
+  const keepFanned = async (drafts: (Draft & { projectId: string })[]): Promise<boolean> => {
+    const stay = currentDraft.current;
+    try {
+      for (const d of drafts) await host.store.save(d);
+      if (stay && currentDraft.current === stay) await host.store.save(stay);
+      return true;
+    } catch {
+      return false;
+    }
   };
   const pick = async (id: string) => {
     if (id === draft.blueprint) return;
@@ -567,6 +627,38 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const send = (ask: string) => { void runAsk(ask, currentDraft.current ?? draft); };
   // The chat's own sends carry what is pinned on the stage (Point at your app); a fix or a retry is sent as it was.
   const sendPointed = (ask: string) => send(withPointed(ask, pointLab ? pinsRef.current : []));
+  // Change the words: typed-over text is changed in the page itself and saved as its own step, with no model run. When the words
+  // are not written once in the page (the script makes them, or they repeat), the model gets the change with the place clicked.
+  // Quick style: a kept accent or typeface is written into the page's own style as one step, with no model run. When the page
+  // keeps its colours or type some other way, the model gets the same change spelled out.
+  const lookApp = async (look: Look) => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current) return;
+    const got = applyLook(base.app.html, look);
+    if (!("html" in got)) { send(lookModelAsk(look)); return; }
+    try {
+      const app = await commit(base.app, { html: got.html, ask: lookAsk(look), say: LOOK_SAY, status: "done" });
+      if ((currentDraft.current ?? draft) !== base) return;
+      setProblem(undefined);
+      update(withApp(base, app));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const retextApp = async (r: Retext) => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current) return;
+    const got = retext(base.app.html, r.before, r.after);
+    if (!("html" in got)) { send(withPointed(retextAsk(r), [retextPointed(r)])); return; }
+    try {
+      const app = await commit(base.app, { html: got.html, ask: retextAsk(r), say: RETEXT_SAY, status: "done" });
+      if ((currentDraft.current ?? draft) !== base) return;
+      setProblem(undefined);
+      update(withApp(base, app));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    }
+  };
   const stop = () => {
     const ctl = runCtl.current;
     runCtl.current = null;
@@ -601,6 +693,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // A More row leaves the working screen for the studio at that pane; "Back to chat" returns. Keyboard shortcuts stays here.
   const openMore = (to: MoreTarget) => {
     if (to === "keys") { setKeysOpen(true); return; }
+    if (to === "send") return;
     setWorking(false);
     if (to === "start") setAtStart(true);
     else setPane(to);
@@ -636,6 +729,55 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     } catch (e) {
       if (switchSeq.current === seq) setAppsNotice(e instanceof Error ? e.message : "This app could not be opened.");
     }
+  };
+  // Hand-offs (core/handoff.ts). Make an app from this in Canvas or Creative opens Start with its words in the box, focused,
+  // and a note of where they came from; nothing is made until the person presses Make it. `{ project }` opens one of the
+  // person's apps (the way back from a board or a session it was sent to). A hand-off is offered once: its id is kept.
+  const onParams = useRef<(params: unknown) => Promise<void>>(async () => {});
+  const handedIn = useRef(new Set<string>());
+  onParams.current = async (params: unknown) => {
+    const project = projectParam(params);
+    if (project) {
+      if (currentDraft.current?.projectId === project && !atStart) return;
+      await openApp(project);
+      // Not opened (deleted since, or not on this device): Start says so under Your apps.
+      if (currentDraft.current?.projectId !== project && host.model) { setWorking(false); setAtStart(true); }
+      return;
+    }
+    const read = readPromptArrival(params, Date.now());
+    if (!read) return;
+    if (!host.model) return;
+    if (!read.ok) { setArrival(null); setArrivalProblem(read.reason); setWorking(false); setAtStart(true); return; }
+    const h = read.value;
+    if (handedIn.current.has(h.id)) return;
+    handedIn.current.add(h.id);
+    let seen: string[] = [];
+    try { seen = readSeen(await host.handoffsSeen?.get()); } catch { /* this view still remembers it */ }
+    if (seen.includes(h.id)) return;
+    void host.handoffsSeen?.set(addSeen(seen, h.id)).catch(() => {});
+    setArrivalProblem(undefined);
+    setArrival(h);
+    setWorking(false);
+    setAtStart(true);
+  };
+  useEffect(() => host.onViewParams?.((params) => onParams.current(params)), [host]);
+  /** Open the app a prompt came from, where it came from (only the view params the sender gave for that). */
+  const openBack = async (back: Back) => {
+    if (!host.openView) return;
+    const open = host.openView;
+    const sent = await sendTo(back.app, back.params, { request: host.request ?? (async () => null), openView: (o) => open(o) });
+    if (!sent.ok) setArrivalProblem(sent.message);
+  };
+  // Get feedback in a session, Put on a board: the open app's name, the person's first ask and its headings, buttons and
+  // fields, to Creative or Canvas. Its code, data and later turns stay here.
+  const sendApp = async (to: "creative" | "canvas") => {
+    const d = currentDraft.current ?? draft;
+    if (!d.app || !host.openView) return;
+    const open = host.openView;
+    const summary = { name: d.name.trim() || d.app.header.name, ask: d.app.turns[0]?.ask ?? "", parts: partsOf(d.app.html), ...(d.projectId ? { project: d.projectId } : {}) };
+    const params = to === "creative" ? toCreative(summary, handoffId(), Date.now()) : toCanvas(summary, handoffId(), Date.now());
+    const sent = await sendTo(to, params as unknown as Record<string, unknown>, { request: host.request ?? (async () => null), openView: (o) => open(o) });
+    setSendNote(sent.ok ? null : sent.message);
   };
   const renameApp = async (id: string, name: string) => {
     setAppsNotice(undefined);
@@ -691,8 +833,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const view = host.openView;
     return (
       <div class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
-        <StartScreen initial={host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} model={modelStatus}
-          onSend={(ask) => { void startApp(ask); }}
+        <StartScreen key={arrival?.id ?? "start"} initial={arrival?.prefill ?? host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} model={modelStatus}
+          origin={arrival && !arrival.quiet ? {
+            text: `From ${APP_NAME[arrival.from]}: ${arrival.title}`, icon: arrival.from === "canvas" ? "note" : "users",
+            ...(arrival.back && view ? { back: `Open in ${APP_NAME[arrival.back.app]}`, onBack: () => { const b = arrival.back; if (b) void openBack(b); } } : {}),
+            // The words stay in the box; only the note goes.
+            onDismiss: () => setArrival((a) => a && { ...a, quiet: true }),
+          } : undefined}
+          problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
+          onSend={(ask) => { setArrival(null); void startApp(ask); }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}
@@ -712,8 +861,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         <Header name={activeTitle} onRename={(name) => { const d = currentDraft.current; if (d) update({ ...d, name }); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
-          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop }}
-          onOpen={openMore}
+          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop, send: Boolean(draft.app && view) }}
+          onOpen={openMore} onSend={(to) => { void sendApp(to); }}
           publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { update(d); save(); }}
             install={host.install} installed={host.installed} share={host.share} onFix={send}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
@@ -726,6 +875,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             action={openLibrary && <Button size="sm" onClick={openLibrary}>Open permissions</Button>}>
             {modelStatus?.message}
           </Banner>
+        ) : sendNote ? (
+          <Banner tone="warn" role="status" title={sendNote}
+            action={<Button size="sm" onClick={() => setSendNote(null)}>Dismiss</Button>} />
         ) : unsent && !running && draft.app ? (
           <Banner tone="warn" role="status" title="That change didn't go through."
             action={<Button size="sm" onClick={() => send(unsent.ask)}>Try again</Button>}>
@@ -750,6 +902,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 ? <previewMod.AppStage draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
                     onWidth={setStageWidth} sample={sample}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
+                    {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
+                    {...(lookLab ? { look: { onKeep: (l: Look) => { void lookApp(l); }, busy: Boolean(running) } } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
                     busy={running && !running.approval ? <StageBusy step={running.step} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
@@ -807,7 +961,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           </div>
         </header>
         <div class="bd-body">
-          {rapidLab && rapiding
+          {fanOutLab && fanning
+            ? (fanOutMod
+              ? <fanOutMod.FanOut key={fanStart?.n ?? 0} draft={draft} start={fanStart?.start ?? null} newId={uniqueId}
+                  onApply={applyDrafted} onKeep={keepFanned} onClose={() => { setFanning(false); setFanStart(null); }}
+                  onUsed={(said) => { setFanning(false); setFanStart(null); setFanSaid(said); setPane("compose"); }}
+                  preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active only={previewTabs(d)[0]} /> : undefined} />
+              : <Loading />)
+            : rapidLab && rapiding
             ? (rapidMod
               ? <rapidMod.Rapid draft={draft} initial={host.prefill} onApply={applyDrafted} onClose={() => setRapiding(false)}
                   onUsed={(v) => { setRapiding(false); setPicked(`${v.title}, ${v.page.charAt(0).toLowerCase()}${v.page.slice(1)}`); setPane("compose"); }}
@@ -825,8 +986,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
               : <Loading />)
             : <DraftBar draft={draft} ask={host.ask ?? null} initial={host.prefill} onApply={applyDrafted}
-                extra={talkLab || sentenceLab || rapidLab ? (
+                extra={talkLab || sentenceLab || rapidLab || fanOutLab ? (
                   <>
+                    {fanOutLab && <Button onClick={() => { setFanSaid(""); setTalking(false); setSentencing(false); setRapiding(false); setFanning(true); }}>Fan out</Button>}
                     {rapidLab && <Button onClick={() => { setPicked(""); setTalking(false); setSentencing(false); setRapiding(true); }}>Rapid</Button>}
                     {sentenceLab && <Button onClick={() => { setPublished(""); setTalking(false); setRapiding(false); setSentencing(true); }}>From a sentence</Button>}
                     {talkLab && <Button onClick={() => { setTalked(false); setSentencing(false); setRapiding(false); setTalking(true); }}>Set up by talking</Button>}
@@ -836,6 +998,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             <Banner class="note" tone="ok" role="status" title="Published for you"
               action={<Button size="sm" onClick={() => setPublished("")}>Done</Button>}>
               {published}
+            </Banner>
+          )}
+          {fanSaid && pane === "compose" && !fanning && (
+            <Banner class="note" tone="info" role="status" title="From Fan out"
+              action={<Button size="sm" onClick={() => setFanSaid("")}>Done</Button>}>
+              {fanSaid}
+            </Banner>
+          )}
+          {!fanOutLab && fanStart && pane === "compose" && (
+            <Banner class="note" tone="info" role="status" title={`${fanStart.start.lines.length === 1 ? "A line" : `${fanStart.start.lines.length} lines`} to make, from ${fanStart.start.from?.title || "another app"}`}
+              action={<Button size="sm" onClick={() => setFanStart(null)}>Not now</Button>}>
+              Fan out makes an app for each line, side by side. It's in Labs and off: turn on Fan out in Settings › Labs and they'll be made here.
             </Banner>
           )}
           {picked && pane === "compose" && !rapiding && (
@@ -858,7 +1032,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             </p>
           )}
 
-          {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions} onPreview={() => setPane("code")} />}
+          {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions} onPreview={() => setPane("code")} pour={pourOn} />}
 
           {pane === "workshop" && hasWorkshop && (
             workshopMod && workshopStore

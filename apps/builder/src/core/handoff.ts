@@ -1,0 +1,173 @@
+// Hand-offs between Builder, Canvas and Creative (docs/design/cross-app-flow.md, "Canvas, Creative and Builder"). One press
+// opens another app with small view params under one key, `handoff`.
+//
+// Arriving: "Make an app from this" in Canvas or Creative opens Builder's Start screen with the prompt box filled in and a
+// small "From Canvas: <name>" note. Nothing is made until the person presses Make it.
+// Leaving: "Get feedback in a session" (a Review session in Creative, named for the app) and "Put on a board" (the app's name,
+// the person's first ask, and its headings, buttons and fields, as a frame on Canvas). The app's code, its data and its other
+// turns stay here.
+import type { Part } from "./app/changes";
+
+export const HANDOFF_KEY = "handoff";
+export const HANDOFF_V = 1;
+/** A hand-off older than this is not offered: view params can come back with a restored layout long after the press. */
+export const HANDOFF_MAX_AGE_MS = 10 * 60_000;
+/** The hand-offs already offered, on this device, so a reload that brings the same view params back changes nothing. */
+export const HANDOFF_SEEN_KEY = "mini.builder.handoffs.v1";
+export const HANDOFF_SEEN_MAX = 20;
+
+export const APP_ID = { canvas: "dev.mini.canvas", creative: "dev.mini.creative", builder: "dev.mini.builder" } as const;
+export type AppKey = keyof typeof APP_ID;
+export const APP_NAME: Record<AppKey, string> = { canvas: "Canvas", creative: "Creative", builder: "Builder" };
+
+/** What Builder takes at most from another app. */
+export const TAKE_LIMITS = { title: 120, prefill: 2000 } as const;
+/** What Builder sends at most: Canvas takes 40 notes a group, Creative 120 characters of title. */
+export const SEND_LIMITS = { title: 120, about: 600, items: 40 } as const;
+
+const ID = /^[a-z0-9]{8,40}$/;
+const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+const line = (s: string): string => s.replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ").trim();
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+const lines = (s: string): string => s.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").replace(/\n{3,}/g, "\n\n").trim();
+const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+
+/** A new hand-off id: random, letters and digits only. */
+export function handoffId(random: () => number = Math.random): string {
+  let out = "";
+  for (let i = 0; i < 16; i++) out += Math.floor(random() * 36).toString(36);
+  return out;
+}
+
+// ------------------------------------------------------------------ arriving: a prompt from Canvas or Creative
+
+/** View params that open the source again, as each app takes them; anything else is left out. */
+export type Back =
+  | { app: "canvas"; params: { go: string; board?: string } }
+  | { app: "creative"; params: { session: string; title: string; kind: string } };
+
+const GO = /^[a-z0-9]{1,16}:\d{1,9}(,[a-z0-9]{1,16}:\d{1,9}){0,23}$/;
+const BOARD = /^[A-Za-z0-9._-]{1,64}$/;
+const SESSION = /^[a-z0-9][a-z0-9._-]{0,60}$/;
+const KINDS = ["meeting", "brainstorm", "build", "review"];
+
+function readBack(from: AppKey, v: unknown): Back | undefined {
+  const b = rec(v);
+  if (!b) return undefined;
+  if (from === "canvas" && typeof b.go === "string" && GO.test(b.go) && (b.board === undefined || (typeof b.board === "string" && BOARD.test(b.board)))) {
+    return { app: "canvas", params: { go: b.go, ...(typeof b.board === "string" ? { board: b.board } : {}) } };
+  }
+  if (from === "creative" && typeof b.session === "string" && SESSION.test(b.session) && typeof b.title === "string" && typeof b.kind === "string" && KINDS.includes(b.kind)) {
+    return { app: "creative", params: { session: b.session, title: cut(line(b.title), TAKE_LIMITS.title) || "Session", kind: b.kind } };
+  }
+  return undefined;
+}
+
+export interface PromptArrival { id: string; from: AppKey; title: string; prefill: string; back?: Back }
+export type Read<T> = { ok: true; value: T } | { ok: false; reason: string } | null;
+
+/**
+ * A prompt another app asks Builder to offer, read from view params: null when they carry no hand-off, a refusal in words when
+ * one is there but cannot be used, else what goes in the prompt box and the note beside it.
+ */
+export function readPromptArrival(params: unknown, now: number): Read<PromptArrival> {
+  const p = rec(params);
+  if (!p || !(HANDOFF_KEY in p)) return null;
+  const h = rec(p[HANDOFF_KEY]);
+  const from = h && (h.from === "canvas" || h.from === "creative") ? h.from : null;
+  const refuse = (why: string): Read<PromptArrival> => ({ ok: false, reason: `${why} Try again from ${from ? APP_NAME[from] : "the other app"}.` });
+  if (!h || !from || h.v !== HANDOFF_V || typeof h.id !== "string" || !ID.test(h.id)) return refuse("Builder could not read what was sent.");
+  if (typeof h.at !== "number" || !Number.isFinite(h.at) || Math.abs(now - h.at) > HANDOFF_MAX_AGE_MS) return refuse("That was sent a while ago, so Builder did not fill it in.");
+  const title = typeof h.title === "string" ? cut(line(h.title), TAKE_LIMITS.title) : "";
+  if (!title || typeof h.prefill !== "string") return refuse("Builder could not read what was sent.");
+  if (h.prefill.length > TAKE_LIMITS.prefill) return refuse(`Builder takes at most ${TAKE_LIMITS.prefill} characters to start an app.`);
+  const prefill = lines(h.prefill);
+  if (!prefill) return refuse("Builder could not read what was sent.");
+  const back = readBack(from, h.back);
+  return { ok: true, value: { id: h.id, from, title, prefill, ...(back ? { back } : {}) } };
+}
+
+/** `{ project }` in the view params: one of the person's apps to open (the way back from a board or a session). */
+const PROJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+export function projectParam(params: unknown): string | null {
+  const p = rec(params);
+  return p && !(HANDOFF_KEY in p) && typeof p.project === "string" && PROJECT.test(p.project) ? p.project : null;
+}
+
+/** The ids of hand-offs already offered, as stored: well-formed ids only, the newest last, at most HANDOFF_SEEN_MAX. */
+export function readSeen(stored: unknown): string[] {
+  return Array.isArray(stored) ? stored.filter((s): s is string => typeof s === "string" && ID.test(s)).slice(-HANDOFF_SEEN_MAX) : [];
+}
+export const addSeen = (seen: readonly string[], id: string): string[] => [...seen.filter((s) => s !== id), id].slice(-HANDOFF_SEEN_MAX);
+
+// ------------------------------------------------------------------ leaving: to a session or a board
+
+/** What of the open app goes: its name, the person's own first ask, its parts, and the way back to it. */
+export interface AppSummary { name: string; ask: string; parts: readonly Part[]; project?: string }
+
+export interface ToCreative { handoff: { v: 1; id: string; at: number; from: "builder"; title: string; kind: "review"; cards: string[]; back?: { project: string } } }
+export interface ToCanvas {
+  handoff: { v: 1; id: string; at: number; from: "builder"; title: string; about?: string; groups: { title: string; items: string[] }[]; back?: { project: string } };
+}
+
+const nameOf = (a: AppSummary) => cut(line(a.name), SEND_LIMITS.title - "Review: ".length) || "Untitled app";
+const backOf = (a: AppSummary) => (a.project && PROJECT.test(a.project) ? { back: { project: a.project } } : {});
+
+/** "Get feedback in a session": a Review session named for the app, with no cards; people add what they think there. */
+export function toCreative(a: AppSummary, id: string, at: number): ToCreative {
+  return { handoff: { v: 1, id, at, from: "builder", title: `Review: ${nameOf(a)}`, kind: "review", cards: [], ...backOf(a) } };
+}
+
+const GROUPS: { kind: Part["kind"]; title: string }[] = [
+  { kind: "heading", title: "Headings" },
+  { kind: "button", title: "Buttons" },
+  { kind: "field", title: "Fields" },
+];
+
+/**
+ * "Put on a board": the app's name as the title, the person's first ask under it, and a frame each for its headings, buttons
+ * and fields (those it has), a sticky note per part in the order they appear.
+ */
+export function toCanvas(a: AppSummary, id: string, at: number): ToCanvas {
+  const groups = GROUPS.map((g) => ({ title: g.title, items: a.parts.filter((p) => p.kind === g.kind).map((p) => p.text).slice(0, SEND_LIMITS.items) }))
+    .filter((g) => g.items.length > 0);
+  const about = cut(lines(a.ask), SEND_LIMITS.about);
+  return {
+    handoff: {
+      v: 1, id, at, from: "builder", title: nameOf(a), ...(about ? { about } : {}),
+      groups: groups.length ? groups : [{ title: "Headings and buttons", items: [] }], ...backOf(a),
+    },
+  };
+}
+
+// ------------------------------------------------------------------ opening the other app
+
+export interface SendHost {
+  request(method: string, path: string): Promise<unknown>;
+  openView(o: { app: string; view: string; params: Record<string, unknown> }): void;
+}
+export type Sent = { ok: true } | { ok: false; message: string };
+export const APPS_PATH = "/api/v1/apps?context=current";
+export const notInstalled = (to: AppKey) => `${APP_NAME[to]} is not installed here. Install it from the Library, then try again.`;
+export const turnedOff = (to: AppKey) => `${APP_NAME[to]} is turned off. Turn it on in the Library, then try again.`;
+
+/**
+ * Open `to` with these params. The shell does not say whether an open worked (a refused one shows the shell's own notice), so
+ * the installed apps are asked first and a missing or switched-off app is said in plain words. When the list cannot be read
+ * the view is opened anyway.
+ */
+export async function sendTo(to: AppKey, params: Record<string, unknown>, host: SendHost): Promise<Sent> {
+  try {
+    const apps = await host.request("GET", APPS_PATH).catch(() => null);
+    if (Array.isArray(apps)) {
+      const app = apps.find((x) => rec(x)?.id === APP_ID[to]) as { enabled?: unknown } | undefined;
+      if (!app) return { ok: false, message: notInstalled(to) };
+      if (app.enabled === false) return { ok: false, message: turnedOff(to) };
+    }
+    host.openView({ app: APP_ID[to], view: "main", params });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: `${APP_NAME[to]} could not be opened: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}

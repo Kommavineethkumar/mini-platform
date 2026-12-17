@@ -7,6 +7,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .bar .group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); max-width: 100%; }
 .canvas-app .bar .grow { flex: 1; }
 /* The selection cluster (Delete, Arrange) sets itself apart from the tools with a quiet hairline. */
+/* The selection's actions are a fieldset (one named group): none of its own box, so the rules below draw it. */
+:where(.canvas-app fieldset.sel-group) { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .canvas-app .bar .sel-group { padding-left: var(--sp-15); border-left: 1px solid var(--hair); animation: canvas-fade var(--dur-layout) var(--ease, ease-out) both; }
 /* On a narrow pane the selection's actions float at the foot of the board instead (BoardView.tsx), on the same glass as the colour bar. */
 .canvas-app .sel-float { position: absolute; left: 50%; bottom: calc(var(--sp-4) + var(--bottom-inset, 0px)); z-index: 3; display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-1); border-radius: var(--r-lg); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); transform: translateX(-50%); animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: stacks above .fb-pins (2), below .toast-wrap (10), as the colour bar does */
@@ -102,6 +104,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .toast-wrap.with-paste-status { width: max-content; pointer-events: none; }
 .canvas-app .mind-paste-status button, .canvas-app .mind-paste-status + .mini-toast { pointer-events: auto; }
 .canvas-app .mind-paste-status + .mini-toast { margin-top: var(--sp-1); }
+/* The notice after a hand-off landed (handoff.ts): two buttons, so it may be a little wider than the kit's toast. */
+.canvas-app .handoff-notice { min-width: 300px; max-width: 560px; }
+.canvas-app .handoff-notice .ta { display: inline-flex; gap: var(--sp-1); }
 
 .canvas-app .chat { flex: none; display: flex; flex-direction: column; width: 300px; max-width: 50%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
 .canvas-app .chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); }

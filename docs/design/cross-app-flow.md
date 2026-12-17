@@ -58,6 +58,44 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 Any exit not in this table was not found by grep for `intents.send`, `openView(`, `setData(`, `writeText`, `ctx.cap(` and `kv.set`. Whoever adds an exit adds a row and a test.
 
+## Canvas, Creative and Builder
+
+Three apps that make things together hand work to each other with one press. The same words and the same icon name each
+destination in all three: **Put on a board** (Canvas, `note`, the sticky note), **Make an app from this** (Builder, `puzzle`), **Start a session
+about this** and **Get feedback in a session** (Creative, `users`). Each is `mini.ui.openView({ app, view: "main", params })`
+with the work under one key, `handoff`; each sender asks `GET /api/v1/apps?context=current` first, as Schedule's "Join in
+Mini" does, and says in words when the other app is not installed or is turned off. Opening another app's view needs
+`shell.views`: Canvas had it, Creative and Builder declare it for these hand-offs.
+
+Every hand-off carries `v: 1`, `id` (16 random letters and digits), `at` (when it was sent, ms), `from`, `title` and, where the
+source can be opened again, `back` (the view params that open it: Creative `{ session, title, kind }`, Canvas `{ go, board? }`,
+a link to the frame or shapes, Builder `{ project }`). The receiver reads only the fields below, cuts them to its limits, drops a
+`back` it cannot use, refuses in plain words what it cannot read or what was sent more than 10 minutes ago (view params come
+back with a restored layout), and acts on an `id` once: the ids it has acted on are kept in its own `mini.kv`
+(`mini.canvas.handoffs.v1`, `mini.creative.handoffs.v1`, `mini.builder.handoffs.v1`, the last 20). Nothing is made or started
+in the receiving app without the person: Canvas puts what came on the board as one step of its Undo with an Undo in the notice;
+Builder fills its prompt box and waits for Make it; Creative offers a sheet and waits for Start session.
+
+| Exit (file) | Entry points | What is sent (`params.handoff`, exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/creative/src/handoff.ts` `toCanvas`, `Session.tsx` `putOnBoard` | session More; recap foot | `v, id, at, from: "creative", title, about, groups[{ title, items[] }], back` - a group per lane, a note per card: label word, text, and "N votes" only when votes show; most votes first only when votes show; at most 40 a lane, 150 in all | Canvas (`readBoardArrival`, `arrivalOps`) | who wrote or voted, ids of people, `mine`; while votes are hidden no count and the written order (`veil` and the `veiled` flag both) | `apps/creative/test/handoff.test.ts`, `handoff-ui.test.tsx`; `apps/canvas/test/handoff.test.ts`, `handoff.ui.test.tsx` |
+| `apps/creative/src/handoff.ts` `toBuilder` with `sessionPrefill` or `cardPrefill`, `Session.tsx` `makeApp` | session More; recap foot; a card's More | `v, id, at, from: "creative", title, prefill, back` - `prefill` is a sentence and the cards as an outline, the lanes that say what to build first (Decided, To build, To change, Actions), at most 40 lines and 2000 characters | Builder (`readPromptArrival`) | as above | `apps/creative/test/handoff.test.ts`, `handoff-ui.test.tsx`; `apps/builder/test/handoff.test.tsx` |
+| `apps/canvas/src/handoff.ts` `toBuilder` (`selectionOutline`, `builderPrefill`), `App.tsx` `sendSelection` | More (with a selection only); command menu | `v, id, at, from: "canvas", title, prefill, back?` - a name (the one selected frame's, else a leading title text, else "Ideas from the board") and the words of the selected shapes in reading order, without the heading of a board that arrived from another app (its "From Creative · <day>" line and what it was) or a vote count on a note's last line | Builder | other shapes, comments, people's cursors, the board's id unless it is a copy (`board` in `back`, as links do) | `apps/canvas/test/handoff.test.ts`, `handoff.ui.test.tsx`; `apps/builder/test/handoff.test.tsx` |
+| `apps/canvas/src/handoff.ts` `toCreative`, `App.tsx` `sendSelection` | More (with a selection only); command menu | `v, id, at, from: "canvas", title, kind: "brainstorm", cards[], back?` - at most 30 cards of 500 characters | Creative (`readSessionArrival`, `StartOffer.tsx`) | as above | as above; `apps/creative/test/handoff.test.ts`, `handoff-ui.test.tsx` |
+| `apps/builder/src/core/handoff.ts` `toCreative`, `ui/App.tsx` `sendApp` | working screen More, "Send to…" (an html app only) | `v, id, at, from: "builder", title: "Review: <app name>", kind: "review", cards: [], back?` | Creative | the app's code, its data, later turns, the model | `apps/builder/test/handoff.test.tsx`; `apps/creative/test/handoff.test.ts` |
+| `apps/builder/src/core/handoff.ts` `toCanvas`, `ui/App.tsx` `sendApp` | working screen More, "Send to…" | `v, id, at, from: "builder", title, about?, groups[{ title, items[] }], back?` - the app's name, the person's first ask, and its headings, buttons and fields (`partsOf`) | Canvas | as above | `apps/builder/test/handoff.test.tsx`; `apps/canvas/test/handoff.test.ts` |
+| the way back: Canvas `App.tsx` `openBack`, Creative `App.tsx` `openBack` and `Session` `origin`, Builder `ui/App.tsx` `openBack` | "Open in Creative", "Open in Canvas", "Open in Builder" beside the origin | the `back` params as the source sent them, re-checked | the source app | nothing but those params | the UI tests above |
+
+**Arriving.** Canvas puts a title text on a line of its own, one text under it with "From Creative · <date>" and the `about`
+line, and a frame per group that has items (an empty lane is left out) side by side, with a sticky note per item, to the right of everything on the board (never on it), selects it, fits it in view and shows "From
+Creative: <title>" with Undo, the way back and Dismiss; a view-only board, a board in its history, presenting, or one without
+room says so and adds nothing. Builder opens Start with the prompt box filled in and focused and a note "From Canvas: <name>"
+that can be dismissed. Creative shows the "Start a session about this" sheet over its list of sessions (never over a session
+that is open, which stays as it was and comes back on Cancel): where it came from, the title, the kind
+(Brainstorm unless the sender said), and the starting cards, each ticked; after Start session the cards kept go into the first
+lane and the session's header says "From Canvas: <name>" with the way back for as long as Creative stays open (it is not kept
+with the session).
+
 ## What the script drives, and what stood in
 
 Real: the Mini shell in Chrome, the Browser, the intent chooser, the Agent, Requests, the host's permission check, the file on disk, the Editor. Stood in: the model. A local OpenAI-compatible server (the same one `change-set.e2e.mjs` uses) answers with a `editor.write.v1` call and then a text; nothing else is faked.

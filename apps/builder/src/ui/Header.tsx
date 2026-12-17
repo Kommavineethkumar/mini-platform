@@ -12,10 +12,21 @@ export interface MoreScope {
   bot: boolean;
   /** Builder runs inside an organisation, so the team Workshop is there. */
   org: boolean;
+  /**
+   * The open draft is an html app and Mini can open other apps: "Send to…" offers Get feedback in a session (Creative) and Put
+   * on a board (Canvas). A page made in the visual editor is never an html app, so this and "Edit the page" never both show.
+   */
+  send?: boolean;
 }
 
+/** Where "Send to…" sends the open app (core/handoff.ts), with the same words and icons Canvas and Creative use. */
+export const SEND_ROWS: readonly { label: string; to: "creative" | "canvas"; icon: string }[] = [
+  { label: "Get feedback in a session", to: "creative", icon: "users" },
+  { label: "Put on a board", to: "canvas", icon: "note" },
+];
+
 /** Where a More row goes: a Builder pane, or the Start screen for another app. */
-export type MoreTarget = Pane | "start" | "keys";
+export type MoreTarget = Pane | "start" | "keys" | "send";
 export interface MoreRow { label: string; to: MoreTarget; dev?: true }
 
 /** The More menu (build plan §2): rows that do not apply are left out, never shown disabled. At most 10 rows. */
@@ -28,6 +39,7 @@ export function moreRows(scope: MoreScope): MoreRow[] {
     { label: "What it can access", to: "problems" },
     { label: "Export a copy", to: "ship" },
     scope.org && { label: "Share with my team", to: "workshop" },
+    scope.send === true && !scope.visual && { label: "Send to…", to: "send" },
     // Templates and the older ways to start (plan review item 12b) are on the Start screen, one row away from here.
     { label: "Start another app", to: "start" },
     { label: "Keyboard shortcuts", to: "keys" },
@@ -49,6 +61,8 @@ export interface HeaderProps {
   onOpen: (to: MoreTarget) => void;
   /** The Publish button and its menu (PublishMenu.tsx). */
   publish: ComponentChildren;
+  /** Send the open app to Creative or Canvas ("Send to…", core/handoff.ts). */
+  onSend?: (to: "creative" | "canvas") => void;
 }
 
 /**
@@ -57,10 +71,16 @@ export interface HeaderProps {
  */
 export function Header(p: HeaderProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  // "Send to…" shows its rows in place of the menu's (SIMPLE_FIRST: the kit has no submenu); Back returns.
+  const [sending, setSending] = useState(false);
   const rows = moreRows(p.scope);
   const everyday = rows.filter((r) => !r.dev);
   const dev = rows.filter((r) => r.dev);
-  const pick = (to: MoreTarget) => () => { setMenu(null); p.onOpen(to); };
+  const pick = (to: MoreTarget) => () => {
+    if (to === "send") { setSending(true); return; }
+    setMenu(null); p.onOpen(to);
+  };
+  const close = () => { setMenu(null); setSending(false); };
   return (
     <header class="bd-work-head">
       <AppName name={p.name} onRename={p.onRename} />
@@ -70,11 +90,19 @@ export function Header(p: HeaderProps) {
       <IconButton icon="more" label="More" haspopup="menu" expanded={Boolean(menu)}
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          setSending(false);
           setMenu(menu ? null : { x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
         }} />
       {p.publish}
       {menu && (
-        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="More" onClose={() => setMenu(null)}>
+        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={sending ? "Send to" : "More"} onClose={close}>
+          {sending ? (
+            <>
+              <MenuItem icon="left" onClick={() => setSending(false)}>Back</MenuItem>
+              <MenuSep />
+              {SEND_ROWS.map((r) => <MenuItem key={r.to} icon={r.icon} onClick={() => { close(); p.onSend?.(r.to); }}>{r.label}</MenuItem>)}
+            </>
+          ) : <>
           {everyday.map((r) => <MenuItem key={r.label} onClick={pick(r.to)}>{r.label}</MenuItem>)}
           {dev.length > 0 && (
             <>
@@ -86,6 +114,7 @@ export function Header(p: HeaderProps) {
               </div>
             </>
           )}
+          </>}
         </Popover>
       )}
     </header>

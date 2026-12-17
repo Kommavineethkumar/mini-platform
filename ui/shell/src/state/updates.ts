@@ -6,6 +6,7 @@ import { parseOffers, type RecentUpdate, type UpdateOffer } from "./updatesModel
 import { visibleInterval } from "./visibleInterval";
 import { wireAppUpdate } from "./appUpdate";
 import { parseProbation, probation } from "./probation";
+import { moltForUpdate } from "./moltShell";
 
 export { UPDATE_TIP } from "./updatesModel";
 
@@ -67,23 +68,29 @@ export async function startUpdate(appId: string, offer: UpdateOffer): Promise<Up
   const key = attemptKey(offer);
   mark(appId, true);
   fail(appId);
+  // Molt (labs.molt): the app's open panes keep running the old version while this one is fetched, then change in place.
+  const molt = moltForUpdate(appId, { name: offer.name, from: offer.from, to: offer.to, ...(offer.whatsNew ? { whatsNew: offer.whatsNew } : {}) });
   try {
     const r = await api.updateApp(appId, { version: offer.to,
       ...(offer.source ? { expectedSource: offer.source } : {}), ...(offer.sha256 ? { expectedSha256: offer.sha256 } : {}),
     });
     if (r?.status === "review") {
+      molt?.cancel();
       claimInstallReview(r.review.reviewId);
       updateReview.value = { review: r.review, appId };
       return "review";
     }
     if (r?.status !== "updated") {
+      molt?.cancel();
       toast(`Couldn’t confirm whether ${offer.name} updated.`, { icon: "warn" });
       return "unconfirmed";
     }
-    toast(`${offer.name} updated`);
+    // The molt leaves its own note in the pane that changed.
+    if (molt) void molt.swap(); else toast(`${offer.name} updated`);
     noteUpdated(appId, offer.to, offer.from);
     return "updated";
   } catch (e) {
+    molt?.cancel();
     fail(appId, { key, message: explain(e) });
     return "failed";
   } finally {
