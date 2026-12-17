@@ -1,5 +1,5 @@
 import "@mini/kit";
-import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -233,10 +233,18 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage }: {
   </aside>;
 }
 
+/** True when a key press lands in a place that takes text, where "/" is just a character. */
+export function isTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el || typeof el.tagName !== "string") return false;
+  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable;
+}
+
 export function App() {
   const embedded = inShell();
   const [vault, setVault] = useState<VaultState>({ status: "connecting", items: [] });
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [message, setMessage] = useState("");
   const [detail, paintDetail] = useState<Item | null>(null);
@@ -348,6 +356,21 @@ export function App() {
     // A parked frame's timers may be throttled, so a pending clear is done before the page goes away.
     window.addEventListener("pagehide", clearCopied);
     return () => { active = false; request.current++; for (const stop of stops) stop(); document.removeEventListener("visibilitychange", onVisibility); window.removeEventListener("pagehide", clearCopied); };
+  }, []);
+
+  // "/" anywhere outside a text box jumps to the search, as on most sites; the pill shows the key while it is empty.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      if (isTyping(e.target)) return;
+      const input = searchRef.current;
+      if (!input) return;
+      e.preventDefault();
+      input.focus();
+      input.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
 
   async function copyAndReport(text: string): Promise<boolean> {
@@ -481,7 +504,9 @@ export function App() {
           <label class="search">
             <Icon name="search" size={14} />
             <span class="sr-only">Search vault</span>
-            <input type="search" placeholder="Search items…" value={query} onInput={e => setQuery(e.currentTarget.value)} />
+            <input ref={searchRef} type="search" placeholder="Search items…" value={query} onInput={e => setQuery(e.currentTarget.value)}
+              onKeyDown={e => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
+            {!query && <span class="search-key" title="Press / to search"><Kbd>/</Kbd></span>}
           </label>
           {chips.length > 1 && <ChipGroup label="Filter vault items">
             {chips.map(value => <Chip key={value} pressed={filter === value} onClick={() => setFilter(value)}>{filterLabel[value]}</Chip>)}
