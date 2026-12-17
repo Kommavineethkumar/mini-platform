@@ -66,13 +66,20 @@
 .lc-drop span { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .lc-drop.hot { border-color: var(--sys-accent); color: var(--ink); background: color-mix(in srgb, var(--sys-accent) 16%, transparent); }
 .lc-drop.off { border-style: dotted; background: transparent; color: var(--faint); font-size: var(--fs-sm); }
+/* Tiles that lean (labs.tilt; frame/launcher/tilt.ts): a pinned icon turns toward the pointer and a soft light sits under it. */
+.lc-grid[data-group="pinned"] .lc-ico[data-tilt] { position: relative; transform: perspective(240px) rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg)) scale(var(--tilt-s, 1)); transition: transform var(--dur-slow) var(--ease-pop); }
+.lc-grid[data-group="pinned"] .lc-ico[data-tilt="on"] { --tilt-s: 1.06; transition-duration: var(--dur-fast); transition-timing-function: var(--ease); }
+.lc-grid[data-group="pinned"] .lc-ico[data-tilt]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(circle at var(--light-x, 50%) var(--light-y, 50%), var(--highlight), transparent 62%); opacity: 0; transition: opacity var(--dur-slow) var(--ease); }
+.lc-grid[data-group="pinned"] .lc-ico[data-tilt="on"]::after { opacity: 1; }
 :root[data-motion="reduced"] .lc-row, :root[data-motion="reduced"] .lc-panel { transition: none; }
+:root[data-motion="reduced"] .lc-grid[data-group="pinned"] .lc-ico[data-tilt] { transform: none; transition: none; }
 :root[data-motion="reduced"] .lc-drop { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .lc-row, :root:not([data-motion="full"]) .lc-panel { transition: none; }
   :root:not([data-motion="full"]) .lc-drop { animation: none; }
+  :root:not([data-motion="full"]) .lc-grid[data-group="pinned"] .lc-ico[data-tilt] { transform: none; transition: none; }
 }
-@media (forced-colors: active) { .lc-drop { border-color: CanvasText; } .lc-drop.hot { border: 2px solid Highlight; } .lc-row[data-gap]::before { background: Highlight; } }
+@media (forced-colors: active) { .lc-grid[data-group="pinned"] .lc-ico[data-tilt]::after { display: none; } .lc-drop { border-color: CanvasText; } .lc-drop.hot { border: 2px solid Highlight; } .lc-row[data-gap]::before { background: Highlight; } }
 .lc-pin:hover { background: var(--fill2); color: var(--ink); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .lc-pin[aria-pressed="true"] { color: var(--accent-text); }

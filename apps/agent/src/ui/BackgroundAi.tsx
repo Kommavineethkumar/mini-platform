@@ -9,6 +9,7 @@ import {
   consentText, dropText, noModelWords, PREVIEW_INTRO, previewNoneWords, SETTINGS_PAGE_NOTE, SWITCH_NOTE, SWITCH_TITLE, spendLine, type BackgroundModelView,
 } from "./backgroundWords";
 import type { BackgroundPreview } from "./uiState";
+import { SpendPace } from "./SpendPace";
 
 const CHOOSE_FIRST = "Choose a model first.";
 const NOT_SAVED = "Could not save that.";
@@ -20,7 +21,12 @@ const offered = (c: Controller): boolean => typeof c.loadBackgroundAi === "funct
 export function SpendLine({ c, s }: { c: Controller; s: UiState }) {
   const b = s.background;
   if (!offered(c) || !b || b.loading) return null;
-  return <div role="status" class="muted">{spendLine(b.usedUsd, b.capUsd)}</div>;
+  return (
+    <>
+      <div role="status" class="muted">{spendLine(b.usedUsd, b.capUsd)}</div>
+      <SpendPace c={c} usedUsd={b.usedUsd} capUsd={b.capUsd} />
+    </>
+  );
 }
 
 function Preview({ p }: { p: BackgroundPreview }) {

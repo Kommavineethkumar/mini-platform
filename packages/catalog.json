@@ -5065,6 +5065,13 @@
           "default": false
         },
         {
+          "key": "labsSpendPace",
+          "type": "boolean",
+          "title": "Labs: Where today's spending is heading",
+          "description": "Under today's background AI spend, a sentence and a thin bar say where the day is heading at the pace so far: about how much by midnight, or around when it reaches the daily limit. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsCostSplit",
           "type": "boolean",
           "title": "Labs: Where the money went",

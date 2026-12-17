@@ -175,3 +175,5 @@ export const labTypedFields = signal(false);
 export const labMolt = signal(false);
 /** Unfold (labs.unfold): Mini opens with its glass flower rising to the middle of the screen and unfolding into the window (state/unfold.ts, frame/unfold.css). */
 export const labUnfold = signal(false);
+/** Tilt (labs.tilt): pinned tiles in the launcher lean toward the pointer with a soft glare and spring back (frame/launcher/tilt.ts). */
+export const labTilt = signal(false);
