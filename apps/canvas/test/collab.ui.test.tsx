@@ -288,6 +288,43 @@ describe("Canvas in a team workspace", () => {
   });
 
 
+  it.each([false, true])("keeps Layers search usable when a focused match is renamed (outside focus: %s)", async outside => {
+    const asha = await teammate();
+    const id = "asha1:2";
+    await asha.batch([
+      { op: "set", id: "asha1:1", value: rect({ text: "Other outline", parent: { id: "root", pos: "A" } }), ifSeq: 0 },
+      { op: "set", id, value: rect({ text: "Launch outline", parent: { id: "root", pos: "B" } }), ifSeq: 0 },
+    ]);
+    await mount(teamScope("member"));
+    const more = must(button("More"));
+    await click(await reachButton("Layers"));
+    const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Find a layer"]'));
+    const match = () => host.querySelector<HTMLButtonElement>('.layers button[data-layer-id="asha1:2"]');
+    search.focus();
+    await act(() => { search.value = "launch"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    const old = must(match());
+    old.focus();
+    await click(old);
+    if (outside) more.focus();
+    const before = net.log.length;
+    const start = must(asha.get(id));
+    await act(async () => { await asha.update(id, { ...start.value, text: "Pricing outline" }, { ifSeq: start.seq }); });
+    await waitFor(() => expect(match()).toBeNull());
+    expect(host.textContent).toContain("No matching layers");
+    expect(old.isConnected).toBe(false);
+    expect(search.value).toBe("launch");
+    expect(net.log).toHaveLength(before + 1);
+    expect(document.activeElement).toBe(outside ? more : search);
+    if (!outside) {
+      await act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+      expect(search.value).toBe("");
+      expect(match()?.textContent).toBe("Rectangle: Pricing outline");
+      expect(match()?.getAttribute("aria-pressed")).toBe("true");
+      expect(document.activeElement).toBe(search);
+      expect(net.log).toHaveLength(before + 1);
+    }
+  });
+
   it("uses the live Layers selection when a teammate deletes the previously selected shape during Shift-click", async () => {
     const asha = await teammate();
     const removed = "asha1:1", survivor = "asha1:2", third = "asha1:3";

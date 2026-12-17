@@ -25,7 +25,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, frameHidden, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -875,7 +875,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           }}>
             <header class="layers-head chat-head"><h2 class="chat-title">Layers{order.length > 0 && <span class="layers-total"><span class="sr-only">, </span><Badge>{order.length}</Badge></span>}</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
             {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape you add is listed here, front first." /></div>}
-            <LayersList boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer} />
+            <LayersList room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer} />
           </div>
         )}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
@@ -951,6 +951,7 @@ function ArrivalNotice({ text, sub, icon, back, trail, onUndo, onBack, onDismiss
 }
 
 function LayersList({
+  room,
   boardKey,
   layersRef,
   order,
@@ -958,6 +959,7 @@ function LayersList({
   store,
   selectLayer,
 }: {
+  room: CanvasRoom | null;
   boardKey: string;
   layersRef: RefObject<HTMLUListElement>;
   order: ShapeId[];
@@ -969,6 +971,23 @@ function LayersList({
   useEffect(() => setQuery(""), [boardKey]);
   const all = order.length ? [...order].reverse() : order;
   const reversed = filterLayers(all, query, (id) => store.current.doc.get(id));
+  const findRef = useRef<HTMLDivElement>(null);
+  const actor = room?.scope.self?.id;
+  const lastBoard = useRef({ room, boardKey, actor });
+  const list = layersRef.current;
+  const doc = list?.ownerDocument;
+  const at = query && doc?.hasFocus() ? doc.activeElement : null;
+  const id = at instanceof HTMLButtonElement && list?.contains(at) ? at.dataset.layerId as ShapeId | undefined : undefined;
+  // A renamed shape can leave the filter without leaving the board. Keep the search and the board selection as they are.
+  const vanished = room && lastBoard.current.room === room && lastBoard.current.boardKey === boardKey &&
+    lastBoard.current.actor === actor && id && query && order.includes(id) && !reversed.includes(id) ? at : null;
+  useLayoutEffect(() => {
+    lastBoard.current = { room, boardKey, actor };
+    if (!vanished || vanished.isConnected || !doc?.hasFocus() || frameHidden(doc)) return;
+    if (doc.activeElement !== doc.body && doc.activeElement !== vanished) return;
+    const field = findRef.current?.querySelector("input");
+    if (field?.isConnected && field.ownerDocument === doc && !field.closest("[inert]")) field.focus({ preventScroll: true });
+  });
   const chunk = useAutoChunk(reversed.length, { initial: 60, step: 60, resetKey: `${boardKey}\n${query}` });
   const visible = chunk.hasMore ? reversed.slice(0, chunk.shown) : reversed;
   const selectedSet = new Set(selection);
@@ -988,7 +1007,7 @@ function LayersList({
   return (
     <>
     {order.length > 1 && (
-      <div class="layers-find" onKeyDown={(e) => {
+      <div ref={findRef} class="layers-find" onKeyDown={(e) => {
         // Escape empties the search first; with nothing typed it goes on to the pane (the selection, then closing).
         if (e.key !== "Escape" || !query) return;
         e.preventDefault();
