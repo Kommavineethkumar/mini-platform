@@ -1,0 +1,135 @@
+// @vitest-environment happy-dom
+// Pour (Labs) in Creative: its own switch, declared in the manifest and off by default; off, the board has no Add pill. On, the
+// pill's tiles are the board's lanes and a tile puts the cursor in that lane's Add box; a card dropped on the pill is kept
+// (it stays on the board) and pours back out as a new card in its lane.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { CollabStatus } from "@mini/sdk";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { pourLab } from "@mini/kit";
+import { Session } from "../src/Session";
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("missing"); return x; };
+
+const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown> }));
+vi.mock("@mini/sdk", async original => {
+  const sdk = await original<typeof import("@mini/sdk")>();
+  const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
+  const snap = {
+    state: null, phase: "idle", people: [me], hands: [], bursts: [], me: { id: "me", name: "Rico", hand: false, host: false },
+    hostHere: false, canStart: true, canControl: false, canTakeOver: false,
+  };
+  return {
+    ...sdk,
+    mini: {
+      collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async () => fx.room },
+      get settings() { return fx.settings; }, on: () => () => {}, ui: { setTitle: () => {} },
+    },
+    liveSession: () => ({ snapshot: () => snap, subscribe: () => () => {}, close() {}, lookAt: vi.fn() }),
+  };
+});
+
+const by = { id: "me", name: "Rico" };
+type Entry = { id: string; value: unknown };
+function fakeRoom() {
+  const entries: Entry[] = [];
+  const changes = new Set<(e: { status: CollabStatus }) => void>();
+  const changed = () => { for (const cb of changes) cb({ status: "live" }); };
+  return {
+    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by },
+    status: "live" as CollabStatus, readOnly: false,
+    capabilities: { canArrange: true, canRead: true },
+    entries: () => [...entries], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
+    subscribe(event: string, cb: (e: { status: CollabStatus }) => void) {
+      if (event === "change") changes.add(cb);
+      return () => { changes.delete(cb); };
+    },
+    get: (id: string) => entries.find((e) => e.id === id), close: vi.fn(),
+    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}),
+    update: vi.fn(async (id: string, value: unknown) => { entries.push({ id, value }); changed(); }),
+    clear() { entries.length = 0; changed(); },
+  };
+}
+
+let root: HTMLDivElement;
+beforeEach(() => {
+  root = document.body.appendChild(document.createElement("div"));
+  fx.settings = {};
+  Element.prototype.scrollIntoView = () => {};
+});
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  document.documentElement.removeAttribute("data-motion-off");
+});
+
+async function open(readOnly = false) {
+  const room = fakeRoom();
+  room.readOnly = readOnly;
+  fx.room = room;
+  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  return room;
+}
+const lane = (title: string) => root.querySelector(`section.lane[aria-label="${title}"]`) as HTMLElement;
+const pill = () => root.querySelector<HTMLButtonElement>(".pour-pill");
+const tick = async (ms = 40) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const manifest = JSON.parse(readFileSync(resolve(__dirname, "../manifest.json"), "utf8")) as { settings?: { key: string; type: string; title: string; description: string; default: unknown }[] };
+
+it("is a boolean app setting, off by default, named in plain words", () => {
+  const s = manifest.settings?.find((x) => x.key === "labsPour");
+  expect(s).toMatchObject({ type: "boolean", default: false });
+  expect(s?.title.startsWith("Labs: ")).toBe(true);
+  expect(pourLab({})).toBe(false);
+  expect(pourLab({ labsPour: "yes" })).toBe(false);
+  expect(pourLab({ labsPour: true })).toBe(true);
+});
+
+it("shows no pill while the switch is off", async () => {
+  await open();
+  expect(lane("Ideas")).not.toBeNull();
+  expect(pill()).toBeNull();
+});
+
+it("shows no pill on a board this person can only look at", async () => {
+  fx.settings = { labsPour: true };
+  await open(true);
+  expect(pill()).toBeNull();
+});
+
+it("offers the board's lanes, and a lane's tile puts the cursor in its Add box", async () => {
+  fx.settings = { labsPour: true };
+  await open();
+  await act(async () => { must(pill()).click(); });
+  const tiles = [...root.querySelectorAll<HTMLElement>(".pour-tile")];
+  expect(tiles.map((t) => t.querySelector(".pour-tile-word")?.textContent)).toEqual(["Ideas", "Shortlist", "Decided"]);
+  expect(root.querySelector(".pour-more")).toBeNull();
+  await act(async () => { must(tiles[1]).click(); });
+  await tick();
+  expect(document.activeElement).toBe(lane("Shortlist").querySelector(".lane-add textarea"));
+  expect(root.querySelector(".pour-sheet")).toBeNull();
+});
+
+it("keeps a card dropped on the pill, leaves it on the board, and pours it back as a new card", async () => {
+  fx.settings = { labsPour: true };
+  const room = await open();
+  await act(async () => { await room.update("c1", { t: "card", text: "Picnic by the lake", lane: "ideas", by, at: 1 }); });
+  await tick();
+  const card = must(root.querySelector<HTMLElement>('[data-card="c1"]'));
+  expect(card).not.toBeNull();
+  const fire = (target: Element, names: string[]) => { for (const n of names) target.dispatchEvent(new Event(n, { bubbles: true, cancelable: true })); };
+  await act(async () => { fire(card, ["dragstart", "DragStart"]); });
+  await act(async () => { fire(must(pill()), ["dragenter", "DragEnter", "dragover", "DragOver"]); });
+  await act(async () => { fire(must(pill()), ["drop", "Drop"]); });
+  await tick();
+  expect(root.textContent).toContain("Kept Picnic by the lake in the pocket");
+  expect(room.update).toHaveBeenCalledTimes(1);
+  await act(async () => { must(pill()).click(); });
+  const back = root.querySelector<HTMLButtonElement>('[aria-label="Pour back Picnic by the lake"]');
+  expect(back).not.toBeNull();
+  await act(async () => { must(back).click(); });
+  await tick();
+  expect(room.update).toHaveBeenCalledTimes(2);
+  expect(must(room.update.mock.calls[1])[1]).toMatchObject({ t: "card", text: "Picnic by the lake", lane: "ideas" });
+});

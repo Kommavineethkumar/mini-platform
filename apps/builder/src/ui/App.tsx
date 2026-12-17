@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, ListRow, Segmented, Skeleton, Spinner } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, ListRow, pourLab, Segmented, Skeleton, Spinner } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -276,9 +276,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
   const [glow, setGlow] = useState<{ key: number; paths: string[] } | undefined>(undefined);
+  // Labs: Pour in from the top. Off unless the Builder setting `labsPour` is on.
+  const [pourOn, setPourOn] = useState(() => { try { return pourLab(host.settings?.()); } catch { return false; } });
   // One listener for Builder's Labs switches (Set up by talking, First look, From sentence to app, Rapid): a host may keep only the last one it was given.
   useEffect(() => { host.onSettings?.((s) => {
     const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true);
+    setPourOn(pourLab(s));
     const said = sentenceAppOn(s); setSentenceLab(said); if (!said) { setSentencing(false); setPublished(""); }
     const rapid = rapidOn(s); setRapidLab(rapid); if (!rapid) { setRapiding(false); setPicked(""); }
     const point = pointOn(s); setPointLab(point); if (!point) { setPointing(false); setPins([]); }
@@ -1008,7 +1011,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             </p>
           )}
 
-          {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions} onPreview={() => setPane("code")} />}
+          {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions} onPreview={() => setPane("code")} pour={pourOn} />}
 
           {pane === "workshop" && hasWorkshop && (
             workshopMod && workshopStore

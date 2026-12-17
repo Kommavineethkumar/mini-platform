@@ -35,6 +35,7 @@ import { Layout } from "./spatial";
 import { useBoardRoom } from "./useBoardRoom";
 import { useDrawLoop } from "./useDrawLoop";
 import { BoardView } from "./BoardView";
+import { useBoardPour } from "./BoardPour";
 import { boardEdits } from "./edits";
 import { usePins } from "./usePins";
 import { TEXT_SIZE } from "./textLayout";
@@ -629,6 +630,11 @@ export function App() {
   const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, mindKey: mind.key });
   acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
+  // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
+  const pour = useBoardPour({
+    readOnly, peers: team ? rs.peers : [], stageRef, vpRef, store, selRef, mode, cancelDrag: () => dispatch({ type: "cancel" }),
+    create, commit: (ops) => commit(ops), fits, nextId, setSelection,
+  });
 
   useEffect(() => {
     if (!room) return;
@@ -1203,7 +1209,7 @@ export function App() {
     setSelection(!additive ? [id] : selected.includes(id) ? selected.filter(shape => shape !== id) : [...selected, id]);
   };
   return (
-    <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer}
+    <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       landed={landed && { text: landed.text, sub: landed.sub, icon: landed.from === "creative" ? "users" : "puzzle", back: landed.back ? `Open in ${APP_NAME[landed.back.app]}` : undefined }}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { const b = landed?.back; if (b) void openBack(b); }}
