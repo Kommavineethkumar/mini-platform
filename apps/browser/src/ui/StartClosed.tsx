@@ -31,6 +31,7 @@ export function StartClosed({ privateTab }: { privateTab: boolean }) {
     try {
       const back = await reopenClosed(ids);
       if (!back.length) mini.ui.toastError(ids.length > 1 ? "Those pages are no longer kept. Find them in History." : "That page is no longer kept. Find it in History.");
+      else if (back.length < ids.length) mini.ui.toast(`Reopened ${back.length} of ${ids.length} tabs.`);
     } catch {
       mini.ui.toastError("Couldn't reopen that page. Try again.");
     }
