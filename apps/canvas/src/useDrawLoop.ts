@@ -13,6 +13,7 @@ import { fingerOf, hoverOf } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
 import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
+import { LANTERN_CARRY, LANTERN_FADE_MS, LANTERN_IDLE_MS, LANTERN_MAX, LANTERN_PEER_MARGIN, LANTERN_PEER_MAX, LANTERN_PEER_STRENGTH, LANTERN_REACH, chase, fadeToward, type Lantern } from "./lantern";
 import { readPalette } from "./palette";
 import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type Palette, type Scene } from "./render";
 import type { Guide, createSnapper } from "./snap";
@@ -60,6 +61,8 @@ export interface DrawLoopHost {
   deps: readonly unknown[];
   /** Follow the flow (Labs): on, the selection shows where it leads (flow.ts). */
   flowRef?: { current: boolean };
+  /** The lit grid (Labs, `labsLantern`): when on, the grid's dots brighten around your pointer and each collaborator. */
+  lanternRef?: { current: boolean };
   /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
   sayFlow?: (text: string) => void;
 }
@@ -488,6 +491,49 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     // Keep painting until a frame has drawn the board at full strength again, so no faint hush is left behind.
     return { look: { out: flow.out, in: flow.in, steps: flow.steps, phase, reach, ...(hush > 0 ? { hush } : {}) }, easing: running || hush > 0 };
   };
+  // The lit grid: where your pointer is over the board (screen pixels, and when it last moved), and the lights as drawn
+  // last frame, each chasing where it should be.
+  const aim = useRef<{ x: number; y: number; at: number; over: boolean } | null>(null);
+  const lamps = useRef(new Map<string, { x: number; y: number; r: number; strength: number; colour: string }>());
+  const lampsAt = useRef(0);
+  const lanternNow = (t: number, m: Mode, layout: Layout, placed: ReadonlyMap<ShapeId, Placed>, pal: Palette): { list: Lantern[] | null; easing: boolean } => {
+    const lit = lamps.current;
+    if (!host.lanternRef?.current) { lit.clear(); return { list: null, easing: false }; }
+    const still = reduced(), dt = still ? Infinity : Math.min(100, t - lampsAt.current);
+    lampsAt.current = t;
+    const vp = shown(), z = vp.zoom, want = new Map<string, { x: number; y: number; r: number; colour: string }>();
+    const a = aim.current;
+    if (a?.over && t - a.at < LANTERN_IDLE_MS) want.set("you", { x: a.x, y: a.y, r: m.kind === "dragging" && m.moved ? LANTERN_REACH * LANTERN_CARRY : LANTERN_REACH, colour: pal.accent });
+    for (const p of peers()) {
+      if (want.size >= LANTERN_MAX) break;
+      const colour = pal.peers[p.hue % 8] ?? pal.accent, c = p.cursor;
+      if (c && Number.isFinite(c.x) && Number.isFinite(c.y)) {
+        want.set(`peer:${p.id}`, { x: ((c.x ?? 0) - vp.x) * z, y: ((c.y ?? 0) - vp.y) * z, r: LANTERN_REACH * 0.8, colour });
+        continue;
+      }
+      const sel = (p.selection ?? []).filter((id): id is ShapeId => layout.doc.has(id as ShapeId));
+      const b = sel.length ? selectionBounds(layout, placed, sel) : null;
+      if (!b) continue;
+      const r = Math.min(LANTERN_PEER_MAX, (Math.hypot(b.w, b.h) / 2) * z + LANTERN_PEER_MARGIN);
+      want.set(`peer:${p.id}`, { x: (b.x + b.w / 2 - vp.x) * z, y: (b.y + b.h / 2 - vp.y) * z, r, colour });
+    }
+    let easing = false;
+    for (const [key, w] of want) {
+      const was = lit.get(key);
+      if (!was) { lit.set(key, { x: w.x, y: w.y, r: w.r, colour: w.colour, strength: still ? 1 : fadeToward(0, true, dt) }); easing ||= !still; continue; }
+      was.x = chase(was.x, w.x, dt); was.y = chase(was.y, w.y, dt); was.r = chase(was.r, w.r, dt); was.colour = w.colour;
+      was.strength = fadeToward(was.strength, true, dt);
+      easing ||= was.strength < 1 || Math.abs(was.x - w.x) > 0.3 || Math.abs(was.y - w.y) > 0.3 || Math.abs(was.r - w.r) > 0.3;
+    }
+    for (const [key, was] of lit) {
+      if (want.has(key)) continue;
+      was.strength = still ? 0 : fadeToward(was.strength, false, dt);
+      if (was.strength <= 0) lit.delete(key); else easing = true;
+    }
+    const top = (key: string) => (key === "you" ? 1 : LANTERN_PEER_STRENGTH);
+    const list = [...lit].map(([key, l]) => ({ x: l.x, y: l.y, r: l.r, colour: l.colour, strength: l.strength * top(key) }));
+    return { list: list.length ? list : null, easing };
+  };
   const paint = () => {
     frameReq.current = 0;
     if (!dirty.current) return;
@@ -515,6 +561,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const gone = ghosts(t, doc), guides = guidesNow(t, m.kind === "idle");
     const look = handleLook(t, m), group = groupBoxNow(t, selRef.current, placed, m.kind === "idle" || m.kind === "editingText");
     const held = liftNow(t, m, doc), flat = printing(), flowing = flat ? { look: null, easing: false } : flowNow(t, m, doc);
+    const lighting = flat ? { list: null, easing: false } : lanternNow(t, m, layout, placed, palette.current);
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
     // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
     lastDraft.current = drafted;
@@ -534,6 +581,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       grid: true,
       ...(flat ? {} : { depth: true }),
       ...(flowing.look ? { flow: flowing.look } : {}),
+      ...(lighting.list ? { lanterns: lighting.list } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
       ...(gone.length ? { leaving: gone } : {}),
@@ -547,7 +595,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing) invalidate();
+    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);
@@ -586,6 +634,31 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       window.removeEventListener("scroll", clearRect, true);
       // A frame still waiting would paint a board that is gone.
       if (frameReq.current) { unraf(frameReq.current); frameReq.current = 0; }
+    };
+  }, []);
+
+  // The lit grid follows a mouse or pen over the board (a finger has no hover to follow), and dims a little after it
+  // rests: one more paint then, as nothing else would ask for it.
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    let rest: ReturnType<typeof setTimeout> | null = null;
+    const onMove = (e: PointerEvent) => {
+      if (!host.lanternRef?.current) { aim.current = null; return; }
+      if (e.pointerType === "touch") { aim.current = null; invalidate(); return; }
+      const b = el.getBoundingClientRect();
+      aim.current = { x: e.clientX - b.left, y: e.clientY - b.top, at: now(), over: true };
+      if (rest !== null) clearTimeout(rest);
+      rest = setTimeout(() => { rest = null; invalidate(); }, LANTERN_IDLE_MS + LANTERN_FADE_MS / 4);
+      invalidate();
+    };
+    const onLeave = () => { if (aim.current) { aim.current = { ...aim.current, over: false }; invalidate(); } };
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerleave", onLeave);
+    return () => {
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerleave", onLeave);
+      if (rest !== null) clearTimeout(rest);
     };
   }, []);
 
