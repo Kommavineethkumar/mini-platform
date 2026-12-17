@@ -57,6 +57,7 @@ export function AssignedPlanRevision({ mini, source, current, parent, parentBusy
   const exactPreview = useRef<Preview>();
   const setPreview = (value?: Preview) => { exactPreview.current = value; paintPreview(value); };
   const [saved,setSaved] = useState<Saved>();
+  const [localCopy,setLocalCopy] = useState<string>();
   const [pending,setPending] = useState<PendingSave>();
   const [saveMissing,setSaveMissing] = useState(false);
   const [publication,setPublication] = useState<PendingPublication>();
@@ -217,7 +218,11 @@ export function AssignedPlanRevision({ mini, source, current, parent, parentBusy
       if (!here()) return;
       if (witness && await mini.kv.compareExchange?.(key,witness,undefined,source.hostWorkspace) !== true)
         throw new Error("Mini could not clear the exact saved check.");
-      if (here()) { setSaved({id:r.id,digest:r.digest,previewDigest:r.previewDigest,output}); setPending(undefined); setText(""); setPreview(undefined); setEditing(false); }
+      if (here()) {
+        if (action === "check" && candidateText.trim() && candidateText !== output) setLocalCopy(candidateText);
+        setSaved({id:r.id,digest:r.digest,previewDigest:r.previewDigest,output});
+        setPending(undefined); setText(""); setPreview(undefined); setEditing(false);
+      }
     } catch {
       if (here()) setStatus(action === "preview" ? "Mini could not confirm a preview for this exact plan." :
         "Mini could not verify the saved revision. Checking will not send it again.");
@@ -365,6 +370,10 @@ export function AssignedPlanRevision({ mini, source, current, parent, parentBusy
       {!published && <p role="status">{parent ? "Version 3 saved privately. It has not been shared for review." :
         "Revised plan saved privately. Saving does not send it for review."}</p>}
       <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{saved.output}</p>
+      {localCopy !== undefined && here() && <div>
+        <p>Your text in this pane differs from the saved draft. It was not used for this draft, but you can still copy it.</p>
+        <textarea class="inp" rows={4} readOnly aria-label="Local text not in the saved draft" value={localCopy} />
+      </div>}
       {!published && (!publication || (publicationMissing && samePublication(publication,saved))) && (publicationReview ? <>
         <p>Publish {parent ? "this exact version 3 plan" : "this exact revised plan"} to {publicationReview.reviewer} for fresh review. Earlier feedback will stay with its own version.</p>
         <Button disabled={busy} onClick={clearPublicationReview}>Cancel publication</Button>

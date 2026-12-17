@@ -1767,3 +1767,81 @@ it.each(["same", "changed", "failed"] as const)("guards unsent version 3 text wh
   expect(portal.mock.calls.every(([account, method]) => account === seed.account && method === "GET")).toBe(true);
   expect(f.complete).not.toHaveBeenCalled();
 });
+
+it.each(["different", "same", "invalid"] as const)("keeps only distinct local text when another pane saves a private revision (%s)", async outcome => {
+  const source = { account: seed.account, hostWorkspace: seed.hostWorkspace, projectId: null, ownerId: "alice",
+    taskId: "task", admissionId: "admission", originalResultId: "result", planDigest: "b".repeat(64),
+    reviewerId: "reviewer", workflowRevision: "workflow", reviewedRevision: seed.reviewedRevision,
+    feedbackRecordedAt: 1, path: "/fixture-plan" };
+  const previewDigest = "e".repeat(64);
+  const peerText = "Peer verified the sample before saving.";
+  const localText = outcome === "same" ? peerText : "  Ask Jordan to verify both samples.\nKeep this wording.  ";
+  const savedResponse = { receipt: {
+    id: "peer-revision", admissionId: source.admissionId, originalResultId: source.originalResultId,
+    digest: createHash("sha256").update(peerText).digest("hex"), previewDigest, savedAt: 2,
+  }, draft: { output: peerText } };
+  let saved = false;
+  const portal = vi.fn(async (account: string, method: string, route: string, body?: { replacementDigest?: string; output?: string }) => {
+    expect(account).toBe(source.account);
+    if (method === "GET" && route === "/me") return { user: { id: source.ownerId } };
+    if (method === "POST" && route === "/fixture-plan/revision-preview") return { previewDigest, preview: {
+      ...source, originalPlanDigest: source.planDigest, reviewer: { id: source.reviewerId, name: "QA lead" },
+      replacementDigest: body?.replacementDigest,
+    } };
+    if (method === "POST" && route === "/fixture-plan/revision-draft") {
+      expect(body?.output).toBe(peerText);
+      expect(saved).toBe(false);
+      saved = true;
+      return savedResponse;
+    }
+    if (method === "GET" && route === "/fixture-plan/revision-draft" && saved) return outcome === "invalid"
+      ? { ...savedResponse, receipt: { ...savedResponse.receipt, originalResultId: "wrong-result" } } : savedResponse;
+    throw Error(`Unexpected fixture request ${method} ${route}`);
+  });
+  const f = fixture(seed, portal);
+  const current = () => true;
+  await act(async () => {
+    render(h(AssignedPlanRevision, { mini: f.mini, source, current }), root);
+    render(h(AssignedPlanRevision, { mini: f.mini, source, current }), otherRoot);
+  });
+  const button = (container: HTMLElement, label: string) => [...container.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const click = async (container: HTMLElement, label: string) => {
+    await vi.waitFor(() => expect(button(container, label)?.disabled).toBe(false));
+    await act(() => need(button(container, label), label).click());
+  };
+  const fill = (container: HTMLElement, value: string) => act(() => {
+    const field = need(container.querySelector("textarea"), "private plan editor");
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click(root, "Write revised plan");
+  await click(otherRoot, "Write revised plan");
+  await fill(root, localText);
+  await fill(otherRoot, peerText);
+  await click(otherRoot, "Preview private revision");
+  await click(otherRoot, "Save revised plan privately");
+  await waitText("Revised plan saved privately.", otherRoot);
+
+  const before = portal.mock.calls.length;
+  await click(root, "Check saved revision");
+  const localCopy = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Local text not in the saved draft"]');
+  if (outcome === "invalid") {
+    await waitText("Mini could not verify the saved revision.");
+    expect(root.querySelector("textarea")?.value).toBe(localText);
+    expect(button(root, "Review publication")).toBeUndefined();
+  } else {
+    await waitText("Revised plan saved privately.");
+    expect(root.textContent).toContain(peerText);
+    expect(button(root, "Review publication")?.disabled).toBe(false);
+  }
+  if (outcome === "different") {
+    expect(localCopy()?.readOnly).toBe(true);
+    expect(localCopy()?.value).toBe(localText);
+  } else expect(localCopy()).toBeNull();
+  expect(portal.mock.calls.slice(before).map(([, method, route]) => [method, route])).toEqual([
+    ["GET", "/me"], ["GET", "/fixture-plan/revision-draft"],
+  ]);
+  expect(f.journal.size).toBe(1); // Only the existing peer's cleared record remains, with no new local reservation.
+  expect([...f.journal.values()]).toEqual([undefined]);
+  expect(f.complete).not.toHaveBeenCalled();
+});
