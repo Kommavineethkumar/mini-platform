@@ -31,6 +31,13 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
+  // Scrolled up to read: new messages no longer pull the view down, and a button offers the way back.
+  const [away, setAway] = useState(false);
+  const [copied, setCopied] = useState(-1);
+  const copy = (i: number, text: string) => {
+    void navigator.clipboard?.writeText(text).then(() => { setCopied(i); setTimeout(() => setCopied((c) => (c === i ? -1 : c)), 1500); }, () => {});
+  };
+  const toLatest = () => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; stick.current = true; setAway(false); };
   const source = useRef(p.source);
   source.current = p.source;
 
@@ -67,8 +74,9 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
     // Enter goes a moment later, so the agent takes it as "send" and not as part of the pasted text.
     for (const part of parts.slice(1)) setTimeout(() => source.current.type(part), 60);
     setDraft("");
-    stick.current = true;
+    toLatest();
   };
+  const lastMine = () => { for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === "user") return items[i].text; return ""; };
   const name = p.agent?.label ?? "the agent";
   const working = p.agent?.status === "working";
   const waiting = p.agent?.status === "waiting";
@@ -79,7 +87,7 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
   return (
     <section class="chatview" style={p.style} aria-label={`Chat with ${name}`} data-chat-view>
       <div class="chat-list" ref={list} role="log" aria-live="polite"
-        onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+        onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; setAway(!stick.current); }}>
         <div class="chat-col">
           {items.length === 0 && (
             <div class="chat-empty">
@@ -98,7 +106,12 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
                 </details>
               )
               : it.kind === "assistant"
-                ? <div key={i} class="chat-msg assistant"><div class="chat-text"><Markdown text={it.text} /></div></div>
+                ? (
+                  <div key={i} class="chat-msg assistant">
+                    <div class="chat-text"><Markdown text={it.text} /></div>
+                    <span class="chat-copy"><IconButton icon={copied === i ? "check" : "copy"} label={copied === i ? "Copied" : "Copy this reply"} size={14} onClick={() => copy(i, it.text)} /></span>
+                  </div>
+                )
                 : <div key={i} class={`chat-msg ${it.kind}`}><div class="chat-text">{it.text}</div></div>)}
           {p.agent && (working || p.agent.status === "waiting" || p.agent.status === "failed") && (
             <div class={`chat-status ${p.agent.status}`} role="status">
@@ -120,6 +133,7 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
           )}
         </div>
       </div>
+      {away && <span class="chat-latest"><Button size="sm" icon="down" onClick={toLatest}>Latest</Button></span>}
       <form class="chat-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <div class="chat-field">
           <textarea ref={box} rows={1} value={draft} disabled={p.ended} aria-label={`Message ${name}`}
@@ -128,6 +142,8 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); e.currentTarget.style.height = "auto"; }
               else if (e.key === "Escape" && !draft && working) { e.preventDefault(); p.source.type("\x1b"); }
+              // Up in an empty box brings back your last message, to send again or change.
+              else if (e.key === "ArrowUp" && !draft && lastMine()) { e.preventDefault(); setDraft(lastMine()); }
             }} />
           {working && !draft.trim()
             ? <IconButton icon="stop" label="Stop" onClick={() => p.source.type("\x1b")} />
