@@ -160,21 +160,27 @@ describe("a card about a part, in a review session", () => {
     expect(JSON.stringify(note)).not.toContain("Rico");
   });
 
-  it("the chip can be taken off before posting: the card is then about no part", async () => {
+  it("removes only the app part reference, preserving the typed draft and focus before posting", async () => {
     const rows = [told()];
     const room = await open(rows);
     await act(() => { press(writeAboutLabel({ k: "field", t: "Name" }))?.click(); });
+    const input = field("To change");
+    if (!input) throw new Error("no field");
+    const draft = "Keep Name in the final form.";
+    await type(input, draft);
     const remove = lane("To change")?.querySelector<HTMLButtonElement>(".about-chip.draft button");
-    expect(remove?.getAttribute("aria-label")).toBe("Take “Name” off this card");
+    expect(remove?.getAttribute("aria-label")).toBe("Remove reference to the field “Name”");
     await act(() => { remove?.click(); });
     expect(root.querySelector(".about-chip")).toBeNull();
-    const input = field("To change");
+    expect(field("To change")).toBe(input);
     expect(document.activeElement).toBe(input);
-    expect(input?.getAttribute("aria-label")).toBe("Add a change");
-    if (!input) throw new Error("no field");
-    await type(input, "Ask for a last name too");
+    expect(input.getAttribute("aria-label")).toBe("Add a change");
+    expect(input.value).toBe(draft);
+    expect(room.update).not.toHaveBeenCalled();
     await act(() => { input.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(room.update).toHaveBeenCalledTimes(1);
     const [, value] = room.update.mock.calls[0] as unknown as [string, Record<string, unknown>];
+    expect(value).toMatchObject({ text: draft, lane: "change" });
     expect(value.about).toBeUndefined();
   });
 

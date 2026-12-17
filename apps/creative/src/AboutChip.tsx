@@ -5,7 +5,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { IconButton } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { aboutText, aboutWords } from "./aboutPart";
+import { aboutText, aboutWords, PART_WORD } from "./aboutPart";
 import type { CardAbout } from "./model";
 import { trailLab } from "./trail";
 import "./AboutChip.css";
@@ -22,7 +22,7 @@ function Chip({ about, onRemove }: { about: CardAbout; onRemove?: () => void }) 
   return (
     <span class={`about-chip${onRemove ? " draft" : ""}`} title={`This card is about the app's ${aboutWords(about)}`}>
       <span class="about-chip-words">{aboutText(about)}</span>
-      {onRemove && <IconButton icon="x" size={12} label={`Take “${about.t}” off this card`} onClick={onRemove} />}
+      {onRemove && <IconButton icon="x" size={12} label={`Remove reference to the ${PART_WORD[about.k].toLowerCase()} “${about.t}”`} onClick={onRemove} />}
     </span>
   );
 }
