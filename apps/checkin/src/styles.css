@@ -74,3 +74,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
   :where(:root[data-look]:not([data-contrast="more"])) .entry:hover { box-shadow: 0 0 0 1px var(--hair2), 0 1px 2px 0 var(--hair); } /* style-ok: the hover hairline, one step darker than the look's one card shadow that rest and hover would otherwise share */
 }
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
+/* Recent check-ins heading, with a quiet streak line beside it. */
+.feed-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-25); }
+.feed-head h2 { margin: 0; }
+.streak { font-size: var(--fs-sm); }

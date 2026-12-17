@@ -544,7 +544,7 @@ export function App() {
         });
       }}>Post check-in</Button></div>
       </div>
-      <h2>Recent check-ins</h2>
+      <div class="feed-head"><h2>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}</div>
       {feedError && <div class="actions">
         <ErrorNote error={feedError} />
         <Button disabled={retryingFeed === ctx} onClick={() => void retryFeed()}>
