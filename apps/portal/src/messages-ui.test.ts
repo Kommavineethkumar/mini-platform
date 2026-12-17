@@ -1083,6 +1083,63 @@ describe("members and links", () => {
 // The type checker sees the fake's shapes as the SDK's.
 export type _Shapes = [ChatMessage, Conversation, MailItem];
 
+it.each(["confirmed", "queued", "refused", "different receipt", "newer draft", "next thread", "different account"] as const)(
+  "announces only a confirmed Portal composer send (%s)", async scenario => {
+    let resolve!: (result: ChatMessage) => void;
+    let reject!: (error: Error) => void;
+    const held = new Promise<ChatMessage>((ok, fail) => { resolve = ok; reject = fail; });
+    world.sendResult = () => held;
+    await mount();
+    await open(/^Direct message: Bea Lund/);
+    const message = () => must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    const feedback = () => root.querySelector(".msg-compose [role=status]")?.textContent ?? "";
+    const send = button(/^Send$/);
+    const body = "One deliberate message in the current thread";
+    await type(message(), body);
+    send.focus();
+    await act(() => send.click());
+    expect.soft(feedback()).toBe("Sending…");
+    expect.soft(document.activeElement).toBe(message());
+    expect.soft(root.querySelector(".msg-sent-icon")).toBeNull();
+    expect(world.calls.filter(([method]) => method === "send")).toEqual([["send", "c2", { body }]]);
+
+    if (scenario === "newer draft") await type(message(), "Keep this next draft");
+    if (scenario === "next thread") { await open(/^Channel: design/); await type(message(), "Keep the other channel draft"); }
+    if (scenario === "different account") {
+      const other = session({ conversation: "c2" });
+      other.account = "other-acct";
+      await mount(other);
+      await type(message(), "Keep this account's draft");
+      expect.soft(feedback()).toBe("");
+    }
+    const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'));
+    search.focus();
+    const receipt = stored("c2", 2, { from: me, body });
+    await act(async () => {
+      if (scenario === "refused") reject(new Error("Fixture refused the send"));
+      else if (scenario === "queued") resolve({ pending: true, clientId: "pending-one", conversation: "c2", from: me, body, at: receipt.at });
+      else if (scenario === "different receipt") resolve(stored("c2", 2, { body: "A different earlier reply", from: "user:bea" as Address }));
+      else resolve(receipt);
+      await held.catch(() => {});
+    });
+    await settle();
+    expect.soft(document.activeElement).toBe(search);
+    expect(feedback()).toBe(scenario === "confirmed" ? "Sent to Portal" : "");
+    expect(!!root.querySelector(".msg-sent-icon")).toBe(scenario === "confirmed");
+    if (scenario === "queued") expect(root.textContent).toContain("Waiting to send");
+    if (scenario === "refused") expect(message().value).toBe(body);
+    if (scenario === "newer draft") expect(message().value).toBe("Keep this next draft");
+    if (scenario === "next thread") expect(message().value).toBe("Keep the other channel draft");
+    if (scenario === "different account") expect(message().value).toBe("Keep this account's draft");
+    if (scenario === "confirmed") {
+      expect(message().value).toBe("");
+      await type(message(), "Then I draft something new");
+      expect(feedback()).toBe("");
+    }
+    expect(world.calls.filter(([method]) => method === "send")).toHaveLength(1);
+  },
+);
+
 it("sends the current Portal message only once and keeps text typed before confirmation", async () => {
   let confirm!: (message: Message) => void;
   const held = new Promise<Message>(resolve => { confirm = resolve; });

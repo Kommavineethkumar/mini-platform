@@ -334,7 +334,8 @@ export function Messages() {
   );
 
   const thread = openId ? (
-    <Thread key={openId} id={openId} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={directory} focus={focus}
+    <Thread key={openId} id={openId} summary={open} msgs={msgs} me={me} receiptTarget={JSON.stringify([s.account, org, me])}
+      names={names} learn={learn} directory={directory} focus={focus}
       onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? () => setOpenId(null) : undefined} onDm={dm}
       onLeft={() => { setOpenId(null); void load(); }} onChanged={load} />
   ) : (
@@ -353,7 +354,8 @@ export function Messages() {
 
 // ---------------------------------------------------------------- one thread
 
-function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
+function Thread({ id, summary, msgs, me, receiptTarget, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
+  receiptTarget: string;
   id: string; summary?: MailItem; msgs: MiniMessages; me: Address; names: Names; learn: (n?: Names) => void; directory: Person[];
   focus: string | null; onFocused: () => void; onRead: (id: string, seq: number) => void; onBack?: () => void; onDm: (a: Address) => void;
   onLeft: () => void; onChanged: () => void;
@@ -546,18 +548,20 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     return () => document.removeEventListener("visibilitychange", visible);
   }, [latest, readSeq, member, status]);
 
-  const send = async (body: string, subject?: string) => {
+  const send = async (body: string, subject?: string): Promise<ComposeSendOutcome> => {
     const h = handle.current;
-    if (!h) return false;
+    if (!h) return "failed";
     stick.current = true;
     try {
       const m = await h.send({ body, ...(subject ? { subject } : {}) });
-      if (handle.current !== h) return false;
+      if (handle.current !== h) return "failed";
       setItems((l) => upsert(l, m));
-      return true;
+      // Accepted includes the existing outbox path. Only a stored reply from this sender for this exact draft can announce completion.
+      return !m.pending && m.conversation === id && m.from === me && m.body === body && m.subject === subject &&
+        m.id.length > 0 && Number.isSafeInteger(m.seq) && m.seq > 0 ? "confirmed" : "accepted";
     } catch (e) {
       if (handle.current === h) toast(explain(e), "error");
-      return false;
+      return "failed";
     }
   };
 
@@ -603,7 +607,8 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
       {status === "ready" && member && readMarkFailed && <div class="msg-note" role="status">Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button></div>}
       {status === "ready" && conv && member && conv.kind !== "channel" && <OutsideRoute hosts={outsideHosts(conv.members)} compact />}
       {status === "ready" && conv && (member
-        ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
+        ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send}
+          receiptScope={JSON.stringify([receiptTarget, conv.org, conv.id, conv.scope.kind, conv.scope.id, conv.scope.kind === "project" ? conv.scope.workspaceId : undefined])} />
         : <p class="msg-note msg-readonly" role="note">{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
       {membersOpen && conv && <MembersPanel conv={conv} msgs={msgs} me={me} names={names} directory={directory}
         onClose={() => setMembersOpen(false)} onChanged={(c) => { learn(c.names); setConv(c); onChanged(); }} onLeft={() => { setMembersOpen(false); onLeft(); }} />}
@@ -668,7 +673,16 @@ function ShareRef({ text }: { text: string }) {
 
 // ---------------------------------------------------------------- composer
 
-function Composer({ kind, subject: thread, people, onSend }: { kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string) => Promise<boolean> }) {
+type ComposeSendOutcome = "accepted" | "confirmed" | "failed";
+
+function Composer({ kind, subject: thread, people, onSend, receiptScope }: {
+  kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string) => Promise<ComposeSendOutcome>; receiptScope: string;
+}) {
+  // A return to an identically named/accounted conversation is still a new presentation lifetime.
+  const currentOwner = useRef({ receiptScope });
+  if (currentOwner.current.receiptScope !== receiptScope) currentOwner.current = { receiptScope };
+  const owner = currentOwner.current;
+  const [confirmedFor, setConfirmedFor] = useState<typeof owner | null>(null);
   const [draftState, setDraftState] = useState({ draft: "", subject: "", picked: [] as Person[] });
   const currentDraft = useRef(draftState);
   const { draft, subject } = draftState;
@@ -676,6 +690,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
     const next = { ...currentDraft.current, ...change };
     currentDraft.current = next;
     setDraftState(next);
+    setConfirmedFor(null);
   };
   const sending = useRef(false);
   const composing = useRef<HTMLInputElement | HTMLTextAreaElement>();
@@ -684,7 +699,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   const latestQuery = useRef<typeof query>(null);
   const setQuery = (next: typeof query) => { latestQuery.current = next; showQuery(next); };
   const [active, setActive] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [busyFor, setBusyFor] = useState<typeof owner | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const options = query ? suggest(people, query.query) : [];
   const listId = "msg-people";
@@ -707,22 +722,26 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
     const at = expected.start + p.name.length + 2;
     setTimeout(() => { el.focus(); el.setSelectionRange(at, at); }, 0);
   };
-  const submit = async () => {
+  const submit = async (submitter?: HTMLElement | null) => {
     const snapshot = currentDraft.current;
     const body = encodeMentions(snapshot.draft, snapshot.picked).trim();
     if (!body || sending.current || composing.current) return;
+    const field = input.current;
     sending.current = true;
-    setBusy(true);
+    // Return focus from an about-to-disable Send button only at the deliberate press, never on a late result.
+    if (field && submitter && field.ownerDocument.activeElement === submitter) field.focus();
+    setConfirmedFor(null);
+    setBusyFor(owner);
     try {
-      const ok = await onSend(body, kind === "mail" ? snapshot.subject.trim() || undefined : undefined);
-      if (ok && currentDraft.current === snapshot) {
+      const outcome = await onSend(body, kind === "mail" ? snapshot.subject.trim() || undefined : undefined);
+      if (outcome !== "failed" && currentOwner.current === owner && currentDraft.current === snapshot && input.current === field) {
         edit({ draft: "", picked: [], subject: "" });
         setQuery(null);
-        input.current?.focus();
+        if (outcome === "confirmed") setConfirmedFor(owner);
       }
     } finally {
       sending.current = false;
-      setBusy(false);
+      setBusyFor(null);
     }
   };
   const onKey = (e: KeyboardEvent) => {
@@ -744,7 +763,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); }
   };
   return (
-    <form class="msg-compose" onSubmit={(e) => { e.preventDefault(); void submit(); }}
+    <form class="msg-compose" onSubmit={(e) => { e.preventDefault(); void submit(e.submitter); }}
       onCompositionStart={event => {
         if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) return;
         composing.current = event.target;
@@ -777,7 +796,14 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
             </ul>
           )}
         </div>
-        <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busy || unfinished}>Send</Button>
+        <div class="msg-compose-actions">
+          <span class="msg-compose-feedback" role="status">
+            {busyFor === owner ? "Sending…" : confirmedFor === owner
+              ? <><span class="msg-sent-icon" aria-hidden="true"><Icon name="check" size={13} /></span>Sent to Portal</>
+              : null}
+          </span>
+          <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busyFor !== null || unfinished}>Send</Button>
+        </div>
       </div>
     </form>
   );
