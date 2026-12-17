@@ -159,8 +159,11 @@ function ChooserDialog({ ask }: { ask: Ask }) {
   const onKey = (e: KeyboardEvent) => {
     const k = pickIndex(e);
     if (k !== null) { e.preventDefault(); if (ask.handlers[k]) finish(ask.handlers[k]!); return; }
-    if (e.key === "ArrowDown") { e.preventDefault(); move(sel + 1); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); move(sel - 1); }
+    // Hover previews a choice without moving the focused row. Arrow keys continue from the row the keyboard owns.
+    const focused = rows.current.findIndex(row => row === e.target);
+    const from = focused < 0 ? sel : focused;
+    if (e.key === "ArrowDown") { e.preventDefault(); move(from + 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); move(from - 1); }
     else if (e.key === "Home") { e.preventDefault(); move(0); }
     else if (e.key === "End") { e.preventDefault(); move(ask.handlers.length - 1); }
   };
