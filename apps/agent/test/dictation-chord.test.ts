@@ -14,7 +14,7 @@ const OSES: readonly Os[] = ["mac", "windows", "linux"];
 describe("the dictation key", () => {
   it("is one chord that no system, text, Browser, arrange or shell key takes on any platform", () => {
     for (const os of OSES) {
-      const chord = canonical(DICTATE_CHORD, os)!;
+      const chord = canonical(DICTATE_CHORD, os);
       expect(chord, os).toBeTruthy();
       expect(reservedChords(os).filter((r) => r.chord === chord), os).toEqual([]);
       expect(Object.values(DEFAULT_KEYS).map((k) => canonical(k, os)), os).not.toContain(chord);
