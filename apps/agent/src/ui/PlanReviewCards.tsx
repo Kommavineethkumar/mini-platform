@@ -64,6 +64,7 @@ function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardP
     showRevision(open);
   };
   const [feedback, setFeedback] = useState("");
+  const attemptedFeedback = useRef(false);
   const [sent, setSent] = useState("");
   const [checking, setChecking] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState("");
@@ -107,6 +108,7 @@ function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardP
   const revise = (value: string) => {
     const t = value.trim();
     if (!canAct || !revisionOpen.current || !t || busy || decided.current || composingFeedback.current || !onRevisePlan) return;
+    attemptedFeedback.current = true;
     void decide(() => onRevisePlan(t), () => {
       setSent("Sent back for changes.");
       setRevising(false);
@@ -204,6 +206,12 @@ function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardP
             }} />
           <Button type="submit" size="sm" kind="primary" disabled={busy || checking || !feedback.trim()}>Send feedback</Button>
         </form>
+      )}
+      {plan.status !== "draft" && revising && onRevisePlan && feedback.trim() && !attemptedFeedback.current && (
+        <div>
+          <p style={{ margin: "0 0 var(--sp-1)", ...meta }}>This plan has moved on. Your feedback from this card was not sent, but you can still copy it.</p>
+          <input class="inp" aria-label="Unsent plan feedback" value={feedback} readOnly />
+        </div>
       )}
       <div role="status" class={decisionStatus ? "muted" : "visually-hidden"} style={decisionStatus ? { fontSize: "var(--fs-meta)" } : undefined}>{decisionStatus}</div>
     </section>

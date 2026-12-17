@@ -2,6 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import type { PlanArtifact } from "../src/core/types";
 import { PlanCard } from "../src/ui/PlanReviewCards";
 
 it("takes only the first decision when normal and full-auto approvals arrive before repaint", async () => {
@@ -194,4 +195,69 @@ it("preserves the dispatch warning when an approval was already saved on that sa
     expect(root.textContent).not.toContain("Starting the plan");
     expect(approve).toHaveBeenCalledTimes(1);
   } finally { finish(false); await act(() => render(null, root)); }
+});
+
+it.each(["approved", "executing"] as const)("keeps unsent feedback copyable when the same plan advances to %s", async status => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const revise = vi.fn(), approve = vi.fn();
+  const plan = { id: "reviewed", title: "Release plan", summary: "Original exact revision", steps: [], status: "draft" as const, createdAt: 1 };
+  const word = "  Add a manual check for the last rollout step.  ";
+  const show = (next: PlanArtifact) => act(() => render(<PlanCard plan={next} onRevisePlan={revise} onApprovePlan={approve} />, root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+  const recovery = () => root.querySelector<HTMLInputElement>('[aria-label="Unsent plan feedback"]');
+  try {
+    await show(plan);
+    await act(() => button("Revise…")?.click());
+    const editor = root.querySelector<HTMLInputElement>(".plan-revise input");
+    if (!editor) throw new Error("Revision editor missing");
+    await act(() => {
+      editor.value = word;
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    await show({ ...plan, status, approvedAt: 2 });
+    expect(recovery()?.value).toBe(word);
+    expect(recovery()?.readOnly).toBe(true);
+    expect(root.querySelector("form.plan-revise")).toBeNull();
+    expect(button("Send feedback")).toBeUndefined();
+    expect(button("Approve & Execute")).toBeUndefined();
+    expect(revise).not.toHaveBeenCalled();
+    expect(approve).not.toHaveBeenCalled();
+
+    await show({ ...plan, summary: "Different content, same plan ID" });
+    expect(recovery()).toBeNull();
+    await act(() => button("Revise…")?.click());
+    expect(root.querySelector<HTMLInputElement>(".plan-revise input")?.value).toBe("");
+    expect(revise).not.toHaveBeenCalled();
+  } finally { await act(() => render(null, root)); root.remove(); }
+});
+
+it("does not label attempted feedback unsent when the exact plan advances during an unconfirmed reply", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let finish!: (accepted: boolean) => void;
+  const held = new Promise<boolean>(resolve => { finish = resolve; });
+  const revise = vi.fn(() => held);
+  const plan = { id: "reviewed", title: "Release plan", summary: "Original exact revision", steps: [], status: "draft" as const, createdAt: 1 };
+  const show = (next: PlanArtifact) => act(() => render(<PlanCard plan={next} onRevisePlan={revise} />, root));
+  const recovery = () => root.querySelector('[aria-label="Unsent plan feedback"]');
+  const word = "Ask the reviewer about the fallback.";
+  try {
+    await show(plan);
+    await act(() => root.querySelector<HTMLButtonElement>(".plan-acts button")?.click());
+    const editor = root.querySelector<HTMLInputElement>(".plan-revise input");
+    if (!editor?.form) throw new Error("Revision editor missing");
+    const form = editor.form;
+    await act(() => {
+      editor.value = word;
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(revise.mock.calls).toEqual([[word]]);
+    await show({ ...plan, status: "approved", approvedAt: 2 });
+    expect(recovery()).toBeNull();
+    await act(async () => { finish(false); await held; });
+    expect(recovery()).toBeNull();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Mini couldn’t confirm this revision request.");
+    expect(revise).toHaveBeenCalledTimes(1);
+  } finally { finish(false); await act(() => render(null, root)); root.remove(); }
 });
