@@ -106,6 +106,17 @@
 .bd-thread-composer > :first-child { flex: 1; min-width: 0; }
 .bd-thread-composer textarea { field-sizing: content; max-height: 33vh; resize: none; }
 .bd-thread-send { flex: none; }
+/* Point at your app (Labs): what is pinned rides above the composer, numbered like the rings on the stage. */
+.bd-turn-about { display: flex; align-items: center; gap: var(--sp-1); align-self: flex-end; font-size: var(--fs-meta); color: var(--muted); }
+.bd-pins { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) 0; border-top: 1px solid var(--hair); }
+.bd-pin-list { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.bd-pin { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-05) var(--sp-05) var(--sp-05) var(--sp-1); border-radius: var(--r-pill); border: 1px solid var(--accent); font-size: var(--fs-sm); }
+.bd-pin > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-pin-n { display: inline-grid; place-items: center; flex: none; min-width: 18px; height: 18px; border-radius: var(--r-round); background: var(--accent); color: var(--on-accent); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.bd-tweaks { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.bd-tweak { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); border: 1px solid var(--hair); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.bd-tweak:hover:not(:disabled) { background: var(--fill); border-color: var(--accent); }
+.bd-tweak:disabled { opacity: 0.5; cursor: default; }
 /* Working screen (build plan §2): the chat on the left at --bd-thread-w (300–480 px, dragged by the split), the live app on the
    right. Under 720 px (.bd-narrow, set from the window width) it is one column: the app on top, the chat under it, and the
    composer held at the bottom of the window. */
@@ -161,6 +172,8 @@ button.bd-work-name:hover { background: var(--hover); }
 .bd-changes-ask { margin: 0 0 var(--sp-1); overflow-wrap: anywhere; }
 .bd-changes-say { margin: 0 0 var(--sp-2); }
 .bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0 0 var(--sp-2); padding-left: var(--sp-4); list-style: disc; }
+.bd-stage[data-pointing] .bd-stage-view { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
+.bd-point-hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .bd-narrow.bd-working { height: auto; min-height: 100vh; }
 .bd-narrow .bd-work { display: flex; flex-direction: column; }
 .bd-narrow .bd-work-stage { order: -1; padding: var(--sp-2); }

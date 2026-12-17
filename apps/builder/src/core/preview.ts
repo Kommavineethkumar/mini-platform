@@ -6,6 +6,7 @@ import { appBootSource } from "./app/runtime";
 import { runnableScript, sanitize } from "./app/sanitize";
 import { blueprint, partsOf } from "./blueprints";
 import { appCapabilities, draftToManifest } from "./generate";
+import { bootPointer } from "./point";
 import { createPreviewRuntime, type PreviewConfig, type PreviewEnv } from "./previewRuntime";
 import type { AppDraft, Draft } from "./types";
 import preactSrc from "../../node_modules/preact/dist/preact.min.umd.js?raw";
@@ -142,6 +143,8 @@ export interface AppPreviewOptions {
    * (`__mb.memory(kv)`, which has `dump()`). The smoke run (§1.10) uses it; the preview leaves it out.
    */
   smoke?: string;
+  /** Point at your app (Labs `labsPointAt`): add the pointer that outlines, pins and glows what the person points at (point.ts). */
+  point?: boolean;
 }
 
 /** What the preview reports (as an `app-error`) when it stops showing an app's dialogs. */
@@ -158,7 +161,8 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const notify = deriveCaps(page, [], []).caps.includes("notify");
   const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, loop: DIALOG_LOOP_MESSAGE };
   const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)})`;
-  const boot = `${inScript(appBootSource())}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}`;
+  const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })});` : "";
+  const boot = `${inScript(appBootSource())}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}`;
   return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n<script>${boot}</script>\n`);
 }
 
