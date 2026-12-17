@@ -202,7 +202,7 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
           </div>
         </fieldset>
       )}
-      {layer === "sheet" && (
+      {layer === "sheet" && !appChanged && (
         <PocketSheet dialogRef={sheet} appName={name} commands={commands} feedback={ctl.feedback} onRun={runCommand} ranked={!!counts && Object.keys(counts).length > 0} onForget={forget}
           onClose={() => { close("Closed the search."); kk.current?.focus(); }} />
       )}
@@ -222,12 +222,23 @@ export function PocketSheet({ dialogRef, appName, commands, feedback, onRun, onC
 }) {
   const [q, setQ] = useState("");
   const field = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const ownDialog = useRef<HTMLDivElement>(null);
   const dialog = dialogRef ?? ownDialog;
   useLayoutEffect(() => { field.current?.focus(); }, []);
   // The sheet owns Tab while open; the existing close paths still decide where focus returns.
   useFocusScope(dialog, { trap: true, autofocus: false, restore: false });
   const found = matchCommands(commands, q);
+  const owner = list.current?.ownerDocument;
+  const before = owner?.activeElement;
+  // A refreshed bar can move or remove the keyboard's result. Keep that command, not its old row position.
+  const focusedResult = before instanceof HTMLButtonElement && list.current?.contains(before) ? before : null;
+  useLayoutEffect(() => {
+    if (!owner || !focusedResult || !field.current?.isConnected) return;
+    const now = owner.activeElement;
+    if (now && now !== owner.body) return; // Never override focus the browser or person already kept or moved.
+    (focusedResult.isConnected ? focusedResult : field.current).focus();
+  });
   // Enter commits a candidate and Escape cancels one. Some keyboards only report the legacy IME code.
   const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
   return (
@@ -241,9 +252,9 @@ export function PocketSheet({ dialogRef, appName, commands, feedback, onRun, onC
             onKeyDown={(e) => { if (e.key === "Enter" && !composing(e) && found[0]) { e.preventDefault(); onRun(found[0]); } }} />
           <button type="button" class="tb-btn icon" aria-label="Close" onClick={onClose}><Icon name="x" size={14} /></button>
         </div>
-        <div class="pocket-list">
+        <div ref={list} class="pocket-list">
           {found.map((c) => (
-            <button type="button" class="pocket-row" title={c.description ?? c.title} onClick={() => onRun(c)}>
+            <button key={JSON.stringify([c.key, c.actionId, c.preset])} type="button" class="pocket-row" title={c.description ?? c.title} onClick={() => onRun(c)}>
               <FeedbackIcon state={feedback[c.key]} icon={c.icon} size={14} />
               <span class="pocket-row-t">{c.title}{c.needsInput && <><span class="pocket-more" aria-hidden="true">…</span><span class="sr-only">, needs details</span></>}</span>
               {c.description && <span class="muted pocket-row-d">{c.description}</span>}

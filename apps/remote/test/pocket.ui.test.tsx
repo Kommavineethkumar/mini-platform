@@ -229,7 +229,11 @@ describe("Pocket Mini on the phone remote", () => {
     } finally { mockHistory.restore(); }
   });
 
-  it.each([false, true])("closes Search when the followed app changes without losing or stealing focus (focus outside: %s)", async (outside) => {
+  it.each([
+    { outside: false, result: false },
+    { outside: true, result: false },
+    { outside: false, result: true },
+  ])("closes Search when its app changes (focus outside: $outside; focused result: $result)", async ({ outside, result }) => {
     // Neither the browser's history nor a real transport is used in this fixture.
     const mockHistory = stubSearchHistory();
     const other = fixtureApp({ id: "dev.fixture.overview", name: "Fixture overview", iconSvg: NOTES_SVG });
@@ -254,9 +258,10 @@ describe("Pocket Mini on the phone remote", () => {
       const field = must($<HTMLInputElement>('.pocket-sheet input[type="search"]'), "Search field");
       expect(document.activeElement).toBe(field);
       await act(() => {
-        field.value = "placeholder";
+        field.value = result ? "sync" : "placeholder";
         field.dispatchEvent(new Event("input", { bubbles: true }));
       });
+      if (result) must($<HTMLButtonElement>(".pocket-row"), "Sync notes row").focus();
       if (outside) laterFocus.focus();
 
       await push(next);
@@ -301,6 +306,73 @@ describe("Pocket Mini on the phone remote", () => {
       expect(await tab()).toBe(false);
       expect(sent).toEqual([]);
     } finally { visible.mockRestore(); mockHistory.restore(); }
+  });
+
+  it("keeps the chosen result under keyboard focus when the followed bar reorders", async () => {
+    const mockHistory = stubSearchHistory();
+    try {
+      const first = quietSearchSnapshot();
+      await mountWith(first);
+      await click(kk());
+      await click(must(stops().at(-1), "Search stop"));
+      const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".pocket-row")];
+      const sync = must(rows().find((r) => r.textContent?.includes("Sync notes")), "Sync notes row");
+      sync.focus();
+      expect(document.activeElement).toBe(sync);
+
+      await push({ ...first, at: first.at + 1, apps: first.apps.map((a) => a.id === "dev.mini.notes" ? { ...a, actions: [...a.actions].reverse() } : a) });
+      expect(rows().map((r) => r.querySelector(".pocket-row-t")?.textContent).slice(0, 3)).toEqual(["New note", "Empty trash", "Sync notes"]);
+      expect(document.activeElement?.textContent).toBe("Sync notes");
+      expect(sent).toEqual([]);
+      await click(must(document.activeElement, "focused result"));
+      expect(sent).toEqual([expect.objectContaining({ op: "invoke_action", action: "notes.sync.v1" })]);
+      expect(document.activeElement).toBe(kk());
+    } finally { mockHistory.restore(); }
+  });
+
+  it.each([false, true])("returns focus when a chosen result disappears (focus moved elsewhere: %s)", async (outside) => {
+    const mockHistory = stubSearchHistory();
+    const laterFocus = document.createElement("button");
+    document.body.append(laterFocus);
+    try {
+      const first = quietSearchSnapshot();
+      await mountWith(first);
+      await click(kk());
+      await click(must(stops().at(-1), "Search stop"));
+      const field = must($<HTMLInputElement>(".pocket-field"), "search field");
+      const sync = must([...host.querySelectorAll<HTMLButtonElement>(".pocket-row")].find((r) => r.textContent?.includes("Sync notes")), "Sync notes row");
+      sync.focus();
+      if (outside) laterFocus.focus();
+
+      await push({ ...first, at: first.at + 1, apps: first.apps.map((a) => a.id === "dev.mini.notes" ? { ...a, actions: a.actions.filter((action) => action.id !== "notes.sync.v1") } : a) });
+      expect(host.querySelector(".pocket-sheet")?.textContent).not.toContain("Sync notes");
+      expect(document.activeElement).toBe(outside ? laterFocus : field);
+      expect(sent).toEqual([]);
+      expect(localStorage.getItem(POCKET_USE_KEY)).toBeNull();
+    } finally { laterFocus.remove(); mockHistory.restore(); }
+  });
+
+  it("does not carry result focus onto a replacement preset under the same bar button", async () => {
+    const mockHistory = stubSearchHistory();
+    try {
+      const first = quietSearchSnapshot();
+      await mountWith(first);
+      await click(kk());
+      await click(must(stops().at(-1), "Search stop"));
+      const field = must($<HTMLInputElement>(".pocket-field"), "search field");
+      const newNote = must($<HTMLButtonElement>(".pocket-row"), "New note row");
+      newNote.focus();
+      expect(newNote.textContent).toBe("New note");
+      const next = { ...first, at: first.at + 1, apps: first.apps.map((a) => a.id === "dev.mini.notes" ? {
+        ...a, topbarActions: a.topbarActions.map((button) => ({ ...button, input: { text: "refreshed preset" } })),
+      } : a) };
+
+      await push(next);
+      expect(newNote.isConnected).toBe(false);
+      expect($(".pocket-row")?.textContent).toBe("New note");
+      expect(document.activeElement).toBe(field);
+      expect(sent).toEqual([]);
+    } finally { mockHistory.restore(); }
   });
 
   it("Escape closes the search sheet", async () => {

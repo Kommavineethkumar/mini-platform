@@ -207,6 +207,78 @@ describe("Shades in the composer", () => {
     expect(input.value).toBe("Fix the cart");
   });
 
+  it("keeps a typed revision to dictated words instead of restoring an older transcript", async () => {
+    (window as unknown as Record<string, unknown>).webkitSpeechRecognition = FakeRecognition;
+    const { c, state } = setup({ labsShades: true });
+    const saves = vi.spyOn(c, "saveDraft");
+    await show(c, state());
+    const input = root.querySelector("textarea");
+    if (!input) throw new Error("no message box");
+    const begin = async () => {
+      const button = root.querySelector<HTMLButtonElement>('[aria-label="Dictate"]');
+      if (!button) throw new Error("no Dictate button");
+      await act(() => { button.click(); });
+      const rec = FakeRecognition.last;
+      if (!rec) throw new Error("dictation did not start");
+      return rec;
+    };
+    const revise = (text: string) => act(() => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await revise("Check");
+    const first = await begin();
+    const abort = vi.spyOn(first, "abort").mockImplementation(() => {}); // end arrives later
+    await act(() => { first.say("the red cart"); });
+    expect(input.value).toBe("Check the red cart");
+
+    await revise("Check the blue cart");
+    saves.mockClear();
+    await act(() => { first.say("the red cart again", true); });
+    expect(input.value).toBe("Check the blue cart");
+    expect(saves).not.toHaveBeenCalled();
+    expect(abort).toHaveBeenCalledTimes(1);
+
+    const second = await begin();
+    expect(second).not.toBe(first);
+    await act(() => { first.onend?.(); second.say("today", true); });
+    expect(root.querySelector('[aria-label="Stop dictation"]')).not.toBeNull();
+    expect(input.value).toBe("Check the blue cart today");
+    expect(saves).toHaveBeenCalledWith("a", "Check the blue cart today");
+  });
+
+  it("lets IME composition take over dictation before the first typed input", async () => {
+    (window as unknown as Record<string, unknown>).webkitSpeechRecognition = FakeRecognition;
+    const { c, state } = setup({ labsShades: true });
+    const saves = vi.spyOn(c, "saveDraft");
+    await show(c, state());
+    const input = root.querySelector("textarea");
+    const button = root.querySelector<HTMLButtonElement>('[aria-label="Dictate"]');
+    if (!input || !button) throw new Error("no dictation controls");
+    await act(() => { button.click(); });
+    const rec = FakeRecognition.last;
+    if (!rec) throw new Error("dictation did not start");
+    await act(() => { rec.say("Keep"); });
+    expect(input.value).toBe("Keep");
+    const abort = vi.spyOn(rec, "abort").mockImplementation(() => {});
+    saves.mockClear();
+
+    await act(() => {
+      input.focus();
+      input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      rec.say("Stale", true);
+    });
+    expect(input.value).toBe("Keep");
+    expect(saves).not.toHaveBeenCalled();
+    expect(abort).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(input);
+
+    await act(() => {
+      input.value = "訂正";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    });
+    expect(input.value).toBe("訂正");
+    expect(saves).toHaveBeenCalledWith("a", "訂正");
+  });
+
   it("stops when Shades hides the microphone, ignoring late words and an old end after a restart", async () => {
     (window as unknown as Record<string, unknown>).webkitSpeechRecognition = FakeRecognition;
     const { c, state, listeners } = setup({ labsShades: true });

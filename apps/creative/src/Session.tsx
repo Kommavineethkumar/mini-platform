@@ -2863,7 +2863,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           </div>
           {showPeople && live && (
             <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
-              onKeyDown={(e) => { const from = peopleFrom.current; if (e.key === "Escape" && !e.defaultPrevented && from?.isConnected) { e.preventDefault(); peopleFrom.current = null; from.focus(); } }}>
+              onKeyDown={(e) => {
+                const from = peopleFrom.current;
+                if (e.key !== "Escape" || e.defaultPrevented || !from) return;
+                // A peer leaving can remove the +N opener. In that case return to the session's stable header control.
+                const to = from.isConnected && screen.current?.contains(from) ? from : screen.current?.querySelector<HTMLButtonElement>('.bar > button[aria-label="All sessions"]');
+                if (!to) return;
+                e.preventDefault();
+                peopleFrom.current = null;
+                to.focus();
+              }}>
               <h2>People</h2>
               <PeopleList session={live} focusLabel={focusLabel} doorway={doorway} />
             </aside>

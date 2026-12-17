@@ -8,6 +8,7 @@ import { Session } from "../src/Session";
 const fx = vi.hoisted(() => ({
   room: vi.fn(),
   write: vi.fn(),
+  close: vi.fn(),
 }));
 vi.mock("@mini/sdk", async (original) => ({
   ...(await original<object>()),
@@ -43,12 +44,20 @@ function fixtureRoom(key: string, initial: (typeof bob)[]) {
       if (kind === "presence") listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    close: () => {},
+    close: fx.close,
     update: fx.write,
   };
   return {
     room, freshPresence,
     setFresh: (next: (typeof bob)[]) => { fresh = next; },
+    queuedNotify: (next: (typeof bob)[]) => {
+      const queued = [...listeners];
+      return () => {
+        cached = next;
+        fresh = next;
+        for (const listener of queued) listener();
+      };
+    },
     notify: (next: (typeof bob)[]) => {
       cached = next;
       for (const listener of listeners) listener();
@@ -145,6 +154,71 @@ it("keeps ordinary departure announcements when a room has no fresh presence rea
     expect(away(root)).toBeNull();
   } finally {
     await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("ignores a queued presence event from a closed session while resuming another one", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const first = fixtureRoom("first", [bob]);
+  const second = fixtureRoom("second", [{ ...bob, id: "fixture-charlie", name: "Charlie", session: "second" }]);
+  fx.room.mockReset().mockResolvedValueOnce(first.room).mockResolvedValueOnce(second.room);
+  fx.close.mockClear();
+  try {
+    await show(root);
+    expect(root.querySelector(".bar .door-stack [aria-label^=Bob]")).not.toBeNull();
+    const notifyAfterClose = first.queuedNotify([]);
+    await hide(true);
+    await act(() => render(null, root));
+    expect(fx.close).toHaveBeenCalledOnce();
+    await show(root, "second");
+    expect(root.querySelector(".bar .door-stack [aria-label^=Charlie]")).not.toBeNull();
+    first.freshPresence.mockClear();
+    await act(notifyAfterClose);
+    await hide(false);
+    expect(first.freshPresence).not.toHaveBeenCalled();
+    expect(away(root)).toBeNull();
+    expect(said(root)?.textContent).not.toContain("Bob");
+    expect(root.querySelector(".bar .door-stack [aria-label^=Charlie]")).not.toBeNull();
+  } finally {
+    await act(() => render(null, root));
+    await hide(false);
+    root.remove();
+  }
+});
+
+it("lets Escape leave the People list after its Doorway opener disappears", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const peers = ["Bob", "Charlie", "Dee", "Eli", "Frances"].map((name) => ({ ...bob, id: `person-${name}`, name }));
+  const room = fixtureRoom("first", peers);
+  fx.room.mockReset().mockResolvedValue(room.room);
+  try {
+    await show(root);
+    const more = root.querySelector<HTMLButtonElement>(".bar .door-stack button.presence-more");
+    const list = root.querySelector<HTMLElement>("aside.people");
+    const back = root.querySelector<HTMLButtonElement>('.bar button[aria-label="All sessions"]');
+    if (!more || !list || !back) throw new Error("Missing People overflow controls");
+    const enterList = () => act(() => { more.focus(); more.click(); });
+    const pressEscape = () => act(() => { list.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await enterList();
+    expect(document.activeElement).toBe(list);
+    await pressEscape();
+    expect(document.activeElement).toBe(more);
+
+    await enterList();
+    expect(document.activeElement).toBe(list);
+    await hide(true);
+    const departed = peers.slice(0, -1);
+    room.setFresh(departed);
+    await act(() => room.notify(departed));
+    await hide(false);
+    expect(more.isConnected).toBe(false);
+    expect(away(root)?.textContent).toContain("Frances left");
+    await pressEscape();
+    expect(document.activeElement).toBe(back);
+  } finally {
+    await act(() => render(null, root));
+    await hide(false);
     root.remove();
   }
 });

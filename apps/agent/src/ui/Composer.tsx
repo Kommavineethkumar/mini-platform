@@ -1676,6 +1676,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             aria-expanded={menuLen > 0}
             onCompositionStart={() => {
               if (!draftWritable()) return;
+              // The keyboard owns the draft once composition starts, even before its first input event.
+              dict.abort();
               compositionTarget.current = draftTarget;
               paintComposingDraft(draftTarget);
             }}
@@ -1687,6 +1689,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
               if (!draftWritable()) { el.value = text; return; }
+              // Recognition still holds the text from when it started; don't let late words replace this edit.
+              dict.abort();
               const v = el.value;
               edits.current++;
               setText(v);
