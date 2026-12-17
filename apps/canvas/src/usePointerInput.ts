@@ -9,6 +9,8 @@ import type { useMindMap } from "./mindmap";
 import { TEXT_SIZE } from "./render";
 import type { PresentState } from "./slides";
 import { snapModeFor, type createSnapper } from "./snap";
+import { sproutAt, sproutFor } from "./sprout";
+import type { Dir } from "./connectorOps";
 import { boxAtPoint, endAt, handleAt, hitTest, ownBox, within, type Layout } from "./spatial";
 import type { SnapKeys } from "./Tidy";
 import { handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
@@ -107,6 +109,10 @@ export interface PointerHost {
   mind: ReturnType<typeof useMindMap>;
   /** Side dots (Labs, ports.ts): a line's end aimed at a side's dot pins to that side. */
   portsRef?: { readonly current: boolean };
+  /** Sprout (Labs, sprout.ts): a press on a "+" round the one selected shape grows a joined copy that way. */
+  sproutRef?: { readonly current: boolean };
+  sproutHot?: { current: Dir | null };
+  sprout?(dir: Dir): void;
 }
 
 export interface PointerApi {
@@ -364,6 +370,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const local = (e: MouseEvent): Pt => { const b = readCanvasRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
   const toWorld = (p: Pt): Pt => { const v = hostRef.current.vpRef.current; return { x: v.x + p.x / v.zoom, y: v.y + p.y / v.zoom }; };
   const sendCursor = (cursor: { x: number; y: number } | null) => {
+    // Off the board: no "+" stays lit.
+    if (cursor === null) setSproutHot(null);
     const room = hostRef.current.roomRef.current, ct = cursorThrottle.current;
     if (cursor === null || ct.room !== room) {
       if (ct.timer !== null) { clearTimeout(ct.timer); ct.timer = null; }
@@ -519,6 +527,9 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const layout = store.current, sel = selRef.current;
     // Comments to the Agent: no selecting or dragging; no mousedown either, so the canvas does not take focus back from the composer.
     if (annotating.current.picking && e.button === 0 && !spaceDown.current) { e.preventDefault(); setComposeFor(hitTest(layout, at.x, at.y, 3 / z)); return; }
+    // Sprout (Labs): a press on a "+" round the one selected shape grows a joined copy that way, and nothing else.
+    const grow = sproutUnder(at, e.pointerType === "touch" || e.pointerType === "pen");
+    if (grow && e.button === 0 && !spaceDown.current) { e.preventDefault(); setSproutHot(null); hostRef.current.sprout?.(grow); return; }
     const only = sel.length === 1 ? sel[0] : undefined;
     // One selected connector has an end to drag at each tip instead of resize handles.
     const line = only === undefined ? undefined : layout.path(only);
@@ -547,11 +558,26 @@ export function usePointerInput(host: PointerHost): PointerApi {
     // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; a closed hand while the
     // board is pulled along; elsewhere the stylesheet's cursor for the tool.
     const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;
-    const cursor = grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" ? "grabbing" : "";
+    const sprouting = now.kind === "idle" && !grip ? sproutUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
+    setSproutHot(sprouting);
+    const cursor = grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" ? "grabbing" : sprouting ? "pointer" : "";
     const el = canvasRef.current;
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
     // The handle under the pointer grows a little (the draw loop eases it), so it is clear what a press takes hold of.
     if (now.kind === "idle" || now.kind === "resizing") hover(now.kind === "resizing" ? now.handle : grip?.handle ?? null);
+  };
+  /** Sprout (Labs): the "+" under canvas point `at`, when the switch is on and the select tool is idle on one shape. */
+  const sproutUnder = (at: { x: number; y: number }, wide: boolean): Dir | null => {
+    const { sproutRef, toolRef, readOnly, mode, store, selRef, vpRef } = hostRef.current;
+    if (!sproutRef?.current || readOnly || toolRef.current !== "select" || mode.current.kind !== "idle") return null;
+    const z = vpRef.current.zoom, sp = sproutFor(store.current, selRef.current, z);
+    return sp ? sproutAt(sp.buttons, at, z, wide ? 22 : undefined) : null;
+  };
+  const setSproutHot = (dir: Dir | null) => {
+    const { sproutHot, invalidate } = hostRef.current;
+    if (!sproutHot || sproutHot.current === dir) return;
+    sproutHot.current = dir;
+    invalidate();
   };
   const hover = (handle: Handle | null) => {
     const { mode, invalidate } = hostRef.current;

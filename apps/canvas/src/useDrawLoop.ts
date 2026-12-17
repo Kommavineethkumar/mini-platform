@@ -16,6 +16,8 @@ import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hus
 import { loopBacks } from "./loops";
 import { portMarks, type PortMark } from "./ports";
 import { talliesOf, tallyPulse, type ShownTally, type Tally } from "./tallies";
+import { sproutFor, sproutGhost } from "./sprout";
+import type { Dir } from "./connectorOps";
 import { LANTERN_CARRY, LANTERN_FADE_MS, LANTERN_IDLE_MS, LANTERN_MAX, LANTERN_PEER_MARGIN, LANTERN_PEER_MAX, LANTERN_PEER_STRENGTH, LANTERN_REACH, chase, fadeToward, type Lantern } from "./lantern";
 import { readPalette } from "./palette";
 import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type Palette, type Scene } from "./render";
@@ -72,6 +74,9 @@ export interface DrawLoopHost {
   portsRef?: { current: boolean };
   /** Frame tallies (Labs, `labsTallies`): each frame's name carries a count of what it holds (tallies.ts). */
   talliesRef?: { current: boolean };
+  /** Sprout (Labs, `labsSprout`): "+" buttons round the one selected shape, and the one under the pointer (sprout.ts). */
+  sproutRef?: { current: boolean };
+  sproutHot?: { current: Dir | null };
   /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
   sayFlow?: (text: string) => void;
 }
@@ -633,6 +638,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const docking = flat ? { list: null, easing: false } : portsNow(t, m, layout, shown().zoom);
     const looping = flat ? null : loopsNow(layout);
     const counting = flat ? { list: null, easing: false } : talliesNow(t, layout);
+    const sprouting = flat || !host.sproutRef?.current || m.kind !== "idle" || roomRef.current?.readOnly ? null : sproutFor(layout, selRef.current, shown().zoom);
+    const sproutHot = sprouting && host.sproutHot?.current && sprouting.buttons.some((b) => b.dir === host.sproutHot?.current) ? host.sproutHot.current : null;
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
     // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
     lastDraft.current = drafted;
@@ -656,6 +663,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(docking.list?.length ? { ports: docking.list } : {}),
       ...(looping?.size ? { loops: looping } : {}),
       ...(counting.list?.size ? { tallies: counting.list } : {}),
+      ...(sprouting ? { sprout: { buttons: sprouting.buttons, hot: sproutHot, ghost: sproutHot ? sproutGhost(layout, sprouting.from, sproutHot) : null } } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
       ...(gone.length ? { leaving: gone } : {}),

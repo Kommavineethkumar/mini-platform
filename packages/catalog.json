@@ -9456,6 +9456,13 @@
           "default": false
         },
         {
+          "key": "labsSprout",
+          "type": "boolean",
+          "title": "Labs: Sprout",
+          "description": "With one shape selected, a small round + sits just outside each of its sides. Point at one to see, faintly, the shape that would grow there; click it to add that shape, joined by an arrow, and selected so you can type into it or click again. It is the same as quick-add with Alt and an arrow key. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsGaps",
           "type": "boolean",
           "title": "Labs: Even gaps",
