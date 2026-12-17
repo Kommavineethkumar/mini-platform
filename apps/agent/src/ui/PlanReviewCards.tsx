@@ -267,6 +267,7 @@ export function filterLine(sev: Severity | null, shown: number, total: number): 
 
 /** Left/Right (and Home/End) move focus between the count chips; Tab still leaves the row. */
 function chipKeys(this: HTMLElement, e: KeyboardEvent) {
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
   if (!keys.includes(e.key)) return;
   const chips = [...this.querySelectorAll<HTMLButtonElement>("button.review-count:not(:disabled)")];

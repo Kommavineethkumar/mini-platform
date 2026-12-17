@@ -90,6 +90,42 @@ describe("review count chips", () => {
     expect(row?.contains(document.activeElement)).toBe(true);
   });
 
+  it("leaves modified, composing and already handled keys outside the severity filter", async () => {
+    const applyFix = vi.fn();
+    await act(() => render(<ReviewCard review={review} onApplyFix={applyFix} />, root));
+    const warnings = chip("2 warnings");
+    await act(() => warnings.click());
+    warnings.focus();
+    const key = (init: KeyboardEventInit) => new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    const legacyComposition = key({ key: "ArrowLeft" });
+    Object.defineProperty(legacyComposition, "keyCode", { value: 229 });
+    const handled = key({ key: "ArrowRight" });
+    handled.preventDefault();
+
+    for (const event of [
+      key({ key: "End", ctrlKey: true }),
+      key({ key: "ArrowUp", metaKey: true }),
+      key({ key: "ArrowLeft", altKey: true }),
+      key({ key: "Home", shiftKey: true }),
+      key({ key: "ArrowRight", isComposing: true }),
+      legacyComposition,
+      handled,
+    ]) {
+      const alreadyHandled = event.defaultPrevented;
+      await act(() => { warnings.dispatchEvent(event); });
+      expect(event.defaultPrevented).toBe(alreadyHandled);
+      expect(document.activeElement).toBe(warnings);
+    }
+
+    const end = key({ key: "End" });
+    await act(() => { warnings.dispatchEvent(end); });
+    expect(end.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(chip("3 suggestions"));
+    expect(warnings.getAttribute("aria-pressed")).toBe("true");
+    expect(titles()).toEqual(["Unchecked null", "Slow query"]);
+    expect(applyFix).not.toHaveBeenCalled();
+  });
+
   it("keeps keyboard focus in the filter row when Show all removes itself", async () => {
     await act(() => render(<ReviewCard review={review} />, root));
     const warnings = chip("2 warnings");
