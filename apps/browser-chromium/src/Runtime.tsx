@@ -33,6 +33,7 @@ export function App() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [allNotes, setAllNotes] = useState(false);
   const startedAt = useRef<number>();
+  const [copied, setCopied] = useState<"yes" | "no">();
   // What the last render showed: the More menu closes once it has no rows (a download started from Settings, the remove
   // confirm opened), and the banner list folds again once fewer than two remain. Read after every render, below.
   const shown = useRef({ rows: 0, notes: 0 });
@@ -201,6 +202,13 @@ export function App() {
           <strong>{label}</strong> · {tabsOpen(rows.reduce((n, r) => n + r.pages, 0))}
           {rows.every((r) => r.stats) && <span class="runtime-profile-meta"> · {rows.reduce((n, r) => n + (r.stats?.processes ?? 0), 0)} processes · {formatBytes(rows.reduce((n, r) => n + (r.stats?.memoryBytes ?? 0), 0))} memory</span>}
         </div>) : <p>No Chromium tabs are open.</p>}
+        <div class="runtime-actions"><Button kind="ghost" size="sm" onClick={() => {
+          // What a bug report needs, as plain lines: the engine, its state and how much is running.
+          const lines = [`Chromium ${engine.version ?? ""}`.trim(), engine.channel && `Channel: ${engine.channel}`, `Status: ${statusLine(engine)}`,
+            (engine.diskBytes ?? 0) > 0 && `Space used: ${formatBytes(engine.diskBytes)}`, tabsOpen(tabs)].filter(Boolean).join("\n");
+          navigator.clipboard.writeText(lines).then(() => setCopied("yes"), () => setCopied("no"));
+          setTimeout(() => { if (alive.current) setCopied(undefined); }, 2000);
+        }}>{copied === "yes" ? "Copied" : copied === "no" ? "Could not copy" : "Copy details"}</Button></div>
       </Disclosure>
     </section>
   </main>;
