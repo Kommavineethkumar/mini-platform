@@ -389,7 +389,7 @@ export function reservedChords(os: Os): Reserved[] {
     ? [["Mod+Q", "Quit"], ["Mod+H", "Hide"], ["Mod+Alt+H", "Hide others"], ["Mod+M", "Minimize"], ["Mod+Tab", "Switch apps"], ["Mod+Space", "Spotlight"], ["Mod+`", "Switch windows"], ["Mod+Shift+3", "Screenshot"], ["Mod+Shift+4", "Screenshot"], ["Mod+Shift+5", "Screenshot"], ["Ctrl+Mod+Q", "Lock screen"], ["Ctrl+Space", "Input source"], ["Ctrl+Mod+Space", "Emoji and symbols"], ["Mod+Alt+Escape", "Force quit"], ["Ctrl+ArrowLeft", "Mission Control"], ["Ctrl+ArrowRight", "Mission Control"], ["Ctrl+ArrowUp", "Mission Control"], ["Ctrl+ArrowDown", "App windows"]]
     : os === "windows"
       ? [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Mod+Escape", "Start menu"], ["Mod+Shift+Escape", "Task Manager"], ["Mod+Alt+Delete", "Security options"], ...["W", "X", "P", "O", "T", "Y", "D", "N", "L"].map((k) => [`Hyper+${k}`, "Office apps"])]
-      : [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Mod+Alt+T", "Terminal"], ["Mod+Alt+Delete", "Log out"], ["Mod+Alt+L", "Lock screen"]];
+      : [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Mod+Alt+T", "Terminal"], ["Mod+Alt+Delete", "Log out"], ["Mod+Alt+L", "Lock screen"], ["Mod+Shift+U", "Unicode entry (GTK and IBus)"]];
   const sysName = os === "mac" ? "macOS" : os === "windows" ? "Windows" : "your desktop";
   return [...sys.map(([c, what]) => r(c!, sysName, `${what}. The system gets it before Mini does.`)), ...text, ...browser, ...arrange, ...workspace];
 }

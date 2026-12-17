@@ -558,10 +558,16 @@ impl Native {
                         }
                     }
                 }
-                if shared.hook(&page, body, &nonce) {
+                let outcome = shared.hook_outcome(&page, body, &nonce);
+                if outcome.pressed {
                     if let Some(owner) = registry.get(&page).filter(|e| e.visible) {
                         notify(NativeNote::PagePress { page: page.clone(), owner_gen: owner.owner_gen });
                     }
+                }
+                // A shell shortcut, a recent-tabs step or a run key pressed in the page: the shell of its window acts on it.
+                let key = outcome.shell_key.map(|k| crate::autoshared::ShellCall { window: k.window, script: crate::scripts::shell_key_script(k.combo) });
+                if let Some(call) = key.or(outcome.shell_call) {
+                    notify(NativeNote::PageShell { window: call.window, script: call.script });
                 }
             }
         };

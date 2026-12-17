@@ -50,7 +50,7 @@ export async function saveShortcutPrefs(p: ShortcutPrefs): Promise<boolean> {
 
 /** Told the command a key press ran (a moved key or a Hyper chord), after it runs: first-run hints retire on it (state/firstHints.ts). */
 export const keyRunTaps = new Set<(cmd: string) => void>();
-const tapKeyRun = (cmd: string): void => { for (const t of keyRunTaps) t(cmd); };
+export const tapKeyRun = (cmd: string): void => { for (const t of keyRunTaps) t(cmd); };
 
 /** Run what a chord is bound to: a shell command, or `open:<appId>` to open that app. */
 export function runBinding(cmd: string): void {

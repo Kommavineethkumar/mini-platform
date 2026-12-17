@@ -36,12 +36,12 @@ try {
   const group = "[role='group'][aria-label='Suggested']";
   await page.waitForSelector(group, { timeout: 10000 });
   const titles = () => page.$$eval(`${group} .pal-item .a`, (els) => els.map((e) => e.textContent));
-  assert.deepEqual(await titles(), ["Connect a model", "Hide this suggestion"]);
+  assert.deepEqual(await titles(), ["Connect a model", "Hide: Connect a model"]);
   const box = await page.$eval(group, (el) => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: innerWidth, h: innerHeight }; });
   assert.ok(box.l >= 0 && box.r <= box.w && box.t >= 0 && box.b <= box.h, `the group stays inside the window: ${JSON.stringify(box)}`);
 
   // Not now: gone, and still gone when the bar is opened again.
-  await page.click(`${group} .pal-item:has-text("Hide this suggestion")`);
+  await page.click(`${group} .pal-item:has-text("Hide: Connect a model")`);
   await page.waitForSelector(group, { state: "detached", timeout: 5000 });
   await page.evaluate(() => { window.__lab.paletteOpen.value = false; });
   await page.waitForTimeout(100);

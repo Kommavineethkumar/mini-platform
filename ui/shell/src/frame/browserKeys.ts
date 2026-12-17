@@ -4,8 +4,7 @@
 /** The Browser command a key press means, or null. `mod` is ⌘ on a Mac and Ctrl elsewhere. */
 export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string | null {
   if (e.isComposing || e.keyCode === 229 || (e.ctrlKey && e.metaKey)) return null;
-  // Tab cycling uses Control on every platform, including macOS.
-  if (e.key === "Tab" && e.ctrlKey && !e.altKey) return e.shiftKey ? "browser.prevTab" : "browser.nextTab";
+  // Control+Tab is the recent-tabs list, not a step in strip order: frame/recentTabsKeys.ts sends it, with Control coming up.
   // Ctrl+PageUp/PageDown is the standard tab chord on Windows and Linux; like Ctrl+Tab it works on every platform.
   if ((e.key === "PageUp" || e.key === "PageDown") && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) return e.key === "PageUp" ? "browser.prevTab" : "browser.nextTab";
   if (e.key === "F12") return "browser.inspect";

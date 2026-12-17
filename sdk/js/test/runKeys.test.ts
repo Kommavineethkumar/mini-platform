@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import { RECENT_ACTS, RUN_KEYS, isRecentAct, isRunKey, runKeyOf } from "@mini/types/shellKeys";
+import { installRecentsListener, installRunKeys } from "../src/shellKeys";
+
+const mods = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
+const k = (code: string, over: Partial<KeyboardEvent> = {}) => ({ code, key: "", ...mods, ...over });
+
+describe("runKeyOf", () => {
+  it("names the workspace jumps by the physical digit: Ctrl+1..9 on a Mac, Alt+1..9 elsewhere", () => {
+    expect(runKeyOf(k("Digit3", { ctrlKey: true }), true)).toBe("Ctrl+3");
+    expect(runKeyOf(k("Digit3", { altKey: true }), false)).toBe("Alt+3");
+    expect(runKeyOf(k("Digit3", { altKey: true }), true)).toBeNull();
+    expect(runKeyOf(k("Digit3", { ctrlKey: true }), false)).toBeNull();
+    expect(runKeyOf(k("Digit0", { ctrlKey: true }), true)).toBeNull();
+  });
+  it("names Make a stack and F11 for their platforms only", () => {
+    expect(runKeyOf(k("KeyN", { ctrlKey: true, metaKey: true }), true)).toBe("Ctrl+Mod+N");
+    expect(runKeyOf(k("KeyS", { ctrlKey: true, shiftKey: true }), false)).toBe("Mod+Shift+S");
+    expect(runKeyOf(k("KeyS", { metaKey: true, shiftKey: true }), true)).toBeNull();
+    expect(runKeyOf(k("F11"), false)).toBe("F11");
+    expect(runKeyOf(k("F11"), true)).toBeNull();
+    expect(runKeyOf(k("F11", { shiftKey: true }), false)).toBeNull();
+  });
+  it("does not take a digit with extra modifiers (Ctrl+Alt is AltGr on Windows)", () => {
+    expect(runKeyOf(k("Digit3", { altKey: true, ctrlKey: true }), false)).toBeNull();
+    expect(runKeyOf(k("Digit3", { altKey: true, shiftKey: true }), false)).toBeNull();
+    expect(runKeyOf(k("Digit3", { altKey: true, metaKey: true }), false)).toBeNull();
+  });
+  it("validates names", () => {
+    for (const n of RUN_KEYS) expect(isRunKey(n)).toBe(true);
+    expect(isRunKey("Alt+0")).toBe(false);
+    expect(isRunKey(3)).toBe(false);
+    expect(RECENT_ACTS.every(isRecentAct)).toBe(true);
+    expect(isRecentAct("open")).toBe(false);
+  });
+});
+
+function fakeDoc() {
+  const handlers = new Map<string, (e: KeyboardEvent) => void>();
+  const seen: KeyboardEvent[] = [];
+  const win = {
+    addEventListener: (t: string, f: (e: KeyboardEvent) => void) => { handlers.set(t, f); },
+    removeEventListener: (t: string) => { handlers.delete(t); },
+    dispatchEvent: (e: KeyboardEvent) => { seen.push(e); return true; },
+    KeyboardEvent: class { constructor(public type: string, init: object) { Object.assign(this, init); } },
+  };
+  return { doc: { defaultView: win } as unknown as Document, handlers, seen };
+}
+
+describe("installRunKeys", () => {
+  const setup = (keys: Parameters<typeof installRunKeys>[2], mac: boolean) => {
+    const posts: { type: string; payload: Record<string, unknown> }[] = [];
+    const f = fakeDoc();
+    const stop = installRunKeys({ post: (type, payload) => { posts.push({ type, payload }); } }, f.doc, keys, { mac });
+    const press = (code: string, over: Partial<KeyboardEvent> = {}) => {
+      let prevented = false;
+      const e = { isTrusted: true, defaultPrevented: false, isComposing: false, repeat: false, key: "", code, ...mods, ...over,
+        getModifierState: () => false, preventDefault() { prevented = true; } } as unknown as KeyboardEvent;
+      f.handlers.get("keydown")?.(e);
+      return prevented;
+    };
+    return { posts, press, stop, handlers: f.handlers };
+  };
+  it("forwards a kept key by name only and keeps the browser from also running it", () => {
+    const s = setup(["Alt+3"], false);
+    expect(s.press("Digit3", { altKey: true })).toBe(true);
+    expect(s.posts).toEqual([{ type: "shell.run", payload: { key: "Alt+3" } }]);
+  });
+  it("leaves a key the shell did not keep, an app-claimed key, a repeat and a synthetic key alone", () => {
+    const s = setup(["Alt+3"], false);
+    expect(s.press("Digit4", { altKey: true })).toBe(false);
+    expect(s.press("Digit3", { altKey: true, defaultPrevented: true })).toBe(false);
+    expect(s.press("Digit3", { altKey: true, isTrusted: false })).toBe(false);
+    expect(s.press("Digit3", { altKey: true, isComposing: true })).toBe(false);
+    expect(s.posts).toEqual([]);
+    expect(s.press("Digit3", { altKey: true, repeat: true })).toBe(true);
+    expect(s.posts).toEqual([]);
+  });
+  it("leaves AltGr alone", () => {
+    const s = setup(["Alt+3"], false);
+    const e = { isTrusted: true, defaultPrevented: false, isComposing: false, repeat: false, key: "", code: "Digit3", ...mods, altKey: true,
+      getModifierState: (m: string) => m === "AltGraph", preventDefault() { throw new Error("prevented"); } } as unknown as KeyboardEvent;
+    s.handlers.get("keydown")?.(e);
+    expect(s.posts).toEqual([]);
+  });
+  it("installs nothing for an empty list and stops on request", () => {
+    expect(setup([], true).handlers.size).toBe(0);
+    const s = setup(["Ctrl+2"], true);
+    expect(s.handlers.size).toBe(1);
+    s.stop();
+    expect(s.handlers.size).toBe(0);
+  });
+});
+
+describe("installRecentsListener", () => {
+  it("turns the shell's recents steps into the key events the Browser's own list already reads", () => {
+    const f = fakeDoc();
+    const stop = installRecentsListener(f.doc);
+    const run = (act: string) => stop.run(act);
+    run("next"); run("back"); run("release"); run("cancel");
+    const got = f.seen as unknown as { type: string; key: string; ctrlKey: boolean; shiftKey: boolean }[];
+    expect(got.map((e) => [e.type, e.key, e.ctrlKey, e.shiftKey])).toEqual([
+      ["keydown", "Tab", true, false], ["keydown", "Tab", true, true], ["keyup", "Control", false, false], ["keydown", "Escape", true, false],
+    ]);
+    expect(() => run("bogus")).not.toThrow();
+    expect(f.seen.length).toBe(4);
+  });
+});
