@@ -170,6 +170,7 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
 }) {
   const [text, setText] = useState(draft?.text ?? "");
   const [scope, setScope] = useState<SearchScope>(draft?.scope ?? "web");
+  const scopeListId = useId();
   const [menu, paintMenu] = useState<symbol>();
   const activeMenu = useRef<symbol>();
   useLayoutEffect(() => () => { activeMenu.current = undefined; }, []);
@@ -243,12 +244,12 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
             if (composing.current) setText(e.currentTarget.value); else finishText(e.currentTarget.value);
           }} />
         <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label}`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
-        <button type="button" ref={chip} class="start-scope-chip" aria-haspopup="true" aria-expanded={!!menu} aria-label={`Search with: ${label}`} onClick={toggleMenu}>
+        <button type="button" ref={chip} class="start-scope-chip" aria-expanded={!!menu} aria-controls={menu ? scopeListId : undefined} aria-label={`Search with: ${label}`} onClick={toggleMenu}>
           {label}<Icon name="down" size={12} />
         </button>
       </form>
       {menu && (
-        <div role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={(e) => { stepScope(e); holdEnter(e); }}>
+        <div id={scopeListId} role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={(e) => { stepScope(e); holdEnter(e); }}>
           {SEARCH_SCOPES.map((x) => (
             <button type="button" role="radio" aria-checked={x.value === scope} tabIndex={x.value === scope ? 0 : -1} class="start-scope"
               onClick={() => { if (dismiss(menu)) { chooseScope(x.value); input.current?.focus(); } }}>{x.label}</button>

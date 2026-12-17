@@ -489,6 +489,39 @@ describe("StartPage", () => {
     expect(onOpen).toHaveBeenLastCalledWith("https://github.com/search?type=repositories&q=new%20query");
   });
 
+  it.each([
+    { key: "Escape", shiftKey: false, prevented: true },
+    { key: "Tab", shiftKey: false, prevented: false },
+    { key: "Tab", shiftKey: true, prevented: false },
+  ])("labels the search scope disclosure and keeps the keyboard contract for $key (shift=$shiftKey)", async ({ key, shiftKey, prevented }) => {
+    await mount();
+    const field = must(root.querySelector<HTMLInputElement>('input[name="q"]'), "search field");
+    const chip = must(root.querySelector<HTMLButtonElement>(".start-scope-chip"), "scope chip");
+    const query = "unsent scope choice";
+    await act(() => { field.value = query; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+    expect(chip.hasAttribute("aria-haspopup")).toBe(false);
+    expect(chip.hasAttribute("aria-controls")).toBe(false);
+
+    chip.focus();
+    await openScopes();
+    const group = must(root.querySelector('[role="radiogroup"]'), "search with group");
+    const id = must(chip.getAttribute("aria-controls"), "disclosed target");
+    expect(document.getElementById(id)).toBe(group);
+    expect(chip.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(radio("Web"));
+
+    const event = new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true });
+    await act(() => { must(radio("Web"), "active scope").dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(prevented);
+    if (key === "Escape") expect(document.activeElement).toBe(chip);
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+    expect(chip.hasAttribute("aria-controls")).toBe(false);
+    expect(document.getElementById(id)).toBeNull();
+    expect(field.value).toBe(query);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("moves between scope pills with arrow keys", async () => {
     await mount();
     await openScopes();
