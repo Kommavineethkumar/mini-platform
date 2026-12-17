@@ -22,6 +22,8 @@ export function StartSlash() {
       if (!slashJumps(e)) return;
       const field = hint.current?.closest(".start")?.querySelector<HTMLInputElement>("form.start-search input[name='q']");
       if (!field || field.disabled) return;
+      const overlay = e.target instanceof Element ? e.target.closest(".mini-portal") : null;
+      if (overlay && overlay !== field.closest(".mini-portal")) return;
       e.preventDefault();
       field.focus();
       field.select();

@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { Popover } from "@mini/kit";
 import { StartSlash } from "./StartSlash";
 
 let root: HTMLElement;
@@ -42,6 +43,22 @@ describe("StartSlash", () => {
     const e = press(note);
     expect(e.defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(note);
+  });
+
+  it("does not take slash from a foreground popup, and resumes after it closes", () => {
+    const layer = document.body.appendChild(document.createElement("div"));
+    try {
+      act(() => render(<Popover label="Foreground actions" x={8} y={8} onClose={() => {}}>
+        <button type="button">Review</button>
+      </Popover>, layer));
+      const button = document.querySelector<HTMLButtonElement>('[aria-label="Foreground actions"] button');
+      if (!button) throw new Error("missing foreground action");
+      button.focus();
+      expect(press(button).defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(button);
+    } finally { act(() => render(null, layer)); layer.remove(); }
+    expect(press(document.body).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(field());
   });
 
   it("leaves / with a modifier alone", () => {
