@@ -44,3 +44,11 @@ export function keepView(heard: string) {
   if (!text) return null;
   return { app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "Said to Voice", text, app: "Voice", kind: "transcript", prefer: "page" } } } as const;
 }
+
+// ---------------------------------------------------------------- listening timer
+
+/** How long the person has been talking, as a clock ("0:07", "1:23"); never below zero. Pure. */
+export function talkClock(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}

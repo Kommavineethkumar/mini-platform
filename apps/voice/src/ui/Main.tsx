@@ -16,7 +16,7 @@ import type { VoiceInfo } from "../platform/tts";
 import { ShortcutRecorder } from "./Recorder";
 import { useBots } from "./useBots";
 import { useVoice, type VoiceView } from "./useVoice";
-import { ClosingCountdown, HistoryList } from "./LiveBits";
+import { ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
 import { keepView } from "../core/liveBits";
 
 /** "Keep in Notes": Notes' sheet with what was heard, as a transcript; nothing is saved until the person presses Save there. */
@@ -282,7 +282,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
               {s.phase === "thinking" ? <Spinner size={20} /> : <Icon name={s.speaking ? "speaker" : "mic"} size={22} />}
             </Orb>
             <div class="grow">
-              <div class="state-line" title={s.engineLabel || undefined}>{s.status}</div>
+              <div class="state-row"><div class="state-line" title={s.engineLabel || undefined}>{s.status}</div>{s.phase === "listening" && <ListenTimer key={s.n} />}</div>
               {s.phase === "listening" && <Meter level={v.level} on />}
             </div>
             <Button size="sm" onClick={() => void v.call("mute")}>{s.muteLabel}</Button>

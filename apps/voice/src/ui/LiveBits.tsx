@@ -1,9 +1,9 @@
 // Parts of Voice's Live view (ui/Main.tsx): the closing countdown (VOI-02) and the history rows, whose Replay, Keep and Stop sit in
 // each row's More menu (VOI-06). Everything goes through the `voice.session` calls Voice already answers (`say`, `end`, `keep`).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, IconButton, LinkButton, MenuItem, MenuSep, Popover, ago } from "@mini/kit";
+import { Button, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, ago } from "@mini/kit";
 import { closingSeconds, type VoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
-import { CLOSING_WARN_MS, KEEP_LABEL, closingAnnouncement, historyId, replayMessage } from "../core/liveBits";
+import { CLOSING_WARN_MS, KEEP_LABEL, closingAnnouncement, historyId, replayMessage, talkClock } from "../core/liveBits";
 import "./history.css";
 
 type Call = (name: VoiceCall, args?: unknown) => Promise<unknown>;
@@ -46,6 +46,21 @@ export function ClosingCountdown({ closesAt, call, now = Date.now }: { closesAt:
       <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said}</span>
     </section>
   );
+}
+
+/**
+ * A quiet pill with how long Voice has been listening ("0:07"), counted from when it is shown. The clock itself is not read out
+ * every second: its accessible name says "Listening for N seconds" only when focus or a screen reader asks.
+ */
+export function ListenTimer({ now = Date.now }: { now?: () => number }) {
+  const [start] = useState(now);
+  const [t, setT] = useState(start);
+  useEffect(() => {
+    const id = setInterval(() => setT(now()), 500);
+    return () => clearInterval(id);
+  }, []);
+  const clock = talkClock(t - start);
+  return <span class="listen-timer num" title="Time listening" data-mini-region="talk/timer" data-mini-region-label="Time listening"><Pill kind="neutral">{clock}</Pill></span>;
 }
 
 /**
