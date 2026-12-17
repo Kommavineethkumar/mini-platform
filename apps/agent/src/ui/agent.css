@@ -331,6 +331,23 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .cs-key li { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .cs-dot { width: 8px; height: 8px; border-radius: var(--r-round); flex: none; }
 .cs-words { margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
+/* While you were away (labs, AwayRecap.tsx): one quiet card on what a run did while its view was hidden. */
+.away { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); animation: away-in var(--dur-enter) var(--ease) both; }
+.away[data-waiting] { border-color: var(--warn-ink); }
+.away-head { display: flex; align-items: baseline; gap: var(--sp-2); }
+.away-for { font-size: var(--fs-sm); }
+.away-now { margin: 0; font-size: var(--fs-body); color: var(--ink); }
+.away-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.away-steps li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.away-dot { inline-size: var(--sp-15); block-size: var(--sp-15); border-radius: var(--r-round); background: var(--agent); flex: none; }
+.away-steps li[data-status="waiting"] .away-dot { background: var(--warn-ink); }
+.away-steps li[data-status="error"] .away-dot, .away-steps li[data-status="denied"] .away-dot { background: var(--muted); }
+.away-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.away-st, .away-more { font-size: var(--fs-sm); }
+.away-extras { margin: 0; font-size: var(--fs-sm); }
+.away-foot { display: flex; justify-content: flex-end; }
+@keyframes away-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .away { animation: none; } }
 /* Labs: How the plan went (PlanActual.tsx): what each checklist item took, items added along the way, one line under. */
 .todo-took { margin-left: auto; padding-left: var(--sp-2); display: inline-flex; align-items: baseline; gap: var(--sp-15); flex: none; font-size: var(--fs-sm); color: var(--muted); }
 .todo-took[data-longest] { color: var(--warn-ink); font-weight: var(--fw-semibold); }
