@@ -3,6 +3,7 @@
 // teammates' live drags, a connector end on its way somewhere else; and, for the picture only, shapes still gliding to
 // where Align, Distribute or Tidy put them (`glide`). Comment markers follow the same picture.
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { FOCUS_MS, focusAlpha, focusAmount, focusKeep, type FocusLook } from "./focus";
 import { measure } from "./measure";
 import { frameHidden, reducedMotion } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
@@ -91,6 +92,8 @@ export interface DrawLoopHost {
   /** Measure spacing (Labs, measure.ts): while Alt is held, the shape the pointer is over (if any) to measure to. */
   measureRef?: { current: boolean };
   measureHot?: { current: { over: ShapeId | null } | null };
+  /** Focus a frame (Labs, focus.ts): the frame in focus, and when focus began or began to end. */
+  focusLook?: { current: FocusLook | null };
   /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
   sayFlow?: (text: string) => void;
 }
@@ -696,6 +699,11 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const lendBox = lender && layout.doc.has(lender) ? layout.bounds(lender) : undefined;
     // Measure spacing (Labs): the spaces round the selection while Alt is held.
     const measuring = !flat && host.measureRef?.current && m.kind === "idle" && host.measureHot?.current ? measure(layout, selRef.current, host.measureHot.current.over) : null;
+    // Focus a frame (Labs): the rest of the board fades out, or back in once focus ends.
+    const fl = flat ? null : host.focusLook?.current ?? null, focusAt = fl && layout.doc.has(fl.id) ? focusAmount(fl, t, reduced()) : 0;
+    if (fl?.leaving && focusAt <= 0 && host.focusLook) host.focusLook.current = null;
+    const focusing = fl && focusAt > 0 ? { keep: focusKeep(layout.tree, fl.id), alpha: focusAlpha(focusAt) } : null;
+    const focusEasing = !!fl && t - fl.since < FOCUS_MS && !reduced();
     const sprouting = flat || !host.sproutRef?.current || m.kind !== "idle" || roomRef.current?.readOnly ? null : sproutFor(layout, selRef.current, shown().zoom);
     const sproutHot = sprouting && host.sproutHot?.current && sprouting.buttons.some((b) => b.dir === host.sproutHot?.current) ? host.sproutHot.current : null;
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
@@ -724,6 +732,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(turnHint ? { turnHint } : {}),
       ...(lendBox ? { lender: lendBox } : {}),
       ...(measuring?.guides.length ? { measure: measuring.guides } : {}),
+      ...(focusing ? { focus: focusing } : {}),
       ...(sprouting ? { sprout: { buttons: sprouting.buttons, hot: sproutHot, ghost: sproutHot ? sproutGhost(layout, sprouting.from, sproutHot) : null } } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
@@ -739,7 +748,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || lighted?.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing) invalidate();
+    if (settling.size || lighted?.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing || focusEasing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);

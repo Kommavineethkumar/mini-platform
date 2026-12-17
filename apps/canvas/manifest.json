@@ -227,6 +227,13 @@
       "default": false
     },
     {
+      "key": "labsFocus",
+      "type": "boolean",
+      "title": "Labs: Focus a frame",
+      "description": "Work on one frame with the rest of the board stepped back. Select a frame, or anything in it, and press Shift+F or choose Focus on this frame: the view settles on it and everything outside fades. Escape, Shift+F or Done steps back out to where you were. Only your view changes. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTurn",
       "type": "boolean",
       "title": "Labs: Turn by a corner",

@@ -44,7 +44,7 @@ import { useSurface } from "./useSurface";
 import { usePointerInput } from "./usePointerInput";
 import { useViewport, ZOOM_MAX, ZOOM_MIN } from "./useViewport";
 import { useOverview } from "./Overview";
-import type { Effect, Mode, Tool } from "./tools";
+import type { Effect, Mode, Tool, Viewport } from "./tools";
 import { alignOps, distributeOps, } from "./align";
 import { createSnapper } from "./snap";
 import { useBoardKeys, useSnapKeys, useTidyKeys, type ZoomKey } from "./keymap";
@@ -60,6 +60,8 @@ import { sproutLab } from "./sprout";
 import { turnLab, wrap, type Corner } from "./turn";
 import { borrowLab, borrowOps, lookOf, type Look } from "./borrow";
 import { measureLab } from "./measure";
+import { focusLab, focusTarget, peopleIn, type FocusLook, FOCUS_PAD, FOCUS_ZOOM_MAX } from "./focus";
+import { FocusPill } from "./FocusPill";
 import { cursorSayLab, hueOfId, sayStickyRect } from "./cursorSay";
 import { CHEER_GAP_MS, CHEER_HOLD_MS, cheerLab } from "./cheer";
 import { CheerBursts, CheerPicker, type BurstHandle, type CheerHandle } from "./CheerLayer";
@@ -316,6 +318,14 @@ export function App() {
   const [timerOn, setTimerOn] = useState(() => { try { return timerLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const timerOnRef = useRef(timerOn);
   timerOnRef.current = timerOn;
+  // Focus a frame (Labs, focus.ts): the frame in focus and the view to go back to; the draw loop's look of it.
+  const [focusOn, setFocusOn] = useState(() => { try { return focusLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const focusOnRef = useRef(focusOn);
+  focusOnRef.current = focusOn;
+  const [focused, setFocused] = useState<{ id: ShapeId; back: Viewport } | null>(null);
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
+  const focusLook = useRef<FocusLook | null>(null);
   const [myTimer, setMyTimer] = useState<LiveTimer | null>(null);
   const myTimerRef = useRef(myTimer);
   myTimerRef.current = myTimer;
@@ -511,7 +521,7 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
-    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot,
+    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
@@ -527,6 +537,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => setRollOn(rollLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setCheerOn(cheerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setPeekOn(peekLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => { const on = focusLab(s); setFocusOn(on); if (!on && focusedRef.current) focusAct.current.leave(); }), []);
   useEffect(() => mini.on("settings", (s) => setTimerOn(timerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setFacesOn(facesLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = hopLab(s); setHopOn(on); if (!on) setHop(null); }), []);
@@ -712,6 +723,9 @@ export function App() {
       // Quick reactions (Labs): after the menu has closed, so the row of reactions takes the focus.
       ...TIMER_CHOICES.map((m) => commands.register({ id: `timer.start:${m}`, label: `Start a ${m} minute timer`, keywords: ["timer", "countdown", "timebox", "board timer"], enabled: (ctx) => timerOnRef.current && !ctx.presenting, run: () => timerAct.current.start(m) })),
       commands.register({ id: "timer.add", label: "Add a minute to the timer", keywords: ["timer", "countdown", "more time"], enabled: () => timerOnRef.current && !!myTimerRef.current, run: () => timerAct.current.add() }),
+      // Focus a frame (Labs): one entry to focus on the frame in hand, one to step back out.
+      commands.register({ id: "focus.enter", label: "Focus on this frame", keywords: ["focus", "isolate", "frame", "dim the rest"], enabled: (ctx) => focusOnRef.current && !ctx.presenting && !focusedRef.current && focusAct.current.target() !== null, run: () => focusAct.current.enter() }),
+      commands.register({ id: "focus.leave", label: "Leave focus", keywords: ["focus", "unfocus", "back"], enabled: () => focusOnRef.current && !!focusedRef.current, run: () => focusAct.current.leave() }),
       commands.register({ id: "timer.stop", label: "Stop the timer", keywords: ["timer", "countdown", "cancel"], enabled: () => timerOnRef.current && !!myTimerRef.current, run: () => timerAct.current.stop() }),
       commands.register({ id: "cheer.open", label: "React on the board", keywords: ["reaction", "emoji", "thumbs up", "celebrate", "quick reactions"], enabled: (ctx) => cheerOnRef.current && !!roomRef.current && roomRef.current.scope.kind !== "personal" && !ctx.presenting, run: () => { requestAnimationFrame(() => { cheerHandle.current?.open(); }); } }),
       // Spotlight (Labs): one entry that asks everyone to follow me, and ends it.
@@ -973,6 +987,44 @@ export function App() {
   /** Sends reaction `r` from stage point `at`, plays it here at once, and takes it down again a moment later. */
   /** Peek (Labs): not while presenting, where the view is the slide's. */
   const peekKey = () => peekOnRef.current && !nav.presenting && (peekHandle.current?.start() ?? false);
+  /** Focus a frame (Labs): the frame Shift+F would focus on, from the selection or the middle of the view. */
+  const focusTargetNow = (): ShapeId | null => {
+    const layout = store.current, s = stageRef.current, v = vpRef.current;
+    const mid = s ? { x: v.x + s.clientWidth / v.zoom / 2, y: v.y + s.clientHeight / v.zoom / 2 } : null;
+    return focusTarget(layout.doc, layout.tree, selRef.current, mid ? frameAt(layout, mid) : null);
+  };
+  const enterFocus = (id: ShapeId) => {
+    const b = store.current.bounds(id), s = stageRef.current;
+    if (!b) return;
+    setFocused({ id, back: { ...vpRef.current } });
+    focusLook.current = { id, since: performance.now(), leaving: false };
+    if (s?.clientWidth && s.clientHeight) easeTo(fitViewport(b, { width: s.clientWidth, height: s.clientHeight, pad: FOCUS_PAD, zoomMin: ZOOM_MIN, zoomMax: FOCUS_ZOOM_MAX }));
+    say(`Focused on ${frameName(id)}. Press Escape or Shift+F to step back out.`);
+    invalidate();
+  };
+  /** Steps back out of focus: the rest of the board fades back in, and the view goes back where it was (`back`). */
+  const leaveFocus = (back = true) => {
+    const was = focusedRef.current;
+    if (!was) return;
+    setFocused(null);
+    focusedRef.current = null;
+    focusLook.current = { id: was.id, since: performance.now(), leaving: true };
+    if (back) easeTo(was.back);
+    say("Stepped back out of focus.");
+    invalidate();
+  };
+  const focusKey = (what: "toggle" | "escape"): boolean => {
+    if (!focusOnRef.current || nav.presenting) return false;
+    if (focusedRef.current) { leaveFocus(); return true; }
+    if (what === "escape") return false;
+    const id = focusTargetNow();
+    if (id) enterFocus(id); else say("Select a frame, or something in one, to focus on it.");
+    return true;
+  };
+  const focusAct = useRef({ target: focusTargetNow, enter: () => { const id = focusTargetNow(); if (id) enterFocus(id); }, leave: () => leaveFocus() });
+  focusAct.current = { target: focusTargetNow, enter: () => { const id = focusTargetNow(); if (id) enterFocus(id); }, leave: () => leaveFocus() };
+  // A focused frame that is taken off the board ends the focus, where the view is.
+  useEffect(() => { if (focusedRef.current && !store.current.doc.has(focusedRef.current.id)) leaveFocus(false); });
   /** The box round everything drawn on the board, as Zoom to fit sees it. */
   const boardBox = (): Rect | null => {
     const layout = store.current;
@@ -1025,8 +1077,8 @@ export function App() {
     else if (what === "actual") zoomBy(1 / vpRef.current.zoom);
     else if (selRef.current.length) nav.goTo(selRef.current);
   };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, hopKey, zoom: zoomKey, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, hopKey, zoom: zoomKey, mindKey: mind.key };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -1834,6 +1886,7 @@ export function App() {
       laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => setLaserOn(false) } : null}
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       cheer={cheerOn && room && room.scope.kind !== "personal" ? <><CheerBursts peers={rs.peers} vp={vp} handle={burstHandle} /><CheerPicker handle={cheerHandle} canvasRef={canvasRef} send={cheerSend} /></> : null}
+      focusNote={focusOn && focused ? <FocusPill name={frameName(focused.id)} people={(() => { const b = store.current.bounds(focused.id); return b && room && room.scope.kind !== "personal" ? peopleIn(rs.peers, b) : []; })()} onDone={() => leaveFocus()} /> : null}
       timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}
       peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
