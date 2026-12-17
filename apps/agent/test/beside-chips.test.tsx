@@ -15,7 +15,7 @@ document.body.append(root);
 const controllers: Controller[] = [];
 afterEach(async () => { render(null, root); vi.restoreAllMocks(); for (const c of controllers.splice(0)) await c.dispose(); });
 
-const NOTE: BesideView = { kind: "note", itemId: "n1", title: "Quarterly plan" };
+const NOTE: BesideView = { kind: "note", itemId: "i0", noteId: "n1", title: "Quarterly plan" };
 const PAGE: BesideView = { kind: "page", itemId: "i1", tabId: "t1", title: "Pricing page", host: "example.com" };
 const ok = (output: unknown) => ({ status: "ok", output, invocation: "i" });
 

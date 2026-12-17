@@ -1817,7 +1817,7 @@ export class Controller {
     const read = this.startAttachmentRead("doc");
     let error: string | undefined;
     try {
-      const res = await this.mini.invoke("notes.get.v1", { id: v.itemId });
+      const res = await this.mini.invoke("notes.get.v1", { id: v.noteId });
       if (!read.current()) return;
       const name = tabText(v.title, 40);
       if (res.status !== "ok") {

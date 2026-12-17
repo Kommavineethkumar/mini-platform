@@ -600,7 +600,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
   // What sits beside this view, asked once each time the menu opens. Nothing beside (or an older shell): no row.
   const [beside, setBeside] = useState<BesideRow[]>([]);
   useEffect(() => {
-    if (!open) { setBeside((b) => (b.length ? [] : b)); return; }
+    if (!open || typeof c.besideViews !== "function") { setBeside((b) => (b.length ? [] : b)); return; }
     let stale = false;
     c.besideViews().then((v) => { if (!stale) setBeside(besideRows(v, s.attachments)); }, () => {});
     return () => { stale = true; };

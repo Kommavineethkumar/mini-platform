@@ -14,7 +14,7 @@ const PREFIX = "beside:";
 
 /** The chip identity of a view: the note's id or the page's tab id. */
 export function besideChipId(v: BesideView): string {
-  return v.kind === "note" ? `${PREFIX}note:${v.itemId}` : `${PREFIX}page:${v.tabId}`;
+  return v.kind === "note" ? `${PREFIX}note:${v.noteId}` : `${PREFIX}page:${v.tabId}`;
 }
 
 /** The note a chip holds, when it came from the split (`beside:note:<id>`). */
