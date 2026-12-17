@@ -40,6 +40,7 @@ body { overflow: hidden; background: var(--ground); }
 @keyframes br-ask-breathe { 50% { opacity: .45 } }
 :root[data-motion="reduced"] .br-chip-ask { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .br-chip-ask { animation: none; } }
+.br-chip-share { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--accent); }
 .br-chip-zz { flex: none; font-size: var(--fs-micro); line-height: 1; color: var(--muted); letter-spacing: -0.04em; }
 .br-chip .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .br-chip .x { opacity: 0; width: 24px; height: 24px; flex: none; border-radius: var(--r-xs); border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--muted); }

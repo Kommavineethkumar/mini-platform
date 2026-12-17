@@ -932,3 +932,20 @@ describe("Ungroup (tab menu action, used by the group header menu)", () => {
     expect(() => plan(trip(), "a")).toThrowError(expect.objectContaining({ code: "conflict" }));
   });
 });
+
+describe("a sharing tab", () => {
+  const tabs = { tabs: [{ id: "a", url: "https://a.example/", title: "A", private: false, agent: false, lastActive: 1 }], groups: [], activeId: "a", rev: 0 } as never;
+  const stateOf = (env: Record<string, unknown>) => buildEntries(tabs, { now: 1000, ...env } as never)[0]?.state;
+
+  it("carries state.sharing from the local set and from the holder's record, and drops it when neither says so", () => {
+    expect(stateOf({ sharing: new Set(["a"]) })?.sharing).toBe(true);
+    expect(stateOf({ owners: { a: { instance: "pane-b", sharing: true } } })?.sharing).toBe(true);
+    expect(stateOf({ owners: { a: { instance: "pane-b", sharing: false } }, sharing: new Set(["a"]) })?.sharing).toBeUndefined();
+    expect(stateOf({})?.sharing).toBeUndefined();
+  });
+
+  it("is not hidden by a mute, unlike sound", () => {
+    const muted = { tabs: [{ id: "a", url: "https://a.example/", title: "A", private: false, agent: false, lastActive: 1, muted: true }], groups: [], activeId: "a", rev: 0 } as never;
+    expect(buildEntries(muted, { now: 1000, sharing: new Set(["a"]) } as never)[0]?.state?.sharing).toBe(true);
+  });
+});

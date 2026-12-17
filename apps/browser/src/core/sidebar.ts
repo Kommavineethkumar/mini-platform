@@ -75,7 +75,7 @@ export interface SidebarEntry {
   openedAt?: number;
   lastActiveAt?: number;
   snoozedUntil?: number;
-  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; badge?: string };
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; badge?: string };
   thumbnail?: string;
   order?: number;
   actions?: SidebarAction[];
@@ -99,13 +99,15 @@ export interface EntryEnv {
   activeId?: string | null;
   loading?: ReadonlySet<string>;
   audible?: ReadonlySet<string>;
+  /** Tabs whose page shares its screen. */
+  sharing?: ReadonlySet<string>;
   /** host -> data URL the page gave as its icon */
   icons?: Readonly<Record<string, string>>;
   /** tab id -> JPEG data URL, ≤ 64 KB */
   thumbs?: Readonly<Record<string, string>>;
   /** Engines, site rules and where each tab runs, for "Reopen in Chromium" and "Always open … in …". */
   engines?: EngineMenuCtx;
-  owners?: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; asking?: string }>;
+  owners?: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; sharing?: boolean; asking?: string }>;
   /**
    * Labs, Ask from where it asked: tab id -> "news.example is asking to use your camera" for a tab whose permission card waits for
    * the person (core/askPulse.ts). The holder's owner entry says it for a page held in another view.
@@ -347,6 +349,8 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   if (owner?.loading ?? env.loading?.has(t.id)) state.loading = true;
   // Hidden only once the mute is applied: a pending or failed mute still plays, and saying otherwise would mislead.
   if ((owner?.audible ?? env.audible?.has(t.id)) && !(t.muted && !mute)) state.audible = true;
+  // Sharing is a safety signal: the mute does not hide it.
+  if (owner?.sharing ?? env.sharing?.has(t.id)) state.sharing = true;
   if (t.agent) state.agent = true;
   // A permission card waits on this tab: the badge says so and the subtitle starts with who asks for what (CONTRACT § 3.4).
   const asking = owner ? owner.asking : env.asking?.[t.id];
@@ -365,6 +369,7 @@ interface CachedTabEntry {
   isStateActive: boolean;
   loading: boolean;
   audible: boolean;
+  sharing: boolean;
   asking: string | undefined;
   mute: TabMuteStatus | undefined;
   ownerInstance: string | undefined;
@@ -408,6 +413,7 @@ interface HoistedEnv {
   readonly mute: EntryEnv["mute"];
   readonly loading: ReadonlySet<string> | undefined;
   readonly audible: ReadonlySet<string> | undefined;
+  readonly sharing: ReadonlySet<string> | undefined;
   readonly asking: EntryEnv["asking"];
   readonly inspect: EntryEnv["inspect"];
   readonly icons: EntryEnv["icons"];
@@ -437,6 +443,7 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     mute: env.mute,
     loading: env.loading && env.loading.size > 0 ? env.loading : undefined,
     audible: env.audible && env.audible.size > 0 ? env.audible : undefined,
+    sharing: env.sharing && env.sharing.size > 0 ? env.sharing : undefined,
     asking: env.asking,
     inspect: env.inspect,
     icons: env.icons,
@@ -472,6 +479,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const isStateActive = tid === h.stateActiveId;
   const loading = Boolean(owner?.loading ?? (h.loading ? h.loading.has(tid) : false));
   const audible = Boolean((owner?.audible ?? (h.audible ? h.audible.has(tid) : false)) && !(t.muted && !mute));
+  const sharing = Boolean(owner?.sharing ?? (h.sharing ? h.sharing.has(tid) : false));
   const asking = owner ? owner.asking : (h.asking ? h.asking[tid] : undefined);
   const inspect = h.inspect ? !!h.inspect(tid) : false;
   const effectiveEngine = h.eng ? h.eng.effective(tid) : undefined;
@@ -504,6 +512,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.isStateActive === isStateActive &&
     prev.loading === loading &&
     prev.audible === audible &&
+    prev.sharing === sharing &&
     prev.asking === asking &&
     prev.mute === mute &&
     prev.ownerInstance === ownerInstance &&
@@ -533,7 +542,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
 
   const entry = tabToEntry(t, s, index, h.env, needTabMap ? { tabs: tabMap, groups: ix.groups } : ix, copyRows);
   tabEntryCache.set(t, {
-    index, active, isStateActive, loading, audible, asking, mute, ownerInstance, ownerEngine,
+    index, active, isStateActive, loading, audible, sharing, asking, mute, ownerInstance, ownerEngine,
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,

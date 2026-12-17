@@ -8,7 +8,7 @@ import type { TabMuteStatus } from "./sidebar";
  * moves, the committed epoch once it holds. A take never overwrites another view's entry with a higher epoch (that
  * view's take or commit is newer), and the holder the record names repairs an entry that disagrees with it.
  */
-export interface Owner { instance: string; at: number; wvId?: string; engine?: string; adapter?: "native" | "offscreen"; loading?: boolean; audible?: boolean;
+export interface Owner { instance: string; at: number; wvId?: string; engine?: string; adapter?: "native" | "offscreen"; loading?: boolean; audible?: boolean; sharing?: boolean;
   /** The holder's unsettled mute request for the page (only the holder knows it): other views show it, not their own guess. */
   mute?: TabMuteStatus;
   /** Labs, Ask from where it asked: the holder's sentence for a permission card waiting for the person (core/askPulse.ts). */

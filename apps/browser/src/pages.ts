@@ -4,8 +4,10 @@
 // window always gets native pages (a refused `create` is shown as an error, never swapped for an iframe); any other
 // host (`mini serve`, a plain browser, headless Chrome) gets the iframe fallback.
 import { computed, effect, signal, untracked } from "@preact/signals";
+import { forgetPageSharing, handleSharing, sharing } from "./pageSharing";
 import { audible, forgetPageAudio, handleAudible, handleMuteState, mutePage, muteStatus, pollPageAudio, syncPageAudio, type AudioPollView, type MuteStatus } from "./pageAudio";
 export { audible, muteStatus } from "./pageAudio";
+export { sharing } from "./pageSharing";
 import { createProgressGate } from "./progressGate";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import { findCountScript, clearFindScript, pageColorScript } from "./core/scripts";
@@ -633,7 +635,7 @@ function commitPending(tabId: string) {
     const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
     const oldId = p.replacing.wvId;
     if (oldId) {
-      failDownloadsFor(oldId); wvToTab.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      failDownloadsFor(oldId); wvToTab.delete(oldId); forgetPageAudio(oldId); forgetPageSharing(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
       void wv.close(oldId).catch(() => {});
       dropTabPrompts(tabId);
       for (const hook of closedHooks) { try { hook(tabId, oldId); } catch { /* cleanup */ } }
@@ -649,7 +651,7 @@ function rollbackPending(tabId: string, reason: string, alreadyClosed = false) {
   dropPending(tabId);
   clearTimeout(p.timer);
   const destId = p.destWvId;
-  wvToTab.delete(destId); forgetPageAudio(destId); sentBounds.delete(destId); sentVis.delete(destId); closeSurface(destId);
+  wvToTab.delete(destId); forgetPageAudio(destId); forgetPageSharing(destId); sentBounds.delete(destId); sentVis.delete(destId); closeSurface(destId);
   loads.drop(tabId); scrollRestore.delete(tabId);
   if (!alreadyClosed) void wv.close(destId).catch(() => {});
   if (p.kind === "switch") {
@@ -771,7 +773,7 @@ async function writeOwnersIf(expected: unknown, next: Owners): Promise<boolean> 
 }
 
 /** The person (or an agent action) wants this tab's page in this view: take it from the view that has it. */
-const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id] });
+const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id), sharing: sharing.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id] });
 async function publishOwner(tabId: string) {
   if (pendingCommits.has(tabId)) return;
   // Exchanged against what was read, like the heartbeat: a newer owner published meanwhile is never overwritten.
@@ -985,7 +987,7 @@ export function detachPage(tabId: string) {
   recordGen.delete(tabId);
   bumpEpoch(tabId);
   const id = pages.value[tabId]?.wvId;
-  if (id) { wvToTab.delete(id); forgetPageAudio(id); sentBounds.delete(id); sentVis.delete(id); closeSurface(id); }
+  if (id) { wvToTab.delete(id); forgetPageAudio(id); forgetPageSharing(id); sentBounds.delete(id); sentVis.delete(id); closeSurface(id); }
   const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
   loads.drop(tabId); dropTabPrompts(tabId); inspectedTabs.delete(tabId);
   setPage(tabId, { wvId: undefined, loading: false, elsewhere: true, starting: undefined });
@@ -1333,7 +1335,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
         (timer as unknown as { unref?: () => void }).unref?.();
         pendingCommits.set(tab.id, { kind: "switch", destWvId: id, replacing, nextEngineOpt: optsEngine, targetInfo: target.info, timer });
       } else if (replacing.wvId) {
-        failDownloadsFor(replacing.wvId); wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
+        failDownloadsFor(replacing.wvId); wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); forgetPageSharing(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
         await wv.close(replacing.wvId).catch(() => {});
         dropTabPrompts(tab.id);
         for (const hook of closedHooks) { try { hook(tab.id, replacing.wvId); } catch { /* cleanup */ } }
@@ -1502,7 +1504,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
     clearTimeout(pending.timer);
     if (pending.kind === "switch" && pending.replacing.wvId) {
       const oldId = pending.replacing.wvId;
-      failDownloadsFor(oldId); wvToTab.delete(oldId); loadVersion.delete(oldId); pendingLoads.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      failDownloadsFor(oldId); wvToTab.delete(oldId); loadVersion.delete(oldId); pendingLoads.delete(oldId); forgetPageAudio(oldId); forgetPageSharing(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
       await wv.close(oldId).catch(() => {});
     }
   }
@@ -1514,7 +1516,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
     if (owner?.wvId === info.wvId && owner.instance !== viewInstance() && Date.now() - owner.at < OWNER_TTL) { detachPage(tabId); return; }
   }
   for (const f of closedHooks) { try { f(tabId, info?.wvId); } catch { /* a hook must not stop a close */ } }
-  if (info?.wvId) { failDownloadsFor(info.wvId); wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); forgetPageAudio(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
+  if (info?.wvId) { failDownloadsFor(info.wvId); wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); forgetPageAudio(info.wvId); forgetPageSharing(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loads.drop(tabId);
@@ -1817,7 +1819,8 @@ function lifeView(): LifeView {
       const wvId = p[id]?.wvId;
       return wvId === undefined ? undefined : JSON.stringify([wvId, pageEpoch.get(id), loadVersion.get(wvId)]);
     },
-    audible: audible.value,
+    // A page that plays sound or shares the screen is never put to sleep.
+    audible: sharing.value.size ? new Set([...audible.value, ...sharing.value]) : audible.value,
     // Pages only this module knows are busy: inspected, internal, mid hand-off, being made or closed, or held by a profile wait.
     protect: ({ id, url }) => {
       // A sandboxed preview cannot prove a form is clean. Keep it without scheduling a doomed probe per frame.
@@ -2259,7 +2262,7 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
     dropPending(tabId);
     clearTimeout(inflight.timer);
     const prevDest = inflight.destWvId;
-    wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
+    wvToTab.delete(prevDest); forgetPageAudio(prevDest); forgetPageSharing(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
     if (inflight.replacing.wvId) wvToTab.set(inflight.replacing.wvId, tabId);
     pages.value = { ...pages.value, [tabId]: inflight.replacing };
     await wv.close(prevDest).catch(() => {});
@@ -2269,7 +2272,7 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
       dropPending(tabId);
       clearTimeout(inflight.timer);
       const prevDest = inflight.destWvId;
-      wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
+      wvToTab.delete(prevDest); forgetPageAudio(prevDest); forgetPageSharing(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
       const { wvId: _w, ...restPage } = pages.value[tabId] ?? { loading: false };
       pages.value = { ...pages.value, [tabId]: { ...restPage, loading: false } };
       await wv.close(prevDest).catch(() => {});
@@ -2830,6 +2833,7 @@ function onEvent(e: WebviewEvent) {
     case "overlayGrab": void onEngineGrab(e.id, tab); break;
     case "marksPressed": void onMarkPressed(e.id, tabId); break;
     case "audible": handleAudible(e.id, tabId, e, tab.muted); break;
+    case "sharing": handleSharing(e.id, tabId, e); break;
     case "muteState": handleMuteState(e.id, e); break;
     case "newWindow":
       if (e.url && isWebUrl(e.url)) {
@@ -2900,7 +2904,7 @@ function onEvent(e: WebviewEvent) {
     }
     case "closed": {
       setFormDirty(tabId, false);
-      forgetPageAudio(e.id);
+      forgetPageAudio(e.id); forgetPageSharing(e.id);
       failDownloadsFor(e.id);
       closeSurface(e.id);
       wvToTab.delete(e.id);
