@@ -8465,14 +8465,14 @@ export class Controller {
     }
   }
 
-  /** The last 64 KiB the setup script printed; empty when the host no longer has it. */
-  async worktreeSetupOutput(convId: string): Promise<string> {
+  /** The last 64 KiB the setup script printed; null when the host no longer has it. */
+  async worktreeSetupOutput(convId: string): Promise<string | null> {
     const taskId = this.worktreeSetupTask(convId);
-    if (!taskId || !this.platform.bgRead) return "";
+    if (!taskId || !this.platform.bgRead) return null;
     try {
       return (await this.platform.bgRead(taskId, 0)).data.slice(-SETUP_OUTPUT_CHARS);
     } catch (e) {
-      if ((e as { code?: string })?.code === "not_found") return "";
+      if ((e as { code?: string })?.code === "not_found") return null;
       throw e;
     }
   }

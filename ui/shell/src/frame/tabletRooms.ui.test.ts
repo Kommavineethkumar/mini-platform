@@ -223,6 +223,62 @@ describe("with the lab on", () => {
     expect(focusedId.value).toBe("b");
   });
 
+  it("Escape dismisses the slide-over without taking focus from an outside control", () => {
+    sizeWindow(800);
+    draw(h("div", null, h("button", { id: "outside" }, "Other controls"), h(Panes, {})));
+    const outside = q<HTMLButtonElement>("#outside");
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    act(() => outside.focus());
+    const escapeKey = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => { outside.dispatchEvent(escapeKey); });
+    expect(escapeKey.defaultPrevented).toBe(true);
+    expect(pane("t").getAttribute("data-slide-over")).toBe("shut");
+    expect(focusedId.value).toBe("b");
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it.each(["Escape", "Close"] as const)("%s from the slide-over toolbar restores focus to its own tab", (action) => {
+    sizeWindow(800);
+    draw(h(Panes, {}));
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    const close = q<HTMLButtonElement>('.tr-slide-bar [title="Close"]');
+    act(() => close.focus());
+    act(() => {
+      if (action === "Escape") close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      else close.click();
+    });
+    expect(pane("t").getAttribute("data-slide-over")).toBe("shut");
+    expect(focusedId.value).toBe("b");
+    expect(document.activeElement).toBe(q(".tr-slide-tab"));
+  });
+
+  it("does not restore focus to a new slide tab after a close followed by disabling and re-enabling the lab", () => {
+    sizeWindow(800);
+    draw(h("div", null, h("button", { id: "outside" }, "Other controls"), h(Panes, {})));
+    const outside = q<HTMLButtonElement>("#outside");
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    const close = q<HTMLButtonElement>('.tr-slide-bar [title="Close"]');
+    act(() => close.focus());
+    act(() => { close.click(); labTabletRooms.value = false; outside.focus(); });
+    expect(root.querySelector(".tr-slide-tab")).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    act(() => { labTabletRooms.value = true; });
+    expect(q(".tr-slide-tab").getAttribute("aria-controls")).toBe("pane-t");
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it("keeps newer outside focus when the toolbar closes the slide-over", () => {
+    sizeWindow(800);
+    draw(h("div", null, h("button", { id: "outside" }, "Other controls"), h(Panes, {})));
+    const outside = q<HTMLButtonElement>("#outside");
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    const close = q<HTMLButtonElement>('.tr-slide-bar [title="Close"]');
+    act(() => close.focus());
+    act(() => { close.click(); outside.focus(); });
+    expect(pane("t").getAttribute("data-slide-over")).toBe("shut");
+    expect(document.activeElement).toBe(outside);
+  });
+
   it("after closing the slide-over, Swap with next pane acts on the visible pane, not the hidden one", () => {
     sizeWindow(800);
     draw(h(Panes, {}));

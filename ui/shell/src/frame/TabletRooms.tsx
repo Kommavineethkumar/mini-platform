@@ -2,7 +2,7 @@
 // Rooms sheet (a bottom sheet of room cards, each the miniature Rooms already draws), and the slide-over's tab and its
 // Pin in / Close bar. Every part draws nothing unless `tabletMode` (store.ts) is on, which it never is with the lab off.
 // The pure part is state/tabletRooms.ts, the live part state/tabletRoomsStore.ts. Styles: tabletRooms.css.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, useOverlayHold, useOverlayReady } from "@mini/kit";
 import { announce } from "../state/announce";
 import { CORE, columns, dockOf, type ViewItem } from "../state/layout";
@@ -153,8 +153,8 @@ function RoomCard({ room, current, tablet }: { room: Room; current: boolean; tab
   );
 }
 
-/** Set when the slide-over was closed from its own bar or Escape, so the tab takes the focus back. */
-let refocusTab = false;
+/** Nothing in the shell currently holds keyboard focus. */
+const unplacedFocus = (el: Element | null) => !el || el === document.body || el === document.documentElement;
 
 /**
  * The slide-over's controls, inside `.panes` (Panes.tsx). Shut: a tab on the trailing edge naming the app that waits. Out:
@@ -164,22 +164,36 @@ let refocusTab = false;
 export function SlideControls({ item, open }: { item: ViewItem; open: boolean }) {
   useOverlayHold("slide-over", open);
   const tab = useRef<HTMLButtonElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const refocusTab = useRef<{ item: string; from: Element | null } | null>(null);
   const name = nameOf(item);
+  const close = useCallback(() => {
+    const from = document.activeElement;
+    const pane = document.getElementById(`pane-${item.id}`);
+    // Escape closes the slide-over globally, but only focus from the slide-over itself goes back to its tab.
+    refocusTab.current = unplacedFocus(from) || toolbar.current?.contains(from) || pane?.contains(from)
+      ? { item: item.id, from } : null;
+    setSlide(false);
+  }, [item.id]);
   useLayoutEffect(() => {
-    if (!open && refocusTab) { refocusTab = false; tab.current?.focus(); }
-  }, [open]);
+    if (open) return;
+    const request = refocusTab.current;
+    refocusTab.current = null;
+    const active = document.activeElement;
+    // The old focus can disappear when the slide-over closes. Don't replace focus another control took in the meantime.
+    if (request?.item === item.id && (active === request.from || unplacedFocus(active))) tab.current?.focus();
+  }, [open, item.id]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || editable(e.target)) return;
       if (document.querySelector("[role='dialog'], [role='menu'], .mini-menu")) return;
       e.preventDefault();
-      refocusTab = true;
-      setSlide(false);
+      close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, close]);
   if (!open) {
     return (
       <button ref={tab} type="button" class="tr-slide-tab" aria-expanded="false" aria-controls={`pane-${item.id}`} aria-label={`Slide over ${name}`} title={`${name}: slide over`}
@@ -189,10 +203,10 @@ export function SlideControls({ item, open }: { item: ViewItem; open: boolean })
     );
   }
   return (
-    <div class="tr-slide-bar" role="toolbar" aria-orientation="vertical" aria-label={`Slide-over: ${name}`}>
+    <div ref={toolbar} class="tr-slide-bar" role="toolbar" aria-orientation="vertical" aria-label={`Slide-over: ${name}`}>
       <button type="button" class="tr-slide-btn" aria-label={`Pin ${name} in on the left`} title="Pin in on the left" onClick={() => pinSlideIn(0)}><Icon name="pin" size={14} /><span>Left</span></button>
       <button type="button" class="tr-slide-btn" aria-label={`Pin ${name} in on the right`} title="Pin in on the right" onClick={() => pinSlideIn(1)}><Icon name="pin" size={14} /><span>Right</span></button>
-      <button type="button" class="tr-slide-btn" aria-expanded="true" aria-controls={`pane-${item.id}`} aria-label={`Close the slide-over (${name})`} title="Close" onClick={() => { refocusTab = true; setSlide(false); }}><Icon name="right" size={14} /></button>
+      <button type="button" class="tr-slide-btn" aria-expanded="true" aria-controls={`pane-${item.id}`} aria-label={`Close the slide-over (${name})`} title="Close" onClick={close}><Icon name="right" size={14} /></button>
     </div>
   );
 }

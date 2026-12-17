@@ -571,13 +571,44 @@ describe("Controller: worktree setup file", () => {
     Object.assign(tasks.get("task-1") ?? {}, { state: "exited", exitCode: 1, output: `${"x".repeat(70 * 1024)}END` });
     expect(await c.worktreeSetupStatus(id)).toEqual({ state: "exited", exitCode: 1 });
     const output = await c.worktreeSetupOutput(id);
+    if (output === null) throw new Error("Setup output was unexpectedly unavailable");
     expect(output).toHaveLength(64 * 1024);
     expect(output.endsWith("END")).toBe(true);
     restart();
     expect(await c.worktreeSetupStatus(id)).toEqual({ state: "gone" });
-    expect(await c.worktreeSetupOutput(id)).toBe("");
+    expect(await c.worktreeSetupOutput(id)).toBeNull();
     await expect(c.stopWorktreeSetup(id)).resolves.toBeUndefined();
     expect(await c.worktreeSetupStatus("no-such-chat")).toEqual({ state: "gone" });
+  });
+
+  it("reports output lost after a confirmed setup, and reopens without starting it again", async () => {
+    const { c, tasks, restart, started } = await start({ files: both });
+    const id = await thread(c);
+    const task = tasks.get("task-1");
+    if (!task) throw new Error("The setup task was not started");
+    Object.assign(task, { state: "exited", exitCode: 0, output: "Setup was recorded." });
+    const show = async () => {
+      await act(async () => { render(<ChangesPane c={c} s={c.state} />, root); });
+    };
+    await show();
+    await vi.waitFor(() => expect(statuses()).toContain("Setup finished."));
+
+    await act(async () => { button("Show output").click(); });
+    await vi.waitFor(() => expect(root.querySelector('pre[aria-label="Setup output"]')?.textContent).toBe("Setup was recorded."));
+    await act(async () => { button("Hide output").click(); });
+    restart();
+    await act(async () => { button("Show output").click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Setup output is no longer available."));
+    expect(root.textContent).not.toContain("No output yet.");
+    expect(button("Hide output")).toBeDefined();
+    expect(statuses()).toContain("Setup finished.");
+
+    await act(() => render(null, root));
+    await c.open(id);
+    await show();
+    await vi.waitFor(() => expect(statuses()).toContain("Setup status is no longer available."));
+    expect(() => button("Show output")).toThrow("Missing button");
+    expect(started).toHaveLength(1);
   });
 
   it("deleting one of two chats on a worktree leaves its script running; deleting the last one stops it", async () => {

@@ -461,7 +461,7 @@ function WorktreeSetup({ c, convId, setup }: {
   const [status, setStatus] = useState<SetupStatus | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
-  const [output, setOutput] = useState<{ state: "hidden" | "reading" | "failed" } | { state: "shown"; text: string }>({ state: "hidden" });
+  const [output, setOutput] = useState<{ state: "hidden" | "reading" | "failed" } | { state: "shown"; text: string | null }>({ state: "hidden" });
   const reading = useRef(false);
   const [stopping, setStopping] = useState(false);
   const stopInFlight = useRef(false);
@@ -556,11 +556,11 @@ function WorktreeSetup({ c, convId, setup }: {
       </div>
       {stopFailed && status?.state === "running" && <div class="muted" role="alert">Could not stop setup. Try again.</div>}
       {output.state === "failed" && <div class="muted" role="alert">Could not read setup output.</div>}
-      {output.state === "shown" && <>
+      {output.state === "shown" && (output.text === null ? <div class="muted" role="status">Setup output is no longer available.</div> : <>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
         {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the name tells a screen reader what the focused block holds. */}
         <pre class="ag-wt-script" tabIndex={0} aria-label="Setup output">{output.text || "No output yet."}</pre>
-      </>}
+      </>)}
     </div>
   );
 }
