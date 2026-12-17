@@ -136,6 +136,13 @@
       "default": false
     },
     {
+      "key": "labsTallies",
+      "type": "boolean",
+      "title": "Labs: Frame tallies",
+      "description": "Each frame on the board shows, after its name, how many things it holds, and when they are coloured in more than one way, a thin bar with each colour's share, so a column of done and doing notes reads as a progress bar. The count pulses when it changes, by you or by someone else. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsLoops",
       "type": "boolean",
       "title": "Labs: Loops",
@@ -186,5 +193,10 @@
     }
   ],
   "roles": ["desktop", "server"],
-  "minHost": "0.1.0"
+  "minHost": "0.1.0",
+  "provides": [{ "id": "work.here.canvas", "version": "1.0.0" }],
+  "consumes": [
+    { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
+    { "id": "work.here.creative", "range": "^1.0.0", "optional": true }
+  ]
 }

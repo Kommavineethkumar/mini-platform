@@ -122,6 +122,30 @@ describe("Trail in Builder (Labs)", () => {
     expect((o.params.handoff.trail as { title: string }[]).map((s) => s.title)).toEqual(["Spring launch", "Launch board"]);
   });
 
+  it.each([
+    { app: "dev.mini.canvas", row: "Put on a board", content: { title: "Tally", about: "Count the cups of tea I drink", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one"] }] } },
+    { app: "dev.mini.creative", row: "Get feedback in a session", content: { title: "Review: Tally", kind: "review", cards: [] } },
+  ])("still opens $app without the trail if switched off during the installed-app check", async ({ app, row, content }) => {
+    let settings!: (s: Record<string, unknown>) => void;
+    let release!: (apps: unknown) => void;
+    const pending = new Promise((resolve) => { release = resolve; });
+    const request = vi.fn(() => pending);
+    const f = fakeHost({ request, onSettings: (fn) => { settings = fn; } }, { labsTrail: true }, [{ key: PROJECT, trail: [EARLIER] }]);
+    await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
+    await settle();
+    expect(chips(root.querySelector(".bd-trail-line"))).toContain("CreativeSpring launch");
+    const rows = await openSend();
+    await act(async () => { rows.find((r) => r.textContent?.trim() === row)?.click(); });
+    expect(request).toHaveBeenCalledWith("GET", "/api/v1/apps?context=current");
+    expect(f.opened).toEqual([]);
+    await act(async () => { settings({ labsTrail: false }); });
+    expect(root.querySelector(".bd-trail-line")).toBeNull();
+    await act(async () => { release([{ id: app, enabled: true }]); });
+    expect(f.opened).toStrictEqual([{ app, view: "main", params: { handoff: {
+      v: 1, id: expect.any(String), at: expect.any(Number), from: "builder", ...content, back: { project: PROJECT },
+    } } }]);
+  });
+
   it("with the lab off, reads no trail, keeps none and sends none", async () => {
     const f = fakeHost({}, {}, [{ key: PROJECT, trail: [EARLIER] }]);
     await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
@@ -139,5 +163,44 @@ describe("Trail in Builder (Labs)", () => {
     await act(async () => { button("Make it")?.click(); });
     await settle();
     expect(f.books).toEqual([]);
+  });
+});
+
+describe("Who is there now in Builder's trail (Labs)", () => {
+  /** A stand-in for `workHereSource(mini.link)`: Creative has two people in the session, Canvas answers nothing. */
+  const source = () => {
+    const asked: unknown[] = [];
+    const rest = vi.fn();
+    const make = vi.fn(() => ({
+      ask: async (stop: { from: string; back?: unknown }) => { asked.push(stop); return stop.from === "creative" ? { count: 2, hues: [5, 1] } : null; },
+      rest,
+    }));
+    return { make, asked, rest };
+  };
+
+  it("shows who is at an earlier stop now on Start's note and under the app's name, asking only Builder's on-screen trail", async () => {
+    const s = source();
+    const f = fakeHost({ trailHere: { source: s.make } });
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: f.host }), root); });
+    await settle();
+    await f.params(sending());
+    await settle();
+    const note = root.querySelector(".bd-start-origin") ?? root;
+    const chip = button("Join them in Creative: Spring launch. 2 people are in this session now", note);
+    expect([...(chip?.querySelectorAll<HTMLElement>(".mini-trail-dot") ?? [])].map((d) => d.dataset.peerHue)).toEqual(["5", "1"]);
+    // Canvas said nothing: nobody, and the chip reads as before.
+    expect(button("Open in Canvas: Trip planner", note)).toBeTruthy();
+    expect(s.asked.map((x) => (x as { from: string }).from).sort()).toEqual(["canvas", "creative"]);
+  });
+
+  it("with the lab off, asks nothing", async () => {
+    const s = source();
+    const f = fakeHost({ trailHere: { source: s.make } }, {});
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: f.host }), root); });
+    await settle();
+    await f.params(sending());
+    await settle();
+    expect(s.make).not.toHaveBeenCalled();
+    expect(s.asked).toEqual([]);
   });
 });

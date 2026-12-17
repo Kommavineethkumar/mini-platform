@@ -192,11 +192,22 @@
       "title": "Labs: Try another way",
       "description": "Make a copy of your app from any version to try a different direction, like calmer, bolder or simpler, and open it. The app you started from stays as it was. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsAppPictures",
+      "type": "boolean",
+      "title": "Labs: App pictures",
+      "description": "Your apps on the Start screen shows a small picture of each app's own first screen instead of its first letter. The picture runs none of the app's scripts and loads nothing from the internet. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "intents": [
     { "intent": "builder.fanout", "title": "Fan out in Builder", "view": "main" }
   ],
   "roles": ["desktop", "server"],
-  "minHost": "0.1.0"
+  "minHost": "0.1.0",
+  "consumes": [
+    { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
+    { "id": "work.here.creative", "range": "^1.0.0", "optional": true }
+  ]
 }

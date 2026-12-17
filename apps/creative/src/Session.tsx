@@ -11,7 +11,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
   AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, Spinner,
-  Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
+  Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
 } from "@mini/kit";
 import {
   boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, RULES_ID, rulesOf,
@@ -32,7 +32,7 @@ import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneS
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
-import { cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type SendHost } from "./handoff";
+import { cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type SendHost, type ToBuilder, type ToCanvas } from "./handoff";
 import { useCardLeave } from "./cardLeave";
 import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackChoices, stackedText, stackFacts, stackNamesOf, stacksLab, stacksOf, themesOf, themesText, unnamedText, unstackedText, type Stacks, type Theme } from "./stacks";
 
@@ -40,6 +40,7 @@ import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, m
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
 import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
 import { SessionPour, usePourSwitch } from "./SessionPour";
+import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -1746,6 +1747,9 @@ interface SessionProps {
 export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail }: SessionProps) {
   const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
   const rs = useCollabRoom<Item, unknown>(room);
+  // Trail (Labs, trail.ts): this session's room is one Creative can say who is in; the trail asks who is at its earlier stops.
+  useEffect(() => (room ? keepOpenRoom(opening.session, room) : undefined), [room, opening.session]);
+  const trailHere = useStopsHere(trail, !!trail?.length);
   // The word beside the title follows this person's writes, and the room's own status while offline.
   const waiting = rs.status === "offline" && rs.entries.some((e) => (e as { pending?: boolean }).pending === true);
   const { state: saveState, track } = useSaveState(rs.status === "offline", waiting);
@@ -2328,19 +2332,28 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // box, which adds or makes nothing until the person says so there. The board as shown here is what goes: while the votes are
   // hidden it is the veiled one, so no count and no order made from votes leaves. Who voted is never sent.
   const handoffHost: SendHost = { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) };
+  const sendHandoff = (to: "canvas" | "builder", params: ToCanvas | ToBuilder) => sendTo(to, params, {
+    request: handoffHost.request,
+    openView: (o) => {
+      // The installed-app lookup can outlive Trail. Only carry the path from the press if still enabled at dispatch.
+      let carry = false;
+      try { carry = !!trail?.length && trailLab(mini.settings); } catch { /* No settings: send just the ordinary hand-off. */ }
+      handoffHost.openView({ ...o, params: carry ? withTrail(params, trail) : params });
+    },
+  });
   const sessionBack = () => ({ session: opening.session, title: opening.title, kind });
   const handedOff = (sent: { ok: true } | { ok: false; message: string }) => { if (!sent.ok) { setNotice({ tone: "error", text: sent.message }); } };
   const putOnBoard = async () => {
     if (!canCopy()) return;
     const read = boardOf(rs.entries, kind, me.id);
-    handedOff(await sendTo("canvas", withTrail(toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now()), trail), handoffHost));
+    handedOff(await sendHandoff("canvas", toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now())));
   };
   const makeApp = async (card: CardView | null) => {
     if (!canCopy()) return;
     const read = boardOf(rs.entries, kind, me.id);
     const shown = veiled ? veil(read) : read;
     const prefill = card ? cardPrefill(sessionBack(), card) : sessionPrefill(sessionBack(), shown, veiled);
-    handedOff(await sendTo("builder", withTrail(toBuilder(sessionBack(), prefill, handoffId(), Date.now()), trail), handoffHost));
+    handedOff(await sendHandoff("builder", toBuilder(sessionBack(), prefill, handoffId(), Date.now())));
   };
   const handoffNow = useRef({ putOnBoard, makeApp });
   handoffNow.current = { putOnBoard, makeApp };
@@ -2705,7 +2718,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && !trail && <span class="origin"> · {origin.text}</span>}{origin?.back && origin.onBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void origin.onBack?.().then((r) => { if (!r.ok) setNotice({ tone: "error", text: r.message }); }); }}>{origin.back}</Button>}</p>
           {trail && trail.length > 0 && (
             <div class="session-trail">
-              <Trail stops={trail.map((s) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, ...(s.back ? { onOpen: () => { const b = s.back; if (b) void sendTo(s.from, b, handoffHost).then(handedOff); } } : {}) }))}
+              <Trail stops={trail.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(trailHere[i] ? { here: trailHere[i] } : {}), ...(s.back ? { onOpen: () => { const b = s.back; if (b) void sendTo(s.from, b, handoffHost).then(handedOff); } } : {}) }))}
                 here={{ app: "Creative", icon: TRAIL_APP_ICON.creative, title: opening.title }} />
             </div>
           )}

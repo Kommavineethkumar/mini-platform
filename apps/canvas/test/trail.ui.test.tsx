@@ -9,12 +9,13 @@ import { personalCollabScope, type CollabScope } from "@mini/types";
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(), params: {} as unknown,
   listeners: new Map<string, Set<(data: unknown) => void>>(), openView: vi.fn(), apps: [] as unknown, settings: {} as Record<string, unknown>,
+  link: undefined as unknown,
 }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
     get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: "local:ws_1" }; },
-    get seam() { return undefined; }, get view() { return { params: mocks.params }; }, get settings() { return mocks.settings; },
+    get seam() { return undefined; }, get view() { return { params: mocks.params }; }, get settings() { return mocks.settings; }, get link() { return mocks.link; },
     on: (event: string, cb: (data: unknown) => void) => {
       const set = mocks.listeners.get(event) ?? new Set();
       set.add(cb); mocks.listeners.set(event, set);
@@ -119,7 +120,7 @@ describe("Trail in Canvas (Labs)", () => {
   };
 
   beforeEach(() => {
-    mocks.toast.mockReset(); mocks.openView.mockReset(); mocks.listeners.clear(); mocks.params = {}; mocks.settings = { labsTrail: true };
+    mocks.toast.mockReset(); mocks.openView.mockReset(); mocks.listeners.clear(); mocks.params = {}; mocks.settings = { labsTrail: true }; mocks.link = undefined;
     mocks.apps = [{ id: "dev.mini.builder", enabled: true }, { id: "dev.mini.creative", enabled: true }];
   });
   afterEach(() => { render(null, host); void roomKv; });
@@ -208,5 +209,74 @@ describe("Trail in Canvas (Labs)", () => {
     expect(appKv.store.has(TRAIL_BOOK_KEY)).toBe(false);
     const sent = await pick("Make an app from this");
     expect(Object.keys(sent.params.handoff)).toEqual(["v", "id", "at", "from", "title", "prefill", "back"]);
+  });
+
+  // Who is there now (work.here): Canvas answers for the board it has open, and the notice asks about its earlier stops.
+  function fakeLink(answers: Record<string, unknown> = {}) {
+    const served = new Map<string, { onCall?: (name: string, args: unknown, from: { appId: string }) => unknown }>();
+    const asked: [string, unknown][] = [];
+    const closed: string[] = [];
+    const link = {
+      provide: (id: string, opts: { onCall?: (name: string, args: unknown, from: { appId: string }) => unknown }) => { served.set(id, opts); return { publish() {}, signal() {}, close: () => { served.delete(id); } }; },
+      consume: (id: string) => {
+        const up = id in answers;
+        const status = { link: id, state: up ? "up" : "down", ...(up ? {} : { reason: "no_provider" }) };
+        return {
+          status, on: (ev: string, fn: (s: unknown) => void) => { if (ev === "status") setTimeout(() => fn(status), 0); return () => {}; },
+          call: async (_name: string, args: unknown) => { asked.push([id, args]); return answers[id]; }, close: () => { closed.push(id); },
+        };
+      },
+    };
+    return { link, served, asked, closed };
+  }
+
+  it("answers who else is on the board it has open, and nothing for a way back it would not open", async () => {
+    const f = fakeLink();
+    mocks.link = f.link;
+    await mount();
+    const canvas = must(f.served.get("work.here.canvas"), "provider");
+    expect(canvas.onCall?.("here", { back: { go: "abc:1" } }, { appId: "dev.mini.builder" })).toEqual({ count: 0, hues: [], at: expect.any(Number) });
+    expect(canvas.onCall?.("here", { back: { go: "not a link" } }, { appId: "dev.mini.builder" })).toBeNull();
+    expect(canvas.onCall?.("here", { back: { go: "abc:1", board: "copy-1" } }, { appId: "dev.mini.builder" })).toBeNull();
+  });
+
+  it("with the lab off, answers nothing and asks nothing", async () => {
+    mocks.settings = {};
+    const f = fakeLink({ "work.here.creative": { count: 2, hues: [1, 3] } });
+    mocks.link = f.link;
+    await mount();
+    await viewParams(sending({ trail: [EARLIER] }));
+    expect(f.served.size).toBe(0);
+    expect(f.asked).toEqual([]);
+  });
+
+  it("shows who is in the session the work came from now, and its chip reads as joining them", async () => {
+    const f = fakeLink({ "work.here.creative": { count: 2, hues: [1, 3], at: 1, names: ["leak"] } });
+    mocks.link = f.link;
+    await mount();
+    await viewParams(sending({ trail: [EARLIER] }));
+    await tick(40);
+    const trail = must(notice().querySelector("nav.mini-trail"), "trail");
+    const chip = must(button("Join them in Creative: Offsite ideas. 2 people are in this session now", trail), "chip with people");
+    expect([...chip.querySelectorAll<HTMLElement>(".mini-trail-dot")].map((d) => d.dataset.peerHue)).toEqual(["1", "3"]);
+    expect(trail.textContent).not.toContain("leak");
+    expect(f.asked).toEqual([["work.here.creative", { back: { session: "s1", title: "Offsite ideas", kind: "brainstorm" } }]]);
+    // Builder keeps no room, so its stop is never asked about, and reads as before.
+    expect(button("Open in Builder: Launch tracker", trail)).toBeTruthy();
+    await act(async () => { chip.click(); });
+    await tick(20);
+    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.creative", view: "main", params: { session: "s1", title: "Offsite ideas", kind: "brainstorm" } });
+  });
+
+  it("reads a missing provider as nobody, quietly", async () => {
+    const f = fakeLink();
+    mocks.link = f.link;
+    await mount();
+    await viewParams(sending({ trail: [EARLIER] }));
+    await tick(40);
+    const trail = must(notice().querySelector("nav.mini-trail"), "trail");
+    expect(button("Open in Creative: Offsite ideas", trail)).toBeTruthy();
+    expect(trail.querySelector(".mini-trail-people")).toBeNull();
+    expect(mocks.toast).not.toHaveBeenCalled();
   });
 });

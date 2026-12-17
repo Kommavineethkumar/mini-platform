@@ -4,12 +4,12 @@
 // (Schedule's "Join in Mini"). A session someone was sent to is added to the list, so it can be found again.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { keepTrail, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, trailFor, useCollabRoom, type TrailEntry, type TrailStop } from "@mini/kit";
+import { keepTrail, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useCollabRoom, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
 import { newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
 import { StartOffer } from "./StartOffer";
-import { readBook, sessionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
+import { readBook, sessionTrail, TRAIL_BOOK_KEY, trailLab, useServeSessionHere, useStopsHere } from "./trail";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
@@ -142,13 +142,16 @@ export function App() {
     }
   };
   /** Trail (Labs): the chips of a path, each earlier stop opening the work there again by that app's own way back. */
-  const trailView = (stops: readonly TrailStop[], here: string) => (
-    <Trail stops={stops.map((s) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, ...(s.back ? { onOpen: () => { const b = s.back; if (b) void openBack({ app: s.from, params: b }); } } : {}) }))}
+  const trailView = (stops: readonly TrailStop[], here: string, people: readonly (TrailHere | undefined)[] = []) => (
+    <Trail stops={stops.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(people[i] ? { here: people[i] } : {}), ...(s.back ? { onOpen: () => { const b = s.back; if (b) void openBack({ app: s.from, params: b }); } } : {}) }))}
       here={{ app: "Creative", icon: TRAIL_APP_ICON.creative, title: here }} />
   );
   const offerTrail = trailOn && offer?.trail && offer.trail.length > 1 ? offer.trail : null;
+  // Trail (Labs): Creative says who is in the sessions it has open, and the offer's trail asks who is at its stops now.
+  useServeSessionHere(trailOn);
+  const offerHere = useStopsHere(offerTrail, trailOn);
   const offerSheet = offer && (
-    <StartOffer key={offer.id} offer={offer} trail={offerTrail ? trailView(offerTrail, offer.title) : undefined} blocked={offerBlocked} failed={offerFailed} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
+    <StartOffer key={offer.id} offer={offer} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
       onBack={offer.back ? () => { const b = offer.back; if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
   );
 
