@@ -85,3 +85,16 @@ describe("IntentionChips", () => {
     expect(onPick).toHaveBeenCalledWith({ intention: "Write", category: "Admin" });
   });
 });
+
+describe("TodaySoFar", () => {
+  it("counts today's hours planned and closed, and badges the first hour", async () => {
+    const { TodaySoFar } = await import("../src/TodayGlance");
+    const today = dayOf(new Date());
+    await act(() => render(<TodaySoFar hours={[hour("a", "09:00", { date: today })]} />, host));
+    expect(host.textContent).toBe("Today so far: 1 hour planned · 0 closedFirst hour");
+    await act(() => render(<TodaySoFar hours={[hour("a", "09:00", { date: today }), hour("b", "10:00", { date: today, status: "completed" }), hour("c", "10:00", { date: "2020-01-01" })]} />, host));
+    expect(host.textContent).toBe("Today so far: 2 hours planned · 1 closed");
+    await act(() => render(<TodaySoFar hours={[]} />, host));
+    expect(host.innerHTML).toBe("");
+  });
+});

@@ -1,7 +1,7 @@
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import type { Row } from "./core";
-import { currentHour, type QuickIntention, topIntentions } from "./todayGlance";
+import { currentHour, daySoFar, dayOf, type QuickIntention, topIntentions } from "./todayGlance";
 import "./today-glance.css";
 
 const minutes = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;
@@ -33,4 +33,13 @@ export function IntentionChips({ hours, intention, onPick }: { hours: Row[]; int
   return <fieldset class="intent-chips" aria-label="Recent intentions">
     {picks.map(p => <button key={p.intention} type="button" class="intent-chip" aria-pressed={intention.trim() === p.intention} onClick={() => onPick(p)}>{p.intention}</button>)}
   </fieldset>;
+}
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** One quiet line over today's timeline: hours planned and closed, with a small badge on the first hour of the day. */
+export function TodaySoFar({ hours }: { hours: Row[] }) {
+  const { planned, closed } = daySoFar(hours, dayOf(new Date()));
+  if (planned === 0) return null;
+  return <p class="so-far quiet">Today so far: {count(planned, "hour")} planned · {closed} closed{planned === 1 && <span class="badge-new">First hour</span>}</p>;
 }

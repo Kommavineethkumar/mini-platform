@@ -51,3 +51,9 @@ export function topIntentions(hours: Row[], limit = 4): QuickIntention[] {
     .slice(0, limit)
     .map(({ intention, category }) => ({ intention, category }));
 }
+
+/** How many hours are planned on a day, and how many of them are closed out. */
+export function daySoFar(hours: Row[], day: string): { planned: number; closed: number } {
+  const on = hours.filter(h => h.date === day);
+  return { planned: on.length, closed: on.filter(h => h.status === "completed").length };
+}
