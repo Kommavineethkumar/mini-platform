@@ -149,6 +149,7 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
             <Field value={query} onInput={setQuery} icon="search" placeholder="Find a playbook" ariaLabel="Find a playbook" trailing={query ? undefined : <kbd class="ag-find-kbd" title="Press / to find">/</kbd>} />
             <button type="button" class="pick" aria-pressed={order === "newest"} onClick={() => setOrder("newest")}>Newest</button>
             <button type="button" class="pick" aria-pressed={order === "name"} onClick={() => setOrder("name")}>A–Z</button>
+            <span class="muted nb-count" role="status">{query.trim() ? `${shownPlaybooks(list, query, order).length} of ${list.length}` : `${list.length} playbooks`}</span>
           </div>}
           {shownPlaybooks(list, query, order).length === 0 ? (
             <div class="muted">No playbooks match “{query.trim()}”. <button type="button" class="ag-look-reset" onClick={() => setQuery("")}>Clear the search</button></div>
