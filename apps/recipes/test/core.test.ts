@@ -178,6 +178,14 @@ describe("schedules", () => {
     expect(formatWhen(MON + 86_400_000, 0, MON)).toBe("Tomorrow 00:00");
   });
 
+  it("tells weekly runs apart: a day a week or more ahead carries its date", () => {
+    // Weekly on Sunday 18:00 (UTC), asked on Monday 2 Nov: three Sundays that must not read alike.
+    const runs = nextRuns({ kind: "days", days: [0], at: "18:00" }, 0, MON, 3);
+    const labels = runs.map((r) => formatWhen(r, 0, MON));
+    expect(labels).toEqual(["Sun 18:00", "Sun 15 Nov 18:00", "Sun 22 Nov 18:00"]);
+    expect(new Set(labels).size).toBe(3);
+  });
+
   it("calls the next calendar day Tomorrow on the 25-hour day the clocks go back", () => {
     // New York, Sunday 1 November 2026: 00:30 EDT now, and a run on Monday at 09:00 EST.
     const now = Date.UTC(2026, 10, 1, 4, 30);
