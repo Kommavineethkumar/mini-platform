@@ -202,7 +202,7 @@ describe("labs", () => {
     expect(lab.defaultOn).toBeUndefined();
     expect(lab.alsoNeeds).toBeUndefined();
     expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "droplet") - 1);
-    expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "typedfields") + 1);
+    expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "molt") + 1);
     expect(labNeeds(lab, new Set())).toBe("Browser");
     expect(labNeeds(lab, new Set([BROWSER_APP]))).toBeNull();
     expect(SECTION_KEYWORDS.labs).toContain("This site does not allow embedding");
@@ -229,7 +229,7 @@ describe("labs", () => {
     expect(lab).toMatchObject({ name: "Fan out", switch: { kind: "app", app: BUILDER_APP, key: "labsFanOut" } });
     expect(creative).toMatchObject({ name: "Fan out from Creative", switch: { kind: "app", app: CREATIVE_APP, key: "labsFanOut" } });
     for (const l of [lab, creative]) { expect(l.defaultOn).toBeUndefined(); expect(l.alsoNeeds).toBeUndefined(); }
-    expect(LABS.slice(-2)).toEqual([lab, creative]);
+    expect(LABS.slice(-3, -1)).toEqual([lab, creative]);
     expect(labNeeds(lab, new Set())).toBe("Builder");
     expect(labNeeds(creative, new Set([BUILDER_APP]))).toBe("Creative");
     expect(SECTION_KEYWORDS.labs).toContain("Fan out");
