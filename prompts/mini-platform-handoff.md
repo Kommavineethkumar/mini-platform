@@ -29207,3 +29207,13 @@ These were synthetic renderer checks. The addenda do not add prompt IDs or imply
 **Task:** When the user passively dismisses a dirty new-Mail composer, ask whether to discard the draft. Keep editing returns to the same composer with its exact recipients, subject and body. Explicit Discard closes only that draft. Keep clean close, deliberate footer Cancel and existing send behavior unchanged. A recipient picker handles its own Escape first. Preserve the existing incoming-link review and ignore a stale action after a replacement or scope change. No draft persistence, new requests, accounts, or automatic sends or retries.
 
 **Acceptance:** With wide and narrow synthetic Portal views, type a subject and body, select a recipient, and use Escape or header Close. Confirm Keep editing preserves the same exact inputs and recipient and that a deliberate Discard clears only that visit. Test backdrop dismissal separately if it is supported. Keep clean close, explicit Cancel, active composition, picker Escape, held send, and an incoming link separate. No new reads, writes, or outgoing messages in dismissal tests. Do not claim backdrop, input-method handling or link overlap are already verified.
+
+## Prompt 3467: Open the exact Files checkpoint from its dashboard card
+
+**Status:** Proposed; reproduced with actual Dashboard and Files renderers, the checkpoint worker and synthetic files. Not implemented.
+
+**Why:** Two individually labeled checkpoint cards for the same file both open the same unselected history. Files already knows how to compare the exact version after the user selects it.
+
+**Task:** Carry the exact clicked checkpoint ID alongside the existing file route. After the current draft-navigation guard and the existing authorized history list succeed, highlight only that checkpoint in its owning file and workspace. Opening the card must not load its contents or start a comparison. An explicit Compare action can use the existing exact comparison. Older file-only links still open unselected history. A missing or unavailable target never selects a different checkpoint.
+
+**Acceptance:** Use two checkpoints for one file and a file with the same basename in a different folder. Open each labeled card, verify the correct row and owning history, and see no comparison until explicitly requested. Cover Keep editing with no target history read, switching workspaces while history is held, missing or retired checkpoints, and an old file-only card. Preserve the one existing history read on clean open, the ordinary authorization and draft guards, and zero restore, file write, or cross-scope disclosure.
