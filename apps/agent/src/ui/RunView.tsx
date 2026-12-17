@@ -34,6 +34,7 @@ import { NumbersMasked, shownMasked, stepTitleMasked } from "./numbersShown";
 import { CustomsCarrying } from "./CustomsCarrying";
 import { TimeSplitStrip, useTimeSplit } from "./TimeSplit";
 import { CostWaterfall, useCostSplit } from "./CostSplit";
+import { AwayRecapCard, useAwayRecap } from "./AwayRecap";
 import { PlanTodoList, usePlanActual } from "./PlanActual";
 
 function fmtTime(ms: number) {
@@ -280,6 +281,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const timeSplit = useTimeSplit(c);
   const planOn = usePlanActual(c);
   const costSplitShown = useCostSplit(c);
+  const awayOn = useAwayRecap(c);
   const [run, setRun] = useState<Run | null | undefined>(undefined);
   const [readIssue, setReadIssue] = useState<"failed" | "retrying">();
   const readFailed = readIssue !== undefined;
@@ -649,6 +651,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         </div>
         {interrupted && reply && <Banner role="note">This run was interrupted. The saved reply may be incomplete.</Banner>}
         {run.dryRun && <div class="muted" style={{ fontSize: textPx(12.5) }}>A dry run: actions that change things were recorded, not carried out.</div>}
+        {awayOn && <AwayRecapCard c={c} run={run} />}
 
         {!from && visibleTrigger?.retry && <div>
           <span class="muted" role="status">{visibleTrigger.retrying ? "Checking trigger details…" : "Could not read trigger details. "}</span>

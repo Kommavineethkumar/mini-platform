@@ -4307,6 +4307,13 @@
       "default": 4
     },
     {
+      "key": "labsAwayRecap",
+      "type": "boolean",
+      "title": "Labs: While you were away",
+      "description": "When you come back to a run that kept going while its view was hidden, a card says where it stands now and what it did meanwhile. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsCostSplit",
       "type": "boolean",
       "title": "Labs: Where the money went",
