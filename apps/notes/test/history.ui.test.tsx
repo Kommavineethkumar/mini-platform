@@ -97,6 +97,54 @@ describe("Notes history", () => {
     }
   });
 
+
+  it.each(["keyboard", "different focus", "unfocused pane", "pointer", "read fails again"] as const)(
+    "keeps History Retry owned by the selected note: %s",
+    async mode => {
+      apiMocks.list.mockResolvedValue([NOTE]);
+      apiMocks.revisions.mockReset().mockRejectedValue(new Error("Fixture history interruption"));
+      apiMocks.restoreRevision.mockClear(); apiMocks.update.mockClear();
+      try {
+        await act(() => render(<App />, host));
+        await tick();
+        await act(() => must(button(/^History$/), "History").click());
+        const panel = must(host.querySelector<HTMLElement>('[aria-label="Note history"]'), "History panel");
+        await vi.waitFor(() => expect(panel.textContent).toContain("Fixture history interruption"));
+        const initial = apiMocks.revisions.mock.calls.length;
+        let release!: (value: typeof REVS) => void, reject!: (error: Error) => void;
+        const held = new Promise<typeof REVS>((resolve, fail) => { release = resolve; reject = fail; });
+        apiMocks.revisions.mockReturnValueOnce(held);
+        const retry = must(button(/^Retry history$/), "Retry history");
+        const field = must(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]'), "current note");
+        retry.focus();
+        const docFocus = mode === "unfocused pane" ? vi.spyOn(document, "hasFocus").mockReturnValue(false) : undefined;
+        try {
+          await act(() => {
+            retry.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: mode === "pointer" ? 1 : 0 }));
+            retry.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: mode === "pointer" ? 1 : 0 }));
+          }); await tick();
+          expect(panel.textContent).toContain("Loading earlier versions");
+          const expectsPanel = mode !== "unfocused pane" && mode !== "pointer";
+          expect(document.activeElement).toBe(expectsPanel ? panel : document.body);
+          if (mode === "different focus") field.focus();
+          if (mode === "read fails again") {
+            await act(async () => { reject(new Error("Fixture still unavailable")); await held.catch(() => {}); });
+            await vi.waitFor(() => expect(panel.textContent).toContain("Fixture still unavailable"));
+            expect(button(/^Retry history$/)).toBeDefined();
+          } else {
+            await act(async () => { release(REVS); await held; });
+            await vi.waitFor(() => expect(panel.querySelector(".mk-rewind")).not.toBeNull());
+          }
+          expect(document.activeElement).toBe(mode === "different focus" ? field : expectsPanel ? panel : document.body);
+          expect(apiMocks.revisions.mock.calls.slice(initial)).toEqual([[NOTE.id]]);
+          expect(apiMocks.restoreRevision).not.toHaveBeenCalled();
+          expect(apiMocks.update).not.toHaveBeenCalled();
+          expect(field.value).toBe(NOTE.text);
+        } finally { docFocus?.mockRestore(); }
+      } finally { apiMocks.revisions.mockResolvedValue([]); }
+    },
+  );
+
   it("toggles a RewindScrubber, previews an earlier version read-only, and restores it", async () => {
     apiMocks.list.mockResolvedValue([NOTE]);
     apiMocks.revisions.mockResolvedValue(REVS);

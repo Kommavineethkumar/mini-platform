@@ -2,7 +2,7 @@
 // `useNoteHistory` holds the panel's state and its reads; `HistoryPanel` is the panel under the editor's toolbar.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { EmptyPanel, RewindScrubber, Spinner } from "@mini/kit";
+import { Button, EmptyPanel, RewindScrubber, Spinner } from "@mini/kit";
 import { api, explain } from "../api";
 import { CURRENT_REVISION, revisionTimeline, type NoteView, type RevisionView } from "../core";
 import type { NotesRefs, SaveState, Sel } from "./types";
@@ -106,18 +106,23 @@ export type NoteHistory = ReturnType<typeof useNoteHistory>;
 export function HistoryPanel({ history: { historyOpen, historyView, historyRequest, revisions, historyError, waitingForSave, revSel, setRevSel, restoring, loadRevisions, restoreRevision, timeline }, workspace }: { history: NoteHistory; workspace: NotesRefs["workspace"] }) {
   if (!historyOpen) return null;
   return (
-    <div class="history" id="note-history" aria-label="Note history" data-mini-region="editor/history" data-mini-region-label="Note history">
+    <section class="history" id="note-history" tabIndex={-1} aria-label="Note history" data-mini-region="editor/history" data-mini-region-label="Note history">
       {historyError ? <EmptyPanel size="compact" kind="error" title="Could not read earlier versions" body={historyError.message}
-        action={{ label: "Retry history", icon: "refresh", onClick: () => {
+        actions={<Button size="sm" kind="primary" icon="refresh" onClick={event => {
           const { request, id, workspace: ws } = historyError;
-          if (historyView.current.open && request === historyRequest.current && ws === workspace.current &&
-              ws === mini.context?.workspace) void loadRevisions(id);
-        } }} />
+          if (!historyView.current.open || request !== historyRequest.current || ws !== workspace.current ||
+              ws !== mini.context?.workspace) return;
+          // Retry is replaced by the loading state. Keep an owned keyboard activation in this History.
+          const from = event.currentTarget;
+          if (event.detail === 0 && from instanceof HTMLButtonElement && from.isConnected && from.ownerDocument.hasFocus() &&
+              from.ownerDocument.activeElement === from) from.closest<HTMLElement>("#note-history")?.focus({ preventScroll: true });
+          void loadRevisions(id);
+        }}>Retry history</Button>} />
         : waitingForSave ? <EmptyPanel size="compact" kind="error" title="Save your edits to see earlier versions"
           body="Your unsaved edits are still open. Resolve the save error to load history." />
         : revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>
         : revisions.length === 0 ? <EmptyPanel size="compact" icon="history" title="No earlier versions yet." body="Notes keeps one each time you come back and change this note, up to 10." />
         : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={(id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}
-    </div>
+    </section>
   );
 }
