@@ -465,6 +465,7 @@ function WorktreeSetup({ c, convId, setup }: {
   const reading = useRef(false);
   const [stopping, setStopping] = useState(false);
   const stopInFlight = useRef(false);
+  const statusLine = useRef<HTMLSpanElement>(null);
   const [stopFailed, setStopFailed] = useState(false);
   const active = useRef(true);
   const poll = useRef<(fresh?: boolean) => Promise<void>>(async () => {});
@@ -526,16 +527,19 @@ function WorktreeSetup({ c, convId, setup }: {
   return (
     <div class="ag-wt-setup">
       <div class="ag-commit-acts">
-        <span role="status">{statusFailed && !checkingStatus ? "Could not check setup status." : status && !statusFailed ? setupLine(status) : "Checking setup status…"}</span>
+        <span ref={statusLine} role="status" tabIndex={-1}>{statusFailed && !checkingStatus ? "Could not check setup status." : status && !statusFailed ? setupLine(status) : "Checking setup status…"}</span>
         {statusFailed && <>
           {status && <span class="muted">Last confirmed: {setupLine(status)}</span>}
           <Button size="sm" disabled={checkingStatus} onClick={() => void poll.current()}>Retry setup status</Button>
         </>}
-        {status?.state === "running" && <Button size="sm" disabled={stopping || statusFailed || checkingStatus} onClick={() => {
+        {status?.state === "running" && <Button size="sm" disabled={stopping || statusFailed || checkingStatus} onClick={(event) => {
           if (stopInFlight.current) return;
           const check = poll.current;
           const current = () => active.current && poll.current === check;
           stopInFlight.current = true;
+          // Focus moves before disabling Stop, but only if Stop owned the keyboard.
+          const stop = event.currentTarget;
+          if (stop instanceof HTMLButtonElement && stop.ownerDocument.activeElement === stop) statusLine.current?.focus();
           setStopping(true);
           setStopFailed(false);
           void c.stopWorktreeSetup(convId).catch(() => {

@@ -115,6 +115,22 @@ describe("the stage's Compare", () => {
     expect(root.querySelectorAll("iframe")).toHaveLength(1);
   });
 
+  it.each(["inside", "outside"] as const)("closes on Escape and respects focus %s Compare", async (where) => {
+    stage({ before: beforeOf(app()) });
+    const opener = button("Compare");
+    const other = button("Phone");
+    if (!opener || !other) throw new Error("Expected the stage controls");
+    opener.focus();
+    await act(async () => { opener.click(); });
+    const slider = root.querySelector('[role="slider"]');
+    expect(document.activeElement).toBe(slider);
+    if (where === "outside") other.focus();
+    const focused = document.activeElement;
+    await act(async () => { focused?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(root.querySelector('[role="slider"]')).toBeNull();
+    expect(document.activeElement).toBe(where === "inside" ? opener : other);
+  });
+
   it.each([
     ["turning the lab off", undefined],
     ["going back to the first version", { before: null }],

@@ -941,7 +941,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   }, [folding]);
   return (
     <section
-      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} hidden={hidden}
+      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} data-lane={lane.id} hidden={hidden} tabIndex={-1}
       role={panel ? "tabpanel" : undefined}
       onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onLaneDrop}
     >
@@ -2470,11 +2470,19 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // A narrow window shows one lane at a time, picked from the lane switch or by swiping the lanes sideways. The lane
   // that comes in slides from the side the finger moved towards (styles.css; no slide under reduced motion).
-  const narrow = useNarrow();
-  // A phone or tablet with no mouse or pen moves cards with their menu only: no card there is draggable (useTouchOnly).
-  const touchOnly = useTouchOnly();
   const [laneAt, setLaneAt] = useState(0);
   const [enterFrom, setEnterFrom] = useState<"next" | "prev" | null>(null);
+  const narrow = useNarrow(() => {
+    // Capture the keyboard's lane before a narrow render can hide it and blur its field.
+    const lane = document.activeElement?.closest<HTMLElement>("section.lane[data-lane]");
+    if (!lane || !lanesRef.current?.contains(lane)) return;
+    const index = board.lanes.findIndex((l) => l.lane.id === lane.dataset.lane);
+    if (index < 0) return;
+    setEnterFrom(null);
+    setLaneAt(index);
+  });
+  // A phone or tablet with no mouse or pen moves cards with their menu only: no card there is draggable (useTouchOnly).
+  const touchOnly = useTouchOnly();
   const laneCount = board.lanes.length;
   const at = Math.min(laneAt, Math.max(0, laneCount - 1));
   const showLane = useCallback((i: number) => {
@@ -2718,6 +2726,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useKeepFocus(screen, (lost) => {
     const lanes = lanesRef.current;
     const open = (el: HTMLElement | null | undefined) => (el && !el.closest("[hidden]") ? el : null);
+    // When a wide layout removes the focused lane tab, keep the keyboard in that lane.
+    const lostTab = lost.closest<HTMLElement>('.lane-switch [role="tab"][data-lane]');
+    const laneId = lostTab?.dataset.lane;
+    if (!narrow && laneId) {
+      const lane = lanes?.querySelector<HTMLElement>(`section.lane[data-lane="${CSS.escape(laneId)}"]:not([hidden])`);
+      if (lane) {
+        (lane.querySelector<HTMLElement>('.card[tabindex="0"], .lane-add textarea') ?? lane).focus();
+        return;
+      }
+    }
     // Ending the session from the live bar, or the host ending it under the stage or Full view: the keyboard goes to the
     // recap, which opens for the end.
     if (lost.closest(".live-bar, .live-bar-group, .stage, .creative-focus") && ctxRef.current.live?.snapshot()?.phase === "ended") {

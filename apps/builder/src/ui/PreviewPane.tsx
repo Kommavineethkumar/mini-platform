@@ -159,6 +159,7 @@ export interface StagePoint {
  */
 export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes }: AppStageProps) {
   const [comparing, setComparing] = useState(false);
+  const compareOpener = useRef<HTMLButtonElement | null>(null);
   const [allSizes, setAllSizes] = useState(false);
   const [styling, setStyling] = useState<{ x: number; y: number } | null>(null);
   const before = compare?.before ?? null;
@@ -176,7 +177,8 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   const canShowAll = Boolean(sizes) && !mode && !showCompare;
   const showAll = canShowAll && allSizes;
   useEffect(() => { if (!canShowAll) setAllSizes(false); }, [canShowAll]);
-  const toggleCompare = () => {
+  const toggleCompare = (e: MouseEvent) => {
+    if (!showCompare && e.currentTarget instanceof HTMLButtonElement) compareOpener.current = e.currentTarget;
     if (!showCompare && point?.on) point.onToggle(false);
     if (!showCompare && editing) words?.onToggle(false);
     setComparing(!showCompare);
@@ -330,7 +332,11 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
         <iframe ref={p.frame} title="Your app" sandbox={previewSandbox(draft)} srcDoc={p.doc} class="bd-stage-frame" onLoad={loaded} />
         {showCompare && before && (
           <CompareLayer before={before} theme={theme} kv={data === "sample" ? sample : undefined} sandbox={previewSandbox(draft)}
-            onClose={() => setComparing(false)} />
+            onClose={(restoreFocus) => {
+              setComparing(false);
+              const opener = compareOpener.current;
+              if (restoreFocus && opener?.isConnected && !opener.disabled) opener.focus({ preventScroll: true });
+            }} />
         )}
       </div>
       {on && <p class="bd-point-hint" role="status">Click a part of your app to talk about it. Shift adds another; Esc stops.</p>}
@@ -417,7 +423,7 @@ function SkillStage({ md }: { md: string }) {
  * comparing. The earlier version runs in its own copy of the same sandbox, with the same start data and no channel back.
  */
 function CompareLayer({ before, theme, kv, sandbox, onClose }: {
-  before: Before; theme: "light" | "dark"; kv?: Record<string, string>; sandbox: string; onClose: () => void;
+  before: Before; theme: "light" | "dark"; kv?: Record<string, string>; sandbox: string; onClose: (restoreFocus: boolean) => void;
 }) {
   const [x, setX] = useState(50);
   const box = useRef<HTMLDivElement>(null);
@@ -425,7 +431,12 @@ function CompareLayer({ before, theme, kv, sandbox, onClose }: {
   const doc = useMemo(() => buildAppDoc(before.html, { theme, ...(kv ? { kv } : {}) }), [before.html, theme, kv]);
   useEffect(() => {
     line.current?.focus({ preventScroll: true });
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // Return focus only if closing Compare removes the control that owns it.
+      const layer = box.current;
+      onClose(!!layer?.contains(layer.ownerDocument.activeElement));
+    };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, []);

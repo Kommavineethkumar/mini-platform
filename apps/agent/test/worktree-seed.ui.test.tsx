@@ -339,6 +339,35 @@ describe("Changes pane: worktree setup", () => {
     expect(worktreeSetupStatus).toHaveBeenCalledTimes(asked);
   });
 
+  it("keeps keyboard focus on setup status when the focused Stop button disappears", async () => {
+    const { stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), [{ state: "running" }]);
+    const stop = button("Stop");
+    stop.focus();
+    expect(document.activeElement).toBe(stop);
+    await act(async () => stop.click());
+    const status = root.querySelector(".ag-wt-setup [role='status']");
+    await vi.waitFor(() => expect(status?.textContent).toBe("Setup was stopped."));
+    expect(document.activeElement).toBe(status);
+    expect(stopWorktreeSetup).toHaveBeenCalledExactlyOnceWith("chat");
+  });
+
+  it.each(["before Stop", "while stopping"])("leaves newer focus alone %s", async (when) => {
+    const states: Status[] = [{ state: "running" }];
+    const { stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), states);
+    let finish = () => {};
+    stopWorktreeSetup.mockImplementationOnce(() => new Promise<void>(resolve => {
+      finish = () => { states.splice(0, states.length, { state: "killed" }); resolve(); };
+    }));
+    const stop = button("Stop"), output = button("Show output");
+    (when === "before Stop" ? output : stop).focus();
+    await act(async () => stop.click());
+    if (when === "while stopping") output.focus();
+    await act(async () => finish());
+    await vi.waitFor(() => expect(statuses()).toContain("Setup was stopped."));
+    expect(document.activeElement).toBe(output);
+    expect(stopWorktreeSetup).toHaveBeenCalledExactlyOnceWith("chat");
+  });
+
   it("checks again when Stop completes during an earlier polling request", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { worktreeSetupStatus, stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), [{ state: "running" }]);
