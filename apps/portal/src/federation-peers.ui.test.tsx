@@ -2,13 +2,14 @@
 // PTL-41: Federation shows the saved allow list as a peers table with a Policy column, for editors and readers alike.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, expect, it, vi } from "vitest";
-import { setAccount } from "./portal";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { FederationSettings } from "./sections/FederationSettings";
 
-const world = vi.hoisted(() => ({ canEdit: true, allow: ["riverbend.example", "northshore.example"], deny: ["northshore.example"], writes: [] as unknown[], hold: undefined as Promise<void> | undefined }));
+const world = vi.hoisted(() => ({ canEdit: true, allow: ["riverbend.example", "northshore.example"], deny: ["northshore.example"], writes: [] as unknown[], reads: [] as unknown[][], hold: undefined as Promise<void> | undefined }));
 vi.mock("./session", () => ({ useSession: () => ({ account: "acct", org: { id: "org", name: "Halcyon" }, me: { orgs: [] } }) }));
 vi.mock("./host", async (orig) => ({ ...await orig<typeof import("./host")>(), mini: { portal: { request: async (_a: string, method: string, path: string, body: unknown) => {
+  if (method === "GET") world.reads.push([_a, method, path, body]);
   if (method === "PUT") {
     world.writes.push(body);
     await world.hold;
@@ -19,7 +20,8 @@ vi.mock("./host", async (orig) => ({ ...await orig<typeof import("./host")>(), m
 } } } }));
 
 const root = document.body.appendChild(document.createElement("div"));
-afterEach(() => { render(null, root); world.writes.length = 0; world.hold = undefined; Object.assign(world, { canEdit: true, allow: ["riverbend.example", "northshore.example"], deny: ["northshore.example"] }); });
+beforeEach(() => clearPortalGetCache());
+afterEach(() => { render(null, root); world.writes.length = 0; world.reads.length = 0; world.hold = undefined; Object.assign(world, { canEdit: true, allow: ["riverbend.example", "northshore.example"], deny: ["northshore.example"] }); });
 const table = () => root.querySelector('[aria-label="Federation peers"]');
 
 for (const canEdit of [true, false]) {
@@ -34,6 +36,7 @@ for (const canEdit of [true, false]) {
       "northshore.exampleEvery organisation thereDenied: a deny entry wins",
     ]);
     expect(root.textContent).not.toContain("Test");
+    expect(root.querySelector('input[type="search"]')).toBeNull();
   });
 }
 
@@ -56,6 +59,7 @@ it("saves the latest Deny list exactly once when edits and Save precede repaint"
     field.value = value;
     field.dispatchEvent(new Event("input", { bubbles: true }));
   };
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   await act(() => type(allow, "riverbend.example\nnorthshore.example\nother.example"));
   const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save federation settings");
   if (!save || save.disabled) throw new Error("Missing enabled Save");
@@ -74,6 +78,8 @@ it("keeps federation fields read-only while the reviewed policy is saving", asyn
     field.value = value;
     field.dispatchEvent(new Event("input", { bubbles: true }));
   };
+  // Let the initial saved-policy effect settle before entering the review.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   await act(() => type(allow, "reviewed.example"));
   const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save federation settings");
   if (!save || save.disabled) throw new Error("Missing enabled Save");
@@ -90,4 +96,45 @@ it("keeps federation fields read-only while the reviewed policy is saving", asyn
   }
   await vi.waitFor(() => expect(allow.disabled).toBe(false));
   expect(allow.value).toBe("reviewed.example");
+});
+
+it.each([false, true])("finds only matching saved federation allow entries without a new request (editor: %s)", async canEdit => {
+  world.canEdit = canEdit;
+  world.allow = ["riverbend.example", "northshore.example", "local/research", "ocean.example", "ridge.example", "bay.example", "field.example"];
+  world.deny = ["northshore.example", "riverbend.example/studio"];
+  setAccount("acct");
+  await act(async () => { render(<FederationSettings />, root); });
+  await vi.waitFor(() => expect(table()?.querySelectorAll("tbody tr")).toHaveLength(7));
+  const match = root.querySelector<HTMLInputElement>('input[aria-label="Find saved peer"]');
+  if (!match) throw new Error("A long saved allow list needs a local find control");
+  expect(root.textContent).toContain("Saved federation peers");
+  const type = async (value: string) => await act(() => {
+    match.value = value;
+    match.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const rows = () => [...(table()?.querySelectorAll("tbody tr") ?? [])].map(row => row.textContent);
+  await type("  NORTHSHORE.EXAMPLE ");
+  expect(rows()).toEqual(["northshore.exampleEvery organisation thereDenied: a deny entry wins"]);
+  await type("riverbend.example/studio");
+  expect(rows()).toEqual(["riverbend.exampleEvery organisation thereAllowed, except riverbend.example/studio"]);
+  await type("local/research");
+  expect(rows()).toEqual(["research (this portal)One organisation on this portalAllowed"]);
+  if (canEdit) {
+    const allow = root.querySelector("textarea");
+    if (!allow) throw new Error("Missing existing Allow editor");
+    await act(() => {
+      allow.value = "unsaved-allow.example";
+      allow.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  await type("unsaved-allow.example");
+  expect(table()).toBeNull();
+  expect(root.querySelector('[role="status"]')?.textContent).toContain("No matches in this saved allow list.");
+  match.focus();
+  await act(() => { match.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(rows()).toHaveLength(7);
+  expect(match.value).toBe("");
+  expect(document.activeElement).toBe(match);
+  expect(world.reads).toEqual([["acct", "GET", "/orgs/org/federation", undefined]]);
+  expect(world.writes).toEqual([]);
 });

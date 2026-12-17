@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, KV, Pill, Section, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import * as api from "../portal";
-import { Async, Note, run, useBusy, useResource } from "../kitx";
+import { Async, Note, run, SearchBox, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
 import { draftFromPolicy, peerRows, policyBody, policyDirty, policySummary, validatePolicy, type MyFederation, type OrgFederation, type PolicyDraft } from "../federation";
@@ -23,7 +23,7 @@ export function FederationSettings({ onInUse }: { onInUse?: (inUse: boolean) => 
     <Async res={res} rows={2}>
       {(v) => (v === null ? null : !v.portal.enabled ? <Off /> : <>
         {v.canEdit ? <PolicyForm key={`${v.policy.updatedAt ?? 0}`} v={v} onSaved={(next) => res.set(next)} /> : <ReadOnly v={v} />}
-        <Peers v={v} />
+        <Peers key={JSON.stringify([s.account, org, s.me.user?.id])} v={v} />
       </>)}
     </Async>
   );
@@ -39,11 +39,16 @@ function Off() {
 
 /** The saved allow list as peers with what the policy does to each (PTL-41). */
 function Peers({ v }: { v: OrgFederation }) {
+  const [query, setQuery] = useState("");
   const rows = peerRows(v.policy);
+  const needle = query.trim().toLowerCase();
+  const visible = needle ? rows.filter(row => [row.entry, row.peer, row.policy].some(text => text.toLowerCase().includes(needle))) : rows;
   return (
-    <Section title="Organisations you exchange mail with" sub="Peers, as saved">
-      {rows.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No peers yet. Add a portal or organisation to Allow and save.</div> : (
-        <Table label="Federation peers" rows={rows.map((r) => ({ ...r, key: r.entry }))} columns={[
+    <Section title="Saved federation peers" sub="Saved policy, not delivery status">
+      {(rows.length > 5 || query) && <SearchBox placeholder="Find saved peer" value={query} onInput={setQuery} />}
+      {rows.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No peers yet. Add a portal or organisation to Allow and save.</div>
+        : !visible.length ? <p class="muted" role="status">No matches in this saved allow list.</p> : (
+        <Table label="Federation peers" rows={visible.map((r) => ({ ...r, key: r.entry }))} columns={[
           { key: "peer", title: "Peer", render: (r) => <span class="mono">{r.peer}</span> },
           { key: "covers", title: "Covers", render: (r) => <span class="muted">{r.covers}</span> },
           { key: "policy", title: "Policy", render: (r) => <Pill kind={r.tone}>{r.policy}</Pill> },
