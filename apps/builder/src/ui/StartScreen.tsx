@@ -333,7 +333,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDele
               <Button kind="danger" onClick={() => { const id = deleting.id; setDeleting(null); onDeleteApp?.(id); }}>Delete app</Button>
             </>
           )}>
-          <p>This deletes the app and every version of it from Builder. It can't be undone. If you added it to your Mini, that copy stays.</p>
+          <p>This deletes the app and every version of it from Builder. You can undo it for a few seconds after. If you added it to your Mini, that copy stays.</p>
         </Dialog>
       )}
     </section>
