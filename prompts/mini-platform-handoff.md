@@ -29084,3 +29084,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Task:** Bind the existing Start fallback to the exact current project-open attempt at the backlink caller. An overtaken result must not hide B, replace its preview or focus, or show an old error. Keep ordinary missing-link feedback and deliberate same-project navigation. Add no reads, writes, retries, provider calls, permissions, or handoff and serialization changes.
 
 **Acceptance:** Release both delayed A outcomes after exact B opens and its composer receives text. B stays open with its own preview, exact unsent text and focus. Repeating B’s link causes no reread or save; an ordinary success and the latest missing-link result behave as before. Verify saved bytes and zero provider or Host side effects. Report synthetic and installed checks separately.
+
+## Prompt 3456: Preserve an open Mini Mail draft when the layout changes size
+
+**Status:** Proposed, not implemented. Use the normal lifecycle gate. Keep restoration after leaving or returning to a thread separate.
+
+**Why:** In exact `a7465073` Chromium tests with two synthetic participants, the same open Mail conversation lost both its unsent subject and body crossing the narrow/split layout boundary in either direction. Its account, scope and membership did not change. The transition repeated metadata and history reads. Ordinary refresh and resizing within one layout preserved the draft.
+
+**Task:** Keep the current thread and composer mounted across presentation-only changes, preferably with stable list/thread containers instead of a new draft store. Preserve the exact subject, body, selection and focus while the same editor is active. Do not retain a composer across changes in conversation, actor, account, organization or permission. Do not change send, Back, Leave, re-admission, queuing or persistence.
+
+**Acceptance:** With same-title synthetic Mail threads, type in both fields and cross the viewport threshold in both directions. Keep exact drafts, selection and focus without restarting the current thread’s metadata/history reads. Verify a normal refresh, within-mode resize, an unrelated participant’s draft, and deliberate Back/reopen and Leave separately. No early read, revival of a retired draft, broadened permissions or real sends. Report synthetic and installed/native evidence separately.
