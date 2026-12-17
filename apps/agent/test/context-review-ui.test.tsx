@@ -551,6 +551,9 @@ describe("controller review steps (Prompt 35)", () => {
     expect(failed.error).toContain("Fixture context check unavailable");
     await act(show);
     const retry = control("Retry saved context check");
+    const region = need(root.querySelector<HTMLElement>('[aria-label="Context review: what this run will read"]'), "context review");
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
     expect(control("Launch").disabled).toBe(true);
     expect(root.querySelector('[aria-label="Items"]')).toBeNull();
     const save = vi.spyOn(p.store, "set");
@@ -563,12 +566,15 @@ describe("controller review steps (Prompt 35)", () => {
       await act(() => { retry.click(); retry.click(); });
       await vi.waitFor(() => expect(tools).toHaveBeenCalledTimes(1));
       expect(root.textContent).toContain("Checking saved context…");
+      expect(document.activeElement).toBe(region);
+      if (outcome === "changed context") control("Cancel review").focus();
       expect(control("Launch").disabled).toBe(true);
       expect(h.state.contextReview).toBe(failed);
       expect(sent).toEqual([]);
     } finally { release(); }
     await vi.waitFor(() => expect(h.state.contextReview?.recheck?.clean).toBe(outcome === "same context"));
     await act(show);
+    expect(document.activeElement).toBe(outcome === "changed context" ? control("Cancel review") : region);
     const recovered = need(h.state.contextReview, "recovered review");
     expect(recovered.text).toBe(original.text);
     expect(recovered.attachments).toEqual([brief]);
