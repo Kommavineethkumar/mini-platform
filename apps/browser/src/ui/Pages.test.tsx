@@ -318,6 +318,7 @@ describe("StartPage", () => {
   it("searches with the person's engine for Web, and on the site of the chosen scope pill", async () => {
     S.settings.value = { ...S.settings.value, searchEngine: "bing" };
     await mount();
+    expect(q(".start-go")?.getAttribute("aria-label")).toBe("Go");
     await type("flex gap");
     expect(onOpen).toHaveBeenLastCalledWith("https://www.bing.com/search?q=flex+gap");
     expect(root.querySelector('[role="radiogroup"]')).toBeNull();
@@ -332,6 +333,10 @@ describe("StartPage", () => {
     expect(root.querySelector('[role="radiogroup"]')).toBeNull();
     await type("flex gap");
     expect(onOpen).toHaveBeenLastCalledWith("https://developer.mozilla.org/en-US/search?q=flex%20gap");
+    await type("docs.example/guide");
+    expect(q(".start-go")?.getAttribute("aria-label")).toBe("Search MDN or open address");
+    expect(onOpen).toHaveBeenLastCalledWith("https://docs.example/guide");
+    expect(onOpen).toHaveBeenCalledTimes(3);
   });
 
   it("submits the current start-page query and the latest rapid scope choice", async () => {

@@ -243,7 +243,7 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
             if (e.isComposing) composition(true);
             if (composing.current) setText(e.currentTarget.value); else finishText(e.currentTarget.value);
           }} />
-        <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label}`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
+        <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label} or open address`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
         <button type="button" ref={chip} class="start-scope-chip" aria-expanded={!!menu} aria-controls={menu ? scopeListId : undefined} aria-label={`Search with: ${label}`} onClick={toggleMenu}>
           {label}<Icon name="down" size={12} />
         </button>
