@@ -1608,6 +1608,19 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.write).not.toHaveBeenCalled();
   });
 
+  it("shows each search result's folder and the words around a text match on a second line", async () => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [] });
+    apiMocks.search.mockResolvedValueOnce({ results: [
+      { path: "notes/session.md", kind: "file", size: 11, snippet: " the kickoff is on Monday ", match: "text" },
+      { path: "kickoff.txt", kind: "file", size: 4, match: "name" },
+    ] });
+    await mount();
+    await type(must(host.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]')), "kickoff");
+    await vi.waitFor(() => expect(host.querySelectorAll(".file-row.with-sub")).toHaveLength(2));
+    const subs = [...host.querySelectorAll(".file-sub")].map(el => el.textContent);
+    expect(subs).toEqual(["notes · the kickoff is on Monday", "Workspace"]);
+  });
+
   it("keeps Files search when parent navigation is canceled or confirmed", async () => {
     const folder = { path: "notes", name: "notes", kind: "dir", size: 0, mtime: 1, hidden: false, blocked: false };
     const inside = { path: "notes/session.md", name: "session.md", kind: "file", size: 11, mtime: 2, hidden: false, blocked: false };
