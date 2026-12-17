@@ -4,7 +4,7 @@ import * as api from "../portal";
 import { Async, Note, Page, SearchBox, useResource, PageHead } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, permissionGroups, type Cell, type Permission } from "../perms";
 import { useSession } from "../session";
-import { bare } from "../util";
+import { bare, workspaceDisplayNames } from "../util";
 import { MembershipEditor } from "./Memberships";
 
 function CellView({ cell, role, perm }: { cell: Cell; role: string; perm: string }) {
@@ -80,6 +80,7 @@ function MembershipPanel({ editable }: { editable: boolean }) {
   const s = useSession();
   const org = bare(s.org.id);
   const wsRes = useResource(() => api.workspaces(org), [org]);
+  const labels = workspaceDisplayNames(wsRes.data ?? []);
   const [ws, setWs] = useState("");
   const [level, setLevel] = useState<"workspace" | "project">("workspace");
   const [project, setProject] = useState("");
@@ -94,7 +95,7 @@ function MembershipPanel({ editable }: { editable: boolean }) {
     <Async res={wsRes} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>There are no workspaces yet. Create one under Workspaces.</div>}>
       {(list) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-          <Select label="Workspace" value={ws} options={list.map((w) => ({ value: bare(w.id), label: w.name }))} onChange={(v) => { setWs(v); setProject(""); }} />
+          <Select label="Workspace" value={ws} options={list.map((w) => ({ value: bare(w.id), label: labels.get(w.id) ?? w.name }))} onChange={(v) => { setWs(v); setProject(""); }} />
           <Segmented label="Level" value={level} onChange={setLevel} items={[{ value: "workspace", label: "Workspace members" }, { value: "project", label: "Project members" }]} />
           {level === "project" && (
             <Async res={projects} rows={1} isEmpty={({ rows }) => rows.length === 0} empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>This workspace has no projects.</div>}>

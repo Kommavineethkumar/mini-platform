@@ -4,11 +4,14 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { Groups } from "./sections/Groups";
 
-const { projects } = vi.hoisted(() => ({ projects: vi.fn() }));
+const { projects, workspaces } = vi.hoisted(() => ({
+  projects: vi.fn(), workspaces: vi.fn(async (): Promise<{ id: string; name: string; slug?: string }[]> =>
+    [{ id: "old", name: "Old team" }, { id: "current", name: "Current team" }]),
+}));
 vi.mock("./session", () => ({ useSession: () => ({ org: { id: "fixture" }, role: "admin" }) }));
 vi.mock("./portal", async original => ({
   ...await original<typeof import("./portal")>(),
-  workspaces: async () => [{ id: "old", name: "Old team" }, { id: "current", name: "Current team" }],
+  workspaces,
   projects,
 }));
 vi.mock("./sections/Memberships", () => ({
@@ -60,4 +63,27 @@ it("counts the permissions that match a search in the role matrix", async () => 
     await act(() => render(null, root));
     root.remove();
   }
+});
+
+it("distinguishes same-name workspaces before opening their membership list, without exposing IDs or guessing a missing short name", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  workspaces.mockResolvedValueOnce([
+    { id: "acct/w1", name: "Studio", slug: "design-west" }, { id: "acct/w2", name: "Studio", slug: "design-east" },
+    { id: "acct/w3", name: "QA", slug: "qa-team" }, { id: "acct/w4", name: "Review", slug: "reviewers" },
+    { id: "acct/w5", name: "Review" },
+  ]);
+  projects.mockReset().mockResolvedValue([]);
+  try {
+    await act(() => render(h(Groups, {}), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Editing workspace w1"));
+    const field = root.querySelector("select");
+    if (!field) throw Error("Missing workspace selector");
+    expect([...field.options].map(o => [o.value, o.text])).toEqual([
+      ["w1", "Studio (design-west)"], ["w2", "Studio (design-east)"], ["w3", "QA"], ["w4", "Review"], ["w5", "Review"],
+    ]);
+    await act(() => { field.value = "w2"; field.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Editing workspace w2"));
+    expect(root.textContent).not.toContain("Editing workspace w1");
+    expect(projects.mock.calls).toEqual([["w1"], ["w2"]]);
+  } finally { await act(() => render(null, root)); root.remove(); projects.mockReset(); }
 });
