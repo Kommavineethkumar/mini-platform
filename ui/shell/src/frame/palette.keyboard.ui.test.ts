@@ -322,7 +322,7 @@ describe("no chord collisions", () => {
     const palette = PALETTE_COMMANDS.flatMap((c) => (c.shortcut ? [c.shortcut] : []));
     expect(new Set(palette).size).toBe(palette.length);
     for (const s of palette) expect(elsewhere).not.toContain(s);
-    expect(sheet.sort()).toEqual(["Esc", "Mod+,", "Mod+/", "Mod+1", "Mod+2", "Mod+3", "Mod+K", "Mod+Shift+A", "Mod+Shift+E", "Mod+Shift+L", "Mod+W", "Mod+\\", "Mod+Shift+\\", "Mod+Alt+\\", "Ctrl+Shift+[", "Ctrl+Shift+]"].sort());
+    expect(sheet.sort()).toEqual(["Esc", "Mod+,", "Mod+/", "Mod+1", "Mod+2", "Mod+3", "Mod+K", "Mod+Shift+A", "Mod+Shift+E", "Mod+Shift+L", "Mod+W", "Mod+\\", "Mod+Shift+\\", "Mod+Alt+\\", "Mod+Alt+B", "Mod+Alt+.", "Ctrl+Shift+[", "Ctrl+Shift+]"].sort());
   });
 
   it("the ⌘/ sheet says how to reach each new command", () => {

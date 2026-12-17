@@ -67,6 +67,9 @@ describe("searchSettings", () => {
   it.each(["sidebar toggle style", "sidebar animation", "overlay sidebar", "instant sidebar"])("finds the sidebar motion row for %s", (query) => {
     expect(searchSettings(SECTIONS, query)[0]).toMatchObject({ value: "appearance", row: "sidebar-motion" });
   });
+  it.each(["side panel", "right sidebar", "inspector", "tools panel", "panel position"])("finds the side panel row for %s", (query) => {
+    expect(searchSettings(SECTIONS, query)[0]).toMatchObject({ value: "appearance", row: "side-panel" });
+  });
   it("jumps to the global Trust ledger in Agent access", () => {
     const agent = [{ value: "agent", label: "Agent › Access", icon: "agent" }];
     expect(searchSettings(agent, "trust ledger")[0]).toMatchObject({ value: "agent", row: "trust" });

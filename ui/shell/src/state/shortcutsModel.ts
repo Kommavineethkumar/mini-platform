@@ -165,6 +165,8 @@ export const DEFAULT_KEYS: Readonly<Record<string, string>> = {
   toggleSidebar: "Mod+\\",
   focusMode: "Mod+Shift+\\",
   peekSidebar: "Mod+Alt+\\",
+  toggleToolsPanel: "Mod+Alt+B",
+  toggleSidePanels: "Mod+Alt+.",
   "layoutColumns.1": "Mod+1",
   "layoutColumns.2": "Mod+2",
   "layoutColumns.3": "Mod+3",
@@ -433,6 +435,8 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: "toggleAgent", title: "Show or hide the Agent", keywords: ["agent", "assistant", "chat"] },
   { name: "focusMode", title: "Focus mode", sub: "Hide the sidebar to give panes the room", keywords: ["focus", "zen"] },
   { name: "peekSidebar", title: "Peek at sidebar", keywords: ["peek", "sidebar"] },
+  { name: "toggleToolsPanel", title: "Show or hide side panel", sub: "The panel on the right of the window", keywords: ["side panel", "inspector", "tools", "right sidebar"] },
+  { name: "toggleSidePanels", title: "Hide side panels (full view)", sub: "Give the view the whole window", keywords: ["fullscreen", "zen", "focus", "hide ui"] },
   { name: "layoutColumns.1", title: "One pane", keywords: ["pane", "layout", "columns"] },
   { name: "layoutColumns.2", title: "Two panes", keywords: ["pane", "layout", "columns", "split"] },
   { name: "layoutColumns.3", title: "Three panes", keywords: ["pane", "layout", "columns", "split"] },
@@ -446,7 +450,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
 const GROUP_ORDER = ["The bar and Mini", "Panes", "Layout", "Workspaces", "Windows", "Voice and Lasso", "More"];
 export function groupOf(name: string): string {
   if (/^(pane\.|closeView$|detachPane$|reloadView$)/.test(name)) return "Panes";
-  if (/^(layout|arrange\.|zoomout\.|commons\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|peekSidebar$|toggleSidebar$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
+  if (/^(layout|arrange\.|zoomout\.|commons\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|peekSidebar$|toggleToolsPanel$|toggleSidePanels$|moveToolsPanel$|toggleSidebar$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
   if (/^(workspace|newFromKit$|publishKit$|reviewKitUpdate$|rooms\.)/.test(name)) return "Workspaces";
   if (/^(openWindows$|closeWindow$|layoutLab$)/.test(name)) return "Windows";
   if (/^(voice$|lasso\.)/.test(name)) return "Voice and Lasso";

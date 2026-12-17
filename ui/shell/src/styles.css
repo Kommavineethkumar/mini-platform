@@ -942,3 +942,35 @@ img.mini-app-icon[src$="#jelly"] {
 @keyframes mini-mark-blink { 0%, 100% { transform: none; } 45% { transform: scaleY(.08); } }
 :root[data-motion="reduced"] .mini-mark-eyes { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-mark-eyes { animation: none; } }
+
+/* ---------------------------------------------------------------- the side panel as the right column (frame/ToolsPanel.tsx)
+   A view kept beside the work, full height on the window's right, inside the page card: the stage gives it --rpw of its
+   width and a hairline divides them. It is the layout's "sidebar-panel" view; in a narrow window it is drawn in the
+   sidebar instead (state/toolsPanel.ts). One view filling the window (Full skin) and the launcher strip hide it. */
+.shell { --rpw: 0px; }
+.shell.has-tools > .main { right: calc(var(--safe-right) + var(--card-gap) + var(--rpw)); }
+.shell.has-tools:not(.is-resizing, .sb-live, .sb-anim, .win-resizing) > .main { transition: right var(--dur-layout) var(--e-glide, var(--ease)); }
+.tools-panel.sb-panel { position: absolute; margin: 0; height: auto; box-shadow: none; background: var(--ground);
+  top: calc(var(--band-h) + var(--safe-top)); right: calc(var(--safe-right) + var(--card-gap)); bottom: calc(var(--safe-bottom) + var(--card-gap));
+  width: var(--rpw); box-sizing: border-box; border-radius: 0 0 var(--stage-r) 0; border-left: 1px solid var(--hair2, var(--hair)); overflow: visible; }
+.tools-panel .pbody { border-radius: 0 0 var(--stage-r) 0; }
+.tools-head { display: flex; align-items: center; min-width: 0; padding-right: var(--sp-1); }
+.tools-head > .phead { flex: 1; min-width: 0; }
+/* The edge that resizes it: a wide, invisible target over the hairline that shows a line on hover, focus and drag. */
+.tools-grip { position: absolute; top: 0; bottom: 0; left: -5px; width: 9px; cursor: col-resize; z-index: 3; touch-action: none; }
+.tools-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background-color var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease); }
+.tools-grip:hover::after, .tools-grip:focus-visible::after, .shell.is-resizing .tools-grip::after { background: var(--focus, var(--agent)); width: 2px; left: 3px; }
+.tools-grip:focus-visible { outline: none; }
+@media (pointer: coarse) { .tools-grip { left: -11px; width: 22px; } .tools-grip::after { left: 10px; } }
+/* Empty, while a view that can live here is dragged: a strip on the stage's right edge to drop it on. */
+.tools-drop { position: absolute; z-index: 46; top: calc(var(--band-h) + var(--safe-top) + var(--sp-2)); bottom: calc(var(--safe-bottom) + var(--card-gap) + var(--sp-2)); right: calc(var(--safe-right) + var(--card-gap) + var(--sp-2)); width: 168px; }
+/* Closed: a small tab on the window's right edge brings it back. */
+.tools-tab { position: absolute; z-index: 4; right: var(--safe-right); top: 50%; transform: translateY(-50%); width: 14px; height: 64px; padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
+.tools-tab > span { width: 4px; height: 36px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 28%, transparent); transition: background-color var(--dur-fast) var(--ease), height var(--dur-fast) var(--ease); }
+.tools-tab:hover > span, .tools-tab:focus-visible > span { background: var(--ink); height: 48px; }
+.tools-tab:focus-visible { outline: 2px solid var(--focus, var(--agent)); outline-offset: -2px; border-radius: var(--r-sm); }
+.shell:not([data-stage="full-shell"]) > .tools-tab, .shell.is-covered > .tools-tab { display: none; }
+@media (pointer: coarse) { .tools-tab { width: 24px; height: 88px; } }
+@media (forced-colors: active) { .tools-panel.sb-panel { border-left: 1px solid CanvasText; } .tools-tab > span { background: ButtonText; } }
+:root[data-motion="reduced"] .shell.has-tools > .main, :root[data-motion="reduced"] .tools-tab > span, :root[data-motion="reduced"] .tools-grip::after { transition: none !important; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .shell.has-tools > .main, :root:not([data-motion="full"]) .tools-tab > span, :root:not([data-motion="full"]) .tools-grip::after { transition: none !important; } }
