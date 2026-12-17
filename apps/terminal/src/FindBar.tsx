@@ -93,8 +93,8 @@ export function FindBar(props: {
       <span class="findkey" aria-hidden="true">{(composition ?? f.query) ? <Kbd>Enter</Kbd> : <Kbd>Esc</Kbd>}</span>
       </span>
       <span class="findn" aria-live="polite" data-empty={f.count === 0 && !!f.query}>{label}</span>
-      <button type="button" class="fbtn" aria-pressed={f.caseSensitive} title="Match case" onClick={() => toggle("caseSensitive")}>Aa</button>
-      <button type="button" class="fbtn" aria-pressed={f.regex} title="Regular expression" onClick={() => toggle("regex")}>.*</button>
+      <button type="button" class="fbtn" aria-pressed={f.caseSensitive} aria-label="Match case" title="Match case" onClick={() => toggle("caseSensitive")}>Aa</button>
+      <button type="button" class="fbtn" aria-pressed={f.regex} aria-label="Regular expression" title="Regular expression" onClick={() => toggle("regex")}>.*</button>
       <IconButton icon="up" label="Previous match" onClick={() => step(-1)} disabled={!f.query || invalid} />
       <IconButton icon="down" label="Next match" onClick={() => step(1)} disabled={!f.query || invalid} />
       <IconButton icon="x" label="Close find" onClick={close} />

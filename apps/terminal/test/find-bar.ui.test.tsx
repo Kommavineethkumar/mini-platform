@@ -211,3 +211,28 @@ it("shows a magnifier and a keycap hint: Esc while empty, Enter once something i
   await act(() => { input.value = "error"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(root.querySelector(".findkey")?.textContent).toBe("Enter");
 });
+
+it("gives both symbolic Terminal Find toggles plain accessible names and retains their behavior", async () => {
+  const change = vi.fn(), step = vi.fn(), close = vi.fn();
+  function Fixture() {
+    const [state, setState] = useState<FindState>({ ...FIND_CLOSED, open: true, query: "test text" });
+    return <FindBar state={state} focusTick={0} onStep={step} onClose={close}
+      onChange={patch => { change(patch); setState(prev => ({ ...prev, ...patch })); }} />;
+  }
+  await act(() => render(<Fixture />, root));
+  const options = [...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")];
+  expect(options.map(b => b.textContent)).toEqual(["Aa", ".*"]);
+  expect(options.map(b => b.getAttribute("aria-label"))).toEqual(["Match case", "Regular expression"]);
+  expect(options.map(b => b.title)).toEqual(["Match case", "Regular expression"]);
+  expect(options.map(b => b.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
+  for (const option of options) {
+    option.focus();
+    await act(() => option.click());
+    expect(document.activeElement).toBe(option);
+    expect(option.getAttribute("aria-pressed")).toBe("true");
+  }
+  expect(change.mock.calls).toEqual([[{ caseSensitive: true }], [{ regex: true }]]);
+  expect(step).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(root.querySelector("input")?.value).toBe("test text");
+});
