@@ -65,6 +65,8 @@ export interface Scene {
   turnHint?: { at: { x: number; y: number }; out: { x: number; y: number } };
   /** Borrow a look (Labs): the bounds of the shape lending its look, ringed with a dashed accent line. */
   lender?: Rect;
+  /** Measure spacing (Labs, measure.ts): the spaces round the selection while Alt is held, each with its size. */
+  measure?: readonly Guide[];
   /** The lit grid (Labs): lights that brighten the grid's dots around your pointer and each collaborator's selection. */
   lanterns?: readonly Lantern[];
   /** Side dots (Labs): the dots a line in hand can land on, `on` easing from 0 to 1 as a taken one grows in. */
@@ -514,7 +516,8 @@ function drawGap(g: CanvasRenderingContext2D, l: Guide, pal: Palette, zoom: numb
   const k = 1 / zoom, dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy);
   if (len * zoom < 2) return;
   const nx = (-dy / len) * GAP_TICK * k, ny = (dx / len) * GAP_TICK * k;
-  g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent;
+  const tone = l.even && pal.fills.ok?.stroke ? pal.fills.ok.stroke : pal.accent;
+  g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = tone;
   g.beginPath();
   g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2);
   g.moveTo(l.x1 - nx, l.y1 - ny); g.lineTo(l.x1 + nx, l.y1 + ny);
@@ -524,7 +527,7 @@ function drawGap(g: CanvasRenderingContext2D, l: Guide, pal: Palette, zoom: numb
   const text = String(l.gap);
   g.font = `${GAP_LABEL * k}px ${pal.font}`;
   const w = cachedTextWidth(g, text) + 8 * k, h = (GAP_LABEL + 6) * k, cx = (l.x1 + l.x2) / 2, cy = (l.y1 + l.y2) / 2;
-  g.fillStyle = pal.accent;
+  g.fillStyle = tone;
   g.beginPath();
   if (typeof g.roundRect === "function") g.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2); else g.rect(cx - w / 2, cy - h / 2, w, h);
   g.fill();
@@ -1083,6 +1086,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   if (scene.sprout) drawSprout(g, scene.sprout, pal, zoom, dpr);
   if (scene.turnHint) drawTurnHint(g, scene.turnHint, pal, zoom, dpr);
   if (scene.lender) drawLender(g, scene.lender, pal, zoom, dpr);
+  if (scene.measure?.length) { g.save(); for (const l of scene.measure) drawGap(g, l, pal, zoom, dpr); g.restore(); }
   if (scene.draft) {
     g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
     path(g, scene.draft.kind, scene.draft.rect);

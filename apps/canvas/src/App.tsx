@@ -59,6 +59,7 @@ import { gapsLab } from "./gaps";
 import { sproutLab } from "./sprout";
 import { turnLab, wrap, type Corner } from "./turn";
 import { borrowLab, borrowOps, lookOf, type Look } from "./borrow";
+import { measureLab } from "./measure";
 import { cursorSayLab, hueOfId, sayStickyRect } from "./cursorSay";
 import { CHEER_GAP_MS, CHEER_HOLD_MS, cheerLab } from "./cheer";
 import { CheerBursts, CheerPicker, type BurstHandle, type CheerHandle } from "./CheerLayer";
@@ -292,6 +293,8 @@ export function App() {
   // waits here for Paste look, so it can go to shapes far apart on the board.
   const borrowRef = useRef((() => { try { return borrowLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const borrowHot = useRef<ShapeId | null>(null);
+  const measureRef = useRef((() => { try { return measureLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
+  const measureHot = useRef<{ over: ShapeId | null } | null>(null);
   const copiedLook = useRef<Look | null>(null);
   // Cursor chat (Labs): ' opens a bubble beside my pointer that everyone on the board reads as I type; others' show by theirs.
   const [sayOn, setSayOn] = useState(() => { try { return cursorSayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -507,7 +510,7 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
-    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot,
+    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
@@ -528,6 +531,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = hopLab(s); setHopOn(on); if (!on) setHop(null); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = followLab(s); setFollowOn(on); if (!on) { setFollowing(null); setFollowOffer(null); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = spotlightLab(s); setSpotOn(on); if (!on) setMySpot(null); }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = measureLab(s); if (on !== measureRef.current) { measureRef.current = on; measureHot.current = null; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = borrowLab(s); if (on !== borrowRef.current) { borrowRef.current = on; borrowHot.current = null; if (!on) copiedLook.current = null; invalidate(); } }), []);
 
   const setSelection = (ids: ShapeId[]) => {
@@ -871,7 +875,7 @@ export function App() {
   const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
-    sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom,
+    sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom, measureRef, measureHot, sayMeasure: (text) => say(text),
     laserRef, laserEcho: (l) => laserHandle.current?.mine(l),
     connectorChanged: () => setToast("Someone moved this connector end. Drag it again from its current position."),
     resizeInterrupted: () => {
