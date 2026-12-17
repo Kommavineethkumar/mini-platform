@@ -455,7 +455,12 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       {!room && !error && <p class="hint"><Spinner /> Opening…</p>}
       {searchable && (
         <search ref={searchBox} class="session-search"
-          onKeyDown={(e) => { if (e.key === "Escape" && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }}>
+          onKeyDown={(e) => {
+            // Escape clears the words first, then the kind chip.
+            if (e.key !== "Escape" || (query === "" && only === null)) return;
+            e.preventDefault(); e.stopPropagation();
+            if (query !== "") setQuery(""); else setOnly(null);
+          }}>
           <Field ariaLabel="Search sessions" placeholder="Search sessions" icon="search" value={query} onInput={(v) => setQuery(v.slice(0, LIMITS.title))}
             trailing={query !== "" ? <IconButton icon="x" label="Clear search" size={14} onClick={clearSearch} />
               : <span class="kbd key-hint search-key" aria-hidden="true" title="Press / to search">/</span>} />
@@ -469,7 +474,9 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
               ))}
             </div>
           )}
-          <p class="sr-only" aria-live="polite">{searching ? (found === 1 ? "1 session matches" : found === 0 ? "No sessions match" : `${found} sessions match`) : ""}</p>
+          {/* While a search or a chip narrows the list, how many sessions are left is said under it; with none left, the
+              empty note below says so instead. */}
+          <p class={searching && found > 0 ? "search-count muted" : "sr-only"} aria-live="polite">{!searching ? "" : found === 0 ? "No sessions match" : found < count ? `${found} of ${count} sessions match` : found === 1 ? "1 session matches" : `${found} sessions match`}</p>
         </search>
       )}
       <div ref={lists} class="session-lists">

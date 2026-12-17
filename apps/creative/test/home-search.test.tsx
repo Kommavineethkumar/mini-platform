@@ -91,7 +91,8 @@ it("filters rows by title as the person types, keeping On now, Coming up and Ear
   // "Session 1" and "Session 10" to "Session 19": eleven rows, shown in full past the cap of eight.
   expect(titles("Earlier")).toHaveLength(11);
   expect(button("Show 3 more")).toBeUndefined();
-  expect(root.querySelector('search [aria-live]')?.textContent).toBe("11 sessions match");
+  expect(root.querySelector('search [aria-live]')?.textContent).toBe("11 of 22 sessions match");
+  expect(root.querySelector("search .search-count")).not.toBeNull();
 });
 
 it("keeps the cap while a search still leaves a long list", async () => {
@@ -172,4 +173,16 @@ it("narrows the list to one kind with the chips beside the search, and All bring
   expect(root.querySelector('section[aria-label="Earlier"]')).toBeNull();
   await act(() => chip("All")?.click());
   expect(titles("Earlier")).toHaveLength(8);
+});
+
+it("clears the words with Escape first, then the kind chip", async () => {
+  await show(many());
+  const chip = (name: string) => [...root.querySelectorAll<HTMLButtonElement>(".filter-chip")].find((b) => b.textContent?.startsWith(name));
+  await act(() => chip("Review")?.click());
+  await type("design");
+  await key("Escape", search() as HTMLInputElement);
+  expect(search()?.value).toBe("");
+  expect(chip("Review")?.getAttribute("aria-pressed")).toBe("true");
+  await key("Escape", search() as HTMLInputElement);
+  expect(chip("All")?.getAttribute("aria-pressed")).toBe("true");
 });
