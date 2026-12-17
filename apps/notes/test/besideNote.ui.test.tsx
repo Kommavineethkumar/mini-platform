@@ -29,7 +29,7 @@ describe("telling the shell the open note", () => {
     const got: { note: Record<string, unknown> | null }[] = [];
     const tell = besideTeller((m) => got.push(m as never));
     tell({ id: "n_1", title: "Plan", text: "secret words" } as BesideNoteInfo);
-    expect(Object.keys(got[0]!.note!).sort()).toEqual(["id", "title"]);
+    expect(Object.keys(got[0]?.note ?? {}).sort()).toEqual(["id", "title"]);
   });
 
   it("tells a newly opened note at once, a new title after a pause in typing, and none when the view goes", () => {

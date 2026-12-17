@@ -82,7 +82,7 @@ describe("the engine with the switch off", () => {
     expect(kept.status).toBe("saved");
     await setMemorySwitch(kv, "workspace", false, {});
     expect((await e.save({ text: "Works at Acme" }, ctx, person)).status).toBe("saved");
-    const id = kept.item!.id;
+    const id = kept.item?.id ?? "";
     expect(await e.edit(id, "Billing runs weekly", ctx)).toMatchObject({ status: "saved" });
     expect((await e.items(ctx)).map((i) => i.text).sort()).toEqual(["Billing runs weekly", "Works at Acme"]);
     await e.remove(id, ctx);

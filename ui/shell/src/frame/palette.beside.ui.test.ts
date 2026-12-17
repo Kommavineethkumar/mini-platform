@@ -56,13 +56,13 @@ describe("Add what's beside this to Chat", () => {
     expect(entry(BESIDE_ADD).available()).toBe(false);
   });
   it("asks the Agent view to add them, and moves focus there", () => {
-    BESIDE_COMMANDS[BESIDE_ADD]!();
+    BESIDE_COMMANDS[BESIDE_ADD]?.();
     expect(posted(agentWin).filter((m) => m.type === "command")).toEqual([expect.objectContaining({ name: "beside.add" })]);
     expect(focusedId.value).toBe("a");
   });
   it("says so, and asks nothing, when nothing is beside it any more", () => {
     toolbarStates.value = {};
-    BESIDE_COMMANDS[BESIDE_ADD]!();
+    BESIDE_COMMANDS[BESIDE_ADD]?.();
     expect(posted(agentWin).filter((m) => m.type === "command")).toEqual([]);
     expect(toasts.value.at(-1)?.text).toBe("Nothing is open beside Chat to add.");
   });
@@ -78,13 +78,13 @@ describe("Add a note beside", () => {
   it("opens a new Notes view beside, asking it for an empty note", () => {
     apps.value = [{ id: NOTES, enabled: true, manifest: { id: NOTES, views: [{ id: "main", slots: ["pane"], default: "pane" }] } } as never];
     layout.value = { ...emptyLayout(2), items: [item("a", AGENT)] };
-    BESIDE_COMMANDS[BESIDE_NEW_NOTE]!();
+    BESIDE_COMMANDS[BESIDE_NEW_NOTE]?.();
     const added = layout.value.items.find((i) => i.appId === NOTES);
     expect(added).toMatchObject({ slot: "pane", params: { fresh: true } });
   });
   it("says so, and opens nothing, when Notes is not available", () => {
     apps.value = [];
-    BESIDE_COMMANDS[BESIDE_NEW_NOTE]!();
+    BESIDE_COMMANDS[BESIDE_NEW_NOTE]?.();
     expect(layout.value.items.some((i) => i.appId === NOTES)).toBe(false);
     expect(toasts.value.at(-1)?.text).toBe("Notes is not available in this workspace.");
   });
