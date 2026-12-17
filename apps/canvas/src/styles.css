@@ -498,6 +498,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .cheer-burst { transition: opacity var(--dur-loop) linear; }
   .canvas-app .cheer-burst[data-go] { transform: translate(-50%, -100%); }
   .canvas-app .cheer-picker { animation: none; }
+  .canvas-app .peek-box { transition: none; }
 }
 /* Forced colours (Windows contrast themes): washes and shadows are dropped there, so the newer pieces keep an edge or a
    state with system colours, as the kit does (tokens.css). The colour chips all look alike there; each keeps its name
@@ -541,6 +542,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .hop-note { border: 1px solid CanvasText; }
   .canvas-app .cheer-picker { border: 1px solid CanvasText; }
   .canvas-app .cheer-pick:focus-visible { outline-color: Highlight; }
+  .canvas-app .peek-box { border-color: Highlight; background: transparent; }
+  .canvas-app .peek-hint, .canvas-app .peek-name { border: 1px solid CanvasText; }
 }
 
 /* Cursor chat (Labs, SayBubble.tsx): a bubble in the writer's colour just below their pointer's name tag. It takes no
@@ -620,3 +623,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .cheer-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 :root[data-motion="reduced"] .canvas-app .cheer-burst { transition: opacity var(--dur-loop) linear; }
 :root[data-motion="reduced"] .canvas-app .cheer-burst[data-go] { transform: translate(-50%, -100%); }
+
+/* Peek (Labs, peek.ts): the whole board while Z is held, and the box that shows where letting go lands. */
+.canvas-app .peek-layer { position: absolute; inset: 0; cursor: crosshair; z-index: 6; } /* style-ok: above the reactions (5), below the toast (10) */
+.canvas-app .peek-box { position: absolute; box-sizing: border-box; border: 2px solid var(--sel); border-radius: var(--r-sm); background: var(--accent-fill); pointer-events: none; transition: left var(--dur-fast) var(--ease, ease-out), top var(--dur-fast) var(--ease, ease-out), width var(--dur-fast) var(--ease, ease-out), height var(--dur-fast) var(--ease, ease-out); }
+.canvas-app .peek-box.is-frame { border-radius: var(--r-xs); }
+.canvas-app .peek-name { position: absolute; left: 0; bottom: 100%; margin-bottom: var(--sp-05); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-pill); background: var(--sel); color: var(--on-accent); font-size: var(--fs-sm); line-height: 1.2; white-space: nowrap; }
+.canvas-app .peek-hint { position: absolute; left: 50%; bottom: var(--sp-4); margin: 0; padding: var(--sp-1) var(--sp-3); transform: translateX(-50%); border-radius: var(--r-pill); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); font-size: var(--fs-sm); color: var(--ink2); pointer-events: none; animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; }
+:root[data-motion="reduced"] .canvas-app .peek-box { transition: none; }

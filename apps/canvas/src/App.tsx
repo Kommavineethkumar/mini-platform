@@ -62,6 +62,8 @@ import { borrowLab, borrowOps, lookOf, type Look } from "./borrow";
 import { cursorSayLab, hueOfId, sayStickyRect } from "./cursorSay";
 import { CHEER_GAP_MS, CHEER_HOLD_MS, cheerLab } from "./cheer";
 import { CheerBursts, CheerPicker, type BurstHandle, type CheerHandle } from "./CheerLayer";
+import { peekLab } from "./peek";
+import { PeekLayer, type PeekHandle } from "./PeekLayer";
 import { SayComposer, type SayHandle } from "./SayBubble";
 import { laserLab } from "./laser";
 import { centredOn, edgeLab } from "./edgeMarks";
@@ -298,6 +300,11 @@ export function App() {
   const cheerOnRef = useRef(cheerOn);
   cheerOnRef.current = cheerOn;
   const cheerHandle = useRef<CheerHandle | null>(null), burstHandle = useRef<BurstHandle | null>(null);
+  // Peek (Labs, peek.ts): Z held draws the view back to the whole board; letting go dives in where you point.
+  const [peekOn, setPeekOn] = useState(() => { try { return peekLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const peekOnRef = useRef(peekOn);
+  peekOnRef.current = peekOn;
+  const peekHandle = useRef<PeekHandle | null>(null);
   const cheerSent = useRef<{ last: number; s: number; timer: ReturnType<typeof setTimeout> | null }>({ last: 0, s: 0, timer: null });
   // Laser (Labs, laser.ts): whether the switch is on, and whether the laser is in hand (K, the command menu, Stop).
   const [laserLabOn, setLaserLabOn] = useState(() => { try { return laserLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -502,6 +509,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => setEdgeOn(edgeLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setRollOn(rollLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setCheerOn(cheerLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => setPeekOn(peekLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setFacesOn(facesLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = hopLab(s); setHopOn(on); if (!on) setHop(null); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = followLab(s); setFollowOn(on); if (!on) { setFollowing(null); setFollowOffer(null); } }), []);
@@ -941,6 +949,19 @@ export function App() {
   /** Quick reactions (Labs): only on a shared board, since on your own there is no one to see them. */
   const cheerKey = () => cheerOnRef.current && !!room && room.scope.kind !== "personal" && (cheerHandle.current?.open() ?? false);
   /** Sends reaction `r` from stage point `at`, plays it here at once, and takes it down again a moment later. */
+  /** Peek (Labs): not while presenting, where the view is the slide's. */
+  const peekKey = () => peekOnRef.current && !nav.presenting && (peekHandle.current?.start() ?? false);
+  /** The box round everything drawn on the board, as Zoom to fit sees it. */
+  const boardBox = (): Rect | null => {
+    const layout = store.current;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const id of layout.doc.keys()) { const b = layout.bounds(id); if (!b) continue; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+    return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  };
+  const frameUnder = (p: { x: number; y: number }) => {
+    const id = frameAt(store.current, p), r = id === "root" ? undefined : store.current.bounds(id);
+    return r && id !== "root" ? { rect: r, name: frameName(id) } : null;
+  };
   const cheerSend = (r: number, at: { x: number; y: number }) => {
     const c = cheerSent.current, now = performance.now(), v = vpRef.current;
     if (now - c.last < CHEER_GAP_MS) return;
@@ -968,8 +989,8 @@ export function App() {
     else if (what === "actual") zoomBy(1 / vpRef.current.zoom);
     else if (selRef.current.length) nav.goTo(selRef.current);
   };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, hopKey, zoom: zoomKey, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, hopKey, zoom: zoomKey, mindKey: mind.key };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, hopKey, zoom: zoomKey, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, hopKey, zoom: zoomKey, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -1770,6 +1791,7 @@ export function App() {
       laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => setLaserOn(false) } : null}
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       cheer={cheerOn && room && room.scope.kind !== "personal" ? <><CheerBursts peers={rs.peers} vp={vp} handle={burstHandle} /><CheerPicker handle={cheerHandle} canvasRef={canvasRef} send={cheerSend} /></> : null}
+      peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       landed={landed && {
         text: landed.text, sub: landed.sub, icon: landed.from === "creative" ? "users" : "puzzle",
