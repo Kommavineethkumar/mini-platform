@@ -198,13 +198,13 @@ describe("labs", () => {
     expect(ROW_IDS.labs?.["this site does not allow embedding"]).toBe(labRowId("framerefused"));
   });
 
-  it("Liquid selection bar lives in Canvas, off by default, last in the list, and found in Settings", () => {
+  it("Liquid selection bar lives in Canvas, off by default, just before Preview cards for tabs, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "droplet");
     if (!lab) throw new Error("no droplet lab");
     expect(lab).toMatchObject({ name: "Liquid selection bar", switch: { kind: "app", app: CANVAS_APP, key: "labsDroplet" } });
     expect(lab.defaultOn).toBeUndefined();
     expect(lab.alsoNeeds).toBeUndefined();
-    expect(LABS[LABS.length - 1]).toBe(lab);
+    expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "tabcards") - 1);
     expect(labNeeds(lab, new Set())).toBe("Canvas");
     expect(labNeeds(lab, new Set([CANVAS_APP]))).toBeNull();
     expect(SECTION_KEYWORDS.labs).toContain("Liquid selection bar");
