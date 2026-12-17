@@ -55,6 +55,7 @@ import { flowLab } from "./flow";
 import { lanternLab } from "./lantern";
 import { loopsLab } from "./loops";
 import { talliesLab } from "./tallies";
+import { gapsLab } from "./gaps";
 import { portsLab } from "./ports";
 import { sentKey } from "./agentReplies";
 import { boardPicture } from "./boardPicture";
@@ -248,6 +249,7 @@ export function App() {
   const portsRef = useRef((() => { try { return portsLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const loopsRef = useRef((() => { try { return loopsLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const talliesRef = useRef((() => { try { return talliesLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
+  const gapsRef = useRef((() => { try { return gapsLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
   const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -266,7 +268,7 @@ export function App() {
   const toolRef = useRef<Tool>("select");
   const selRef = useRef<ShapeId[]>([]);
   // Snapping (snap.ts): one gesture's targets and guides, and the keys held that change it.
-  const snapper = useRef(createSnapper()).current;
+  const snapper = useRef(createSnapper(undefined, () => gapsRef.current)).current;
   const snapKeys = useSnapKeys();
   const history = useRef(emptyHistory());
   const client = useRef({ id: newClientId(), n: 0 });
@@ -401,6 +403,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = portsLab(s); if (on !== portsRef.current) { portsRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = loopsLab(s); if (on !== loopsRef.current) { loopsRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = talliesLab(s); if (on !== talliesRef.current) { talliesRef.current = on; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { gapsRef.current = gapsLab(s); }), []);
 
   const setSelection = (ids: ShapeId[]) => {
     selRef.current = ids;

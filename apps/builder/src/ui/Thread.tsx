@@ -48,6 +48,18 @@ export interface ThreadProps {
   onUnpin?: (path: string) => void;
   /** Try another way (Labs): copy the app from the version on show into a new project. Absent: the lab is off. */
   onAnother?: () => void;
+  /** App notes (Labs): the quiet line above the box, and a note offered from the last ask. Absent: the lab is off. */
+  notes?: ThreadNotes;
+}
+
+/** App notes (Labs) as the chat shows them. */
+export interface ThreadNotes {
+  /** "Keeping in mind: …" or the invitation to add some (core/appnotes.ts `notesLine`). */
+  line: string;
+  count: number;
+  onOpen: () => void;
+  /** A note read from the last ask, offered once. */
+  offer?: { note: string; onKeep: () => void; onSkip: () => void };
 }
 
 /** "About the button “Add habit”": what an ask pointed at, under the person's words. Names only, never paths or markup. */
@@ -103,7 +115,7 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes }: ThreadProps) {
   const [text, setText] = useState("");
   const send = () => {
     const ask = text.trim();
@@ -207,6 +219,21 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         </div>
       )}
       {why && <p class="bd-idea-why"><Icon name="wand" size={12} />{why}</p>}
+      {notes?.offer && (
+        <div class="bd-notes-offer" role="status">
+          <p>Keep “{notes.offer.note}” in mind for every change?</p>
+          <div class="bd-turn-foot">
+            <Button size="sm" onClick={notes.offer.onKeep}>Keep as a note</Button>
+            <Button kind="ghost" size="sm" onClick={notes.offer.onSkip}>No thanks</Button>
+          </div>
+        </div>
+      )}
+      {notes && (
+        <button type="button" class={`bd-notes-line${notes.count > 0 ? " has-notes" : ""}`} onClick={notes.onOpen}
+          title={notes.count > 0 ? "See or change the notes Builder keeps in mind" : undefined}>
+          <Icon name="note" size={12} /><span class="ell">{notes.line}</span>
+        </button>
+      )}
       <div class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined}>
         <TextArea ariaLabel="Ask for a change" placeholder={running ? "Type your next change while this one finishes" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : "Ask for a change"}
           rows={2} value={text} onInput={setText} />

@@ -30,6 +30,8 @@ import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } fr
 import { ideasFor, ideasOn } from "../core/ideas";
 import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/another";
 import { AnotherDialog } from "./AnotherDialog";
+import { MAX_NOTES, cleanNotes, hasNote, notesLine, notesOn, standingNote } from "../core/appnotes";
+import { NotesDialog } from "./NotesDialog";
 import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
@@ -293,6 +295,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [anotherAt, setAnotherAt] = useState<number | null>(null);
   // Labs: App pictures. Off unless the Builder setting `labsAppPictures` is on.
   const [picturesLab, setPicturesLab] = useState(() => { try { return picturesOn(host.settings?.()); } catch { return false; } });
+  // Labs: App notes. Off unless the Builder setting `labsAppNotes` is on. `notesSkipped` is the turn whose offer was turned down.
+  const [notesLab, setNotesLab] = useState(() => { try { return notesOn(host.settings?.()); } catch { return false; } });
+  const notesLabNow = useRef(notesLab);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [notesSkipped, setNotesSkipped] = useState<string | null>(null);
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
@@ -327,6 +334,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setTrailLab(trailLabNow.current);
     const another = anotherOn(s); setAnotherLab(another); if (!another) setAnotherAt(null);
     setPicturesLab(picturesOn(s));
+    notesLabNow.current = notesOn(s);
+    setNotesLab(notesLabNow.current);
+    if (!notesLabNow.current) setNotesOpen(false);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
   useEffect(() => { if (fanOutLab && fanStart) setFanning(true); }, [fanOutLab]);
@@ -424,8 +434,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
 
   const update = useCallback((d: Draft) => {
     switchSeq.current += 1;
-    if (currentDraft.current?.projectId !== d.projectId) history.current.reset(d);
-    else history.current.push(d);
+    if (currentDraft.current?.projectId !== d.projectId) {
+      setNotesOpen(false);
+      history.current.reset(d);
+    } else history.current.push(d);
     currentDraft.current = d;
     edited.current = true;
     setDraft(d);
@@ -577,6 +589,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const result = await engine.runTurn({
         draft: base,
         ask,
+        // The switch can change while a copy is being saved or the engine loads.
+        ...(notesLab && notesLabNow.current && base.notes?.length ? { appNotes: base.notes } : {}),
         model: model.complete,
         signal: ctl.signal,
         emit: (line) => {
@@ -609,6 +623,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       });
       if (!live()) return;
       if (result.committed) {
+        // A turn changes the app, not the notes saved (or removed) while it ran.
+        const current = currentDraft.current;
+        if (!current || current.projectId !== base.projectId || current.app !== base.app || !result.draft.app) return;
         // What was pointed at is done with: the pins come off and the places glow once the new version shows.
         const lit = pointedPaths(ask);
         if (lit.length > 0) {
@@ -616,7 +633,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           setPins((now) => now.filter((p) => !lit.includes(p.path)));
           setPointing(false);
         }
-        const next = result.draft;
+        const next = withApp(current, result.draft.app);
         const named = next.app?.header.name;
         update(!next.name.trim() && named ? { ...next, name: named } : next);
         setProblem(result.status === "failed" ? result.problems[0]?.message : undefined);
@@ -906,6 +923,22 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Ideas from your app (Labs): read again only when the app or what was asked changes.
   const turnAsks = draft.app?.turns.map((t) => t.ask).join("\n") ?? "";
   const ideas = useMemo(() => (ideasLab ? ideasFor(appHtml, turnAsks ? turnAsks.split("\n") : []) : undefined), [ideasLab, appHtml, turnAsks]);
+  // App notes (Labs): after a change that worked and is on show, an ask that reads like a wish for every change ("From now on…")
+  // is offered as a note, once, unless it is kept already or the app has all the notes it keeps.
+  const lastIndex = (draft.app?.turns.length ?? 0) - 1;
+  const lastTurn = draft.app?.turns[lastIndex];
+  const noteOffer = notesLab && !running && lastTurn && lastTurn.status === "done" && draft.app?.head === lastIndex
+    && notesSkipped !== lastTurn.id && (draft.notes?.length ?? 0) < MAX_NOTES
+    ? standingNote(splitPointed(lastTurn.ask).said) : undefined;
+  const offeredNote = noteOffer && !hasNote(draft.notes, noteOffer) ? noteOffer : undefined;
+  const keepNotes = (notes: readonly string[]) => {
+    const d = currentDraft.current;
+    if (!d) return;
+    const kept = cleanNotes(notes);
+    const { notes: _old, ...rest } = d;
+    update(kept.length > 0 ? { ...rest, notes: kept } : rest);
+    save();
+  };
   useEffect(() => {
     if (!working || stageData !== "sample" || sample || appHtml === undefined) return;
     const ctl = new AbortController();
@@ -1011,7 +1044,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
             onAllow={() => answer.current?.(true)} onNotNow={() => answer.current?.(false)}
-            {...(anotherLab && draft.app && canBranch(draft.app) ? { onAnother: () => setAnotherAt(draft.app?.head ?? null) } : {})} />
+            {...(anotherLab && draft.app && canBranch(draft.app) ? { onAnother: () => setAnotherAt(draft.app?.head ?? null) } : {})}
+            {...(notesLab ? { notes: {
+              line: notesLine(draft.notes), count: draft.notes?.length ?? 0, onOpen: () => setNotesOpen(true),
+              ...(offeredNote && lastTurn ? { offer: { note: offeredNote, onKeep: () => keepNotes([...(draft.notes ?? []), offeredNote]), onSkip: () => setNotesSkipped(lastTurn.id) } } : {}),
+            } } : {})} />
           {!narrow && (
             // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
             <div class="bd-work-split" role="separator" aria-orientation="vertical" aria-label="Chat width" tabIndex={0}
@@ -1045,6 +1082,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           <AnotherDialog name={draft.name} busy={Boolean(running)}
             {...(anotherAt !== draft.app.turns.length - 1 ? { from: splitPointed(draft.app.turns[anotherAt].ask).said } : {})}
             onClose={() => setAnotherAt(null)} onMake={(ask, direction) => { void makeAnother(anotherAt, ask, direction); }} />
+        )}
+        {notesLab && notesOpen && (
+          <NotesDialog name={draft.name} notes={draft.notes ?? []} onClose={() => setNotesOpen(false)}
+            onSave={(notes) => { keepNotes(notes); setNotesOpen(false); }} />
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
       </div>

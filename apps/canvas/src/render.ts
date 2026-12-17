@@ -464,6 +464,37 @@ function drawTally(g: CanvasRenderingContext2D, t: ShownTally, x: number, y: num
   g.restore();
 }
 
+/** Even gaps (Labs): how long the ticks at each end of a marked space are, and the size of its label, in screen pixels. */
+const GAP_TICK = 4;
+const GAP_LABEL = 10;
+
+/**
+ * Even gaps (Labs): one of the equal spaces a move snapped to, marked end to end in the accent colour with a short
+ * tick at each end, and its size in a small pill at its middle, so two spaces read as the same at a glance.
+ */
+function drawGap(g: CanvasRenderingContext2D, l: Guide, pal: Palette, zoom: number, dpr: number) {
+  const k = 1 / zoom, dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy);
+  if (len * zoom < 2) return;
+  const nx = (-dy / len) * GAP_TICK * k, ny = (dx / len) * GAP_TICK * k;
+  g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent;
+  g.beginPath();
+  g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2);
+  g.moveTo(l.x1 - nx, l.y1 - ny); g.lineTo(l.x1 + nx, l.y1 + ny);
+  g.moveTo(l.x2 - nx, l.y2 - ny); g.lineTo(l.x2 + nx, l.y2 + ny);
+  g.stroke();
+  if (len * zoom < 24) return; // too short to label without hiding what it measures
+  const text = String(l.gap);
+  g.font = `${GAP_LABEL * k}px ${pal.font}`;
+  const w = cachedTextWidth(g, text) + 8 * k, h = (GAP_LABEL + 6) * k, cx = (l.x1 + l.x2) / 2, cy = (l.y1 + l.y2) / 2;
+  g.fillStyle = pal.accent;
+  g.beginPath();
+  if (typeof g.roundRect === "function") g.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2); else g.rect(cx - w / 2, cy - h / 2, w, h);
+  g.fill();
+  g.fillStyle = pal.ground; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(text, cx, cy);
+  g.textAlign = "start";
+}
+
 /** How far inside its top-left corner a placeholder's label starts. */
 const PLACEHOLDER_PAD = 6;
 /** How long a placeholder's label may be before it is cut. */
@@ -925,8 +956,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     if (scene.guideAlpha !== undefined) g.globalAlpha = scene.guideAlpha;
     g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent;
     g.beginPath();
-    for (const l of scene.guides) { g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); }
+    for (const l of scene.guides) if (l.gap === undefined) { g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); }
     g.stroke();
+    for (const l of scene.guides) if (l.gap !== undefined) drawGap(g, l, pal, zoom, dpr);
     g.restore();
   }
   if (scene.draft) {

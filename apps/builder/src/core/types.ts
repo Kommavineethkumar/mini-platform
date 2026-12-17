@@ -65,6 +65,8 @@ export interface Draft {
   tailor?: Tailor;
   /** First look (Labs): the note members see the first time they open this version. Goes into the manifest as `intro` (core/intro.ts). */
   intro?: IntroDraft;
+  /** App notes (Labs): short lines the person keeps with this app, sent with every ask (core/appnotes.ts). */
+  notes?: string[];
   /** BLD-05: per widget id, the data action and sizes the author chose in the Widget tab (core/widgetDesign.ts). */
   widgetDesign?: Record<string, import("./widgetDesign").WidgetDesign>;
 }
