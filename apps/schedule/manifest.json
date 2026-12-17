@@ -101,7 +101,9 @@
         "type": "object",
         "properties": {
           "me": {
-            "type": "string"
+            "type": "string",
+            "title": "Your name in this workspace",
+            "description": "Schedule fills this in itself. Leave it empty."
           }
         }
       },

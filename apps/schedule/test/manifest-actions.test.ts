@@ -42,3 +42,11 @@ describe("the manifest's actions for Chat", () => {
     expect(chatReadsPrivate({ chatReadsPrivate: true })).toBe(true);
   });
 });
+
+describe("the reminders on/off action in the command bar", () => {
+  it("names its one optional field in plain words, so it is not a bare 'Me' box", () => {
+    const me = find("schedule.reminder.sync.v1").input.properties.me as { title?: string; description?: string };
+    expect(me.title).toBe("Your name in this workspace");
+    expect(me.description).toMatch(/leave.*empty/i);
+  });
+});
