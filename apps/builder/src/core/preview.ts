@@ -7,6 +7,7 @@ import { runnableScript, sanitize } from "./app/sanitize";
 import { blueprint, partsOf } from "./blueprints";
 import { appCapabilities, draftToManifest } from "./generate";
 import { bootPointer } from "./point";
+import { bootFit, MAX_PART_WORDS, MIN_TAP } from "./sizes";
 import { bootWords, MAX_WORDS } from "./words";
 import { bootLook } from "./look";
 import { createPreviewRuntime, type PreviewConfig, type PreviewEnv } from "./previewRuntime";
@@ -151,6 +152,8 @@ export interface AppPreviewOptions {
   words?: boolean;
   /** Quick style (Labs `labsLook`): add the listener that shows a new accent or typeface on the live app at once (look.ts). */
   look?: boolean;
+  /** Every size at once (Labs `labsAllSizes`): add the checker that measures what runs off the side (sizes.ts). */
+  fit?: { phone: boolean };
 }
 
 /** What the preview reports (as an `app-error`) when it stops showing an app's dialogs. */
@@ -170,7 +173,8 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })});` : "";
   const words = o.words && !o.smoke ? `\n(${inScript(bootWords.toString())})(window, ${asJson({ channel, max: MAX_WORDS })});` : "";
   const look = o.look && !o.smoke ? `\n(${inScript(bootLook.toString())})(window, ${asJson({ channel })});` : "";
-  const boot = `${inScript(appBootSource())}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}`;
+  const fit = o.fit && !o.smoke ? `\n(${inScript(bootFit.toString())})(window, ${asJson({ channel, phone: o.fit.phone, minTap: MIN_TAP, maxWords: MAX_PART_WORDS })});` : "";
+  const boot = `${inScript(appBootSource())}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${fit}`;
   return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n<script>${boot}</script>\n`);
 }
 
