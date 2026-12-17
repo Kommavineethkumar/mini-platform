@@ -35,3 +35,11 @@ export function fileSize(n: number | undefined): string | undefined {
   while (v >= 999.5 && i < units.length - 1) { v /= 1000; i++; }
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
 }
+
+/** How long a finished file wears its "New" badge in the list. */
+export const FRESH_FOR_MS = 5 * 60_000;
+
+/** A file that finished in the last few minutes (and was not blocked) is new. */
+export function isFreshDownload(d: { state: string; endedAt?: number; blocked?: boolean }, now: number): boolean {
+  return d.state === "completed" && !d.blocked && d.endedAt !== undefined && now - d.endedAt >= 0 && now - d.endedAt < FRESH_FOR_MS;
+}

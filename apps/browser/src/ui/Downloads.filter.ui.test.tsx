@@ -87,6 +87,9 @@ describe("days and sizes in the Downloads list", () => {
     expect(heads).toHaveLength(2);
     expect(heads[0]).toBe("Today");
     expect(document.body.querySelector(".dl-sub")?.textContent).toContain("2.4 MB");
+    const rows = [...document.body.querySelectorAll(".dl-row")];
+    expect(rows[0]?.querySelector(".mini-badge")?.textContent).toBe("New");
+    expect(rows[1]?.querySelector(".mini-badge")).toBeNull();
   });
 
   it("leaves headings out when everything is from one day", async () => {

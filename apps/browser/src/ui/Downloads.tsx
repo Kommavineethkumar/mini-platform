@@ -1,6 +1,6 @@
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, EmptyPanel, Icon, IconButton, useAutoChunk } from "@mini/kit";
+import { Badge, Button, EmptyPanel, Icon, IconButton, useAutoChunk } from "@mini/kit";
 import { canOpenInReader, canRetry, inProgress, statusLine, type Download } from "../core/downloads";
 import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, retryDownload, retryingDownloads, retryPendingInView, reviewedDownload } from "../live";
 import { control, pages } from "../pages";
@@ -12,7 +12,7 @@ import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
-import { fileSize, groupByDay } from "../core/downloadDays";
+import { fileSize, groupByDay, isFreshDownload } from "../core/downloadDays";
 import { DOWNLOAD_FILTERS, downloadFilterCounts, emptyFilterTitle, filterDownloads, type DownloadFilter } from "../core/downloadKinds";
 
 /** The search and kind chips show once the list is long enough to need them. */
@@ -265,6 +265,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
               <span style={percent === undefined ? undefined : { width: `${percent}%` }} />
             </div>}
           </div>
+          {isFreshDownload(d, now) && <Badge kind="progress">New</Badge>}
           {d.state === "started" && <Button size="sm" kind="ghost" class="dl-cancel" disabled={cancelling.includes(d.id)} onClick={(e) => cancelFrom(d.id, e)}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
           {/* Copy and Remove rest hidden and show on hover or keyboard focus (styles.css .row-acts). */}
           <span class="row-acts">
