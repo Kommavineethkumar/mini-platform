@@ -1,0 +1,8 @@
+/* A card about a part (Trail, Labs; AboutChip.tsx): one small, quiet chip, "About: Button “Save”", on a card and above a lane's
+   add field. Kit tokens only, in the muted meta type the "Changed in Builder" mark uses; nothing moves. */
+.creative-app .about-chip {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-05); min-width: 0; max-width: 100%;
+  padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh);
+}
+.creative-app .about-chip-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .about-chip.draft { flex: none; padding-right: 0; }

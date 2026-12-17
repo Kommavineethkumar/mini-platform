@@ -18,3 +18,17 @@
 .creative-app .screen-peek-part.field { padding: var(--sp-1) var(--sp-2); border: 1px solid var(--line-2); border-radius: var(--r-sm); color: var(--muted); }
 .creative-app .screen-peek-new { flex: none; margin-left: auto; font-size: var(--fs-micro); font-weight: var(--fw-medium); color: var(--accent-text); }
 .creative-app .screen-peek-part.button .screen-peek-new { color: inherit; }
+/* A card about a part (aboutPart.ts): where the person can write, each part is a button that starts a card about it. It keeps
+   the part's look (the pill, the outlined box) and only adds the kit's neutral hover wash and the focus ring. */
+.creative-app .screen-peek-press {
+  display: flex; align-items: center; gap: var(--sp-1); flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: var(--r-sm);
+  background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+.creative-app .screen-peek-part:has(> .screen-peek-press:hover) { background-image: linear-gradient(var(--hover), var(--hover)); }
+.creative-app .screen-peek-press:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* How many cards are about a part: a small count, quiet beside the part. */
+.creative-app .screen-peek-count {
+  flex: none; margin-left: auto; min-width: 1.25em; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted);
+  font-size: var(--fs-micro); font-weight: var(--fw-medium); text-align: center; font-variant-numeric: tabular-nums;
+}
+.creative-app .screen-peek-new + .screen-peek-count, .creative-app .screen-peek-press:has(.screen-peek-new) + .screen-peek-count { margin-left: 0; }
