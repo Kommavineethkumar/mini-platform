@@ -2125,3 +2125,10 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-find-chip.on { background: var(--fill2); color: var(--ink); }
 .ag-find-chip:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
 ::highlight(ag-find) { background-color: var(--agent-wash); color: var(--ink); }
+/* Where today's spending is heading (labs: labsSpendPace; spendPaceModel.ts): what was spent, and the rest of the day at this pace. */
+.spend-pace { display: grid; gap: var(--sp-1); }
+.spend-pace-bar { display: flex; height: 6px; border-radius: var(--r-xs); background: var(--fill2); overflow: hidden; }
+.spend-pace-spent { background: var(--accent); }
+.spend-pace-ahead { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, transparent) 0 3px, transparent 3px 6px); }
+.spend-pace[data-kind="cap"] .spend-pace-ahead { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--warn) 55%, transparent) 0 3px, transparent 3px 6px); }
+@media (forced-colors: active) { .spend-pace-bar { border: 1px solid CanvasText; } .spend-pace-spent { background: Highlight; } .spend-pace-ahead { background: GrayText; } }
