@@ -102,3 +102,17 @@ describe("Capital Backlog sort", () => {
     expect(titles()).toEqual(["Read paper", "Ship the deck", "Write tests"]);
   });
 });
+
+describe("Capital Backlog empty search", () => {
+  it("says nothing matches and clears search and filters in one press", async () => {
+    await act(() => render(view(), host));
+    const input = field();
+    if (!input) throw new Error("Expected the search field");
+    await act(() => { input.value = "zebra"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(host.textContent).toContain("Nothing matches your search.");
+    const clear = [...host.querySelectorAll("button")].find(b => b.textContent === "Clear filters");
+    await act(() => { clear?.click(); });
+    expect(field()?.value).toBe("");
+    expect(titles()).toHaveLength(3);
+  });
+});

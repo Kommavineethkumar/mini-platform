@@ -23,3 +23,7 @@
 
 /* Sort sits at the end of the filter row. */
 .backlog-sort { margin-left: auto; }
+
+/* Clear filters reads as a quiet inline link inside the empty line. */
+.backlog-clear { padding: 0; border: 0; background: none; box-shadow: none; color: var(--link); font: inherit; cursor: pointer; }
+.backlog-clear:hover { text-decoration: underline; }
