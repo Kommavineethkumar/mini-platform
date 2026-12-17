@@ -8890,6 +8890,13 @@
           "title": "Labs: Versions in pictures",
           "description": "Above the chat, a row of small pictures shows every version of the app. Press one to go back to it; the later ones stay until a new change.",
           "default": false
+        },
+        {
+          "key": "labsAskAbout",
+          "type": "boolean",
+          "title": "Labs: Ask without changing",
+          "description": "Beside Send in the chat, Ask sends your words as a question about the app. The answer is short and plain, and nothing in the app changes.",
+          "default": false
         }
       ],
       "roles": [
