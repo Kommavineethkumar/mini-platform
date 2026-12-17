@@ -29104,3 +29104,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Task:** Bind each in-progress close-out to the exact workspace and planned hour. Preserve same-hour reopen. On a different hour, show only that hour’s draft and keep the earlier in-memory draft separate, or explicitly ask before replacing it. Never submit in response to a handoff. Keep existing permissions, Focus boundaries, stored format and text handling.
 
 **Acceptance:** In actual app renderers with inert data, test same-hour reopen, A→B→A, unavailable or already-closed hours, and a delayed old Save response. An hour’s draft must not move to another hour or be cleared by that hour’s response. One explicit synthetic Save must address the exact reviewed hour once. A scope change cannot reveal the old draft. No real persistence, timer control or provider calls.
+
+## Prompt 3458: Preserve notebook cell text when keeping a Moldable notebook in Notes
+
+**Status:** Proposed, not implemented. The app and Notes worker were tested with the pinned Host mapper modeled. Verify the actual Rust mapper before implementing or publishing a fix.
+
+**Why:** A Moldable notebook fixture sent three consecutive newlines inside a harmless multiline literal. The Notes title/body template uses the Host mapper’s separator cleanup. The modeled mapper changed the literal to two newlines and Notes presented the altered cell as copied. The ordinary cell and the no-source Notes parser did not change the content.
+
+**Task:** Keep the existing authorized notebook transfer, preserving user-provided cell text exactly. Templates may format their own separators, not normalize injected content. Preserve normal Notes title/body behavior and compatibility with older receivers. No new grant, capability, automatic copy, script execution or extra payload. Hold broader mapper edits if compatibility cannot be proven.
+
+**Acceptance:** Use the actual Rust mapper with the exact Notes manifest and inert multiline cell. Verify exact parsed body, ordinary single-line cells, plain-note title/body behavior, untitled notebooks and older receivers. Then verify actual Moldable→Notes renderer/worker handoff with inert storage and no execution. Separate modeled, Rust and packaged evidence.
