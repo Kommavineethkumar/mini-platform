@@ -120,6 +120,11 @@
 .bd-turn-mark.agent { color: var(--agent); }
 .bd-turn > .muted.small { font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .bd-turn[aria-current="step"] > .muted.small { color: var(--ink); }
+.bd-turn-askrow { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-1); }
+.bd-turn-askrow .bd-turn-ask { align-self: auto; }
+.bd-turn-reuse { opacity: 0; transition: opacity var(--dur-fast) ease; }
+.bd-turn:hover .bd-turn-reuse, .bd-turn-reuse:focus-within { opacity: 1; }
+@media (hover: none) { .bd-turn-reuse { opacity: 1; } }
 .bd-turn-when { padding-left: calc(var(--sp-35) + var(--sp-15)); font-size: var(--fs-meta); }
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .bd-turn-next { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
