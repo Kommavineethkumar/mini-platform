@@ -6,7 +6,7 @@ import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { stackId, voteId } from "../src/model";
+import { RULES_ID, stackId, stackNameId, voteId } from "../src/model";
 import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown> }));
@@ -34,6 +34,7 @@ const ben = { id: "ben", name: "Ben" };
 type Row = { id: string; value: unknown };
 const cardRow = (id: string, text: string, at: number, lane = "ideas"): Row => ({ id, value: { t: "card", text, lane, by, at } });
 const link = (card: string, onto: string, at = 50): Row => ({ id: stackId(card), value: { t: "stack", card, onto, by, at } });
+const naming = (card: string, name: string): Row => ({ id: stackNameId(card), value: { t: "stackname", card, name, by, at: 70 } });
 const entries = (): Row[] => [
   cardRow("c1", "Hack week", 10), cardRow("c2", "Hackathon in spring", 20), cardRow("c3", "Book club", 30),
   cardRow("c4", "Ship log", 40, "shortlist"),
@@ -199,5 +200,93 @@ describe("card stacks", () => {
     expect(pics[0]?.classList.contains("tucking")).toBe(true);
     expect(pics[0]?.textContent).toContain("Book club");
     expect(card("Hack week")?.querySelector(".stack-more")?.textContent).toBe("1 more like this");
+  });
+});
+
+describe("naming a stack", () => {
+  const field = () => root.querySelector<HTMLInputElement>(".stack-name-field");
+  const type = (value: string) => act(() => {
+    const f = field();
+    if (!f) throw new Error("no name field");
+    f.value = value;
+    f.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("names a stack from its top card's menu, shows the name, and says so", async () => {
+    const room = await open({ labsStacks: true }, [link("c2", "c1")]);
+    await click(named("More for Hack week"));
+    expect(rows()).toContain("Name the stack");
+    await click(row("Name the stack"));
+    expect(document.activeElement).toBe(field());
+    expect(field()?.getAttribute("aria-label")).toBe("Name of the stack");
+    await type("  Team time  ");
+    await act(() => { field()?.form?.requestSubmit(); });
+    await settle();
+    expect(room.update).toHaveBeenCalledWith(stackNameId("c1"), expect.objectContaining({ t: "stackname", card: "c1", name: "Team time", by }));
+    expect(said()).toBe("Named the stack Team time");
+    expect(field()).toBeNull();
+  });
+
+  it("shows a saved name above the top card, offers to rename it, and takes it off when saved empty", async () => {
+    const room = await open({ labsStacks: true }, [link("c2", "c1"), naming("c1", "Team time")]);
+    expect(card("Hack week")?.querySelector(".stack-name")?.textContent).toBe("Team time");
+    await click(named("More for Hack week"));
+    await click(row("Rename the stack"));
+    expect(field()?.value).toBe("Team time");
+    await type("");
+    await act(() => { field()?.form?.requestSubmit(); });
+    await settle();
+    expect(room.batch).toHaveBeenLastCalledWith([{ op: "del", id: stackNameId("c1") }]);
+    expect(said()).toBe("Took the stack's name off");
+  });
+
+  it("keeps the name as it was on Escape, and offers no name for a card with nothing under it", async () => {
+    const room = await open({ labsStacks: true }, [link("c2", "c1"), naming("c3", "Alone")]);
+    expect(card("Book club")?.querySelector(".stack-name")).toBeNull();
+    await click(named("More for Book club"));
+    expect(rows()).not.toContain("Name the stack");
+    await act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    for (const n of document.body.querySelectorAll("[role=menu]")) n.remove();
+    await click(named("More for Hack week"));
+    await click(row("Name the stack"));
+    await type("Team time");
+    await act(() => { field()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(field()).toBeNull();
+    expect(room.update).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(card("Hack week"));
+  });
+
+  it("lists the stacks under Themes in the recap, and copies them, with the votes left out while hidden", async () => {
+    const writeText = vi.fn(async (_t: string) => {});
+    const had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      await open({ labsStacks: true }, [link("c2", "c1"), naming("c1", "Team time")]);
+      await act(() => { root.querySelector<HTMLButtonElement>(".recap-toggle")?.click(); });
+      const themes = [...root.querySelectorAll<HTMLElement>(".recap-theme")];
+      expect(themes).toHaveLength(1);
+      expect(themes[0]?.textContent).toContain("Team time");
+      expect(themes[0]?.textContent).toContain("2 cards, 2 votes");
+      await act(async () => {
+        [...root.querySelectorAll<HTMLButtonElement>(".recap button")].find((b) => b.textContent === "Copy summary")?.click();
+        await Promise.resolve(); await Promise.resolve();
+      });
+      expect(writeText.mock.calls[0]?.[0]).toMatch(/## Themes\n\n- Team time \(.+\): 2 cards, 2 votes\n/);
+    } finally {
+      if (had) Object.defineProperty(navigator, "clipboard", had); else Reflect.deleteProperty(navigator, "clipboard");
+    }
+    await act(() => render(null, root));
+    await open({ labsStacks: true }, [link("c2", "c1"), { id: RULES_ID, value: { t: "rules", votes: 0, hidden: true, by, at: 1 } }]);
+    await act(() => { root.querySelector<HTMLButtonElement>(".recap-toggle")?.click(); });
+    const hidden = root.querySelector(".recap-theme")?.textContent ?? "";
+    expect(hidden).toContain("Hack week");
+    expect(hidden).not.toContain("vote");
+  });
+
+  it("shows no names or themes while the switch is off", async () => {
+    await open({}, [link("c2", "c1"), naming("c1", "Team time")]);
+    expect(root.querySelector(".stack-name")).toBeNull();
+    await act(() => { root.querySelector<HTMLButtonElement>(".recap-toggle")?.click(); });
+    expect(root.querySelector(".recap-theme")).toBeNull();
   });
 });
