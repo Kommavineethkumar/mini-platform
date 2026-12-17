@@ -1,7 +1,7 @@
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import type { Row } from "./core";
-import { currentHour, daySoFar, dayOf, type QuickIntention, topIntentions } from "./todayGlance";
+import { currentHour, daySoFar, daySummary, dayOf, type QuickIntention, topIntentions } from "./todayGlance";
 import "./today-glance.css";
 
 const minutes = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;
@@ -39,7 +39,19 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** One quiet line over today's timeline: hours planned and closed, with a small badge on the first hour of the day. */
 export function TodaySoFar({ hours }: { hours: Row[] }) {
-  const { planned, closed } = daySoFar(hours, dayOf(new Date()));
+  const day = dayOf(new Date());
+  const { planned, closed } = daySoFar(hours, day);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(id);
+  }, [copied]);
   if (planned === 0) return null;
-  return <p class="so-far quiet">Today so far: {count(planned, "hour")} planned · {closed} closed{planned === 1 && <span class="badge-new">First hour</span>}</p>;
+  const copy = () => {
+    if (!navigator.clipboard?.writeText) return;
+    navigator.clipboard.writeText(daySummary(hours, day)).then(() => setCopied(true), () => {});
+  };
+  return <p class="so-far quiet">Today so far: {count(planned, "hour")} planned · {closed} closed{planned === 1 && <span class="badge-new">First hour</span>}
+    <button type="button" class="so-far-copy" onClick={copy} aria-live="polite">{copied ? "Copied" : "Copy today's summary"}</button></p>;
 }
