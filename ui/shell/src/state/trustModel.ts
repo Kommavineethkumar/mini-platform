@@ -5,6 +5,7 @@
 // shell builds the same card from what the request already carries, and is pessimistic wherever it cannot see.
 import type { ActionKind, ApprovalRequest, ContextsTree, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import { cardMasked, numberKind, numberMasked, numbersMasked } from "./stainNumber";
+import { mcpStart, type McpStart } from "./mcpConsentWords";
 
 // ---------------------------------------------------------------- types (spec 5.2)
 
@@ -423,6 +424,8 @@ function whoOf(r: Pick<ApprovalRequest, "actor" | "via">, appName?: string): App
 export function cardFromLegacy(r: ApprovalRequest): ApprovalCard {
   const s = seenOf(r);
   const place = s.where && s.where !== "*" ? s.where : undefined;
+  const mcp = mcpStart(r);
+  if (mcp) return mcpStartCard(r, mcp, s.app);
   return {
     v: 1, kind: "other", risk: r.risk, title: middleEllipsis(numbersMasked(r.summary || "Allow an action"), 60),
     who: whoOf(r, s.app),
@@ -431,6 +434,28 @@ export function cardFromLegacy(r: ApprovalRequest): ApprovalCard {
     cost: cell("Not stated", "Mini can't see what this costs", { unknown: true }),
     undo: NO_UNDO(),
     offers: offersFor("other", r.risk, { task: !!r.task }),
+    flags: [], routedTo: r.routedTo, expiresAt: r.expiresAt,
+    ...(r.via ? { via: r.via } : {}),
+  };
+}
+
+/**
+ * The card for the request that asks to start a tool the person set up (an MCP server): the exact command or address in the
+ * preview (the same words as Settings' "Allow and start"), where it runs, and how to stop it. Once and Don't allow only: the
+ * host asks once per tool and does not take a lasting yes for it.
+ */
+function mcpStartCard(r: ApprovalRequest, m: McpStart, app?: string): ApprovalCard {
+  const stdio = m.transport === "stdio";
+  const text = (stdio ? m.command : m.url) ?? "";
+  return {
+    v: 1, kind: "other", risk: r.risk, title: middleEllipsis(numbersMasked(r.summary || `Start the ${m.server} tool`), 60),
+    who: whoOf(r, app),
+    what: cell(`Start the ${m.server} tool`, stdio ? "Runs a program on this Mac" : m.host ? `Connects to ${m.host}` : "Connects over the network", {}, 60),
+    where: cell(stdio ? "On this Mac" : m.host ?? "Over the network"),
+    cost: cell("Not stated", "Mini can't see what this costs", { unknown: true }),
+    undo: undoCell("undoable", "Stop it in Settings"),
+    preview: { kind: "command", text: visibleControls(linesMasked(safeText(text))) },
+    offers: withPrimary(offersFor("other", r.risk, { task: false }).filter((o) => o.id === "once" || o.id === "deny")),
     flags: [], routedTo: r.routedTo, expiresAt: r.expiresAt,
     ...(r.via ? { via: r.via } : {}),
   };

@@ -70,7 +70,7 @@ import { botInScope, handoffPayload, hasSharingLimit, namedHandoffBot } from "./
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
-import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, matchesAllowedAction, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
+import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
@@ -1532,6 +1532,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const makeSpecs = () =>
     [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
+  // Set once a connect call (the host's start of a tool that was set up but not started) went through: the next model turn
+  // lists the tools again so the new tool's actions are there.
+  let toolsStale = false;
   const goalId = !isSub ? input.resume?.resume?.goalState?.id ?? conv.goal?.id : undefined;
   let goalAccountedAt = sessionStartedAt;
   let goalAccountedTokens = conv.goal?.resumeTokens?.[runId] ?? 0;
@@ -3292,6 +3295,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
 
     step.endedAt = now();
     if (res.status === "ok") {
+      if (isConnectAction(action) && !(res.output as { isError?: unknown } | null)?.isError) toolsStale = true;
       if (!isSub && action.id === "agent.skill.read.v1" && !matchesRunSkillRead(input, withoutEnvelope(res.output), skills)) {
         step.status = "error";
         step.error = "Mini could not verify the team skill version listed for this run. No changed instructions were used. Start a new run for the current version.";
@@ -3698,6 +3702,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
       if (!(await withinBudget())) return await finish("stopped", signal?.aborted ? "stopped" : "budget");
       if (signal?.aborted) return await finish("stopped", "stopped");
+      if (toolsStale) {
+        // A tool was just connected: list again once, so its own actions are in this turn's tools.
+        toolsStale = false;
+        try {
+          refreshTools(offered, allTools, tools, activeActionIds, activatedNamespaces, await p.listTools(), toolFilter, progressive);
+          specs = makeSpecs();
+        } catch {
+          run.segments.push({ type: "notice", kind: "info", text: "Mini could not refresh the tool list. Ask again." });
+        }
+      }
       const usageBeforeShrink = contextUsed(estimateTokens(conv.history) + overhead, lastUsage);
       if (opts.contextWindow && usageBeforeShrink >= opts.contextWindow * AUTO_SHRINK_AT) {
         if (!shrinkThresholdActive && shrinkToolResults(conv.history) > 0) lastUsage = undefined;

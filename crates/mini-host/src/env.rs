@@ -257,6 +257,14 @@ impl HostEnv for HostEnvImpl {
     }
 }
 
+/// Like [`list_actions`], plus the "connect" action of every MCP server that is set up but not started. Only the
+/// Agent app asks for these (see `McpHub::connect_actions`); everything else lists without them.
+pub fn list_actions_with_connect(state: &S, ctx: &Context) -> MiniResult<Vec<ActionInfo>> {
+    let mut out = list_actions(state, ctx)?;
+    out.extend(state.mcp.connect_actions(state));
+    Ok(out)
+}
+
 pub fn list_actions(state: &S, ctx: &Context) -> MiniResult<Vec<ActionInfo>> {
     let mut out = Vec::new();
     for app in apps::visible_apps(state, ctx)? {

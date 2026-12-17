@@ -622,7 +622,11 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
             Ok(CapOutput::Json(serde_json::to_value(resp).map_err(|e| MiniError::internal(e.to_string()))?))
         }
         "list" => {
-            let actions = crate::env::list_actions(state, &call.context)?;
+            let actions = if call.args.get("connect").and_then(|v| v.as_bool()) == Some(true) {
+                crate::env::list_actions_with_connect(state, &call.context)?
+            } else {
+                crate::env::list_actions(state, &call.context)?
+            };
             Ok(CapOutput::Json(json!({ "actions": actions })))
         }
         "wait" => {
