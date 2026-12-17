@@ -54,6 +54,7 @@ import { botInScope } from "./core/handoff";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
 import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
 import { companionEntryRoom } from "./core/customs-companions";
+import { memoryEnabled } from "./core/memory/switch";
 import { MemoryEngine, webHostsSeen, files as memoryFiles, forget, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { OWN_TOOLS } from "./core/tools";
 import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
@@ -516,6 +517,8 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   };
   if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
   const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project, ...roomFields(roomOfContext(run?.context) ?? await backgroundRoom(platform.store)) };
+  // The person's own sheet always works; everyone else (the agent, another app, a bot) stops where the person turned memory off here.
+  if (who.author !== "person" && !(await memoryEnabled(platform.store, { project: mctx.project }))) throw invalid("Memory is off here.");
   // Where the person's day ends, for the daily digests: the zone their device last reported, else this runtime's.
   const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
   const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
@@ -3162,6 +3165,7 @@ async function modelRecall(ctx: WorkerCtx, store: AgentStore): Promise<{ current
   if (!run) throw Object.assign(new Error("Mini can't tell which chat this call is for, so it can't look at earlier chats."), { code: "forbidden" });
   const conv = await store.getConversation(run.conversationId);
   if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
+  if (!(await memoryEnabled(store.kv, { project: conv?.projectId ?? ctx.context?.project }))) throw invalid("Memory is off here.");
   if (conv?.bot || conv?.mailOf || conv?.workOf) throw Object.assign(new Error("A bot's, mail or task run can't look at the person's earlier chats."), { code: "forbidden" });
   return { currentId: run.conversationId };
 }
