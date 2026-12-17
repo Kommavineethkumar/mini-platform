@@ -499,3 +499,10 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** Settings › Tools for the agent › Add server now has a "Start from" picker (By hand, Slack, Figma). A preset fills a stdio server with a pinned package version and the name of the environment variable that carries the token; the person picks the token from their Vault by title, and the shell writes `NAME=vault:<item id>`. The form also stops accepting a literal `vault:` or `vault:<item id>` for a secret-looking name, because the host (`crates/mini-host/src/mcp_client.rs`) resolves only `vault:<id>` as a whole value or `${vault:<id>}` inside one, with no whitespace in the id.
 - **Needs:** Integrator (`docs/CONTRACT.md` § 3.10): add one sentence after the `mcp.json` example: "Settings offers Slack and Figma as starting points; each pins an exact package version and takes its token from a Vault item by reference, never as a value." No host change is needed.
 - **Status:** open
+
+## raycast-focus-DOCS — Links from outside Mini: the Browser's tabs are opted in too
+
+- **From:** browser-app (branch `host/raycast-focus`).
+- **Why:** `apps/browser/manifest.json` now sets `outsideLinks: true` on the `main` view, so `mini://open?app=dev.mini.browser&view=main&tab=<id>` works from another program (Raycast script, `docs/apps/browser-raycast.md`). `docs/CONTRACT.md` § 5 and D81 name only the Canvas as opted in.
+- **Needs:** Integrator: (a) `docs/CONTRACT.md` § 5 "Links from outside Mini": where it says a view opted in today is `dev.mini.canvas` `main`, also list `dev.mini.browser` `main` ("it brings one open personal tab forward by id; it writes nothing and ignores an id that is closed, private, an agent's or snoozed"); (b) `docs/DECISIONS.md` D81, consequence column: the same sentence. `developer/manifest.md` needs no change.
+- **Status:** open
