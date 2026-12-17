@@ -4,12 +4,14 @@
 // moves in and comes back to the chip, Escape and a press outside close it, Update brings up to date only its own place, and
 // with the lab off or no place known the chip stays plain words.
 import { h, render } from "preact";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyFrameHidden, setOverlayHold, setOverlayReady, Trail } from "@mini/kit";
 import { AroundThisApp } from "../src/ui/AroundThisApp";
 import { useWhereItIs, type UseWhereItIs } from "../src/ui/WhereItIs";
-import type { WherePlace } from "../src/core/whereItIs";
+import type { NotesFrom, WherePlace } from "../src/core/whereItIs";
+import type { HomeNote } from "../src/core/feedback";
 
 const PLACES: WherePlace[] = [
   { kind: "board", app: "canvas", name: "Launch board", state: "Shows an older version · 3 notes", action: "update", back: { app: "canvas", params: { go: "f1:3" } }, notes: 3, waiting: 0 },
@@ -216,5 +218,197 @@ describe("Where this app is: one place updated while another is still behind", (
     expect(root.querySelector(".bd-around-said")?.textContent).toBe("Board updated: 1 new.");
     // The other place still offers its Update.
     expect(root.querySelector(".bd-around-act")?.getAttribute("aria-label")).toBe("Update the review session");
+  });
+});
+
+describe("Notes from one place: the row's count", () => {
+  it("is a quiet link named for the place, not a second action; the focus still opens on the row's action", async () => {
+    draw({ onNotes: vi.fn() });
+    await open();
+    const count = rows()[0]?.querySelector<HTMLButtonElement>("button.bd-where-notes");
+    expect(count?.textContent).toBe("3 notes");
+    expect(count?.getAttribute("aria-label")).toBe("3 notes from Launch board");
+    expect(count?.className).toContain("mini-linkbtn-muted");
+    expect(count?.classList.contains("bd-where-act")).toBe(false);
+    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Shows an older version · 3 notes");
+    // Still exactly one action per row.
+    for (const r of rows()) expect(r.querySelectorAll(".bd-where-act")).toHaveLength(1);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Update the board");
+    // A row with no notes has no count to press.
+    expect(rows()[1]?.querySelector(".bd-where-notes")).toBeNull();
+  });
+
+  it("pressed, it asks for that place's notes and closes the panel", async () => {
+    const p = draw({ onNotes: vi.fn() });
+    await open();
+    await act(async () => { rows()[0]?.querySelector<HTMLButtonElement>(".bd-where-notes")?.click(); });
+    await flush();
+    expect(p.onNotes).toHaveBeenCalledWith("board", "Launch board");
+    expect(p.onUpdate).not.toHaveBeenCalled();
+    expect(panel()).toBeNull();
+  });
+
+  it("without a way to read them, the count stays plain words", async () => {
+    draw();
+    await open();
+    expect(rows()[0]?.querySelector(".bd-where-notes")).toBeNull();
+  });
+});
+
+describe("Notes from one place: the list", () => {
+  const NOTES: HomeNote[] = [
+    { key: "canvas:n1", from: "canvas", text: "Make it say Join free", at: 30, place: { title: "Launch board" } },
+    { key: "creative:n9", from: "creative", text: "Sort the list by date", at: 20, place: { title: "Spring launch review" } },
+    { key: "canvas:n2", from: "canvas", text: "Too many headings", at: 10, place: { title: "Launch board" } },
+  ];
+  // As App wires it: the row's count closes the panel and asks the strip for that place's notes.
+  function Both() {
+    const [from, setFrom] = useState<(NotesFrom & { at: number }) | null>(null);
+    const where = useWhereItIs({ on: true, name: "Tally", places: PLACES, onUpdate: vi.fn(), onOpen: vi.fn(),
+      onNotes: (kind, name) => setFrom((f) => ({ kind, name, at: (f?.at ?? 0) + 1 })) });
+    return h("div", null,
+      h(AroundThisApp, {
+        path: h(Trail, { stops: [], here: { app: "Builder", title: "Tally", ...(where.chip ? { open: where.chip } : {}) } }),
+        notes: NOTES, onChange: vi.fn(), onDone: vi.fn(), onLater: vi.fn(), notesFrom: from,
+        inStep: { behind: false, to: [], said: null, busy: false, onUpdate: vi.fn() },
+      }),
+      where.sheet);
+  }
+  const items = () => [...root.querySelectorAll<HTMLElement>(".bd-feedback-item")].map((li) => li.getAttribute("data-note"));
+  const line = () => root.querySelector<HTMLElement>(".bd-feedback-only");
+  const read = () => root.querySelector<HTMLButtonElement>(".bd-around-act");
+  const fromBoard = async () => {
+    await open();
+    await act(async () => { rows()[0]?.querySelector<HTMLButtonElement>(".bd-where-notes")?.click(); });
+    await flush();
+    await flush();
+  };
+
+  it("opened from a row's count, it shows only that place's notes under a line naming it, the focus on that line", async () => {
+    act(() => { render(h(Both, null), root); });
+    await fromBoard();
+    expect(panel()).toBeNull();
+    expect(items()).toEqual(["canvas:n1", "canvas:n2"]);
+    expect(line()?.textContent).toBe("Notes from Launch board");
+    expect(root.querySelector(".bd-feedback-list")?.getAttribute("aria-label")).toBe("Notes from Launch board");
+    expect(document.activeElement).toBe(line());
+    // The strip's own count still says all of them.
+    expect(root.querySelector(".bd-around-count")?.textContent).toContain("3 notes");
+  });
+
+  it("Show all notes clears it: every note, no line", async () => {
+    act(() => { render(h(Both, null), root); });
+    await fromBoard();
+    const all = root.querySelector<HTMLButtonElement>(".bd-feedback-all");
+    expect(all?.textContent).toBe("Show all notes");
+    expect(all?.className).toContain("mini-linkbtn-muted");
+    await act(async () => { all?.click(); });
+    await flush();
+    expect(items()).toEqual(["canvas:n1", "creative:n9", "canvas:n2"]);
+    expect(line()).toBeNull();
+    expect(root.querySelector(".bd-feedback-all")).toBeNull();
+    expect(root.querySelector(".bd-feedback-list")?.getAttribute("aria-label")).toBe("Notes that came back");
+  });
+
+  it("the strip's own Read opens all the notes, and pressed while one place's show, shows them all", async () => {
+    act(() => { render(h(Both, null), root); });
+    await act(async () => { read()?.click(); });
+    expect(items()).toEqual(["canvas:n1", "creative:n9", "canvas:n2"]);
+    expect(line()).toBeNull();
+    await act(async () => { read()?.click(); });
+    expect(items()).toEqual([]);
+    await fromBoard();
+    expect(items()).toEqual(["canvas:n1", "canvas:n2"]);
+    await act(async () => { read()?.click(); });
+    expect(read()?.getAttribute("aria-expanded")).toBe("true");
+    expect(items()).toEqual(["canvas:n1", "creative:n9", "canvas:n2"]);
+    expect(line()).toBeNull();
+  });
+
+  it("is view state only: closed and opened again with Read, the list shows everything", async () => {
+    act(() => { render(h(Both, null), root); });
+    await fromBoard();
+    key("Escape", line() ?? document.body);
+    expect(items()).toEqual([]);
+    await act(async () => { read()?.click(); });
+    expect(items()).toEqual(["canvas:n1", "creative:n9", "canvas:n2"]);
+  });
+});
+
+describe("Where this app is: a row's Update says what it did", () => {
+  const said = (i: number) => rows()[i]?.querySelector<HTMLElement>(".bd-where-said");
+  const pending = () => {
+    let done: (r: { state: "updated"; added: number; gone: number } | { state: "absent" }) => void = () => {};
+    const promise = new Promise<{ state: "updated"; added: number; gone: number } | { state: "absent" }>((r) => { done = r; });
+    return { promise, done: (r: Parameters<typeof done>[0]) => done(r) };
+  };
+
+  it("while it is on its way, the action says so and is disabled; a second press does nothing", async () => {
+    const [board, session0] = PLACES;
+    if (!board || !session0) throw new Error("expected the places");
+    const wait = pending();
+    const p = draw({ places: [board, { ...session0, action: "update" }], onUpdate: vi.fn(() => wait.promise) });
+    await open();
+    const update = rows()[0]?.querySelector<HTMLButtonElement>(".bd-where-act");
+    await act(async () => { update?.click(); });
+    expect(update?.textContent).toBe("Updating…");
+    expect(update?.getAttribute("aria-label")).toBe("Updating the board");
+    expect(update?.getAttribute("aria-disabled")).toBe("true");
+    expect(update?.hasAttribute("data-busy")).toBe(true);
+    // The other place's Update waits too, without saying it is updating.
+    const other = rows()[1]?.querySelector<HTMLButtonElement>(".bd-where-act");
+    expect(other?.getAttribute("aria-disabled")).toBe("true");
+    expect(other?.textContent).toBe("Update");
+    await act(async () => { update?.click(); other?.click(); });
+    expect(p.onUpdate).toHaveBeenCalledTimes(1);
+    await act(async () => { wait.done({ state: "updated", added: 1, gone: 0 }); await wait.promise; });
+    expect(update?.textContent).toBe("Update");
+    expect(update?.hasAttribute("aria-disabled")).toBe(false);
+  });
+
+  it("when it is done, the row says Updated in a polite live region and its state reads this version", async () => {
+    const [board] = PLACES;
+    if (!board) throw new Error("expected the board");
+    const wait = pending();
+    const o = draw({ places: [board], onUpdate: vi.fn(() => wait.promise) });
+    await open();
+    expect(said(0)?.getAttribute("role")).toBe("status");
+    expect(said(0)?.textContent).toBe("");
+    await act(async () => { rows()[0]?.querySelector<HTMLButtonElement>(".bd-where-act")?.click(); });
+    await act(async () => { wait.done({ state: "updated", added: 2, gone: 0 }); await wait.promise; });
+    expect(said(0)?.textContent).toBe("Updated");
+    expect(said(0)?.getAttribute("data-ok")).toBe("true");
+    // Builder's books now say the board shows this version: the row reads so, its action is Open, the words stay.
+    draw({ ...o, places: [{ ...board, state: "Shows this version · 3 notes", action: "open" }] });
+    await flush();
+    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Shows this version · 3 notes");
+    expect(rows()[0]?.querySelector(".bd-where-act")?.textContent).toBe("Open");
+    expect(said(0)?.textContent).toBe("Updated");
+    expect(panel()?.contains(document.activeElement)).toBe(true);
+  });
+
+  it("when the place could not be reached, the row says so and keeps its Update", async () => {
+    const [board] = PLACES;
+    if (!board) throw new Error("expected the board");
+    draw({ places: [board], onUpdate: vi.fn(async () => ({ state: "absent" as const })) });
+    await open();
+    await act(async () => { rows()[0]?.querySelector<HTMLButtonElement>(".bd-where-act")?.click(); });
+    await flush();
+    expect(said(0)?.textContent).toBe("Couldn't reach Canvas");
+    expect(said(0)?.getAttribute("data-ok")).toBe("false");
+    expect(rows()[0]?.querySelector(".bd-where-act")?.textContent).toBe("Update");
+    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Shows an older version · 3 notes");
+  });
+
+  it("with reduced motion, the words simply appear", async () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    const [board] = PLACES;
+    if (!board) throw new Error("expected the board");
+    draw({ places: [board], onUpdate: vi.fn(async () => ({ state: "updated" as const, added: 0, gone: 0 })) });
+    await open();
+    await act(async () => { rows()[0]?.querySelector<HTMLButtonElement>(".bd-where-act")?.click(); });
+    await flush();
+    expect(said(0)?.textContent).toBe("Updated");
+    expect(document.querySelector(".bd-where")?.hasAttribute("data-still")).toBe(true);
   });
 });

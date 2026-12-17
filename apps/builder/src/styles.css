@@ -228,6 +228,9 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-ask-answers { display: grid; gap: var(--sp-1); margin: 0; padding: 0; padding-inline-start: var(--sp-3); list-style: none; }
 /* Nothing came back yet, and the questions still waiting: plain quiet words, no buttons. */
 .bd-ask-none { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); }
+/* Notes from one place (Where this app is): the line naming it over the list, in the same meta words, with Show all beside it. */
+.bd-feedback-from-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.bd-feedback-only { margin: 0; outline: none; }
 .bd-ask-question { overflow-wrap: anywhere; }
 /* Ask the board and the session: where the question goes, two quiet toggles (only with both places), and where a waiting one
    went, in the meta words of a note's chip. The accent is kept for Ask; a chosen place is the neutral selection wash. */

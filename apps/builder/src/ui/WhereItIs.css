@@ -2,7 +2,7 @@
    name over its state in the strip's muted meta words, and one quiet action, the kit's link button in the accent. Kit tokens
    only, so it reads in light, dark and any theme pack. The panel fades and scales in as every kit popover does; the rows arrive
    a beat apart, like the Trail chips, with opacity and a small shift only. With reduced motion, or in a hidden frame, nothing
-   moves. */
+   moves. The notes count is the kit's muted link button in the inline size, so it reads in the state's own words. */
 .bd-where { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding: var(--sp-1); outline: none; }
 .bd-where-head { margin: 0; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
 .bd-where-list { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
@@ -13,7 +13,16 @@
 .bd-where-state { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 /* The one action: the kit's link button in the accent, as the strip's own action. */
 .bd-where-act { flex: none; }
+/* While an Update is on its way it only looks disabled (aria-disabled), so the focus stays on it; the row doing it says
+   "Updating…" and its cursor waits. */
+.bd-where-act[aria-disabled="true"] { opacity: var(--op-disabled); cursor: default; }
+.bd-where-act[data-busy] { cursor: progress; }
+/* What the row's Update did, in the same meta words; one that did not work in the warning ink, its words saying so too. */
+.bd-where-said { color: var(--ink); font-size: var(--fs-meta); }
+.bd-where-said[data-ok="false"] { color: var(--warn-ink); }
+.bd-where:not([data-still]) .bd-where-said:not(:empty) { animation: bd-where-said-in var(--dur-base) var(--ease) both; }
+@keyframes bd-where-said-in { from { opacity: 0 } to { opacity: 1 } }
 .bd-where:not([data-still]) .bd-where-row { animation: bd-where-in var(--dur-slow) var(--ease) both; animation-delay: calc(var(--where-i, 0) * var(--dur-base)); }
 @keyframes bd-where-in { from { opacity: 0; transform: translateX(calc(-1 * var(--sp-1))) } to { opacity: 1; transform: none } }
-:root[data-motion="reduced"] .bd-where-row, :root[data-frame="hidden"] .bd-where-row { animation: none; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-where-row { animation: none; } }
+:root[data-motion="reduced"] :is(.bd-where-row, .bd-where-said), :root[data-frame="hidden"] :is(.bd-where-row, .bd-where-said) { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.bd-where-row, .bd-where-said) { animation: none; } }
