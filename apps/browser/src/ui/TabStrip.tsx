@@ -3,11 +3,12 @@ import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useComputed } from "@preact/signals";
-import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, formatShortcut, isApplePlatform } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
 import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, tabActions } from "../core/sidebar";
 import { findTab, findTabIndex, tabSummary } from "../core/tabs";
+import { tabMenuKey } from "../core/tabMenuKeys";
 import { handleSidebarCommand } from "../sidebar";
 import { quietToast } from "../live";
 import { mini } from "../mini";
@@ -310,17 +311,22 @@ export const TabStrip = memo(function TabStrip() {
             const sounding = audible.value.has(mt.id);
             const daily = all.filter((a) => dailyTabRow(a.id, mt, sounding));
             const rest = all.filter((a) => !dailyTabRow(a.id, mt, sounding));
+            // The keys act on the tab in front, so only its menu shows them.
+            const keyOf = (id: string): string | undefined => {
+              const chord = mt.id === active?.id ? tabMenuKey(id, isApplePlatform()) : undefined;
+              return chord ? formatShortcut(chord) : undefined;
+            };
             return <>
-              {daily.map((a) => <MenuItem key={a.id} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>)}
+              {daily.map((a) => <MenuItem key={a.id} shortcut={keyOf(a.id)} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>)}
               {rest.length > 0 && (menuMore
                 ? rest.map((a, i) => (
                   <div key={a.id} ref={i === 0 ? firstRevealed : undefined}>
                     {i > 0 && rest[i - 1]!.id.startsWith("snooze:") !== a.id.startsWith("snooze:") && <MenuSep />}
-                    <MenuItem danger={a.destructive} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>
+                    <MenuItem danger={a.destructive} shortcut={keyOf(a.id)} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>
                   </div>
                 ))
                 : <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMenuMore(true); }}>More…</MenuItem>)}
-              {close && <><MenuSep /><MenuItem danger onClick={() => runMenuAction(menu, close.id)}>{close.label}</MenuItem></>}
+              {close && <><MenuSep /><MenuItem danger shortcut={keyOf(close.id)} onClick={() => runMenuAction(menu, close.id)}>{close.label}</MenuItem></>}
             </>;
           })()}
         </Popup>

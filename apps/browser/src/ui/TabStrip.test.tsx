@@ -344,7 +344,7 @@ describe("TabStrip options", () => {
 
   const openOptions = (id: string) => chip(id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   const option = (name: string) => {
-    const item = [...document.querySelectorAll<HTMLElement>('[aria-label="Tab options"] [role="menuitem"]')].find(el => el.textContent?.trim() === name);
+    const item = [...document.querySelectorAll<HTMLElement>('[aria-label="Tab options"] [role="menuitem"]')].find(el => (el.querySelector(".t") ?? el).textContent?.trim() === name);
     if (!item) throw new Error(`Missing tab option: ${name}`);
     return item;
   };
@@ -419,7 +419,7 @@ describe("TabStrip options", () => {
     expect(menu()).toBeNull();
   });
 
-  const optionNames = () => [...document.querySelectorAll<HTMLElement>('[aria-label="Tab options"] [role="menuitem"]')].map(el => el.textContent?.trim());
+  const optionNames = () => [...document.querySelectorAll<HTMLElement>('[aria-label="Tab options"] [role="menuitem"]')].map(el => (el.querySelector(".t") ?? el).textContent?.trim());
 
   it("shows the daily rows at rest and reveals the rest in place under More…", async () => {
     tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
