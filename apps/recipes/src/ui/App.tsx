@@ -231,8 +231,9 @@ export function App() {
               <div ref={barRef} class="rc-bar" data-mini-region="toolbar" data-mini-region-label="Category and search">
                 {filters.length > 0 && <Segmented label="Category" value={cat} onChange={setCat} items={filters.map((c) => ({ value: c.value, label: <>{c.label}{counts[c.value] ? <span class="rc-sub rc-n"> {counts[c.value]}</span> : null}</> }))} />}
                 <span class="grow" />
-                <div class="rc-search" title="Press / to search">
+                <div class="rc-search" title="Press / to search. Enter opens the recipe when only one matches.">
                   <Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width={compact ? "100%" : 220}
+                    onEnter={() => { const one = shown.length === 1 ? shown[0] : undefined; if (q.trim() && one) setPanel({ kind: "detail", id: one.id }); }}
                     trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={() => setQ("")} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
                 </div>
               </div>
