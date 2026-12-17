@@ -588,6 +588,50 @@ describe("a thread", () => {
   });
 });
 
+it.each(["keyboard row", "keyboard fallback", "pointer", "unfocused activation", "background"] as const)(
+  "returns narrow inbox focus only for its exact keyboard route: %s", async mode => {
+    const getSize = HTMLElement.prototype.getBoundingClientRect;
+    const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
+      return this.classList.contains("msg-root") ? new DOMRect(0, 0, 400, 700) : getSize.call(this);
+    });
+    const owned = vi.spyOn(document, "hasFocus").mockReturnValue(mode !== "background");
+    world.convs.push({ ...world.convs[0], id: "c4", scope: { kind: "workspace", id: "ws2" }, head: 1, unread: 0 });
+    world.messages.c4 = [stored("c4", 1, { body: "Same title, second workspace" })];
+    try {
+      await mount();
+      const search = () => must(root.querySelector<HTMLInputElement>('input[type=search]'));
+      await type(search(), "design");
+      await open(/Same title, second workspace/);
+      const back = must(button(/^All conversations$/));
+      if (mode === "keyboard fallback") {
+        world.convs = world.convs.filter(c => c.id !== "c4");
+        await act(async () => {
+          emitPortal("portal.resync", { account: "acct", orgId: "org1" });
+          await new Promise(resolve => setTimeout(resolve, 440));
+        });
+      }
+      if (mode === "unfocused activation") {
+        must(root.querySelector<HTMLElement>(".msg-log")).focus();
+      } else back.focus();
+      await act(() => { back.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: mode === "pointer" ? 1 : 0 })); });
+      await settle();
+      expect(search().value).toBe("design");
+      if (mode === "keyboard row") {
+        expect(document.activeElement).toBe(rowFor(/Same title, second workspace/));
+      } else if (mode === "keyboard fallback") {
+        expect(rows().some(r => r.dataset.conversation === "c4")).toBe(false);
+        expect(document.activeElement).toBe(search());
+      } else {
+        expect(document.activeElement).toBe(document.body);
+      }
+      expect(world.calls.filter(([kind]) => kind === "send")).toEqual([]);
+    } finally {
+      measure.mockRestore();
+      owned.mockRestore();
+    }
+  },
+);
+
 describe("the composer", () => {
   it("preserves native Shift editing and backwards focus while a mention is still open", async () => {
     await mount();

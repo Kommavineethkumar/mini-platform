@@ -46,6 +46,9 @@ function when(at: number, now = Date.now()): string {
 }
 
 const KIND_ICON: Record<ConversationKind, string> = { channel: "users", dm: "user", mail: "mail" };
+const conversationFocusKey = (c: Conversation) => JSON.stringify([
+  c.org, c.id, c.kind, c.scope.kind, c.scope.id, c.scope.kind === "project" ? c.scope.workspaceId : undefined,
+]);
 
 function throughReadMark(c: MailItem, reader: Address, seq: number): MailItem {
   return { ...c, mine: c.mine.map(m => m.address === reader && m.readSeq < seq
@@ -186,9 +189,15 @@ export function Messages() {
 
   const [openId, setOpenId] = useState<string | null>(s.nav.params.conversation || null);
   const [focus, setFocus] = useState<string | null>(s.nav.params.message || null);
+  type ListOrigin = { id: string; key: string; scope: typeof confirmedReads };
+  const listOrigin = useRef<ListOrigin>();
   // A link (a mention in the inbox) while this section is already open: open its thread at the message.
   useEffect(() => {
-    if (s.nav.params.conversation) { setOpenId(s.nav.params.conversation); setFocus(s.nav.params.message || null); }
+    if (s.nav.params.conversation) {
+      listOrigin.current = undefined;
+      setOpenId(s.nav.params.conversation);
+      setFocus(s.nav.params.message || null);
+    }
   }, [s.nav.params.conversation, s.nav.params.message]);
   const openIdRef = useRef(openId);
   openIdRef.current = openId;
@@ -264,8 +273,41 @@ export function Messages() {
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;
   const open = convs.find((c) => c.id === openId);
+  const listRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const backFocus = useRef<{ doc: Document; scope: typeof confirmedReads; origin?: ListOrigin }>();
+  const backToList = (event: MouseEvent) => {
+    const button = event.currentTarget;
+    const doc = button instanceof HTMLButtonElement ? button.ownerDocument : undefined;
+    const from = listOrigin.current;
+    backFocus.current = doc && event.detail === 0 && doc.activeElement === button && doc.hasFocus()
+      ? { doc, scope: confirmedReads, origin: from?.id === openId && from.scope === confirmedReads ? from : undefined }
+      : undefined;
+    listOrigin.current = undefined;
+    setOpenId(null);
+  };
+  useLayoutEffect(() => {
+    const next = backFocus.current;
+    backFocus.current = undefined;
+    const list = listRef.current;
+    if (!next || !narrow || openId || creating || !list || next.scope !== confirmedReads ||
+      next.scope !== activeReadScope.current || list.ownerDocument !== next.doc || !next.doc.hasFocus()) return;
+    const active = next.doc.activeElement;
+    if (active && active !== next.doc.body && active !== next.doc.documentElement) return;
+    const origin = next.origin;
+    const current = origin && state === "ready" &&
+      shown.find(c => c.id === origin.id && conversationFocusKey(c) === origin.key);
+    const row = current && Array.from(list.querySelectorAll<HTMLButtonElement>("button[data-conversation]"))
+      .find(button => button.dataset.conversation === current.id);
+    (row || searchRef.current)?.focus();
+  }, [narrow, openId, creating, confirmedReads, shown, state]);
 
-  const pick = (id: string) => { setOpenId(id); setFocus(null); };
+  const pick = (id: string, from?: Conversation) => {
+    backFocus.current = undefined;
+    listOrigin.current = from ? { id, key: conversationFocusKey(from), scope: confirmedReads } : undefined;
+    setOpenId(id);
+    setFocus(null);
+  };
   const opened = (c: Conversation) => {
     learn(c.names);
     setConvs((list) => (list.some((x) => x.id === c.id) ? list : [c as MailItem, ...list]));
@@ -278,13 +320,13 @@ export function Messages() {
   };
 
   const list = (
-    <section class="msg-list" aria-label="Conversations">
+    <section ref={listRef} class="msg-list" aria-label="Conversations">
       <div class="msg-list-head">
         <h1 class="msg-h1">Messages</h1>
         <Button size="sm" kind="primary" icon="plus" onClick={() => setCreating("dm")}>New</Button>
       </div>
       <div class="msg-list-tools" role="search">
-        <input class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+        <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
         <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />
       </div>
       {state === "loading" && <p class="msg-note"><Spinner /> Loading your conversations</p>}
@@ -312,7 +354,7 @@ export function Messages() {
             const remote = c.members.some((a) => addressParts(a)?.host);
             return (
               <li key={c.id}>
-                <button type="button" class="msg-row" aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => pick(c.id)}
+                <button type="button" class="msg-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => pick(c.id, c)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
                   <span class="msg-row-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
                   <span class="msg-row-main">
@@ -336,7 +378,7 @@ export function Messages() {
   const thread = openId ? (
     <Thread key={openId} id={openId} summary={open} msgs={msgs} me={me} receiptTarget={JSON.stringify([s.account, org, me])}
       names={names} learn={learn} directory={directory} focus={focus}
-      onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? () => setOpenId(null) : undefined} onDm={dm}
+      onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} onDm={dm}
       onLeft={() => { setOpenId(null); void load(); }} onChanged={load} />
   ) : (
     <div class="msg-thread msg-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Or start one: a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} /></div>
@@ -357,7 +399,7 @@ export function Messages() {
 function Thread({ id, summary, msgs, me, receiptTarget, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
   receiptTarget: string;
   id: string; summary?: MailItem; msgs: MiniMessages; me: Address; names: Names; learn: (n?: Names) => void; directory: Person[];
-  focus: string | null; onFocused: () => void; onRead: (id: string, seq: number) => void; onBack?: () => void; onDm: (a: Address) => void;
+  focus: string | null; onFocused: () => void; onRead: (id: string, seq: number) => void; onBack?: (event: MouseEvent) => void; onDm: (a: Address) => void;
   onLeft: () => void; onChanged: () => void;
 }) {
   const [conv, setConv] = useState<Conversation | null>(summary ?? null);
