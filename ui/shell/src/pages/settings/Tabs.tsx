@@ -13,7 +13,7 @@ import type { PageProps } from "../common/shell";
 import { ErrorState, Loading } from "../common/ui";
 import { BROWSER_APP } from "./engineLogic";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
-import { OFFER_CHOICES, STRIP_CHOICES, TAB_LIMITS, checkWhole, tabValues, type TabKey, type TabNumberKey, type TabStrip } from "./tabsModel";
+import { OFFER_CHOICES, STRIP_CHOICES, STRIP_HINTS, TAB_LIMITS, checkWhole, tabValues, type TabKey, type TabNumberKey, type TabStrip } from "./tabsModel";
 
 type Saved = Record<string, unknown>;
 
@@ -105,7 +105,7 @@ export function TabsSettings(props: PageProps) {
     <>
       <SectionHead title="Tabs" sub="How tabs open, sleep and tidy up." />
       <SettingGroup>
-        <Setting id="tab-layout" title="Tab layout" sub="Automatic moves tabs to the top when the sidebar is closed."
+        <Setting id="tab-layout" title="Tab layout" sub={STRIP_HINTS[v.tabStrip]}
           control={<Select<TabStrip> ariaLabel="Tab layout" value={v.tabStrip} options={[...STRIP_CHOICES]} onChange={(x) => save("tabStrip", x)} />} />
         <Setting id="tab-new-top" title="Open new tabs at the top"
           control={<Toggle on={v.newTabsOnTop} label="Open new tabs at the top" onChange={(x) => save("newTabsOnTop", x)} />} />
@@ -117,7 +117,7 @@ export function TabsSettings(props: PageProps) {
           control={count("tidyAfterDays", "Count tabs as inactive after", "days")} />
         <Setting id="tab-tidy-auto" title="Tidy inactive tabs automatically"
           sub={v.tidyAfterDays === 0 ? "Set the days above first." : "Once a day, close a few inactive tabs and say so, with a way to bring them back."}
-          control={<Toggle on={v.autoTidy} label="Tidy inactive tabs automatically" onChange={(x) => save("autoTidy", x)} />} />
+          control={<Toggle on={v.autoTidy} label="Tidy inactive tabs automatically" disabled={v.tidyAfterDays === 0 && !v.autoTidy} onChange={(x) => save("autoTidy", x)} />} />
         <MoreOptions summary="More options" name="tabs-more">
           <Setting id="tab-memory" title="Tabs kept awake" sub="Idle tabs beyond this many sleep. 0 means no limit."
             control={count("maxLiveTabs", "Tabs kept awake", "tabs")} />
