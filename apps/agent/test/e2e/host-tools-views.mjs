@@ -21,6 +21,13 @@ const outFile = outPath(process.argv[2], "host-tools-views");
 const DESKTOP_ONLY = /desktop app/i;
 const EXPECTED = {
   ...Object.fromEntries(["wait_for", "read", "snapshot", "screenshot", "console", "network", "scroll", "hover", "click", "type", "fill", "press", "select", "page.compare"].map((t) => [`browser.${t}.v1`, DESKTOP_ONLY])),
+  // With one fresh tab and nothing playing, these say what is missing first.
+  "browser.page.transcript.v1": DESKTOP_ONLY,
+  "browser.media.control.v1": /nothing is playing/i,
+  "browser.tabs.recent.v1": /no other tab/i,
+  "browser.tabs.backToPin.v1": /pin this tab first/i,
+  "browser.tabs.bookmarkAll.v1": /no other pages/i,
+  "browser.tabs.bookmarkGroup.v1": /group first/i,
   "browser.prompt.answer.v1": /no tab/i,
   "browser.prompt.dismiss.v1": /no tab/i,
   "portal.open.v1": /no portal account/i,
@@ -111,8 +118,17 @@ const PLAN = [
       ["browser.page.compare", { watchId: "watch_does_not_exist" }],
       ["browser.prompt.answer", { promptId: "prompt_does_not_exist", tabId: "tab_does_not_exist", accept: false }],
       ["browser.prompt.dismiss", { promptId: "prompt_does_not_exist", tabId: "tab_does_not_exist" }],
+      ["browser.search", { query: "exercise", limit: 3 }],
+      ["browser.page.transcript", {}],
+      ["browser.media.control", {}],
+      ["browser.tabs.recent", {}],
+      ["browser.tabs.newInGroup", {}],
+      ["browser.tabs.backToPin", {}],
+      ["browser.tabs.bookmarkAll", {}],
+      ["browser.tabs.bookmarkGroup", {}],
     ],
   },
+  { app: "schedule", calls: [["schedule.event.create", { title: "Exercise event", date: new Date().toISOString().slice(0, 10), time: "09:00", minutes: 30 }]] },
 ];
 
 const apps = readdirSync(join(root, "apps")).filter((a) => existsSync(join(root, "apps", a, "dist/manifest.json")));
