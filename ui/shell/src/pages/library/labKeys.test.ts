@@ -25,7 +25,7 @@ describe("the Agent's own page", () => {
   const manifest = join(__dirname, "../../../../../apps/agent/manifest.json");
   const MEMORY_ROWS = ["memoryNeverHosts", "memoryMaxSavesPerRun", "memoryEpisodeDays", "memoryKeptDays", "memoryFactDays", "memoryFading", "memoryDreamModel", "memoryOnePagerTokens", "memoryDigestWeeklyDays"];
   it("keeps the rarely changed memory rows behind More options, still listed so settings search finds them", () => {
-    if (!existsSync(manifest)) return;
+    expect(existsSync(manifest), "apps/agent/manifest.json is in the repo").toBe(true);
     const defs = (JSON.parse(readFileSync(manifest, "utf8")) as { settings: { key: string }[] }).settings;
     const shown = libraryFormDefs(AGENT_APP, defs).map((d) => d.key);
     for (const k of MEMORY_ROWS) {
