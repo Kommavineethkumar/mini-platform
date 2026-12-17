@@ -14,7 +14,7 @@ export function accentHex(raw: unknown): string | undefined {
   if (typeof raw !== "string" || raw.length > TOOLBAR_LIMITS.color) return undefined;
   const text = raw.trim();
   const six = HEX6.exec(text);
-  if (six) return `#${six[1]!.toLowerCase()}`;
+  if (six) return `#${six[1]}`.toLowerCase();
   const three = HEX3.exec(text);
   if (three) return `#${three[1]}${three[1]}${three[2]}${three[2]}${three[3]}${three[3]}`.toLowerCase();
   const rgb = RGB.exec(text);

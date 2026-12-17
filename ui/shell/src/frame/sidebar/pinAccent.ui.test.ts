@@ -2,6 +2,8 @@
 // The site's colour on the selected pinned tile: the tile carries the accent attribute and the two colours only while it is
 // selected and the colour is worth showing; the label, title and press do not change. (happy-dom cannot resolve color-mix or
 // the dark-scheme cascade, so how it looks is checked in a real window, not here.)
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -55,5 +57,11 @@ describe("the pinned tile's accent", () => {
     expect(t.getAttribute("aria-current")).toBe("true");
     act(() => { t.click(); });
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "t1" }), "activate");
+  });
+
+  it("the tint and ring stay out of forced-colours mode, and nothing reverts the tile's own selected look", () => {
+    const css = readFileSync(resolve(__dirname, "../../sidebar.css"), "utf8");
+    expect(css).not.toMatch(/\.sb-pin\[data-accent\][^}]*revert-layer/);
+    expect(css).toMatch(/@media not \(forced-colors: active\) \{\s*:root:not\(\[data-contrast="more"\]\) \.sb-pin\[data-accent\] \{[^}]*color-mix/);
   });
 });
