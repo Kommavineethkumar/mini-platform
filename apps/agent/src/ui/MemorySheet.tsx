@@ -344,10 +344,14 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const close = () => { exportFlight.current = undefined; c.closeMemory(); };
   // The pasted list stays while the form is closed, so a Cancel does not lose it; it clears once the notes were read.
   const [paste, setPaste] = useState("");
+  const formWasShown = useRef(false);
+  const returnToImport = useRef(false);
   const importNow = async () => {
     if (m.importBusy || !paste.trim()) return;
+    // The form closes as the notes are read, so the focus target is set first; a refused paste keeps the form and the cursor.
+    returnToImport.current = true;
     const out = await c.importMemories(paste);
-    if (!out || out.stopped === "too_long" || out.stopped === "empty") return;
+    if (!out || out.stopped === "too_long" || out.stopped === "empty") { returnToImport.current = false; return; }
     // Nothing was kept because memory is off or full: keep the text so the person does not have to paste it again.
     if (out.added === 0 && out.stopped) return;
     setPaste("");
@@ -469,8 +473,6 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   };
   const formRef = useRef<HTMLDivElement>(null);
   const footRef = useRef<HTMLDivElement>(null);
-  const formWasShown = useRef(false);
-  const returnToImport = useRef(false);
   const leaveForm = () => { returnToImport.current = true; c.closeMemoryImport(); };
   // Escape in the paste form leaves the form first (the draft stays); the next Escape closes the sheet. While a paste is being read
   // the form holds. Listens on the window, before the sheet's own Escape, so the X button still closes the whole sheet.

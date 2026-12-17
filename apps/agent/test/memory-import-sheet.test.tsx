@@ -140,6 +140,28 @@ describe("the Memory sheet's Import form", () => {
       expect(document.activeElement).toBe(button("Import"));
     });
 
+    it("returns to the Import button when the notes were added and the form closes", async () => {
+      const { c, ui } = make({ importing: true });
+      await show(ui);
+      await type("Likes tea");
+      await act(() => button("Add for review")?.click());
+      await reshow(false, c);
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(button("Import"));
+    });
+
+    it("keeps the cursor out of Import when the paste was refused and the form stays", async () => {
+      const { c, ui } = make({ importing: true }, summary(0, "too_long"));
+      await show(ui);
+      await type("Likes tea");
+      await act(() => button("Add for review")?.click());
+      await reshow(true, c);
+      expect(document.activeElement).toBe(box());
+      await act(() => (document.activeElement as HTMLElement | null)?.blur());
+      await reshow(false, c);
+      expect(document.activeElement).not.toBe(button("Import"));
+    });
+
     it("does not pull focus to Import when the form was never open", async () => {
       const { c, ui } = make({ importing: false });
       await show(ui);
