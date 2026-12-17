@@ -10,6 +10,7 @@ import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
 import { hideSidebarOnCollapse, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarToggleStyle, sidebarTransparency, setSidebarTransparency, topbarRelayChip, topbarSearchEntry, topbarVoiceButton, type SidebarToggleStyle } from "../../state/store";
 import { detachedSidebarScope, resetRowShow, rowShow, setDetachedSidebarScope, setRowShow, setSidebarLayout, sidebarLayout, type DetachedSidebarScope } from "../../state/sidebar";
+import { setToolsSide, toolsSide, type ToolsSide } from "../../state/toolsPanel";
 import { DEFAULT_ROW_SHOW, ROW_PROPS, sameRowShow } from "../../state/rowFacts";
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import type { PageProps } from "../common/shell";
@@ -157,6 +158,8 @@ export function Appearance(props: PageProps) {
             sidebarToggleStyle.value = v;
             if (v === "overlay") { sidebarHidden.value = true; }
           }} items={[{ value: "instant", label: "Instant" }, { value: "overlay", label: "Overlay" }, { value: "slide", label: "Slide" }]} />} />}
+        <Setting id="side-panel" title="Side panel" sub="Where a view you keep beside your work sits. In a narrow window it moves into the sidebar."
+          control={<Segmented<ToolsSide> label="Side panel" value={toolsSide.value} onChange={setToolsSide} items={[{ value: "right", label: "Right of the window" }, { value: "left", label: "Inside the sidebar" }]} />} />
         {/* Windows only, and always there on Windows: it used to show only with the "Accessibility that previews" lab off. */}
         {windows && <Setting id="window-backdrop" title="Window backdrop" sub={backdropNote(backdropState.value, backdropPref.value) ?? "What shows behind the sidebar. Takes effect the next time Mini starts."} help="Mica needs Windows 11; Acrylic lags while the window is moved or resized."
           control={<Segmented<WindowBackdrop> label="Window backdrop" value={backdropPref.value} onChange={setWindowBackdrop} items={[{ value: "none", label: "None" }, { value: "mica", label: "Mica" }, { value: "acrylic", label: "Acrylic" }]} />} />}

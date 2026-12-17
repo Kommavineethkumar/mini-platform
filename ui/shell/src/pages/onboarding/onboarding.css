@@ -335,3 +335,12 @@
   :root:not([data-motion="full"]) :is(.onb-glow, .onb-progress > i) { transition: none; }
 }
 @media (max-width: 640px) { .onb-stage .onb-hello { padding-inline: var(--sp-2); } }
+
+/* A step's heading reads as one sentence, as in the reference this follows ("A sidebar that renames itself as you
+   type"): the title in ink, then what it means in the muted colour at the same size, in a column that leaves the
+   sidebar beside it as the thing to watch. */
+.onb-stage .onb-head .t-head { display: inline; margin: 0 !important; font-size: calc(22px * var(--text-scale)); line-height: 1.3; letter-spacing: -.015em; } /* style-ok: the one-sentence heading; the inline margin is the card's */
+.onb-stage .onb-head .onb-desc { display: inline; margin: 0 0 0 .3em !important; max-width: none; font-size: calc(22px * var(--text-scale)) !important; line-height: 1.3 !important; letter-spacing: -.015em; font-weight: var(--fw-medium, 500); color: var(--muted); animation: mini-fade 600ms var(--onb-swap-ease) 300ms backwards; } /* style-ok: continues the heading's sentence; the inline size is the card's */
+.onb-stage .onb-head > :first-child:not(.t-head) { display: flex; width: fit-content; margin-bottom: var(--sp-3); }
+.onb-stage .onb-head { max-width: 30em; }
+.onb-aurora > i { opacity: .07; }

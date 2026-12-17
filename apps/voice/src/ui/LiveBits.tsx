@@ -68,10 +68,13 @@ export function ListenTimer({ now = Date.now }: { now?: () => number }) {
  * answer, spoken again through the same path as any reply, `say`), Keep in Notes and Stop this session (only on the session that is
  * still open, `end`). Open Agent is said once, on the heading row. The outcome is said politely in one place.
  */
-export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void; onCopy?: (heard: string) => Promise<boolean> }) {
+export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void; onCopy?: (heard: string) => Promise<boolean>; empty?: boolean }) {
   const [msg, setMsg] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
-  if (s.history.length === 0) return null;
+  // Nothing asked yet: one plain line under the heading says what will show here (only while idle, and only when the caller asks).
+  if (s.history.length === 0) return empty && s.phase === "off"
+    ? <><div class="hist-head"><span class="cap">Recent</span></div><p class="hist-empty faint">Nothing yet. Tap the mic to ask something, and it shows up here.</p></>
+    : null;
   const openId = s.phase === "off" ? "" : historyId(s.n);
   const replay = async (reply: string) => {
     setMsg("Replaying…");

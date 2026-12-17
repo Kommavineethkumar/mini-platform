@@ -57,3 +57,16 @@ export function daySoFar(hours: Row[], day: string): { planned: number; closed: 
   const on = hours.filter(h => h.date === day);
   return { planned: on.length, closed: on.filter(h => h.status === "completed").length };
 }
+
+/** A plain-text summary of one day: a heading, then one line per hour in start order (time, intention, category, closed or planned). */
+export function daySummary(hours: Row[], day: string): string {
+  const on = hours.filter(h => h.date === day)
+    .sort((a, b) => String(a.startTime ?? "").localeCompare(String(b.startTime ?? "")));
+  if (on.length === 0) return "";
+  const lines = on.map(h => {
+    const intention = typeof h.intention === "string" ? h.intention.trim().replace(/\s+/g, " ") : "";
+    const category = typeof h.category === "string" && h.category ? ` (${h.category})` : "";
+    return `${String(h.startTime ?? "")} ${intention || "Untitled"}${category} - ${h.status === "completed" ? "closed" : "planned"}`;
+  });
+  return [`Today, ${day}`, ...lines].join("\n");
+}

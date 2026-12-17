@@ -1,5 +1,5 @@
 // AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
-// does not offer it twice), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
+// does not offer it twice; it offers Copy as plain text instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
 // version of the turn), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
@@ -107,6 +107,24 @@ type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: str
 
 let latestMenuCopy = 0;
 
+/** An answer as plain text, for pasting where Markdown shows as symbols: no #, **, `, > or list marks; a link keeps its words and address. */
+export function plainTextOf(md: string): string {
+  return md
+    .replace(/^```[^\n]*\n?/gm, "")
+    .replace(/^ {0,3}#{1,6}\s+/gm, "")
+    .replace(/^ {0,3}>\s?/gm, "")
+    .replace(/^(\s*)[-*+]\s+\[[ xX]\]\s+/gm, "$1")
+    .replace(/^(\s*)[-*+]\s+/gm, "$1• ")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, t: string, u: string) => (t === u ? u : `${t} (${u})`))
+    .replace(/(\*\*|__)(.+?)\1/g, "$2")
+    .replace(/(^|[^*\w])\*(?!\s)([^*\n]+?)\*(?!\w)/g, "$1$2")
+    .replace(/~~(.+?)~~/g, "$1")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
 export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegenerate }: MessageMenuProps) {
   const [open, paintOpen] = useState<MessageOverlay | null>(null);
@@ -147,16 +165,16 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegen
     document.addEventListener("pointerdown", away, true);
     return () => { document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", away, true); };
   }, [open?.kind, !!open]);
-  const copy = async () => {
+  const copy = async (plain = false) => {
     if (!open || currentOpen.current !== open || visibleCopyView.current !== copyView) return;
     const chat = c.state.conv?.id;
     const attempt = ++latestMenuCopy;
     const current = () => visibleCopyView.current === copyView && latestMenuCopy === attempt && c.state.conv?.id === chat;
-    const copying = copyText(text, current).catch(() => false);
+    const copying = copyText(plain ? plainTextOf(text) : text, current).catch(() => false);
     close();
     const ok = await copying;
     if (!current()) return;
-    if (ok) toast(c, "Message copied");
+    if (ok) toast(c, plain ? "Copied as plain text" : "Message copied");
     else toastError(c, "Could not copy: the clipboard is not available here.");
   };
   const toNotes = () => {
@@ -175,6 +193,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegen
           {open.kind === "menu" ? (
             <>
               {text && what === "message" && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={13} />Copy</span></button>}
+              {text.trim() && what === "answer" && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => void copy(true)}>
+                  <span class="l"><Icon name="copy" size={13} />Copy as plain text</span>
+                  <span class="s">Without Markdown symbols</span>
+                </button>
+              )}
               {text.trim() && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => { close(); c.set({ prefill: { text: quoteText(text), n: (c.state.prefill?.n ?? 0) + 1 } }); }}>
                   <span class="l"><Icon name="left" size={13} />Quote in reply</span>

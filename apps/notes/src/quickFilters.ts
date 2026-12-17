@@ -16,6 +16,11 @@ export function hasOpenTasks(text: string): boolean {
   return text.includes("[ ]") && extractActionItemLines(text).length > 0;
 }
 
+/** How many unchecked tasks ("- [ ] ...") a note has outside code blocks. */
+export function openTaskCount(text: string): number {
+  return text.includes("[ ]") ? extractActionItemLines(text).length : 0;
+}
+
 export function matchesQuick(note: Pick<Note, "pinned" | "text">, quick: QuickFilter | null): boolean {
   if (quick === "pinned") return note.pinned;
   if (quick === "tasks") return hasOpenTasks(note.text);
