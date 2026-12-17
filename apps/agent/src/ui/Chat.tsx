@@ -28,6 +28,7 @@ import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { JumpToLatest } from "./JumpToLatest";
+import { LongText } from "./LongText";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
 import { CheckpointPicker } from "./Checkpoints";
@@ -148,7 +149,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
         {others.length > 0 && (
           <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>
         )}
-        {it.text}
+        <LongText text={it.text} />
       </div>
     </div>
   );
