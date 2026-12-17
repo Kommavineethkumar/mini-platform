@@ -339,6 +339,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .colour-chip[data-fill="progress"] { background: var(--progress-wash); border-color: var(--progress); }
 .canvas-app .colour-chip[data-fill="danger"] { background: var(--danger-wash); border-color: var(--danger); }
 .canvas-app .colour-chip[data-fill="private"] { background: var(--private-wash); border-color: var(--private); }
+/* The liquid selection bar (Labs, SelectionDroplet.tsx; the kit's droplet.css draws the glass): where the colour bar sits,
+   and its swatches drawn as the colour chips are. "mixed" is a selection of several colours. */
+.canvas-app .canvas-droplet { z-index: 3; } /* style-ok: stacks above .fb-pins (2), below .toast-wrap (10), as .colour-bar */
+.canvas-app .droplet-swatch[data-swatch="accent"] { background: var(--sel); border-color: var(--accent); }
+.canvas-app .droplet-swatch[data-swatch="ok"] { background: var(--ok-wash); border-color: var(--ok); }
+.canvas-app .droplet-swatch[data-swatch="progress"] { background: var(--progress-wash); border-color: var(--progress); }
+.canvas-app .droplet-swatch[data-swatch="danger"] { background: var(--danger-wash); border-color: var(--danger); }
+.canvas-app .droplet-swatch[data-swatch="private"] { background: var(--private-wash); border-color: var(--private); }
+.canvas-app .droplet-swatch[data-swatch="mixed"] { background: conic-gradient(var(--ok-wash) 0 25%, var(--progress-wash) 0 50%, var(--danger-wash) 0 75%, var(--sel) 0); }
 .canvas-app .review-threads { margin: 0; padding: 0; list-style: none; }
 .canvas-app .review-threads li[data-resolved] .chat-body { color: var(--muted); }
 /* Review round, next version: the private draft, its receipts, the lineage of rounds and the Then and Next picture. */
