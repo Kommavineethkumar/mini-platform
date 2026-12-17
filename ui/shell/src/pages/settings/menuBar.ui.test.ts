@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
+import { MenubarCustomizeBody } from "../../frame/MenubarCustomize";
 import { glanceEnv } from "../../state/glanceBoot";
 import { EMPTY_MENUBAR, MENUBAR_KEY, menubarPrefs } from "../../state/menubarPrefs";
 import * as store from "../../state/store";
@@ -55,6 +56,30 @@ it("saves a choice at once, and Reset to default puts everything back", async ()
   await act(async () => { reset().click(); });
   expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: null });
   expect(menubarPrefs.value).toEqual(EMPTY_MENUBAR);
+});
+
+it("names each menu bar checkbox for its own app without changing which setting it saves", async () => {
+  apps.value = [
+    app("dev.mini.browser", { name: "Browser", capabilities: [{ id: "notify" }] }),
+    app("dev.mini.schedule", { name: "Schedule", capabilities: [{ id: "notify" }] }),
+    app("dev.mini.notes", { name: "Notes" }),
+  ];
+  const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
+  await act(() => render(h(MenubarCustomizeBody, {}), root));
+  const choices = [...root.querySelectorAll<HTMLInputElement>('[data-setting="menubar-apps"] input[type="checkbox"]')];
+  expect(choices.map(input => input.labels?.[0]?.textContent?.trim())).toEqual([
+    "Activities for Browser", "Status for Browser", "Activities for Schedule", "Status for Schedule",
+  ]);
+  expect(choices.map(input => input.checked)).toEqual([true, true, true, true]);
+  expect(save).not.toHaveBeenCalled();
+
+  const scheduleStatus = must(choices[3]);
+  scheduleStatus.focus();
+  await act(async () => { scheduleStatus.click(); });
+  expect(document.activeElement).toBe(scheduleStatus);
+  expect(choices.map(input => input.checked)).toEqual([true, true, true, false]);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledWith({ [MENUBAR_KEY]: { ...EMPTY_MENUBAR, hideStatus: ["dev.mini.schedule"] } });
 });
 
 it("the popover's Customize… opens Settings › Menu bar in the main window", () => {

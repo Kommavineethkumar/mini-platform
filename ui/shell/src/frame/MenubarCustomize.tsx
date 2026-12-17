@@ -61,8 +61,8 @@ export function MenubarCustomizeBody() {
             {rows.apps.map((a) => (
               <li key={a.appId} class="tb-cust-row mbc-app">
                 <span class="tb-cust-t">{a.name}</span>
-                <Checkbox checked={a.activities} label="Activities" onChange={(on) => void saveMenubar(setMenubarAppShown(menubarPrefs.peek(), a.appId, "activities", on))} />
-                <Checkbox checked={a.status} label="Status" onChange={(on) => void saveMenubar(setMenubarAppShown(menubarPrefs.peek(), a.appId, "status", on))} />
+                <Checkbox checked={a.activities} label={<>Activities<span class="sr-only"> for {a.name}</span></>} onChange={(on) => void saveMenubar(setMenubarAppShown(menubarPrefs.peek(), a.appId, "activities", on))} />
+                <Checkbox checked={a.status} label={<>Status<span class="sr-only"> for {a.name}</span></>} onChange={(on) => void saveMenubar(setMenubarAppShown(menubarPrefs.peek(), a.appId, "status", on))} />
               </li>
             ))}
           </ul>
