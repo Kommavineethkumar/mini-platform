@@ -89,12 +89,12 @@ export function FailedStage({ message, retry }: { message: string; retry: () => 
 }
 
 /** The line over a live app while a change to it runs: the app stays usable, the line says what is happening. */
-export function StageBusy({ step }: { step?: BuildStep }) {
+export function StageBusy({ step, watching }: { step?: BuildStep; watching?: boolean }) {
   const words = step === "fixing" ? "Fixing a problem it found" : step === "checking" ? "Trying out the change" : step === "writing" ? "Writing the change" : "Reading your request";
   return (
     <p class="bd-stage-busy" role="status">
       <Spinner size={12} />
-      <span>{words}. The app below is the last version until the change is ready.</span>
+      <span>{words}. {watching ? "Builder marks each part it is changing below. Leave it keeps one as it is." : "The app below is the last version until the change is ready."}</span>
     </p>
   );
 }

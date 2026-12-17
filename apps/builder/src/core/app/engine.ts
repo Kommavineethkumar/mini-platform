@@ -126,6 +126,17 @@ export interface TurnRequest {
    * true is Allow, false is Not now, which drops the turn. Absent: it is kept (Mini's install review still asks).
    */
   approveUses?: (added: readonly AskedUse[]) => Promise<boolean>;
+  /**
+   * Watch it work (Labs): the reply so far, each time more of it arrives, for every reply that writes or repairs the app
+   * (not the planning or review turns). `round` counts those replies from 1. Absent: nothing is called.
+   */
+  onReply?: (text: string, round: number) => void;
+  /**
+   * Watch it work (Labs): the SEARCH texts of the edits the person said to leave out while the reply was arriving. Read
+   * when each reply is put together; an edit whose SEARCH text is in it is dropped. When every edit of a reply is left
+   * out, nothing is changed and the ask is handed back as a stop. Absent: every edit is applied.
+   */
+  leave?: () => ReadonlySet<string>;
 }
 
 export interface TurnResult {
@@ -141,6 +152,8 @@ export interface TurnResult {
   notes: string[];
   /** The planner's one question, when it asked in place of planning (`clarify`). Nothing was committed; `ask` is handed back. */
   question?: string;
+  /** Watch it work: the SEARCH texts of edits that were really left out, so the person is told only what is true. */
+  leftOut?: string[];
 }
 
 /** The host refused the model call: no grant, not declared, or an organisation rule. */
@@ -193,13 +206,24 @@ type Base = Pick<AppDraft, "header" | "html">;
 /** A reply read against its base: a candidate, or what went wrong and the one repair worth asking for. */
 type Interpreted =
   | { ok: true; candidate: Candidate }
-  | { ok: false; problems: RepairProblem[]; retry?: { repair: Repair; base?: Base } };
+  | { ok: false; problems: RepairProblem[]; retry?: { repair: Repair; base?: Base }; allLeft?: boolean };
+
+const NOTHING_LEFT: ReadonlySet<string> = new Set();
 
 export async function runTurn(request: TurnRequest): Promise<TurnResult> {
   const { draft, ask, signal } = request;
   if (draft.visual) throw new Error("This draft was made in the visual studio, so it cannot also hold an html app.");
   const app = draft.app;
   const notes: string[] = [];
+  // Watch it work: each reply that writes the app is shown as it arrives, and the edits the person left out are dropped.
+  let round = 0;
+  const leftOut: string[] = [];
+  const watched = () => {
+    round += 1;
+    const r = round;
+    return request.onReply ? (text: string) => request.onReply?.(text, r) : undefined;
+  };
+  const leave = () => request.leave?.() ?? NOTHING_LEFT;
   const unchanged = (status: TurnStatus, problems: RepairProblem[] = []): TurnResult => ({
     draft,
     status,
@@ -243,17 +267,19 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
           ...(changePlan ? { change: changePlan } : {}),
         })
       : createMessages(ask, request.appNotes, brief, request.patterns && !small ? pickPatterns(ask, brief).map(patternText) : undefined);
-    let reply = await stream(request, sent, current, true);
+    let reply = await stream(request, sent, current, true, undefined, undefined, watched());
     let fixes = 0;
 
     // Read the reply. A cut-off first reply gets one retry; edits that miss get one repair turn.
-    let read = interpret(reply, app);
+    let read = interpret(reply, app, leave(), leftOut);
+    if (!read.ok && read.allLeft) return unchanged("stopped");
     if (!read.ok && read.retry) {
       if (read.retry.repair.kind === "edit-miss") request.emit(PROGRESS.editMiss);
       sent = repairMessages(sent, reply, read.retry.repair);
-      reply = await stream(request, sent, read.retry.base?.html ?? current, false);
+      reply = await stream(request, sent, read.retry.base?.html ?? current, false, undefined, undefined, watched());
       fixes += 1;
-      read = interpret(reply, read.retry.base);
+      read = interpret(reply, read.retry.base, leave(), leftOut);
+      if (!read.ok && read.allLeft) return unchanged("stopped");
     }
     if (!read.ok) return unchanged("failed", read.problems);
 
@@ -263,9 +289,9 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     for (let round = 0; problems.length > 0 && round < MAX_PROBLEM_REPAIRS; round += 1) {
       request.emit(fixingProblem(problems[0].message));
       sent = repairMessages(sent, reply, { kind: "problems", problems });
-      reply = await stream(request, sent, candidate.html, false);
+      reply = await stream(request, sent, candidate.html, false, undefined, undefined, watched());
       fixes += 1;
-      const next = interpret(reply, { header: candidate.header, html: candidate.html });
+      const next = interpret(reply, { header: candidate.header, html: candidate.html }, leave(), leftOut);
       if (!next.ok) continue; // The repair did not fit; the last good candidate stands.
       candidate = clean({ ...next.candidate, say: candidate.say ?? next.candidate.say }, notes);
       problems = await findProblems(request, candidate);
@@ -320,7 +346,14 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       return unchanged("failed", [...problems, { code: "html.size", message: (e as Error).message }]);
     }
     request.emit(PROGRESS.done);
-    return { draft: withApp(draft, next), status, committed: true, problems: status === "failed" ? problems : [], notes };
+    return {
+      draft: withApp(draft, next),
+      status,
+      committed: true,
+      problems: status === "failed" ? problems : [],
+      notes,
+      ...(leftOut.length ? { leftOut } : {}),
+    };
   } catch (e) {
     if (e instanceof Stopped || signal.aborted) return unchanged("stopped");
     throw e;
@@ -401,6 +434,7 @@ async function stream(
   progress: boolean,
   limit = maxTokens(source),
   thinking: Thinking = REQUEST_OPTIONS.thinking,
+  onText?: (text: string) => void,
 ): Promise<string> {
   const { signal } = request;
   check(signal);
@@ -413,6 +447,7 @@ async function stream(
       if (chunk.type !== "text") continue;
       if (progress && text === "" && chunk.text !== "") request.emit(PROGRESS.writing);
       text += chunk.text;
+      onText?.(text);
       if (progress && text.length - shown >= PROGRESS_EVERY_CHARS) {
         shown = text.length - (text.length % PROGRESS_EVERY_CHARS);
         request.emit(writingLines(text.split("\n").length));
@@ -439,9 +474,16 @@ function check(signal: AbortSignal): void {
 }
 
 /** Turn a reply into a candidate. With a `base`, edit blocks apply to it; a whole document may still win (§1.3). */
-function interpret(reply: string, base: Base | undefined): Interpreted {
+function interpret(reply: string, base: Base | undefined, leave: ReadonlySet<string> = NOTHING_LEFT, leftOut: string[] = []): Interpreted {
   const whole = base ? preferFullDocument(base.html, reply) : null;
   const parsed = parseReply(whole ?? reply);
+  // Watch it work: the edits the person said to leave out are dropped before any is applied.
+  if (parsed.kind === "edits" && leave.size > 0) {
+    const kept = parsed.blocks.filter((b) => !leave.has(b.search));
+    for (const b of parsed.blocks) if (leave.has(b.search) && !leftOut.includes(b.search)) leftOut.push(b.search);
+    if (kept.length === 0) return { ok: false, problems: [], allLeft: true };
+    parsed.blocks = kept;
+  }
   switch (parsed.kind) {
     case "full":
       return { ok: true, candidate: { html: parsed.html, header: parsed.header, say: parsed.say, fixes: parsed.fixes, useProblems: parsed.useProblems ?? [] } };

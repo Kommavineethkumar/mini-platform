@@ -67,6 +67,7 @@ import {
 } from "../core/handoff";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFront, together } from "../core/lineUp";
+import { claimsAfter, forFrame, leftSearches, toggleLeft, type Tracked, type WatchPhase, watchOn } from "../core/watchWork";
 import { type Toured, whereOn, whereWords } from "../core/whereChanged";
 
 /** The Builder's tools, in the order of the side nav. */
@@ -343,6 +344,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [whereLab, setWhereLab] = useState(() => { try { return whereOn(host.settings?.()); } catch { return false; } });
   const [tour, setTour] = useState<{ key: number; before: string; sha: string } | undefined>(undefined);
   const [toured, setToured] = useState<{ sha: string; t: Toured } | undefined>(undefined);
+  // Labs: Watch it work. Off unless the Builder setting `labsWatchWork` is on. While a change is written, the live app shows
+  // where each edit lands; Leave it on a place drops that edit. `watched` is what the stage draws, `watchRef` the same for
+  // the engine, which reads what was left out when it puts the change together.
+  const [watchLab, setWatchLab] = useState(() => { try { return watchOn(host.settings?.()); } catch { return false; } });
+  const [watched, setWatched] = useState<{ claims: readonly Tracked[]; phase: WatchPhase }>({ claims: [], phase: "running" });
+  const watchRef = useRef<readonly Tracked[]>([]);
+  const watchDone = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const showWatch = (claims: readonly Tracked[], phase: WatchPhase) => {
+    watchRef.current = claims;
+    setWatched((w) => (w.phase === phase && w.claims === claims ? w : { claims, phase }));
+  };
+  useEffect(() => () => clearTimeout(watchDone.current), []);
   // How the last turn ended, read once when it is over: a kept change lets the line move on, anything else holds it.
   const outcome = useRef<"ok" | LineHold | null>(null);
   const declined = useRef(false);
@@ -395,6 +408,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setSizesLab(sizesOn(s));
     const line = lineUpOn(s); setLineLab(line); if (!line) { setLined([]); setLineHold(undefined); }
     const where = whereOn(s); setWhereLab(where); if (!where) { setTour(undefined); setToured(undefined); }
+    const watch = watchOn(s); setWatchLab(watch); if (!watch) { watchRef.current = []; setWatched({ claims: [], phase: "running" }); }
     const appNotes = notesOn(s); setNotesLab(appNotes); if (!appNotes) setNotesOpen(false);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
@@ -647,9 +661,26 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     declined.current = false;
     const engine = await loadEngine();
     const catalog = readCatalog(loadedActions);
+    // Watch it work: a new turn starts with no places; the file the edits are read against is the version being changed.
+    clearTimeout(watchDone.current);
+    if (watchLab) showWatch([], "running");
+    const watchSource = base.app?.html ?? "";
+    let watchShown = "";
+    let watchKept = false;
     try {
       if (!live()) return;
       const result = await engine.runTurn({
+        ...(watchLab ? {
+          onReply: (text: string, round: number) => {
+            if (!live()) return;
+            const next = claimsAfter(watchRef.current, round, text, watchSource);
+            const key = JSON.stringify(forFrame(next));
+            if (key === watchShown) { watchRef.current = next; return; }
+            watchShown = key;
+            showWatch(next, "running");
+          },
+          leave: () => leftSearches(watchRef.current),
+        } : {}),
         draft: base,
         ask,
         // App notes (Labs): the person's own lines for this app go below the ask; off, nothing is added.
@@ -725,6 +756,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         const kept = next.app?.turns[next.app.head];
         const was = kept?.parent && kept.parent !== kept.sha ? next.app?.snapshots[kept.parent] : undefined;
         if (whereLab && kept && typeof was === "string") setTour((t) => ({ key: (t?.key ?? 0) + 1, before: was, sha: kept.sha }));
+        // Watch it work: each place rings once on the new version with what really happened to it, then the dots settle. A
+        // Leave it pressed too late to count shows as changed. With Show where it changed on, its walk does this instead.
+        if (watchLab) {
+          watchKept = true;
+          const leftOut = new Set(result.leftOut ?? []);
+          const told = watchRef.current.map((c) => (c.left && !leftOut.has(c.search) ? { ...c, left: false } : c));
+          if (whereLab || !told.length) showWatch([], "running");
+          else {
+            showWatch(told.map((c) => ({ ...c, state: "written" as const })), "done");
+            watchDone.current = setTimeout(() => showWatch([], "running"), 4000);
+          }
+        }
         const named = next.app?.header.name;
         update(!next.name.trim() && named ? { ...next, name: named } : next);
         setProblem(result.status === "failed" ? result.problems[0]?.message : undefined);
@@ -744,6 +787,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (live()) {
         runCtl.current = null;
         setRunning(undefined);
+        // Anything but a kept change (a stop, Not now, a failure, a question) leaves the app as it was: the places fade.
+        if (watchLab && !watchKept && watchRef.current.length) {
+          showWatch(watchRef.current, "stopped");
+          watchDone.current = setTimeout(() => showWatch([], "running"), 900);
+        }
       }
     }
   };
@@ -1308,8 +1356,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       ...(tour ? { tour: { key: tour.key, before: tour.before } } : {}),
                       onToured: (key: number, t: Toured) => { if (tour && tour.key === key) setToured({ sha: tour.sha, t }); },
                     } } : {})}
+                    {...(watchLab ? { watch: {
+                      claims: forFrame(watched.claims),
+                      phase: watched.phase,
+                      onLeave: (id: string) => { if (running) showWatch(toggleLeft(watchRef.current, id), "running"); },
+                    } } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
-                    busy={running && !running.approval && !running.uses ? <StageBusy step={running.step} /> : undefined} />
+                    busy={running && !running.approval && !running.uses ? <StageBusy step={running.step} watching={watchLab && watched.claims.length > 0} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
               : running
                 ? <BuildStage step={running.step} detail={running.progress} />

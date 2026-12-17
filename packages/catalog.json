@@ -8946,6 +8946,13 @@
           "title": "Labs: Show where it changed",
           "description": "When a change is made, Builder's pointer moves through your app to each new or changed part and rings it. Moving your pointer ends it; Show me under the change walks it again.",
           "default": false
+        },
+        {
+          "key": "labsWatchWork",
+          "type": "boolean",
+          "title": "Labs: Watch it work",
+          "description": "While a change is written, your app shows where each edit is about to land, with Leave it to keep a part as it is. When the new version shows, each part says Changed or Kept.",
+          "default": false
         }
       ],
       "roles": [
