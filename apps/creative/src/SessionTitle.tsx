@@ -1,6 +1,6 @@
 // The session's title at the top of the screen: renamed in place by people who can write, with a quiet word beside it
 // while a change is being saved or could not be saved. Nothing shows beside the title when all is saved.
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { LIMITS } from "./model";
 
@@ -80,6 +80,17 @@ export function SessionTitle({ title, rename, onError, save }: TitleProps) {
   // Focus follows the edit: into the field when it opens, back to the title when it closes.
   const moved = useRef(false);
   const editing = draft !== null;
+  const refusedFrom = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const from = refusedFrom.current;
+    refusedFrom.current = null;
+    const to = input.current, doc = to?.ownerDocument;
+    if (!editing || !from || !to?.isConnected || doc !== from.ownerDocument || !doc.hasFocus() ||
+        (doc.activeElement !== doc.body && doc.activeElement !== from)) return;
+    moved.current = false;
+    to.focus();
+    to.setSelectionRange(to.value.length, to.value.length);
+  }, [editing]);
   useEffect(() => {
     if (!moved.current) return;
     if (editing) { input.current?.focus(); input.current?.select(); }
@@ -102,6 +113,11 @@ export function SessionTitle({ title, rename, onError, save }: TitleProps) {
     rename(text, base).catch((e: unknown) => {
       // An older write's failure must not replace (or reopen) a newer title edit.
       if (!alive.current || editIntent.current !== intent) return;
+      // A refusal replaces the title button. Only the button that still owns focus passes it to the returned draft.
+      const from = button.current;
+      if (from?.isConnected && from.ownerDocument.hasFocus() && from.ownerDocument.activeElement === from) {
+        refusedFrom.current = from;
+      }
       // Not confirmed: the person's words come back, against the title they started from.
       setDraft({ base, text });
       onError(e);
