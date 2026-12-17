@@ -233,6 +233,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .status .grow { flex: 1; }
 .ed .status .sb { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
 .ed .status .sb.num { font-family: var(--mono); }
+.ed .status .sb.sel { color: var(--ink); }
 .ed .status .sb.unsaved { color: var(--warn-ink); }
 .ed .status .sb.saved { color: var(--ok-ink); }
 
