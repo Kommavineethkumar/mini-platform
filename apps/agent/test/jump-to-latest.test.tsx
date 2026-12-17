@@ -25,7 +25,7 @@ describe("jump to latest", () => {
     const btn = root.querySelector<HTMLButtonElement>(".ag-jump-latest");
     expect(btn?.textContent).toContain("Jump to latest");
     (box as unknown as { scrollTo?: unknown }).scrollTo = undefined;
-    await act(() => btn!.click());
+    await act(() => { btn!.click(); });
     expect(box.scrollTop).toBeGreaterThan(0);
     expect(root.querySelector(".ag-jump-latest")).toBeNull();
   });
