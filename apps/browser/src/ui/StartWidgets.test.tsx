@@ -182,6 +182,37 @@ describe("StartWidgets", () => {
   });
 
   const withOpen = { kind: "list", items: [{ id: "i", title: "Made a note", open: { app: "dev.mini.notes", view: "capture" } }] };
+  it.each(["expiring widget", "fresh widget", "outside the row"] as const)(
+    "keeps a keyboard landing when a card expires (%s)", async (focusOn) => {
+      vi.useFakeTimers();
+      const now = 1_700_000_000_000;
+      vi.setSystemTime(now);
+      vi.spyOn(root.ownerDocument, "hasFocus").mockReturnValue(true);
+      interactive = true;
+      call.mockResolvedValue({ widgets: [
+        card("soon", { at: now - START_WIDGETS_MAX_AGE_MS + 1000, data: withOpen }),
+        card("later", { at: now - START_WIDGETS_MAX_AGE_MS + 10000, data: withOpen }),
+      ] });
+      const outside = root.ownerDocument.body.appendChild(document.createElement("button"));
+      try {
+        await mount();
+        const choices = root.querySelectorAll<HTMLButtonElement>("button.wv-row");
+        const active = focusOn === "outside the row" ? outside : choices[focusOn === "expiring widget" ? 0 : 1];
+        active.focus();
+        await act(async () => { await vi.advanceTimersByTimeAsync(1001); });
+        expect(root.textContent).not.toContain("Widget soon");
+        expect(root.textContent).toContain("Widget later");
+        expect(document.activeElement).toBe(focusOn === "expiring widget" ? root.querySelector(".start-widgets .start-link") : active);
+        expect(openView).not.toHaveBeenCalled();
+        expect(call).toHaveBeenCalledTimes(1);
+      } finally {
+        outside.remove();
+        await act(() => { render(null, root); });
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("opens what a card shows the way the Dashboard does, in the place the shell picks", async () => {
     interactive = true;
     call.mockResolvedValue({ v: 1, widgets: [card("a", { data: withOpen })] });

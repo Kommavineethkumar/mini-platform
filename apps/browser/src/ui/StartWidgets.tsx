@@ -2,7 +2,7 @@
 // at all when there is nothing to show, one "Open Dashboard" link beside it when there is. When the Dashboard has widgets but none
 // is fresh, the row's place holds one quiet line that is itself the link, never old numbers.
 import { signal } from "@preact/signals";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { GlanceBody, HiddenBody, Icon, RedactedBody, WidgetBody, WidgetCard, type WgActions, type WgData } from "@mini/kit";
 import { widgetPreset, type AudienceContext, type RedactedWidget } from "@mini/types";
 import { mini } from "../mini";
@@ -59,6 +59,9 @@ function DashboardRow({ privateTab }: { privateTab: boolean }) {
   const epoch = startWidgetsEpoch.value;
   useEffect(() => { if (!privateTab && on) { wireAudience(); void loadStartWidgets(); } }, [privateTab, on, epoch]);
   const [expiryCheck, setExpiryCheck] = useState(0);
+  const cards = useRef<HTMLDivElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const expiryFocus = useRef<{ from: HTMLElement; workspace?: string; epoch: number }>();
   const now = Date.now();
   const state = startWidgets.value;
   const cached = privateTab || !on ? [] : startWidgetsHere(state);
@@ -66,13 +69,28 @@ function DashboardRow({ privateTab }: { privateTab: boolean }) {
   const nextExpiry = Math.min(...widgets.map(w => Math.floor(w.at + START_WIDGETS_MAX_AGE_MS) + 1));
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
-    const check = () => setExpiryCheck(n => n + 1);
+    const check = () => {
+      const row = cards.current;
+      const doc = row?.ownerDocument;
+      const from = doc?.activeElement;
+      expiryFocus.current = doc?.hasFocus() && from instanceof HTMLElement && row?.contains(from)
+        ? { from, workspace: state.workspace, epoch } : undefined;
+      setExpiryCheck(n => n + 1);
+    };
     // One local expiry at a time; it never refreshes the Dashboard.
     const timer = setTimeout(check, Math.max(0, Math.min(0x7fffffff, nextExpiry - Date.now())));
     const visible = () => { if (!document.hidden && Date.now() >= nextExpiry) check(); };
     document.addEventListener("visibilitychange", visible);
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", visible); };
-  }, [nextExpiry, expiryCheck]);
+  }, [nextExpiry, expiryCheck, epoch, state.workspace]);
+  useLayoutEffect(() => {
+    const focus = expiryFocus.current;
+    expiryFocus.current = undefined;
+    if (!focus || privateTab || !on || focus.epoch !== epoch || focus.workspace !== mini.context?.workspace || focus.from.isConnected) return;
+    // A focused widget that expired has gone, but its Dashboard button still belongs to this same page and workspace.
+    const doc = focus.from.ownerDocument;
+    if (doc.hasFocus() && doc.activeElement === doc.body) openButton.current?.focus({ preventScroll: true });
+  }, [expiryCheck, epoch, privateTab, on]);
   if (privateTab || !on) return null;
   const openDashboard = () => open({ app: DASHBOARD_APP, view: "main", slot: "full-page" }, "the Dashboard");
   if (!widgets.length) {
@@ -82,7 +100,7 @@ function DashboardRow({ privateTab }: { privateTab: boolean }) {
       <section class="start-picks start-widgets" aria-label="Your Dashboard">
         <div class="start-picks-head">
           <span />
-          <button type="button" class="start-link" onClick={openDashboard}>
+          <button ref={openButton} type="button" class="start-link" onClick={openDashboard}>
             Open Dashboard to bring your widgets back here <Icon name="right" size={12} />
           </button>
         </div>
@@ -93,11 +111,11 @@ function DashboardRow({ privateTab }: { privateTab: boolean }) {
     <section class="start-picks start-widgets" aria-label="Your Dashboard">
       <div class="start-picks-head">
         <span />
-        <button type="button" class="start-link" onClick={openDashboard}>
+        <button ref={openButton} type="button" class="start-link" onClick={openDashboard}>
           Open Dashboard <Icon name="right" size={12} />
         </button>
       </div>
-      <div class="start-widgets-row">
+      <div ref={cards} class="start-widgets-row">
         {widgets.map((w) => <WidgetCard key={w.id} size="s" title={w.title} body={<Body w={w} />} label={w.title} style={w.style} preset={widgetPreset(w.style?.preset)} />)}
       </div>
     </section>
