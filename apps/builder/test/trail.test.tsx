@@ -141,3 +141,42 @@ describe("Trail in Builder (Labs)", () => {
     expect(f.books).toEqual([]);
   });
 });
+
+describe("Who is there now in Builder's trail (Labs)", () => {
+  /** A stand-in for `workHereSource(mini.link)`: Creative has two people in the session, Canvas answers nothing. */
+  const source = () => {
+    const asked: unknown[] = [];
+    const rest = vi.fn();
+    const make = vi.fn(() => ({
+      ask: async (stop: { from: string; back?: unknown }) => { asked.push(stop); return stop.from === "creative" ? { count: 2, hues: [5, 1] } : null; },
+      rest,
+    }));
+    return { make, asked, rest };
+  };
+
+  it("shows who is at an earlier stop now on Start's note and under the app's name, asking only Builder's on-screen trail", async () => {
+    const s = source();
+    const f = fakeHost({ trailHere: { source: s.make } });
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: f.host }), root); });
+    await settle();
+    await f.params(sending());
+    await settle();
+    const note = root.querySelector(".bd-start-origin") ?? root;
+    const chip = button("Join them in Creative: Spring launch. 2 people are in this session now", note);
+    expect([...(chip?.querySelectorAll<HTMLElement>(".mini-trail-dot") ?? [])].map((d) => d.dataset.peerHue)).toEqual(["5", "1"]);
+    // Canvas said nothing: nobody, and the chip reads as before.
+    expect(button("Open in Canvas: Trip planner", note)).toBeTruthy();
+    expect(s.asked.map((x) => (x as { from: string }).from).sort()).toEqual(["canvas", "creative"]);
+  });
+
+  it("with the lab off, asks nothing", async () => {
+    const s = source();
+    const f = fakeHost({ trailHere: { source: s.make } }, {});
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: f.host }), root); });
+    await settle();
+    await f.params(sending());
+    await settle();
+    expect(s.make).not.toHaveBeenCalled();
+    expect(s.asked).toEqual([]);
+  });
+});

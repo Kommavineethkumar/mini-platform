@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, trailFor, withTrail, type TrailEntry, type TrailStop } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useTrailHere, withTrail, type TrailEntry, type TrailHere, type TrailHereSource, type TrailStop } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -189,6 +189,11 @@ export interface Host {
   handoffsSeen?: { get(): Promise<unknown>; set(ids: string[]): Promise<void> };
   /** Trail (Labs, core/trail.ts): the trails this device keeps of the apps made from a hand-off. Absent outside Mini. */
   trails?: { get(): Promise<unknown>; set(book: TrailEntry[]): Promise<void> };
+  /**
+   * Trail (Labs): who is working at a stop right now, asked of Canvas and Creative over `work.here` (docs/design/trail.md "Who
+   * is there now"), and the frame's on-screen state, so it is asked only while the trail is on screen. Absent outside Mini.
+   */
+  trailHere?: { source: () => TrailHereSource | null; onActive?: (cb: (active: boolean) => void) => () => void };
   /** Ask Mini (`mini.request`): which apps are installed, before a hand-off opens one. Absent outside Mini. */
   request?: (method: string, path: string) => Promise<unknown>;
 }
@@ -925,21 +930,25 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   };
 
   /** Trail (Labs): the chips of a path, each earlier stop opening the work there again by that app's own way back. */
-  const trailView = (stops: readonly TrailStop[], here: string) => (
-    <Trail stops={stops.map((s) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, ...(s.back && host.openView ? { onOpen: () => { const b = s.back; if (b) void openBack({ app: s.from, params: b }, atStart ? setArrivalProblem : setSendNote); } } : {}) }))}
+  const trailView = (stops: readonly TrailStop[], here: string, people: readonly (TrailHere | undefined)[] = []) => (
+    <Trail stops={stops.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(people[i] ? { here: people[i] } : {}), ...(s.back && host.openView ? { onOpen: () => { const b = s.back; if (b) void openBack({ app: s.from, params: b }, atStart ? setArrivalProblem : setSendNote); } } : {}) }))}
       here={{ app: "Builder", icon: TRAIL_APP_ICON.builder, title: here }} />
   );
   const keptTrail = trailLab ? trailFor(trailBook, draft.projectId) : [];
+  const arrivalTrail = trailLab && arrival?.trail && arrival.trail.length > 1 ? arrival.trail : null;
+  // Trail (Labs): who is at the earlier stops of the trail on screen now. Builder keeps no room, so it only asks.
+  const hereSource = useMemo(() => (trailLab ? host.trailHere?.source() ?? null : null), [trailLab, host.trailHere]);
+  const shownTrail = atStart ? (arrival && !arrival.quiet ? arrivalTrail : null) : keptTrail.length ? keptTrail : null;
+  const shownHere = useTrailHere(shownTrail, hereSource, { onActive: host.trailHere?.onActive });
 
   if (atStart) {
     const view = host.openView;
-    const arrivalTrail = trailLab && arrival?.trail && arrival.trail.length > 1 ? arrival.trail : null;
     return (
       <div class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
         <StartScreen key={arrival?.id ?? "start"} initial={arrival?.prefill ?? host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} model={modelStatus}
           origin={arrival && !arrival.quiet ? {
             text: `From ${APP_NAME[arrival.from]}: ${arrival.title}`, icon: arrival.from === "canvas" ? "note" : "users",
-            ...(arrivalTrail ? { trail: trailView(arrivalTrail, "New app") } : {}),
+            ...(arrivalTrail ? { trail: trailView(arrivalTrail, "New app", shownHere) } : {}),
             ...(arrival.back && view && !arrivalTrail ? { back: `Open in ${APP_NAME[arrival.back.app]}`, onBack: () => { const b = arrival.back; if (b) void openBack(b); } } : {}),
             // The words stay in the box; only the note goes.
             onDismiss: () => setArrival((a) => a && { ...a, quiet: true }),
@@ -971,7 +980,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             install={host.install} installed={host.installed} share={host.share} onFix={send}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Trail (Labs, core/trail.ts): the path this app's work came by, one quiet line under the header. */}
-        {keptTrail.length > 0 && <div class="bd-trail-line">{trailView(keptTrail, activeTitle)}</div>}
+        {keptTrail.length > 0 && <div class="bd-trail-line">{trailView(keptTrail, activeTitle, shownHere)}</div>}
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."

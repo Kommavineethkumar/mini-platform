@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import {
-  arrivedTrail, extendTrail, keepTrail, readTrail, readTrailBook, Trail, TRAIL_BOOK_MAX, TRAIL_MAX, trailFor, trailWords, withTrail,
-  type TrailBackCheck, type TrailStop,
+  arrivedTrail, extendTrail, keepTrail, peerShape, readTrail, readTrailBook, sameHere, Trail, TRAIL_BOOK_MAX, TRAIL_MAX, trailFor, trailHereDots, trailHereText,
+  trailStopKey, trailWords, useTrailHere, withTrail, type TrailBackCheck, type TrailHere, type TrailHereSource, type TrailStop,
 } from "./index";
 
 // A stand-in for an app's own rule: a project id from Builder, a session from Creative, nothing from Canvas.
@@ -119,5 +119,121 @@ describe("Trail", () => {
     document.documentElement.setAttribute("data-motion", "reduced");
     el = mount(<Trail stops={[{ app: "Creative", title: "A" }]} here={{ app: "Canvas", title: "B" }} />);
     expect(el.querySelector("nav")?.hasAttribute("data-still")).toBe(true);
+  });
+});
+
+describe("Who is there now", () => {
+  let host: HTMLDivElement;
+  const mount = (ui: preact.ComponentChild) => { host = document.createElement("div"); document.body.append(host); act(() => render(ui, host)); return host; };
+  afterEach(() => { if (host) { render(null, host); host.remove(); } document.documentElement.removeAttribute("data-motion"); vi.useRealTimers(); });
+
+  it("says it in plain words and draws at most three dots and +N", () => {
+    expect(trailHereText(1, "in this session")).toBe("1 person is in this session now");
+    expect(trailHereText(2, "on this board")).toBe("2 people are on this board now");
+    expect(trailHereText(0, "x")).toBe("");
+    expect(trailHereDots({ count: 5, hues: [1, 2, 3, 4] })).toEqual({ hues: [1, 2, 3], more: 2 });
+    expect(trailHereDots({ count: 2, hues: [9, 1] })).toEqual({ hues: [1, -1], more: 0 });
+    expect(trailHereDots(undefined)).toEqual({ hues: [], more: 0 });
+    expect(sameHere({ count: 1, hues: [2] }, { count: 1, hues: [2] })).toBe(true);
+    expect(sameHere({ count: 0, hues: [] }, undefined)).toBe(true);
+    expect(trailStopKey({ from: "canvas" })).toBeNull();
+  });
+
+  it("shows the people on an earlier chip, in their colours, and the chip reads as joining them", () => {
+    const el = mount(<Trail stops={[{ app: "Creative", title: "Spring launch", onOpen: () => {}, here: { count: 5, hues: [1, 4, 6] }, where: "in this session" }, { app: "Canvas", title: "Board", onOpen: () => {} }]}
+      here={{ app: "Builder", title: "Tracker" }} />);
+    const [withPeople, without] = [...el.querySelectorAll<HTMLButtonElement>("button")];
+    expect(withPeople?.getAttribute("aria-label")).toBe("Join them in Creative: Spring launch. 5 people are in this session now");
+    expect(withPeople?.title).toBe("5 people are in this session now. Open in Creative to join them");
+    const dots = [...(withPeople?.querySelectorAll<HTMLElement>(".mini-trail-dot") ?? [])];
+    expect(dots.map((d) => d.dataset.peerHue)).toEqual(["1", "4", "6"]);
+    expect(dots.map((d) => d.style.getPropertyValue("--dot-i"))).toEqual(["0", "1", "2"]);
+    expect(withPeople?.querySelector(".mini-trail-more")?.textContent).toBe("+2");
+    expect(withPeople?.querySelector(".mini-trail-people")?.getAttribute("aria-hidden")).toBe("true");
+    // No names, ever: only the shape that goes with each colour.
+    expect(withPeople?.textContent).toBe(`CreativeSpring launch${peerShape(1)}${peerShape(4)}${peerShape(6)}+2`);
+    expect(without?.getAttribute("aria-label")).toBe("Open in Canvas: Board");
+    expect(without?.querySelector(".mini-trail-people")).toBeNull();
+  });
+
+  it("fades the dots when the last person leaves, and drops them at once with reduced motion", async () => {
+    vi.useFakeTimers();
+    const ui = (here?: TrailHere) => <Trail stops={[{ app: "Creative", title: "A", onOpen: () => {}, ...(here ? { here } : {}) }]} here={{ app: "Canvas", title: "B" }} />;
+    const el = mount(ui({ count: 1, hues: [2] }));
+    act(() => render(ui(), host));
+    expect(el.querySelector(".mini-trail-people")?.hasAttribute("data-leaving")).toBe(true);
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(el.querySelector(".mini-trail-people")).toBeNull();
+    document.documentElement.setAttribute("data-motion", "reduced");
+    act(() => render(ui({ count: 1, hues: [2] }), host));
+    act(() => render(ui(), host));
+    expect(el.querySelector(".mini-trail-people")).toBeNull();
+  });
+});
+
+describe("useTrailHere", () => {
+  let host: HTMLDivElement;
+  afterEach(() => { render(null, host); host.remove(); vi.useRealTimers(); });
+  const STOPS: TrailStop[] = [{ from: "creative", title: "S", at: 1, back: { session: "s1" } }, { from: "builder", title: "B", at: 2 }];
+
+  function setup(answer: (s: TrailStop) => TrailHere | null | Promise<TrailHere | null>, stops: TrailStop[] | null = STOPS) {
+    vi.useFakeTimers();
+    let active: ((a: boolean) => void) | null = null;
+    const source = { ask: vi.fn(async (s: TrailStop) => answer(s)), rest: vi.fn() } satisfies TrailHereSource;
+    const onActive = (cb: (a: boolean) => void) => { active = cb; cb(false); return () => { active = null; }; };
+    const seen: (TrailHere | undefined)[][] = [];
+    function Probe({ list }: { list: TrailStop[] | null }) { seen.push(useTrailHere(list, source, { onActive, everyMs: 20_000 })); return null; }
+    host = document.createElement("div");
+    act(() => render(<Probe list={stops} />, host));
+    const flush = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(0); }); };
+    return { source, seen, flush, setActive: (a: boolean) => act(() => active?.(a)), rerender: (list: TrailStop[] | null) => act(() => render(<Probe list={list} />, host)) };
+  }
+
+  it("asks only while on screen: at once, every 20 s and on focus; nothing while hidden, and lets the source rest", async () => {
+    const t = setup(() => ({ count: 2, hues: [3, 5] }));
+    await t.flush();
+    expect(t.source.ask).not.toHaveBeenCalled();
+    t.setActive(true);
+    await t.flush();
+    // Only the stop with a way back is asked about.
+    expect(t.source.ask).toHaveBeenCalledTimes(1);
+    expect(t.seen.at(-1)).toEqual([{ count: 2, hues: [3, 5] }, undefined]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(t.source.ask).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); window.dispatchEvent(new Event("focus")); await vi.advanceTimersByTimeAsync(0); });
+    expect(t.source.ask).toHaveBeenCalledTimes(3);
+    t.setActive(false);
+    expect(t.source.rest).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); window.dispatchEvent(new Event("focus")); });
+    expect(t.source.ask).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads no answer, an error or a count of 0 as nobody", async () => {
+    let next: TrailHere | null | "throw" = { count: 1, hues: [1] };
+    const t = setup(() => { if (next === "throw") throw new Error("gone"); return next; });
+    t.setActive(true);
+    await t.flush();
+    expect(t.seen.at(-1)?.[0]).toEqual({ count: 1, hues: [1] });
+    for (const v of [null, "throw", { count: 0, hues: [] }] as const) {
+      next = v as typeof next;
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      expect(t.seen.at(-1)?.[0]).toBeUndefined();
+      next = { count: 1, hues: [1] };
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    }
+  });
+
+  it("asks nothing for a trail that is gone or has no way back, and lets go when it unmounts", async () => {
+    const t = setup(() => ({ count: 1, hues: [1] }), [{ from: "creative", title: "S", at: 1 }]);
+    t.setActive(true);
+    await t.flush();
+    expect(t.source.ask).not.toHaveBeenCalled();
+    t.rerender(STOPS);
+    t.setActive(true);
+    await t.flush();
+    expect(t.source.ask).toHaveBeenCalledTimes(1);
+    t.rerender(null);
+    expect(t.source.rest).toHaveBeenCalled();
+    expect(t.seen.at(-1)).toEqual([]);
   });
 });
