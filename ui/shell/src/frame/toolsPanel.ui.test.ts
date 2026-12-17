@@ -52,7 +52,7 @@ describe("the side panel on the right", () => {
     await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Hide side panel"]')?.click(); });
     expect(toolsOpen.value).toBe(false);
     expect(root.querySelector(".tools-panel")).toBeNull();
-    const tab = root.querySelector<HTMLButtonElement>('button.tools-tab[aria-label="Show side panel"]')!;
+    const tab = root.querySelector<HTMLButtonElement>('button.tools-tab[aria-label="Show side panel"]') as HTMLButtonElement;
     expect(tab.getAttribute("aria-expanded")).toBe("false");
     await act(() => { tab.click(); });
     expect(toolsOpen.value).toBe(true);
@@ -68,7 +68,7 @@ describe("the side panel on the right", () => {
 
   it("resizes from the keyboard and stays inside its limits", async () => {
     withPanel(); await draw();
-    const grip = root.querySelector('[role="separator"]')!;
+    const grip = root.querySelector('[role="separator"]') as Element;
     await key(grip, "ArrowLeft");
     expect(toolsWidth.value).toBe(300 + TOOLS_KEY_STEP);
     await key(grip, "ArrowRight"); await key(grip, "ArrowRight");
@@ -88,13 +88,13 @@ describe("the side panel on the right", () => {
     const { winW } = await import("../state/store");
     const before = winW.value; winW.value = 920;
     await draw();
-    expect(Number(root.querySelector('[role="separator"]')!.getAttribute("aria-valuenow"))).toBeLessThanOrEqual(920 - 360);
+    expect(Number(root.querySelector('[role="separator"]')?.getAttribute("aria-valuenow"))).toBeLessThanOrEqual(920 - 360);
     winW.value = before;
   });
 
   it("closes from the resize edge with Enter", async () => {
     withPanel(); await draw();
-    await key(root.querySelector('[role="separator"]')!, "Enter");
+    await key(root.querySelector('[role="separator"]') as Element, "Enter");
     expect(toolsOpen.value).toBe(false);
   });
 });
