@@ -262,6 +262,39 @@ place.
 - **Lab off.** Canvas or Creative with its `labsTrail` off does not serve the link and changes nothing; Builder with the lab off
   shows no line, keeps nothing, sends no outline and asks nothing.
 
+## A sketch of the screen
+
+A list of stickies sorted by kind tells people what an app has, not what it looks like. With Trail on in both Builder and
+Canvas, Put on a board draws the app as a plain sketch of its screen instead, so people comment on something that reads like
+the app:
+
+- The app's name and the "From Builder · <day>" line sit on top as before. Below them is one frame, **Screen**, about as wide as
+  a phone, with the app's parts stacked top to bottom in the order they appear on the page, evenly spaced.
+- A heading is plain text. A button is a box in the accent colour with its label inside, as wide as its label needs. A field is
+  an outlined box with no fill and its label inside, the full width. Fills and strokes are the board's own colour names, so the
+  sketch reads well in light and dark; every box is sized to its words, so no label runs out of its box. Nothing moves.
+- The notice says "1 frame with 7 parts is on the board." with **Undo**; the whole sketch is one step, selected and fitted, like
+  the stickies were.
+- Comments on a part come home to Builder with that part's words, as a comment on a sticky does; a comment on the frame comes
+  home as "Screen". Ask the board pins its question to the app's name above the sketch, else the frame.
+- **Kept in step.** Update works on a sketch the same way: a part still in the app keeps its box, a part no longer in it is
+  dimmed with "Not in the app now" and never deleted, and a new part is added where it sits on the page (the parts below move down
+  to make room), and the frame grows. If people have put their own shapes inside the frame, nothing of the sketch moves: new
+  parts go at the bottom. People's shapes and comments are never touched, and it is one Undo step.
+- **How it travels.** The hand-off gains one optional field, `screen`: the parts in page order, at most 40, each exactly
+  `{ k, t }` with `k` one of `heading`, `button`, `field` and `t` the part's words, cut to 60 characters. Builder sends it only
+  with its lab on, beside `groups`, which stay, so a Canvas with the lab off, or an older one, still draws the stickies. Canvas
+  reads it only with its lab on and only from Builder; an unknown kind or a part with any other key is left out, and nothing
+  left means no sketch.
+- **How the update asks.** `work.feedback` 1.4 (feature `screen`) lets `update` carry the same `screen` beside the outline,
+  read strictly (any other key refuses the call). Canvas's manifest and the catalog say `1.4.0` with `answered`, `update`, `ask`
+  and `screen`; Builder sends it only when the board's Canvas says `screen`, and cuts the words of both to fit the link (or
+  leaves the screen out rather than send half of one). An update without a screen still works on a sketch: its words are
+  matched whatever their kind, and new parts go at the bottom.
+- **What Canvas keeps.** The in-step record (`mini.canvas.instep.v1`) gains an optional `sketch`: the frame and, for each part,
+  its id, kind and words. Records from before read as they did.
+- **Lab off.** Either app with its `labsTrail` off: the stickies, exactly as before.
+
 ## New cards from the session
 
 A brainstorm, meeting or review put on a board with **Put on a board** keeps growing after it was sent, while the board still
@@ -383,7 +416,7 @@ On the board:
   is refused (`{ ok: false }`), as is a fourth question while three from Builder there are still open (not resolved); a board
   with no arrival from that project, or with nothing to pin to, is refused too.
 - **How it asks.** `work.feedback.canvas` 1.3 serves `ask` with the same `{ project, question }`, read as strictly, and the
-  same answer; Canvas's manifest and the catalog say `1.3.0` with `answered`, `update` and `ask`. Builder asks it only when
+  same answer; Canvas's manifest and the catalog said `1.3.0` with `answered`, `update` and `ask` (`1.4.0` with `screen` since A sketch of the screen). Builder asks it only when
   Canvas says so (`workFeedbackSource().asks("canvas")`, `question(project, q, "canvas")`); consumers keep `^1.0.0`.
 - **How the thread is kept.** `fromApp: { app: "builder", at, ask: true }` and no `author`; the thread validator refuses any
   other key in `fromApp`, `ask` with any value but `true`, `fromApp` on a reply, and a thread with both an author and an app (the
@@ -408,7 +441,7 @@ On the board:
 `apps/builder/src/core/feedback.ts` and `ui/FeedbackHome.tsx` (Feedback comes home, and Closing the loop with
 `apps/canvas/src/ChangedMark.tsx` and `apps/creative/src/ChangedMark.tsx`); `apps/canvas/src/boardInStep.ts`,
 `apps/creative/src/sessionInStep.ts`, `apps/builder/src/core/inStep.ts` and `ui/BoardInStep.tsx` (Keeping the board and session
-in step); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/canvas/src/sessionInStep.ts` and `SessionNews.tsx`
+in step); `apps/canvas/src/screenSketch.ts` (A sketch of the screen); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/canvas/src/sessionInStep.ts` and `SessionNews.tsx`
 (New cards from the session); `apps/creative/src/askLink.ts`, `apps/canvas/src/askLink.ts`, `AskedMark.tsx` and `askedMark.css`,
 `apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the board and the session); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
@@ -417,7 +450,8 @@ entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/la
 for Feedback comes home `sdk/js/test/workFeedback.test.ts`, `apps/canvas/test/feedbackLink.test.tsx`,
 `apps/creative/test/feedbackLink.test.tsx`, `apps/builder/test/feedback.test.tsx` and `ui/shell/src/state/workFeedbackMixed.test.ts`;
 for Keeping the board and session in step `apps/canvas/test/boardInStep.test.tsx`, `apps/creative/test/sessionInStep.test.tsx`,
-`apps/creative/test/session-told.test.tsx` and `apps/builder/test/inStep.test.tsx`; for New cards from the session
+`apps/creative/test/session-told.test.tsx` and `apps/builder/test/inStep.test.tsx`; for A sketch of the screen
+`apps/canvas/test/screenSketch.test.tsx`; for New cards from the session
 `sdk/js/test/workCards.test.ts`, `apps/creative/test/cardsLink.test.tsx`, `apps/canvas/test/sessionInStep.test.tsx` and
 `ui/shell/src/state/workCardsMixed.test.ts`; for Ask the board and the session `apps/creative/test/askLink.test.tsx`, `session-told.test.tsx`,
 `apps/canvas/test/askLink.test.tsx` and `apps/builder/test/ask.test.tsx`; for the one strip

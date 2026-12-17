@@ -63,7 +63,7 @@ import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 import { partsOf } from "../core/app/changes";
 import {
-  APP_NAME, addSeen, handoffId, projectParam, readPromptArrival, readSeen, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
+  APP_NAME, addSeen, handoffId, projectParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
 } from "../core/handoff";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFront, together } from "../core/lineUp";
@@ -1106,8 +1106,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   };
   // Keeping the board and session in step (Labs, Trail; core/inStep.ts): what the app would send now, against what it last did.
   const appHtml0 = draft.app?.html, appName0 = draft.name.trim() || draft.app?.header.name || "";
-  const outline = useMemo(() => (trailLab && appHtml0 !== undefined ? outlineNow({ name: appName0, parts: partsOf(appHtml0) }) : null), [trailLab, appHtml0, appName0]);
-  const boardInStep = useBoardInStep(working && !atStart ? draft.projectId : null, trailLab, outline, host.feedback);
+  const parts0 = useMemo(() => (trailLab && appHtml0 !== undefined ? partsOf(appHtml0) : null), [trailLab, appHtml0]);
+  const outline = useMemo(() => (parts0 ? outlineNow({ name: appName0, parts: parts0 }) : null), [parts0, appName0]);
+  // A sketch of the screen: the same parts in page order go along with the board's Update, where its Canvas takes them.
+  const screen0 = useMemo(() => (parts0 ? screenOf({ parts: parts0 }) : null), [parts0]);
+  const boardInStep = useBoardInStep(working && !atStart ? draft.projectId : null, trailLab, outline, host.feedback, screen0);
   // Get feedback in a session, Put on a board: the open app's name, the person's first ask and its headings, buttons and
   // fields, to Creative or Canvas. Its code, data and later turns stay here.
   const sendApp = async (to: "creative" | "canvas") => {
@@ -1115,7 +1118,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (!d.app || !host.openView) return;
     const open = host.openView;
     const summary = { name: d.name.trim() || d.app.header.name, ask: d.app.turns[0]?.ask ?? "", parts: partsOf(d.app.html), ...(d.projectId ? { project: d.projectId } : {}) };
-    const made0 = to === "creative" ? toCreative(summary, handoffId(), Date.now()) : toCanvas(summary, handoffId(), Date.now());
+    const made0 = to === "creative" ? toCreative(summary, handoffId(), Date.now()) : toCanvas(summary, handoffId(), Date.now(), { sketch: trailLab });
     // Keeping the session in step (Labs, core/inStep.ts): the session is told what the app is now, so an update can say what changed.
     const made = to === "creative" && trailLab ? { handoff: { ...made0.handoff, outline: outlineNow(summary) } } : made0;
     const params = withTrail<{ handoff: object }>(made, trailLab ? trailFor(trailBook, d.projectId) : null);

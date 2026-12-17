@@ -15,9 +15,9 @@ const app = (id: string, provides?: string): BrokerApp => ({ id, version: "1.0.0
 
 /** A provider frame: the real SDK helper registers its options, and the broker's commands reach them as an app frame would. */
 function providerFrame(frameId: string, appId: string, which: "canvas" | "creative", answer: (project: string) => WorkFeedback | null, answered?: (a: FeedbackAnswer) => boolean,
-  update?: (u: WorkOutlineUpdate) => WorkUpdateCounts | null, ask?: (q: WorkQuestion) => string | null) {
+  update?: (u: WorkOutlineUpdate) => WorkUpdateCounts | null, ask?: (q: WorkQuestion) => string | null, screen?: boolean) {
   let opts: ProvideOptions | undefined;
-  const handlers = answered || update || ask ? { notes: answer, ...(answered ? { answered } : {}), ...(update ? { update } : {}), ...(ask ? { ask } : {}) } : answer;
+  const handlers = answered || update || ask ? { notes: answer, ...(answered ? { answered } : {}), ...(update ? { update } : {}), ...(ask ? { ask } : {}), ...(screen ? { screen } : {}) } : answer;
   serveWorkFeedback({ provide: (_id, o) => { opts = o; return { publish() {}, signal() {}, close() {} }; } }, which, handlers, { freshMs: 0 });
   const frame: BrokerFrame & { posted: Record<string, unknown>[] } = {
     frameId, appId, posted: [], post(m) { this.posted.push(m); },
@@ -161,6 +161,36 @@ describe("work.feedback through the shell", () => {
     for (let i = 0; i < 5; i++) await tick();
     const r = result(b2) as { ok?: boolean; output?: unknown } | undefined;
     expect(r?.ok ? r.output : null).toBeNull();
+  });
+
+  it("a sketch of the screen (1.4): `update` carries the parts in page order only to a provider that serves `screen`", async () => {
+    const asked: [string, WorkOutlineUpdate][] = [];
+    const w = world([app("dev.mini.builder"), app("dev.mini.canvas", WORK_FEEDBACK_LINKS.canvas), app("dev.mini.creative", WORK_FEEDBACK_LINKS.creative)]);
+    const canvas = w.add(providerFrame("f-cv", "dev.mini.canvas", "canvas", () => BOARD, () => true, (u) => { asked.push(["canvas", u]); return { added: 1, gone: 0 }; }, undefined, true));
+    const creative = w.add(providerFrame("f-cr", "dev.mini.creative", "creative", () => SESSION, () => true, (u) => { asked.push(["creative", u]); return { added: 1, gone: 0 }; }));
+    w.b.hello(canvas, { type: "link.hello", link: WORK_FEEDBACK_LINKS.canvas, role: "provider", version: "1.4.0", features: ["answered", "update", "screen"] });
+    w.b.hello(creative, { type: "link.hello", link: WORK_FEEDBACK_LINKS.creative, role: "provider", version: "1.3.0", features: ["answered", "update"] });
+    const builder = w.consumer("f-bd", "dev.mini.builder");
+    for (const link of [WORK_FEEDBACK_LINKS.canvas, WORK_FEEDBACK_LINKS.creative]) w.b.hello(builder, { type: "link.hello", link, role: "consumer", range: "^1.0.0", features: [] });
+    await tick();
+    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.canvas)).toMatchObject({ state: "up", peer: { features: ["answered", "update", "screen"] } });
+    const update = async (link: string, args: unknown) => {
+      await w.b.call(builder.frameId, { type: "link.call", id: `u${builder.posted.length}`, link, name: "update", args });
+      for (let i = 0; i < 5; i++) await tick();
+      const r = result(builder) as { ok?: boolean; output?: unknown } | undefined;
+      return r?.ok ? parseWorkFeedbackUpdated(r.output) : { state: "absent" };
+    };
+    const outline = { title: "Launch tracker", groups: [{ title: "Buttons", items: ["Sign up", "Export"] }] };
+    const screen = [{ k: "heading", t: "Launches" }, { k: "button", t: "Sign up" }, { k: "button", t: "Export" }];
+    expect(await update(WORK_FEEDBACK_LINKS.canvas, { project: "p1", outline, screen })).toEqual({ state: "updated", added: 1, gone: 0 });
+    expect(asked).toEqual([["canvas", { project: "p1", outline, screen }]]);
+    // A part that carries anything but its kind and words, or an unknown kind, refuses the whole call.
+    expect(await update(WORK_FEEDBACK_LINKS.canvas, { project: "p1", outline, screen: [{ k: "button", t: "Go", by: "Asha" }] })).toEqual({ state: "refused" });
+    expect(await update(WORK_FEEDBACK_LINKS.canvas, { project: "p1", outline, screen: [{ k: "image", t: "Logo" }] })).toEqual({ state: "refused" });
+    // Creative does not serve `screen`: an update that carries one is refused there, one without it still works.
+    expect(await update(WORK_FEEDBACK_LINKS.creative, { project: "p1", outline, screen })).toEqual({ state: "refused" });
+    expect(await update(WORK_FEEDBACK_LINKS.creative, { project: "p1", outline })).toEqual({ state: "updated", added: 1, gone: 0 });
+    expect(asked).toHaveLength(2);
   });
 
   it("keeping the session in step: one Update reaches Canvas and Creative, each on its own link, with the same args and answer", async () => {

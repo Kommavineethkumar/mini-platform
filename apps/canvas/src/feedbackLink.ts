@@ -237,6 +237,8 @@ export function useServeBoardFeedback(on: boolean, pane: () => BoardFeedbackPane
         answered: (a) => markBoardNote(a, now.current()),
         update: (u, until) => now.current().update?.(u, until) ?? null,
         ask: (q, until) => now.current().ask?.(q, until) ?? null,
+        // A sketch of the screen: `update` takes the app's parts in page order (1.4 feature `screen`).
+        screen: true,
       });
     } catch { return; }
     return () => served?.close();

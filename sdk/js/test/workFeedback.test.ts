@@ -9,6 +9,7 @@ import {
   WORK_FEEDBACK_UPDATE_CALL, WORK_FEEDBACK_UPDATE_FEATURE, WORK_FEEDBACK_VERSION, WORK_OUTLINE_LIMITS, fitWorkOutline, parseWorkFeedbackUpdate,
   parseWorkFeedbackUpdated, parseWorkOutline, sameWorkOutline, workFeedbackSource, WORK_FEEDBACK_ASK_CALL, WORK_FEEDBACK_ASK_FEATURE, WORK_QUESTION_MAX,
   parseWorkFeedbackAsked, parseWorkFeedbackQuestion, parseWorkQuestion,
+  fitWorkUpdate, parseWorkScreenStrict, readWorkScreen, WORK_FEEDBACK_SCREEN_FEATURE, WORK_SCREEN_LIMITS, type WorkScreen,
 } from "../src/workFeedback";
 
 const PLACE = { title: "Launch tracker", back: { go: "a:1,a:2" } };
@@ -362,8 +363,8 @@ const Q = "Should sign-up come before the tour?";
 const ASKS = { appId: "dev.mini.creative", version: "1.3.0", features: ["answered", "update", "ask"] };
 
 describe("1.3, ask the session: the `ask` call", () => {
-  it("is 1.3, a minor version a 1.0 consumer still takes", () => {
-    expect(WORK_FEEDBACK_VERSION).toBe("1.3.0");
+  it("is 1.3 or later, a minor version a 1.0 consumer still takes", () => {
+    expect(satisfies(WORK_FEEDBACK_VERSION, "^1.3.0")).toBe(true);
     expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
   });
   it("a question is one line, not empty, at most 140 characters, with the spaces at its ends dropped", () => {
@@ -454,7 +455,7 @@ describe("1.3, ask the board: `ask` on work.feedback.canvas", () => {
     const { link, served } = fakeProvide();
     serveWorkFeedback(link, "canvas", { notes: () => null, answered: () => true, update: () => ({ added: 0, gone: 0 }), ask: (q) => (q.project === "p1" ? "nqb" : null) });
     expect(served[0]?.link).toBe(WORK_FEEDBACK_LINKS.canvas);
-    expect(served[0]?.opts.version).toBe("1.3.0");
+    expect(served[0]?.opts.version).toBe(WORK_FEEDBACK_VERSION);
     expect(served[0]?.opts.features).toEqual(["answered", "update", WORK_FEEDBACK_ASK_FEATURE]);
     const call = (args: unknown) => served[0]?.opts.onCall?.(WORK_FEEDBACK_ASK_CALL, args, { appId: "a" });
     expect(await call({ project: "p1", question: Q })).toEqual({ ok: true, id: "nqb" });
@@ -479,14 +480,94 @@ describe("1.3, ask the board: `ask` on work.feedback.canvas", () => {
     expect(await workFeedbackSource(none.link).question("p1", Q, "agent" as never)).toEqual({ state: "absent" });
     expect(none.opened).toEqual([]);
   });
-  it("Canvas's manifest and the catalog announce 1.3.0 with answered, update and ask", async () => {
+  it("Canvas's manifest and the catalog announce 1.4.0 with answered, update, ask and screen", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/canvas/manifest.json", import.meta.url), "utf8"));
     const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
     const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
     for (const m of [manifest, entry]) {
       const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas);
-      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.3.0", features: ["answered", "update", "ask"] });
+      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.4.0", features: ["answered", "update", "ask", "screen"] });
     }
+  });
+});
+
+describe("1.4, a sketch of the screen: `screen` on `update`", () => {
+  const SCREEN: WorkScreen = [{ k: "heading", t: "Launches" }, { k: "field", t: "Name" }, { k: "button", t: "Sign up" }, { k: "button", t: "Log in" }];
+  const BOARD = { appId: "dev.mini.canvas", version: "1.4.0", features: ["answered", "update", "ask", "screen"] };
+
+  it("is 1.4, a minor version a 1.0 consumer still takes", () => {
+    expect(WORK_FEEDBACK_VERSION).toBe("1.4.0");
+    expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
+    expect(WORK_FEEDBACK_SCREEN_FEATURE).toBe("screen");
+  });
+  it("a hand-off's screen is read gently: bad parts left out, words cut, at most 40, nothing left is no screen", () => {
+    expect(readWorkScreen([{ k: "heading", t: " Launches\n" }, { k: "image", t: "x" }, { k: "button", t: "Go", id: "b1" }, { k: "field", t: "  " }, "x", null, { k: "button", t: "y".repeat(90) }]))
+      .toEqual([{ k: "heading", t: "Launches" }, { k: "button", t: `${"y".repeat(WORK_SCREEN_LIMITS.text - 1)}…` }]);
+    expect(readWorkScreen(Array.from({ length: 60 }, (_, i) => ({ k: "button", t: `B${i}` })))).toHaveLength(WORK_SCREEN_LIMITS.parts);
+    for (const none of [null, {}, "x", [], [{ k: "image", t: "x" }]]) expect(readWorkScreen(none)).toBeNull();
+  });
+  it("update takes exactly { project, outline } or { project, outline, screen }; a screen it cannot read refuses the call", () => {
+    expect(parseWorkFeedbackUpdate({ project: "p1", outline: OUTLINE, screen: SCREEN })).toEqual({ project: "p1", outline: OUTLINE, screen: SCREEN });
+    expect(parseWorkFeedbackUpdate({ project: "p1", outline: OUTLINE })).toEqual({ project: "p1", outline: OUTLINE });
+    const bad: unknown[] = [
+      { project: "p1", outline: OUTLINE, screen: [] }, { project: "p1", outline: OUTLINE, screen: {} }, { project: "p1", outline: OUTLINE, screen: null },
+      { project: "p1", outline: OUTLINE, screen: [{ k: "image", t: "x" }] }, { project: "p1", outline: OUTLINE, screen: [{ k: "button", t: "x", by: "Asha" }] },
+      { project: "p1", outline: OUTLINE, screen: [{ k: "button", t: " " }] }, { project: "p1", outline: OUTLINE, screen: Array.from({ length: 41 }, () => ({ k: "button", t: "a" })) },
+      { project: "p1", outline: OUTLINE, screen: SCREEN, by: "Asha" }, { project: "p1", screen: SCREEN },
+    ];
+    for (const b of bad) expect(parseWorkFeedbackUpdate(b)).toBeNull();
+    expect(parseWorkScreenStrict([{ k: "field", t: "x".repeat(80) }])?.[0]?.t).toHaveLength(WORK_SCREEN_LIMITS.text);
+  });
+  it("fitWorkUpdate keeps every part within the call size, cutting words (the screen's, then the outline's), else sends no screen", () => {
+    const groups = ["Headings", "Buttons", "Fields"].map((title) => ({ title, items: Array.from({ length: 40 }, (_, i) => `${title} item ${i} ${"w".repeat(60)}`) }));
+    const many: WorkScreen = Array.from({ length: 40 }, (_, i) => ({ k: "button", t: `Button ${i} ${"w".repeat(60)}` }));
+    const size = (x: object) => JSON.stringify({ project: "p".repeat(80), ...x }).length;
+    // A small app goes as it is.
+    expect(fitWorkUpdate(OUTLINE, SCREEN)).toEqual({ outline: OUTLINE, screen: SCREEN });
+    // A big one: every part goes, words cut, within the call.
+    for (const outline of [{ title: "Mid", groups: [{ title: "Buttons", items: many.map((p) => p.t) }] }, { title: "Big app", groups }]) {
+      const fit = fitWorkUpdate(outline, many);
+      expect(fit.screen).toHaveLength(40);
+      expect(fit.outline.groups.map((g) => g.items.length)).toEqual(outline.groups.map((g) => g.items.length));
+      expect(size(fit)).toBeLessThanOrEqual(WORK_OUTLINE_LIMITS.argsChars);
+      expect(parseWorkFeedbackUpdate({ project: "p".repeat(80), ...fit })).not.toBeNull();
+    }
+    // No screen, or an empty one: the outline alone, as `fitWorkOutline` makes it.
+    expect(fitWorkUpdate(OUTLINE, [])).toEqual({ outline: OUTLINE });
+    expect(fitWorkUpdate({ title: "Big app", groups }, null)).toEqual({ outline: fitWorkOutline({ title: "Big app", groups }) });
+  });
+  it("a provider says `screen` only when its update takes it; one that does not refuses a call that carries one", async () => {
+    const { link, served } = fakeProvide();
+    const seen: unknown[] = [];
+    serveWorkFeedback(link, "canvas", { notes: () => null, answered: () => true, update: (u) => { seen.push(u); return { added: 1, gone: 0 }; }, ask: () => "nq", screen: true });
+    expect(served[0]?.opts.features).toEqual(["answered", "update", "ask", WORK_FEEDBACK_SCREEN_FEATURE]);
+    const call = (args: unknown) => served[0]?.opts.onCall?.(WORK_FEEDBACK_UPDATE_CALL, args, { appId: "a" });
+    expect(await call({ project: "p1", outline: OUTLINE, screen: SCREEN })).toEqual({ ok: true, added: 1, gone: 0 });
+    expect(await call({ project: "p1", outline: OUTLINE, screen: SCREEN, extra: 1 })).toEqual({ ok: false, added: 0, gone: 0 });
+    expect(seen).toEqual([{ project: "p1", outline: OUTLINE, screen: SCREEN }]);
+    const older = fakeProvide();
+    serveWorkFeedback(older.link, "creative", { notes: () => null, update: () => ({ added: 1, gone: 0 }) });
+    expect(older.served[0]?.opts.features).toEqual(["update"]);
+    const old = (args: unknown) => older.served[0]?.opts.onCall?.(WORK_FEEDBACK_UPDATE_CALL, args, { appId: "a" });
+    expect(await old({ project: "p1", outline: OUTLINE, screen: SCREEN })).toEqual({ ok: false, added: 0, gone: 0 });
+    expect(await old({ project: "p1", outline: OUTLINE })).toEqual({ ok: true, added: 1, gone: 0 });
+    // `screen` without `update` claims nothing.
+    const bare = fakeProvide();
+    serveWorkFeedback(bare.link, "canvas", { notes: () => null, screen: true });
+    expect(bare.served[0]?.opts.features).toBeUndefined();
+  });
+  it("the consumer sends the screen only to a Canvas that says `screen`; an older one gets the outline alone", async () => {
+    const f = fakeConsume({ peer: BOARD, answer: () => ({ ok: true, added: 1, gone: 0 }) });
+    expect(await workFeedbackSource(f.link).update("p1", OUTLINE, "canvas", SCREEN)).toEqual({ state: "updated", added: 1, gone: 0 });
+    expect(f.calls).toEqual([[`${WORK_FEEDBACK_LINKS.canvas} update`, { project: "p1", outline: OUTLINE, screen: SCREEN }]]);
+    const old = fakeConsume({ peer: { ...BOARD, version: "1.3.0", features: ["answered", "update", "ask"] }, answer: () => ({ ok: true, added: 1, gone: 0 }) });
+    expect(await workFeedbackSource(old.link).update("p1", OUTLINE, "canvas", SCREEN)).toEqual({ state: "updated", added: 1, gone: 0 });
+    expect(old.calls).toEqual([[`${WORK_FEEDBACK_LINKS.canvas} update`, { project: "p1", outline: OUTLINE }]]);
+    // No screen, an empty one, or one that would not fit: the outline alone.
+    const plain = fakeConsume({ peer: BOARD, answer: () => ({ ok: true, added: 0, gone: 0 }) });
+    await workFeedbackSource(plain.link).update("p1", OUTLINE, "canvas");
+    await workFeedbackSource(plain.link).update("p1", OUTLINE, "canvas", []);
+    expect(plain.calls.map((c) => Object.keys(c[1] as object))).toEqual([["project", "outline"], ["project", "outline"]]);
   });
 });

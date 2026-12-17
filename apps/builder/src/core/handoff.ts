@@ -6,6 +6,7 @@
 // Leaving: "Get feedback in a session" (a Review session in Creative, named for the app) and "Put on a board" (the app's name,
 // the person's first ask, and its headings, buttons and fields, as a frame on Canvas). The app's code, its data and its other
 // turns stay here.
+import type { WorkScreen } from "@mini/sdk";
 import type { Part } from "./app/changes";
 
 export const HANDOFF_KEY = "handoff";
@@ -22,8 +23,8 @@ export const APP_NAME: Record<AppKey, string> = { canvas: "Canvas", creative: "C
 
 /** What Builder takes at most from another app. */
 export const TAKE_LIMITS = { title: 120, prefill: 2000 } as const;
-/** What Builder sends at most: Canvas takes 40 notes a group, Creative 120 characters of title. */
-export const SEND_LIMITS = { title: 120, about: 600, items: 40 } as const;
+/** What Builder sends at most: Canvas takes 40 notes a group, Creative 120 characters of title; a sketch of the screen 40 parts of 60. */
+export const SEND_LIMITS = { title: 120, about: 600, items: 40, screen: 40, part: 60 } as const;
 
 const ID = /^[a-z0-9]{8,40}$/;
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -108,7 +109,10 @@ export interface AppSummary { name: string; ask: string; parts: readonly Part[];
 
 export interface ToCreative { handoff: { v: 1; id: string; at: number; from: "builder"; title: string; kind: "review"; cards: string[]; back?: { project: string } } }
 export interface ToCanvas {
-  handoff: { v: 1; id: string; at: number; from: "builder"; title: string; about?: string; groups: { title: string; items: string[] }[]; back?: { project: string } };
+  handoff: {
+    v: 1; id: string; at: number; from: "builder"; title: string; about?: string; groups: { title: string; items: string[] }[];
+    screen?: WorkScreen; back?: { project: string };
+  };
 }
 
 const nameOf = (a: Pick<AppSummary, "name">) => cut(line(a.name), SEND_LIMITS.title - "Review: ".length) || "Untitled app";
@@ -133,16 +137,27 @@ export function canvasOutline(a: Pick<AppSummary, "name" | "parts">): { title: s
 }
 
 /**
- * "Put on a board": the app's name as the title, the person's first ask under it, and a frame each for its headings, buttons
- * and fields (those it has), a sticky note per part in the order they appear.
+ * A sketch of the screen (Trail, Labs; docs/design/trail.md "A sketch of the screen"): the app's parts in page order, each its
+ * kind and its words, at most 40 of 60 characters. Words only: no code, ids or data. Empty when the app has none.
  */
-export function toCanvas(a: AppSummary, id: string, at: number): ToCanvas {
+export function screenOf(a: Pick<AppSummary, "parts">): WorkScreen {
+  return a.parts.flatMap((p) => { const t = cut(line(p.text), SEND_LIMITS.part); return t ? [{ k: p.kind, t }] : []; }).slice(0, SEND_LIMITS.screen);
+}
+
+/**
+ * "Put on a board": the app's name as the title, the person's first ask under it, and a frame each for its headings, buttons
+ * and fields (those it has), a sticky note per part in the order they appear. With `sketch` (Builder's Trail lab on) it also
+ * carries `screen`, the same parts in page order, so a Canvas with its own lab on can draw them as a sketch of the screen; the
+ * groups stay, for a Canvas that does not. `trail`, added after, stays the last key.
+ */
+export function toCanvas(a: AppSummary, id: string, at: number, o: { sketch?: boolean } = {}): ToCanvas {
   const { title, groups } = canvasOutline(a);
   const about = cut(lines(a.ask), SEND_LIMITS.about);
+  const screen = o.sketch ? screenOf(a) : [];
   return {
     handoff: {
       v: 1, id, at, from: "builder", title, ...(about ? { about } : {}),
-      groups: groups.length ? groups : [{ title: "Headings and buttons", items: [] }], ...backOf(a),
+      groups: groups.length ? groups : [{ title: "Headings and buttons", items: [] }], ...(screen.length ? { screen } : {}), ...backOf(a),
     },
   };
 }

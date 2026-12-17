@@ -4,9 +4,11 @@
 // about this" (to Creative) for a frame or a selection. Nothing here touches the host: App.tsx reads the board, commits the
 // ops and opens the view. Everything that arrives is untrusted text from another app: only the fields named below are read,
 // each is cut to a length, and anything malformed refuses the whole hand-off with a plain sentence.
+import { readWorkScreen, type WorkScreen } from "@mini/sdk";
 import { between } from "./fractional";
 import { DEFAULT_FILL } from "./kinds";
-import { edgePos, isBox, type BoxShape, type Doc, type DocOp, type ParentId, type Rect, type ShapeId, type Tree } from "./model";
+import { edgePos, isBox, type BoxKind, type BoxShape, type Doc, type DocOp, type Fill, type ParentId, type Rect, type ShapeId, type Tree } from "./model";
+import { SKETCH_NAME, screenSketch, sketchCount, sketchSize } from "./screenSketch";
 import { quoteStickyHeight } from "./seams";
 import { LINE, TEXT_SIZE, wrapLines } from "./textLayout";
 
@@ -74,6 +76,8 @@ export interface BoardArrival {
   title: string;
   about?: string;
   groups: { title: string; items: string[] }[];
+  /** A sketch of the screen (Trail, Labs; screenSketch.ts): a Builder app's parts in page order, read only with the lab on. */
+  screen?: WorkScreen;
   back?: Back;
 }
 
@@ -81,9 +85,11 @@ export type Read<T> = { ok: true; value: T } | { ok: false; reason: string } | n
 
 /**
  * What a "Put on a board" asks for, read from view params: null when they carry no hand-off (anything else is left to the
- * rest of Canvas), a refusal in words when one is there but cannot be used, else the board to put down.
+ * rest of Canvas), a refusal in words when one is there but cannot be used, else the board to put down. With `screen` (Canvas's
+ * Trail lab on), a Builder app's `screen` is read too, gently (`readWorkScreen`: a part it cannot read is left out); a bad or
+ * empty one is no screen, never a refusal, and the groups are drawn as before.
  */
-export function readBoardArrival(params: unknown, now: number): Read<BoardArrival> {
+export function readBoardArrival(params: unknown, now: number, o: { screen?: boolean } = {}): Read<BoardArrival> {
   const p = rec(params);
   if (!p || !(HANDOFF_KEY in p)) return null;
   const h = rec(p[HANDOFF_KEY]);
@@ -106,7 +112,8 @@ export function readBoardArrival(params: unknown, now: number): Read<BoardArriva
   if (total > BOARD_LIMITS.total) return refuse(`Canvas takes at most ${BOARD_LIMITS.total} notes at a time.`);
   const about = typeof h.about === "string" ? cut(lines(h.about), BOARD_LIMITS.about) : "";
   const back = readBack(from, h.back);
-  return { ok: true, value: { id: h.id, from, title, groups, ...(about ? { about } : {}), ...(back ? { back } : {}) } };
+  const screen = o.screen && from === "builder" ? readWorkScreen(h.screen) : null;
+  return { ok: true, value: { id: h.id, from, title, groups, ...(about ? { about } : {}), ...(screen ? { screen } : {}), ...(back ? { back } : {}) } };
 }
 
 /** The ids of hand-offs already put on a board, as stored: well-formed ids only, the newest last, at most HANDOFF_SEEN_MAX. */
@@ -134,6 +141,8 @@ export interface ArrivalResult {
   bounds: Rect;
   frames: number;
   notes: number;
+  /** A sketch of the screen: how many parts it drew (its one frame is counted in `frames`). */
+  parts?: number;
 }
 
 const NOTE_W = 200;
@@ -154,6 +163,7 @@ const filled = (h: BoardArrival) => h.groups.filter((g) => g.items.length > 0);
 
 /** How many shapes an arrival adds, for the board's limit: the title, the line under it, a frame per filled group and its notes. */
 export function arrivalSize(h: BoardArrival): number {
+  if (h.screen) return 1 + 1 + sketchSize(h.screen);
   const groups = filled(h);
   return 1 + 1 + groups.length + groups.reduce((n, g) => n + g.items.length, 0);
 }
@@ -171,14 +181,23 @@ function textHeight(text: string, w: number): number {
  * all text at one size (textLayout.ts), so the title reads as a heading by standing alone with room around it; each text
  * box is as tall as its words, so none overlaps the next. It goes to the right of everything on the board, top-aligned
  * with it, so it never covers a shape; on an empty board it is centred on `anchor`. One list of ops, so it is one step of
- * the board's Undo.
+ * the board's Undo. A hand-off with a `screen` (Trail, Labs) draws one frame, "Screen", that looks like the app in place of the
+ * frames per group (screenSketch.ts); the heading above it is the same.
  */
 export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
-  type Part = { kind: "text" | "frame" | "sticky"; x: number; y: number; w: number; h: number; text: string; in?: number };
+  type Part = { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill };
   const parts: Part[] = [];
-  const groups = filled(h);
+  const sketch = h.screen ? screenSketch(h.screen) : null;
+  const groups = sketch ? [] : filled(h);
   // The frames first, to know how wide the heading may be; the heading is laid out above them once that is known.
   let x = 0, notes = 0, tallest = 0;
+  if (sketch) {
+    parts.push({ kind: "frame", x: 0, y: 0, w: sketch.w, h: sketch.h, text: SKETCH_NAME });
+    for (const p of sketch.parts) parts.push({ kind: p.kind, x: p.x, y: p.y, w: p.w, h: p.h, text: p.text, fill: p.fill, stroke: p.stroke, in: 0 });
+    x = sketch.w + FRAME_GAP;
+    tallest = sketch.h;
+  }
+  const frameCount = sketch ? 1 : groups.length;
   for (const g of groups) {
     const cols = g.items.length > 6 ? 2 : 1;
     const heights = g.items.map((i) => quoteStickyHeight(i, NOTE_W, NOTE_MIN, TEXT_SIZE));
@@ -206,11 +225,11 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
   const meta = h.about ? `${t.source}\n${h.about}` : t.source;
   const titleH = textHeight(h.title, width), metaH = textHeight(meta, metaW);
   // The heading goes above the frames; their names are drawn just above each frame, so HEAD_GAP keeps clear of those.
-  const headH = titleH + TITLE_GAP + metaH + (groups.length ? HEAD_GAP : 0);
+  const headH = titleH + TITLE_GAP + metaH + (frameCount ? HEAD_GAP : 0);
   for (const p of parts) if (p.in === undefined) p.y += headH;
   parts.unshift({ kind: "text", x: 0, y: 0, w: width, h: titleH, text: h.title }, { kind: "text", x: 0, y: titleH + TITLE_GAP, w: metaW, h: metaH, text: meta });
   for (const p of parts) if (p.in !== undefined) p.in += 2;
-  const height = groups.length ? headH + tallest : titleH + TITLE_GAP + metaH;
+  const height = frameCount ? headH + tallest : titleH + TITLE_GAP + metaH;
   const origin = t.beside
     ? { x: Math.round(t.beside.x + t.beside.w + ARRIVAL_SPACE), y: Math.round(t.beside.y) }
     : { x: Math.round(t.anchor.x - width / 2), y: Math.round(t.anchor.y - height / 2) };
@@ -234,14 +253,14 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
     const shape: BoxShape = {
       kind: p.kind, parent: { id: parent, pos: pos(parent) },
       x: inside ? p.x : origin.x + p.x, y: inside ? p.y : origin.y + p.y, w: Math.round(p.w), h: Math.round(p.h), rot: 0,
-      fill: fills.fill, stroke: fills.stroke, text: p.text,
+      fill: p.fill ?? fills.fill, stroke: p.stroke ?? fills.stroke, text: p.text,
     };
     const id = ids[i];
     if (id === undefined) continue;
     ops.push({ op: "create", id, shape });
     if (!inside) top.push(id);
   }
-  return { ops, top, bounds: { x: origin.x, y: origin.y, w: width, h: height }, frames: groups.length, notes };
+  return { ops, top, bounds: { x: origin.x, y: origin.y, w: width, h: height }, frames: frameCount, notes, ...(sketch ? { parts: sketch.parts.length } : {}) };
 }
 
 /** Why a board cannot take an arrival now, in words, or null when it can. */
@@ -263,8 +282,12 @@ export function arrivalCount(frames: number, notes: number): string {
   return f && n ? `${f} and ${n}` : f || n;
 }
 
-/** The notice's second line: what was actually added. A hand-off with no items adds its title and nothing else. */
-export function arrivalSentence(frames: number, notes: number): string {
+/**
+ * The notice's second line: what was actually added. A hand-off with no items adds its title and nothing else. A sketch of the
+ * screen (`parts`): "1 frame with 7 parts is on the board."
+ */
+export function arrivalSentence(frames: number, notes: number, parts?: number): string {
+  if (parts) return `${sketchCount(parts)} is on the board.`;
   const what = arrivalCount(frames, notes);
   if (!what) return "Its title is on the board. Nothing else was sent.";
   return `${what} ${frames + notes === 1 ? "is" : "are"} on the board.`;

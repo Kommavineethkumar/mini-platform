@@ -15,8 +15,11 @@
 // words each sticky was put down with, so a sticky someone moved into the frame by hand, or wrote over, is never taken for one
 // of the app's. Arrivals from before this was kept fall back to what the frames hold now.
 //
+// An arrival drawn as a sketch of the screen (screenSketch.ts) is kept in step by `sketchInStepPlan` there; its record here
+// carries one more optional field, `sketch`, so records kept before it still read.
+//
 // Pure: nothing here touches the host. App.tsx reads the board, commits the ops and keeps the record.
-import type { WorkOutline } from "@mini/sdk";
+import { WORK_SCREEN_KINDS, type WorkOutline, type WorkScreenKind } from "@mini/sdk";
 import { between } from "./fractional";
 import { DEFAULT_FILL } from "./kinds";
 import { edgePos, isBox, type BoxShape, type Doc, type DocOp, type Rect, type ShapeId, type Tree } from "./model";
@@ -26,14 +29,21 @@ import { TEXT_SIZE } from "./textLayout";
 /** Where this device keeps what each Builder arrival put down, by the arrival's key in Trail's book. */
 export const INSTEP_KEY = "mini.canvas.instep.v1";
 /** The newest this many arrivals are kept, each with at most this many stickies, frames and names. */
-export const INSTEP_LIMITS = { arrivals: 20, notes: 200, frames: 16, heads: 8, words: 600 } as const;
+export const INSTEP_LIMITS = { arrivals: 20, notes: 200, frames: 16, heads: 8, words: 600, sketch: 120 } as const;
 
-/** What one arrival from Builder put down: its name's text shape (with every name Canvas put there), its frames by group, and its stickies with their words. */
+/** A sketch of the screen (screenSketch.ts): its frame, and each part Canvas put in it with its kind and words, in the order drawn. */
+export interface SketchRecord { frame: string; parts: [id: string, k: WorkScreenKind, words: string][] }
+
+/**
+ * What one arrival from Builder put down: its name's text shape (with every name Canvas put there), its frames by group, and its
+ * stickies with their words; or, for an arrival drawn as a sketch of the screen, the sketch's frame and parts.
+ */
 export interface InStepRecord {
   key: string;
   head?: { id: string; words: string[] };
   frames: [id: string, group: string][];
   notes: [id: string, words: string][];
+  sketch?: SketchRecord;
 }
 
 const ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
@@ -44,6 +54,15 @@ const line = (s: string): string => s.replace(/[\u0000-\u001f\u007f\u2028\u2029\
 const words = (s: unknown): string => (typeof s === "string" ? line(s).slice(0, INSTEP_LIMITS.words) : "");
 const pairs = (v: unknown, max: number): [string, string][] =>
   (Array.isArray(v) ? v : []).flatMap((p): [string, string][] => (Array.isArray(p) && p.length === 2 && typeof p[0] === "string" && ID.test(p[0]) && typeof p[1] === "string" ? [[p[0], words(p[1])]] : [])).slice(-max);
+const screenKind = (k: unknown): k is WorkScreenKind => typeof k === "string" && (WORK_SCREEN_KINDS as readonly string[]).includes(k);
+/** A sketch as stored: its frame and well-formed parts only; none when there is no frame or no part. */
+function readSketch(v: unknown): SketchRecord | undefined {
+  const o = rec(v);
+  if (!o || typeof o.frame !== "string" || !ID.test(o.frame) || !Array.isArray(o.parts)) return undefined;
+  const parts = o.parts.flatMap((p): SketchRecord["parts"] =>
+    (Array.isArray(p) && p.length === 3 && typeof p[0] === "string" && ID.test(p[0]) && screenKind(p[1]) && typeof p[2] === "string" ? [[p[0], p[1], words(p[2])]] : [])).slice(-INSTEP_LIMITS.sketch);
+  return parts.length ? { frame: o.frame, parts } : undefined;
+}
 
 /** The records as stored, read strictly: well-formed entries only, each key once (the last kept), the newest last. */
 export function readInStep(stored: unknown): InStepRecord[] {
@@ -55,8 +74,9 @@ export function readInStep(stored: unknown): InStepRecord[] {
     const h = rec(o.head);
     const head = h && typeof h.id === "string" && ID.test(h.id) && Array.isArray(h.words)
       ? { id: h.id, words: h.words.filter((w): w is string => typeof w === "string").map(words).slice(-INSTEP_LIMITS.heads) } : undefined;
+    const sketch = readSketch(o.sketch);
     by.delete(o.key);
-    by.set(o.key, { key: o.key, ...(head ? { head } : {}), frames: pairs(o.frames, INSTEP_LIMITS.frames), notes: pairs(o.notes, INSTEP_LIMITS.notes) });
+    by.set(o.key, { key: o.key, ...(head ? { head } : {}), frames: pairs(o.frames, INSTEP_LIMITS.frames), notes: pairs(o.notes, INSTEP_LIMITS.notes), ...(sketch ? { sketch } : {}) });
   }
   return [...by.values()].slice(-INSTEP_LIMITS.arrivals);
 }
@@ -65,18 +85,28 @@ export function readInStep(stored: unknown): InStepRecord[] {
 export const keepInStep = (list: readonly InStepRecord[], r: InStepRecord) =>
   ({ v: 1, arrivals: [...list.filter((x) => x.key !== r.key), r].slice(-INSTEP_LIMITS.arrivals) });
 
-/** What a "Put on a board" from Builder put down, read from its create ops: the name, the frames and the stickies. */
+/**
+ * What a "Put on a board" from Builder put down, read from its create ops: the name, the frames and the stickies; for a sketch
+ * of the screen, the text and boxes inside its frame (a text a heading, an accent box a button, any other box a field).
+ */
 export function arrivalRecord(key: string, ops: readonly DocOp[], title: string): InStepRecord {
   const frames: [string, string][] = [], notes: [string, string][] = [];
-  let head: InStepRecord["head"];
+  const top = new Set<string>(), sketch: SketchRecord["parts"] = [];
+  let head: InStepRecord["head"], sketchFrame: string | undefined;
   for (const op of ops) {
     if (op.op !== "create" || !isBox(op.shape)) continue;
     const s = op.shape;
-    if (s.kind === "frame" && s.parent.id === "root") frames.push([op.id, words(s.text)]);
+    if (s.kind === "frame" && s.parent.id === "root") { frames.push([op.id, words(s.text)]); top.add(op.id); }
     else if (s.kind === "sticky") notes.push([op.id, words(s.text)]);
-    else if (s.kind === "text" && !head && words(s.text) === line(title)) head = { id: op.id, words: [words(s.text)] };
+    else if ((s.kind === "text" || s.kind === "rect") && top.has(s.parent.id) && (sketchFrame ?? s.parent.id) === s.parent.id) {
+      sketchFrame = s.parent.id;
+      sketch.push([op.id, s.kind === "text" ? "heading" : s.fill === "accent" ? "button" : "field", words(s.text)]);
+    } else if (s.kind === "text" && s.parent.id === "root" && !head && words(s.text) === line(title)) head = { id: op.id, words: [words(s.text)] };
   }
-  return { key, ...(head ? { head } : {}), frames: frames.slice(-INSTEP_LIMITS.frames), notes: notes.slice(-INSTEP_LIMITS.notes) };
+  return {
+    key, ...(head ? { head } : {}), frames: frames.slice(-INSTEP_LIMITS.frames), notes: notes.slice(-INSTEP_LIMITS.notes),
+    ...(sketchFrame && sketch.length ? { sketch: { frame: sketchFrame, parts: sketch.slice(-INSTEP_LIMITS.sketch) } } : {}),
+  };
 }
 
 /** The same layout as an arrival (handoff.ts `arrivalOps`): sticky width, its least height, the gaps. */
@@ -132,6 +162,31 @@ export interface InStepPlan {
 interface AppNote { id: ShapeId; words: string; frame: ShapeId; marked: boolean }
 
 /**
+ * The app's name at the top of an arrival: the recorded text shape, else the top-level text that is not the "From Builder"
+ * line, highest first; and the op that changes it to the outline's name, unless someone wrote over it (its words are none
+ * Canvas put there). Shared by the sticky arrival and the sketch of the screen (screenSketch.ts).
+ */
+export function titleStep(input: Pick<InStepInput, "doc" | "ids" | "record" | "outline">): { headId?: ShapeId; ops: DocOp[]; titled: boolean; head?: InStepRecord["head"] } {
+  const { doc, record, outline } = input;
+  const box = (id: string): BoxShape | undefined => { const s = doc.get(id as ShapeId); return isBox(s) ? s : undefined; };
+  const top = input.ids.filter((id) => box(id));
+  const headId = record?.head && box(record.head.id)?.kind === "text" ? (record.head.id as ShapeId)
+    : top.filter((id) => box(id)?.kind === "text" && !SOURCE_LINE.test(words(box(id)?.text))).sort((a, b) => (box(a)?.y ?? 0) - (box(b)?.y ?? 0))[0] as ShapeId | undefined;
+  const ops: DocOp[] = [];
+  let titled = false;
+  const heads = [...(record?.head?.words ?? [])];
+  const h = headId ? box(headId) : undefined;
+  if (headId && h) {
+    const now = words(h.text);
+    const ours = !record?.head || heads.includes(now);
+    if (ours && now !== outline.title) { ops.push({ op: "update", id: headId, patch: { text: outline.title } }); titled = true; }
+    if (!heads.includes(now) && !record?.head) heads.push(now);
+    if (titled) heads.push(outline.title);
+  }
+  return { ...(headId ? { headId, head: { id: headId, words: [...new Set(heads)].slice(-INSTEP_LIMITS.heads) } } : {}), ops, titled };
+}
+
+/**
  * The ops that bring an arrival from Builder in step with `outline`, or null when nothing of the arrival is left on the board
  * to update (it was undone or deleted).
  */
@@ -158,9 +213,8 @@ export function inStepPlan(input: InStepInput): InStepPlan | null {
   };
   if (record) for (const [id, w] of record.notes) noteAt(id, w);
   else for (const f of frameIds) for (const c of tree.children.get(f) ?? []) noteAt(c, words(box(c)?.text));
-  // The name: the recorded text shape, else the top-level text that is not the "From Builder" line, highest first.
-  const headId = record?.head && box(record.head.id)?.kind === "text" ? (record.head.id as ShapeId)
-    : top.filter((id) => box(id)?.kind === "text" && !SOURCE_LINE.test(words(box(id)?.text))).sort((a, b) => (box(a)?.y ?? 0) - (box(b)?.y ?? 0))[0] as ShapeId | undefined;
+  const title = titleStep(input);
+  const headId = title.headId;
   if (!top.length && !notes.length && !headId) return null;
 
   const ops: DocOp[] = [];
@@ -240,24 +294,14 @@ export function inStepPlan(input: InStepInput): InStepPlan | null {
     nextX += shape.w + FRAME_GAP;
   }
 
-  // The name at the top, unless someone wrote over it (its words are none Canvas put there).
-  let titled = false;
-  const heads = [...(record?.head?.words ?? [])];
-  const h = headId ? box(headId) : undefined;
-  if (headId && h) {
-    const now = words(h.text);
-    const ours = !record?.head || heads.includes(now);
-    if (ours && now !== outline.title) { ops.push({ op: "update", id: headId, patch: { text: outline.title } }); titled = true; }
-    if (!heads.includes(now) && !record?.head) heads.push(now);
-    if (titled) heads.push(outline.title);
-  }
+  ops.push(...title.ops);
   // Frames' new heights were set on their create op's shape after it went in; the op holds the same object.
   return {
-    ops, added, back, gone, frames, titled,
+    ops, added, back, gone, frames, titled: title.titled,
     creates: added.length + frames.length,
     record: {
       key: input.key,
-      ...(headId ? { head: { id: headId, words: [...new Set(heads)].slice(-INSTEP_LIMITS.heads) } } : {}),
+      ...(title.head ? { head: title.head } : {}),
       frames: keptFrames.slice(-INSTEP_LIMITS.frames),
       notes: kept.slice(-INSTEP_LIMITS.notes),
     },

@@ -11,7 +11,7 @@
 // This file asks and keeps; what a person sees (the count, Read, the list, the line Done leaves) is drawn by the one strip under
 // the app's name, ui/AroundThisApp.tsx.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { WORK_FEEDBACK_POLL_MS, type WorkAsked, type WorkBoardUpdate, type WorkFeedbackApp, type WorkFeedbackBack, type WorkOutline } from "@mini/sdk";
+import { WORK_FEEDBACK_POLL_MS, type WorkAsked, type WorkBoardUpdate, type WorkFeedbackApp, type WorkFeedbackBack, type WorkOutline, type WorkScreenPart } from "@mini/sdk";
 import {
   DONE_UNDO_MS, doneFor, homeNotes, markDone, noteOf, readDoneBook, storedDone, unmarkDone, type DoneBook, type FeedbackFrom,
 } from "../core/feedback";
@@ -23,7 +23,7 @@ export interface FeedbackHost {
     /** Closing the loop: tell the app a note came from that it was dealt with (or not after all); true when it marked it. */
     answer?(project: string, app: WorkFeedbackApp, id: string, done: boolean): Promise<boolean>;
     /** Keeping the board and session in step (ui/BoardInStep.tsx): bring the board (Canvas) or review session (Creative) up to date. */
-    update?(project: string, outline: WorkOutline, app?: WorkFeedbackApp): Promise<WorkBoardUpdate>;
+    update?(project: string, outline: WorkOutline, app?: WorkFeedbackApp, screen?: readonly WorkScreenPart[] | null): Promise<WorkBoardUpdate>;
     /** Ask the board and the session (ui/AskSession.tsx): whether Canvas or Creative takes questions, and put one to it. */
     asks?(app?: WorkFeedbackApp): Promise<boolean>;
     question?(project: string, question: string, app?: WorkFeedbackApp): Promise<WorkAsked>;
