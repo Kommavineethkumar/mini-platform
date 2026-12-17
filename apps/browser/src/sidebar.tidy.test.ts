@@ -418,3 +418,33 @@ describe("started with the sidebar", () => {
     }
   });
 });
+
+describe("clearing the blank New Tab page, started with the sidebar", () => {
+  const activate = (id: string) => S.dispatch({ type: "activate", id, now: Date.now() } as TabAction);
+
+  it("closes the Start page you left five seconds later, leaves nothing in Recently closed, and stops with the sidebar", async () => {
+    vi.useFakeTimers();
+    const wasStartWidgets = S.settings.value.startWidgets;
+    try {
+      S.settings.value = { ...S.settings.value, startWidgets: false };
+      S.ready.value = true;
+      await open("blank", { url: "mini://newtab" });
+      const stop = B.startSidebarPublisher();
+      await activate("front");
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(openIds()).toEqual(["blank", "front"]);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(openIds()).toEqual(["front"]);
+      expect(S.tabs.value.activeId).toBe("front");
+      expect(ring()).toEqual([]);
+      await open("second", { url: "mini://newtab" });
+      await activate("front");
+      stop();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(openIds()).toEqual(["front", "second"]);
+    } finally {
+      S.settings.value = { ...S.settings.value, startWidgets: wasStartWidgets };
+      vi.useRealTimers();
+    }
+  });
+});
