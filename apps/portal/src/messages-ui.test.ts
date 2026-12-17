@@ -589,6 +589,25 @@ describe("a thread", () => {
 });
 
 describe("the composer", () => {
+  it("preserves native Shift editing and backwards focus while a mention is still open", async () => {
+    await mount();
+    await open(/^Direct message: Bea Lund/);
+    const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'), "message box");
+    await type(box, "ping @c");
+    expect(box.getAttribute("aria-expanded")).toBe("true");
+    for (const k of ["ArrowUp", "ArrowDown", "Enter", "Tab"]) {
+      const event = new KeyboardEvent("keydown", { key: k, shiftKey: true, bubbles: true, cancelable: true });
+      await act(() => { box.dispatchEvent(event); });
+      expect(event.defaultPrevented, `Shift+${k} belongs to the textarea or focus navigation`).toBe(false);
+      expect(box.value).toBe("ping @c");
+      expect(box.getAttribute("aria-expanded")).toBe("true");
+    }
+    await key(box, "Tab");
+    expect(box.value).toBe("ping @Cal ");
+    expect(box.getAttribute("aria-expanded")).toBe("false");
+    expect(world.calls.some(([action]) => action === "send")).toBe(false);
+  });
+
   it("suggests people after @, sends mentions by address on Enter, and keeps Shift+Enter for a new line", async () => {
     await mount();
     await open(/^Direct message: Bea Lund/);

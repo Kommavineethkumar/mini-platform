@@ -731,6 +731,8 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
     const current = latestQuery.current;
     const choices = current === query ? options : current ? suggest(people, current.query) : [];
     if (choices.length) {
+      // Keep newline, backwards focus and text selection native while suggestions are open.
+      if (e.shiftKey && ["Enter", "Tab", "ArrowUp", "ArrowDown"].includes(e.key)) return;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length); return; }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
