@@ -1,7 +1,6 @@
 // Ungroup, the group header menu action: one press takes the group apart by id, the tabs stay open, and the person is told with one toast.
 // Against a fake host, as sidebar.closeGroup.test.ts.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ClosedTab } from "./core/closed";
 import type { TabAction } from "./core/tabs";
 
 const store = new Map<string, unknown>();
@@ -36,7 +35,6 @@ const P = await import("./pages");
 const B = await import("./sidebar");
 const TA = await import("./tabActions");
 const L = await import("./live");
-const { KV } = await import("./core/types");
 
 const DAY = 86_400_000;
 const open = (id: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Title ${id}`, now: Date.now(), ...extra } as TabAction);
@@ -54,7 +52,6 @@ const many = async (prefix: string, n: number, gid: string, name = "Trip") => {
   await group(gid, name, ids);
   return ids;
 };
-const live = (id: string, wvId = "wv1") => { P.pages.value = { ...P.pages.value, [id]: { wvId, loading: false } }; };
 const cmd = (name: string, args: unknown) => {
   const handler = handlers.get(name);
   if (!handler) throw new Error(`No handler for ${name}`);

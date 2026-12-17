@@ -94,7 +94,8 @@ it("sends Copy links, Ungroup and Close group through the first member that offe
 });
 
 it("leaves out the rows the Browser does not offer, down to the shell's own Collapse", () => {
-  sidebarEntries.value = [tab("a", { actions: [GROUP_ACTIONS[2]!] }), tab("b", { actions: [GROUP_ACTIONS[2]!] })];
+  const ungroupOnly = GROUP_ACTIONS.filter((a) => a.id === "ungroup");
+  sidebarEntries.value = [tab("a", { actions: ungroupOnly }), tab("b", { actions: ungroupOnly })];
   act(() => render(h(ArcList, { onMenu: () => {} }), root));
   rightClick(folder());
   expect(menuItems()).toEqual(["Collapse", "Ungroup"]);
