@@ -360,7 +360,12 @@ export function Messages() {
           {shown.map((c) => {
             const unread = unreadOf(c, me);
             const title = conversationTitle(c, names, me);
-            const line = c.kind === "mail" && c.last ? `${whoText(c.last.from, names, me)}: ${c.last.preview}` : lastLine(previews[c.id], names, me);
+            // A live head can be known before its excerpt arrives, even when a list refresh reports an older head.
+            const head = Math.max(c.head, observedHeads.get(c.id) ?? 0);
+            const mail = c.kind === "mail" && c.last?.seq === c.head ? c.last : undefined;
+            const cached = previews[c.id];
+            const message = cached && !cached.pending && cached.seq === c.head && cached.conversation === c.id ? cached : undefined;
+            const line = c.head !== head ? "" : mail ? `${whoText(mail.from, names, me)}: ${mail.preview}` : lastLine(message, names, me);
             const remote = c.members.some((a) => addressParts(a)?.host);
             return (
               <li key={c.id}>
@@ -373,7 +378,7 @@ export function Messages() {
                       {remote && <Icon name="globe" size={11} color="var(--muted)" />}
                       <span class="msg-row-time num">{c.head > 0 ? when(c.lastAt) : ""}</span>
                     </span>
-                    <span class="msg-row-line ell">{line || (c.head > 0 ? " " : "No messages yet")}</span>
+                    <span class="msg-row-line ell">{line || (head > 0 ? " " : "No messages yet")}</span>
                   </span>
                   {unread > 0 && <Badge kind="progress">{unread}</Badge>}
                 </button>

@@ -28,6 +28,7 @@ const world = vi.hoisted(() => ({
   mailError: null as null | Error,
   blockedList: null as Promise<void> | null,
   previewGate: null as Promise<void> | null,
+  nextPreview: null as (() => Promise<void>) | null,
   readMark: null as (() => Promise<void>) | null,
   createGate: null as Promise<void> | null,
   liveMessages: null as import("@mini/sdk").MiniMessages | null,
@@ -78,6 +79,7 @@ vi.mock("./host", async (orig) => {
             if (world.linkHistoryFailure) throw new Error("Temporary history failure");
           }
           if (id === "c2" && since === 0 && limit === 1) await world.previewGate;
+          if (id === "c2" && since === 1 && limit === 1) await world.nextPreview?.();
           const all = world.messages[id] ?? [];
           const page = since === undefined ? all.slice(-(limit ?? 200)) : all.filter((m) => m.seq > since).slice(0, limit ?? 200);
           return [...page, ...(world.pending[id] ?? [])];
@@ -126,7 +128,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 
 function reset() {
   world.similarNames = false;
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.nextPreview = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -187,6 +189,7 @@ const open = async (name: RegExp) => { await act(async () => rowFor(name).click(
 
 describe("the list", () => {
   it("lists channels, DMs and mail with unread counts and last lines, aimed at the org Portal shows", async () => {
+    world.convs[2].head = world.convs[2].last.seq;
     await mount();
     expect(world.target).toEqual({ account: "acct", org: "org1" });
     expect(rows().map((b) => b.querySelector(".msg-row-title")?.textContent)).toEqual(["# design", "Bea Lund", "Launch notes"]);
@@ -338,7 +341,7 @@ describe("the list", () => {
   });
 
   it("keeps conversations usable while a failed mail preview awaits Retry", async () => {
-    world.convs = world.convs.map(row => ({ ...row, head: 0 }));
+    world.convs = world.convs.map(row => ({ ...row, head: row.last?.seq ?? 0 }));
     world.mailError = new Error("Fixture inbox outage");
     await mount();
     expect(rowFor(/^Channel: /)).toBeDefined();
@@ -374,6 +377,59 @@ describe("the list", () => {
       expect(rowFor(/^Direct message: Bea Lund/).querySelector(".msg-row-line")?.textContent).toBe("Bea Lund: Lunch?");
       expect(reads()).toHaveLength(1);
     } finally { released(); }
+  });
+
+  it.each(["missing", "malformed"])("withholds older DM and Mail excerpts until the latest head can be read (%s inline message)", async (inline) => {
+    world.convs[2].head = 1;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    world.nextPreview = async () => {
+      await gate;
+      if (inline === "missing") throw new Error("The fixture preview read failed");
+    };
+    const dm = /^Direct message: Bea Lund/;
+    const mail = /^Mail: Launch notes/;
+    const channel = /^Channel: design/;
+    const line = (name: RegExp) => rowFor(name).querySelector(".msg-row-line")?.textContent;
+    const withheld = () => {
+      expect(line(dm)?.trim()).toBe("");
+      expect(line(mail)?.trim()).toBe("");
+      expect(rowFor(dm).getAttribute("aria-label")).toBe("Direct message: Bea Lund");
+      expect(rowFor(mail).getAttribute("aria-label")).toBe("Mail: Launch notes");
+      expect(line(channel)).toBe("Bea Lund: message 60");
+    };
+    const resync = () => emitPortal("portal.resync", { account: "acct", orgId: "org1" });
+    try {
+      await mount();
+      expect(line(dm)).toBe("Bea Lund: Lunch?");
+      expect(line(mail)).toBe("You: Draft attached");
+      await act(async () => {
+        for (const id of ["c2", "c3"]) {
+          emitPortal("portal.message.created", { account: "acct", orgId: "org1", data: {
+            conversation: id, seq: 2,
+            ...(inline === "malformed" ? { message: { ...stored(id, 2), body: null } } : {}),
+          } });
+        }
+      });
+      withheld();
+      await act(async () => release());
+      // Normal delayed refresh returns the old list and mailbox again.
+      await vi.waitFor(() => expect(world.calls.filter(([name]) => name === "conversations")).toHaveLength(2), { timeout: 1500 });
+      await settle();
+      withheld();
+
+      world.nextPreview = null;
+      world.messages.c2.push(stored("c2", 2, { body: "Exact second DM" }));
+      world.convs[1].head = 2;
+      world.convs[2] = { ...world.convs[2], head: 2, last: { id: "c3-m2", seq: 2, from: me, at: 2000, preview: "Exact second mail" } };
+      await act(resync);
+      await vi.waitFor(() => expect(line(dm)).toBe("Bea Lund: Exact second DM"), { timeout: 1500 });
+      expect(line(mail)).toBe("You: Exact second mail");
+      expect(world.calls).toEqual([
+        ["conversations"], ["inbox"], ["history", "c1", 59, 1], ["history", "c2", 0, 1], ["history", "c2", 1, 1],
+        ["conversations"], ["inbox"], ["conversations"], ["inbox"], ["history", "c2", 1, 1],
+      ]);
+    } finally { release(); }
   });
 
   it.each(["channel","mail"])("keeps the newest row and preview when an older live message arrives (%s)", async (kind) => {
