@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readProgress, wordCount } from "./readerProgress";
+import { minutesLeft, readProgress, wordCount } from "./readerProgress";
 
 describe("readProgress", () => {
   it("follows the scroll from top to bottom", () => {
@@ -26,5 +26,18 @@ describe("wordCount", () => {
   it("is empty when the count isn't known", () => {
     expect(wordCount(0)).toBe("");
     expect(wordCount(undefined)).toBe("");
+  });
+});
+
+describe("minutesLeft", () => {
+  it("counts the minutes still to read, rounding up", () => {
+    expect(minutesLeft(0, 6)).toBe(6);
+    expect(minutesLeft(0.5, 6)).toBe(3);
+    expect(minutesLeft(0.9, 6)).toBe(1);
+  });
+  it("is 0 when done or when the reading time isn't known", () => {
+    expect(minutesLeft(1, 6)).toBe(0);
+    expect(minutesLeft(0.5, 0)).toBe(0);
+    expect(minutesLeft(0.5, undefined)).toBe(0);
   });
 });

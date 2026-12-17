@@ -455,7 +455,7 @@ export function LibraryPage(props: PageProps) {
             options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organization unavailable" }] : scopeOptions} />}
           {/* A pill search: "/" jumps to it from anywhere on the page, Esc or the × clears it (the box keeps focus). */}
           <div ref={searchBox} class="lib-search" onKeyDown={(ev) => { if (ev.key === "Escape" && query) { ev.preventDefault(); ev.stopPropagation(); setQuery(""); } }}>
-            <Field width={240} icon="search" value={query} onInput={setQuery} placeholder="Search library" ariaLabel="Search library"
+            <Field width={240} icon="search" value={query} onInput={setQuery} placeholder={tab === "apps" && appsTotal > 1 ? `Search ${appsTotal} apps` : "Search library"} ariaLabel="Search library"
               trailing={query ? <button type="button" class="lib-search-x" aria-label="Clear search" title="Clear search (Esc)" onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}><Icon name="x" size={13} /></button>
                 : <kbd class="lib-search-key" aria-hidden="true" title="Press / to search">/</kbd>} />
           </div>

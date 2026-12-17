@@ -186,7 +186,7 @@ describe("Library update accuracy", () => {
       await show(tab);
       await vi.waitFor(() => expect(shown(first)).toBe(true));
       await choose(orgA.id);
-      const query = root.querySelector<HTMLInputElement>('input[placeholder="Search library"]')!;
+      const query = root.querySelector<HTMLInputElement>('input[aria-label="Search library"]')!;
       await act(async () => { query.value = "plan"; query.dispatchEvent(new Event("input", { bubbles: true })); });
       expect(control().selectedOptions[0]?.textContent).toBe("Scope: Alpha");
       expect(shown(first)).toBe(true);
@@ -263,7 +263,7 @@ describe("Library update accuracy", () => {
     await show();
     expect(root.textContent).toContain("Couldn’t check updates for Private notes");
     expect(root.querySelector('[aria-label="Update Calendar"]')).not.toBeNull();
-    const search = must(root.querySelector<HTMLInputElement>('input[placeholder="Search library"]'));
+    const search = must(root.querySelector<HTMLInputElement>('input[aria-label="Search library"]'));
     await act(async () => { search.value = "Missing"; search.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(root.textContent).toContain("No updates match");
     expect(root.textContent).not.toContain("Everything is up to date");

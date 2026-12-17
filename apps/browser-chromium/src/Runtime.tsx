@@ -88,7 +88,10 @@ export function App() {
   // While an engine runs, every 5 s on screen only; coming back already re-reads (above), so no catch-up run.
   useEffect(() => (ready && hasRunning ? mini.activeInterval(() => { void refresh(); }, 5000, { resume: "never" }) : undefined), [ready, hasRunning]);
   const defaultSuffix = engine?.selected ? " · Used for new tabs" : "";
-  const titleString = engine ? `${statusLine(engine)}${defaultSuffix}`.slice(0, 200) : null;
+  // A download leads the window title with its percent, so it can be followed from the tab strip.
+  const dl = engine?.download;
+  const percent = dl && downloadActive(dl) && dl.total ? `${Math.round(Math.max(0, Math.min(1, dl.received / dl.total)) * 100)}% · ` : "";
+  const titleString = engine ? `${percent}${statusLine(engine)}${defaultSuffix}`.slice(0, 200) : null;
   useEffect(() => { if (titleString !== null) mini.ui.setTitle("Chromium", titleString); }, [titleString]);
   useEffect(() => { if (!shown.current.rows) setMenu(null); if (shown.current.notes < 2) setAllNotes(false); });
   // Escape answers the remove question with Keep, as a dialog would.
@@ -216,7 +219,7 @@ export function App() {
         </dl>}
         {profiles.length ? profiles.map(({ label, rows }) => <div class="runtime-profile" key={label}>
           <strong>{label}</strong> · {tabsOpen(rows.reduce((n, r) => n + r.pages, 0))}
-          {rows.every((r) => r.stats) && <span class="runtime-profile-meta"> · {rows.reduce((n, r) => n + (r.stats?.processes ?? 0), 0)} processes · {formatBytes(rows.reduce((n, r) => n + (r.stats?.memoryBytes ?? 0), 0))} memory</span>}
+          {rows.every((r) => r.stats) && <span class="runtime-profile-meta"> · {((p) => `${p} ${p === 1 ? "process" : "processes"}`)(rows.reduce((n, r) => n + (r.stats?.processes ?? 0), 0))} · {formatBytes(rows.reduce((n, r) => n + (r.stats?.memoryBytes ?? 0), 0))} memory</span>}
         </div>) : <p>No Chromium tabs are open.</p>}
         <div class="runtime-actions"><Button kind="ghost" size="sm" onClick={() => {
           // What a bug report needs, as plain lines: the engine, its state and how much is running.
