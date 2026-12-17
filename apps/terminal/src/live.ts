@@ -422,7 +422,8 @@ export class LiveSession {
       if (m.kind === "commandExecuted") {
         this.outStart?.dispose(); this.outEnd?.dispose();
         this.outStart = t.registerMarker(0) ?? null; this.outEnd = null;
-        h.onCommandStart?.(this.id);
+        // A replayed screen (reattach) repeats old marks: they say nothing about when a command ran.
+        if (!this.settling) h.onCommandStart?.(this.id);
       }
       if (done && this.outStart && !this.outEnd) this.outEnd = t.registerMarker(0) ?? null;
       if (done) {
