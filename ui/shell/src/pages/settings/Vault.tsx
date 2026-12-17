@@ -1,12 +1,13 @@
 // Vault (V1): status, items list, create / edit / delete, explicit reveal. Secrets stay hidden until Show.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, KV, Pill, Segmented, Select, TextArea, ago, textPx } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, KV, Pill, Segmented, Select, TextArea, ago, textPx } from "@mini/kit";
 import { api, type VaultItemMeta } from "../../api/client";
 import { vaultLocked, vaultTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { useSlashFind } from "./slashFind";
 import { KINDS, emptyItem, filterItems, matchesElsewhere, itemBody, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
 
 export function Vault(props: PageProps) {
@@ -50,6 +51,8 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
   const [form, setForm] = useState<{ id?: string; init: ItemForm } | undefined>();
   const [del, setDel] = useState<VaultItemMeta | undefined>();
   const delAct = useAction();
+  const findBox = useRef<HTMLDivElement>(null);
+  useSlashFind(findBox, () => !!form || !!del);
   const all = items.data ?? [];
   const shown = filterItems(all, kind, q);
   const current = all.find((i) => i.id === sel) ?? shown[0];
@@ -61,7 +64,10 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
     <div style={{ display: "flex", gap: "var(--sp-4)", alignItems: "flex-start", flexWrap: "wrap", padding: "var(--sp-25) 0 var(--sp-35)" }}>
       <div style={{ width: 300, flex: "none", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
         <div style={{ display: "flex", gap: "var(--sp-2)" }}>
-          <Field value={q} onInput={setQ} icon="search" placeholder="Search vault" width="100%" />
+          <div ref={findBox} style={{ flex: 1, minWidth: 0 }}>
+            <Field value={q} onInput={setQ} icon="search" placeholder="Search vault" width="100%"
+              trailing={q ? undefined : <span class="muted" title="Press / to search" aria-hidden="true" style={{ display: "inline-flex", pointerEvents: "none" }}><Kbd>/</Kbd></span>} />
+          </div>
           <Button icon="plus" label="New item" onClick={() => setForm({ init: emptyItem(kind) })} />
         </div>
         <Segmented<VaultKind> label="Item kind" value={kind} onChange={(k) => { setKind(k); setSel(undefined); }} items={KINDS.map((k) => ({ value: k.value, label: k.plural }))} />
