@@ -19,7 +19,7 @@ export function AgentQueueView({dryMark = null, tasks, act, onError}: {dryMark?:
   return <section><h2>Agent queue</h2><form class="top-form" onSubmit={e => {e.preventDefault(); void act("task.queue", {title,instructions});}}>
     <label>Task<input required value={title} onInput={e => setTitle(e.currentTarget.value)}/></label>
     <label>Instructions<textarea value={instructions} onInput={e => setInstructions(e.currentTarget.value)}/></label>
-    <button class="primary">Queue task</button></form>
-    {tasks.length === 0 && !dryMark?.ghost && <p class="quiet">No tasks queued yet.</p>}{dryMark?.ghost && <DryGhost ghost={dryMark.ghost}/>}{tasks.map(task => <article key={task.id} class={dryMark?.id === task.id ? "dry-mark" : undefined}><strong>{String(task.title)}</strong><p>{TASK_WORDS[String(task.status)] ?? String(task.status)}{task.statusMessage ? ` · ${String(task.statusMessage)}` : ""}</p>{task.status !== "completed" && task.status !== "cancelled" && <button onClick={() => void handoff(task)}>Hand to Agent</button>}</article>)}
+    <button type="submit" class="primary">Queue task</button></form>
+    {tasks.length === 0 && !dryMark?.ghost && <p class="quiet">No tasks queued yet.</p>}{dryMark?.ghost && <DryGhost ghost={dryMark.ghost}/>}{tasks.map(task => <article key={task.id} class={dryMark?.id === task.id ? "dry-mark" : undefined}><strong>{String(task.title)}</strong><p>{TASK_WORDS[String(task.status)] ?? String(task.status)}{task.statusMessage ? ` · ${String(task.statusMessage)}` : ""}</p>{task.status !== "completed" && task.status !== "cancelled" && <button type="button" onClick={() => void handoff(task)}>Hand to Agent</button>}</article>)}
   </section>;
 }

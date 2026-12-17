@@ -94,7 +94,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .due-row { display: flex; gap: var(--sp-15); align-items: center; }
 .kv select.inp, .kv input.inp { height: 30px; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
-.inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; line-height: 1.45; font: inherit; font-size: var(--fs-body); }
+.inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: 1.45; font-size: var(--fs-body); }
 .comments { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
 .comments .cap { padding-top: var(--sp-3); }
 .cm { display: flex; gap: 9px; }

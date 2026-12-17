@@ -41,7 +41,7 @@ export function PromoteDialog({title, onClose, onShare}: {title: string; onClose
       <label>Title to share<input name="title" required defaultValue={title} readOnly={busy}/></label>
       <label>Notes to share<textarea name="notes" readOnly={busy}/></label>
       {error && <p role="alert">{error}</p>}
-      <button class="primary" disabled={busy}>{busy ? "Sharing…" : "Share"}</button><button type="button" disabled={busy} onClick={cancel}>Cancel</button>
+      <button type="submit" class="primary" disabled={busy}>{busy ? "Sharing…" : "Share"}</button><button type="button" disabled={busy} onClick={cancel}>Cancel</button>
     </form>
   </dialog>;
 }
