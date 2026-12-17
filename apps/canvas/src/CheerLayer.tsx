@@ -95,7 +95,8 @@ export function CheerBursts({ peers, vp, handle }: {
   return (
     <div class="cheer-layer">
       {shown.map((b) => <BurstMark key={b.key} b={b} x={(b.x - vp.x) * vp.zoom} y={(b.y - vp.y) * vp.zoom} />)}
-      <p class="sr-only" role="status">{latest ? `${latest.who}: ${CHEERS[latest.r]?.label ?? ""}` : ""}</p>
+      {/* A fresh burst can repeat the same words; replace its announcement without remounting the live region. */}
+      <p class="sr-only" role="status">{latest && <span key={latest.key}>{`${latest.who}: ${CHEERS[latest.r]?.label ?? ""}`}</span>}</p>
     </div>
   );
 }

@@ -91,6 +91,37 @@ describe("Quick reactions: on screen", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("updates the live region for a fresh identical reaction, but not for repeated presence", () => {
+    vi.useFakeTimers();
+    const handle: { current: BurstHandle | null } = { current: null };
+    const draw = (peers: CollabPeer[]) => act(() => { render(h(CheerBursts, { peers, vp: { x: 0, y: 0, zoom: 1 }, handle }), root); });
+    const ana = (s: number) => peer({ live: { cheer: { r: 0, x: 15, y: 40, s } } });
+    draw([]);
+    draw([ana(7)]);
+    const status = root.querySelector('[role="status"]');
+    if (!status?.firstChild) throw new Error("Missing the live announcement");
+    const first = status.firstChild;
+    expect(status.textContent).toBe("Ana: Agree");
+    draw([ana(7)]);
+    expect(root.querySelectorAll(".cheer-burst")).toHaveLength(1);
+    expect(status.firstChild).toBe(first);
+
+    draw([ana(8)]);
+    expect(root.querySelectorAll(".cheer-burst")).toHaveLength(2);
+    // The live region is stable; its current announcement is new even though the spoken words are identical.
+    expect(root.querySelector('[role="status"]')).toBe(status);
+    expect(status.textContent).toBe("Ana: Agree");
+    expect(status.firstChild).not.toBe(first);
+    const next = status.firstChild;
+    draw([ana(8)]);
+    expect(status.firstChild).toBe(next);
+    expect(root.querySelectorAll(".cheer-burst")).toHaveLength(2);
+
+    draw([ana(8), peer({ id: "u2", name: "Ben", live: { cheer: { r: 5, x: 25, y: 50, s: 1 } } })]);
+    expect(status.textContent).toBe("Ben: Question");
+    expect(root.querySelectorAll(".cheer-burst")).toHaveLength(3);
+  });
+
   it("rises from where it was sent, says who reacted, and is gone once it has faded", () => {
     vi.useFakeTimers();
     const handle: { current: BurstHandle | null } = { current: null };
