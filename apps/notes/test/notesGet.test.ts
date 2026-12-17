@@ -11,8 +11,9 @@ const w = worker;
 describe("notes.get.v1", () => {
   it("is in the manifest as a read that changes nothing, run by the worker", () => {
     const a = manifest.actions.find((x) => x.id === "notes.get.v1");
+    if (!a) throw new Error("notes.get.v1 missing");
     expect(a).toMatchObject({ sideEffect: "none", handler: "worker" });
-    expect((a?.input as { required: string[] }).required).toEqual(["id"]);
+    expect((a.input as unknown as { required: string[] }).required).toEqual(["id"]);
   });
 
   it("returns the note's id, text and updated time", async () => {

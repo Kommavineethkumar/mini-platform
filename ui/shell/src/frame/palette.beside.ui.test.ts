@@ -3,7 +3,6 @@
 // an Agent view is on screen with a page or a note open beside it, and asks that view to add them; the second opens a new, empty
 // note in the next pane. Neither is a toolbar button or a menu row: they are reached by search, and so by the bar's own shortcut.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { signal } from "@preact/signals";
 import type { ToolbarState } from "@mini/types/toolbar";
 import { apps, focusedId, layout, toasts } from "../state/store";
 import { emptyLayout, type ViewItem } from "../state/layout";
