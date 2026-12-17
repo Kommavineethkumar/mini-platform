@@ -155,7 +155,7 @@ export function Dock(p: DockProps) {
               const detail = i === 0 || openDetail.has(a.key);
               return (
                 <div class="row" key={a.key} data-stale={a.stale ? "1" : undefined} data-ended={a.endedAt ? "1" : undefined}>
-                  <button type="button" class="row-main" onClick={() => act("open", a)} aria-label={describe(a, now)}>
+                  <button type="button" class="row-main" onClick={() => act("open", a)} aria-label={describe(a, now)} title={a.subtitle ? `${a.title}\n${a.subtitle}` : a.title}>
                     <span class="d-ic" style={{ color: tintVar(pl.tint) }}><Icon name={iconFor(a)} size={14} /></span>
                     <span class="row-text"><span class="row-app">{a.appName}</span><span class="row-title">{a.title}</span>{a.subtitle && <span class="row-sub">{a.subtitle}</span>}</span>
                     <span class="row-end">{rowEnd(pl)}</span>
