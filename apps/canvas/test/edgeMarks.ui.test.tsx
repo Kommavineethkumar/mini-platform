@@ -93,7 +93,10 @@ describe("the tabs", () => {
     expect(tab.hasAttribute("data-busy")).toBe(true);
     expect(tab.textContent).toBe("A");
     act(() => { tab.click(); });
-    expect(go).toHaveBeenCalledWith({ x: 2000, y: 100 });
+    expect(go).toHaveBeenCalledWith({ x: 2000, y: 100 }, { key: "sa", name: "Asha", hue: 10 }, false);
+    // Shift held: Follow along takes it as "follow them" (the board decides; the tab only says so).
+    act(() => { tab.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })); });
+    expect(go).toHaveBeenLastCalledWith({ x: 2000, y: 100 }, { key: "sa", name: "Asha", hue: 10 }, true);
   });
 
   it("separates two corner targets without changing the exact board point each opens", () => {
@@ -112,7 +115,7 @@ describe("the tabs", () => {
       expect(document.activeElement).toBe(tab);
       act(() => { tab.click(); });
     }
-    expect(go.mock.calls).toEqual([[{ x: 1100, y: 800 }], [{ x: 1280, y: 930 }]]);
+    expect(go.mock.calls.map((c) => c[0])).toEqual([{ x: 1100, y: 800 }, { x: 1280, y: 930 }]);
   });
 
   it("shows nothing when everyone is in view", () => {

@@ -76,6 +76,9 @@
 .bd-start-alt:empty { display: none; }
 .bd-start-continue { align-self: center; }
 /* Your apps: a grid of cards, each one button that opens the app and a More button for Rename and Delete. */
+.bd-start-keys { margin: 0; text-align: center; }
+.bd-start-keys-btn { display: inline-flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
+.bd-start-keys-btn:hover { color: var(--ink); background: var(--wash); }
 .bd-apps { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--hair); }
 .bd-apps-h { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .bd-apps-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--sp-8); }
@@ -117,6 +120,12 @@
 .bd-turn-mark.agent { color: var(--agent); }
 .bd-turn > .muted.small { font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .bd-turn[aria-current="step"] > .muted.small { color: var(--ink); }
+.bd-turn-askrow { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-1); }
+.bd-turn-askrow .bd-turn-ask { align-self: auto; }
+.bd-turn-reuse { opacity: 0; transition: opacity var(--dur-fast) ease; }
+.bd-turn:hover .bd-turn-reuse, .bd-turn-reuse:focus-within { opacity: 1; }
+@media (hover: none) { .bd-turn-reuse { opacity: 1; } }
+.bd-turn-when { padding-left: calc(var(--sp-35) + var(--sp-15)); font-size: var(--fs-meta); }
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .bd-turn-next { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 /* Ideas from your app (Labs): why the idea in the box was offered, until its words are changed. */

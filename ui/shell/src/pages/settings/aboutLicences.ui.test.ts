@@ -40,3 +40,13 @@ it("offers Clear search when nothing matches", () => {
   act(() => clear.click());
   expect(status()).toBe("6 packages");
 });
+
+it("jumps to the search on / and clears it on Esc", () => {
+  const input = root.querySelector<HTMLInputElement>('input[name="licence-search"]')!;
+  act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
+  expect(document.activeElement).toBe(input);
+  act(() => { input.value = "beta"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(status()).toBe("1 of 6 packages");
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  expect(status()).toBe("6 packages");
+});

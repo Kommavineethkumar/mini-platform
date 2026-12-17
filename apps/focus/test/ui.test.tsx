@@ -104,6 +104,18 @@ describe("Focus chrome", () => {
     expect(mocks.setTitle).toHaveBeenLastCalledWith("Block complete", "Focus");
   });
 
+  it("sets a recent block up again: its title as the intention and a preset of the same length", async () => {
+    hostInShell(false);
+    mocks.presets = [{ title: "Short", minutes: 25 }, { title: "Deep work", minutes: 50 }];
+    mocks.digests = [{ id: "d1", title: "Write spec", completedAt: new Date().toISOString(), focusedMin: 50, summary: "" }];
+    await mount();
+    expect(host.querySelector(".cta")?.textContent).toContain("Start 25m focus");
+    const again = need(host.querySelector<HTMLButtonElement>("button[aria-label='Set up Write spec again']"), "again chip");
+    await act(async () => { again.click(); });
+    expect(host.querySelector<HTMLInputElement>(".intention input")?.value).toBe("Write spec");
+    expect(host.querySelector(".cta")?.textContent).toContain("Start 50m focus");
+  });
+
   it("names paused and completed sessions", () => {
     expect(focusTitle({ status: "paused", remainingSeconds: 1, progress: 0, todayCount: 0, session: { title: "", status: "paused" } })).toBe("Focus block · Paused");
     expect(focusTitle({ status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "x", status: "completed" } })).toBe("Block complete");
@@ -196,6 +208,7 @@ it("counts down locally and settles at the deadline without per-second host call
   const initial = statusCalls();
   await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
   expect(host.querySelector(".time")?.textContent).toBe("0:06");
+  expect(host.querySelector(".ends")?.textContent).toBe(`Ends at ${timeOfDay(Date.parse("2026-01-01T12:00:10Z"))}`);
   expect(statusCalls()).toBe(initial);
   mocks.status = { status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "Test", status: "completed" } };
   await act(async () => { await vi.advanceTimersByTimeAsync(6000); });

@@ -1012,6 +1012,16 @@ When it is on and someone else is on the board with you:
 - Tabs that would overlap move apart along the edge. While you present, the tabs are hidden.
 - Nothing is kept; it uses the presence the board already shares.
 
+## Follow along
+
+Follow along is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Follow along`; the Canvas also lists it under its own settings as `Labs: Follow along`. It works with Edge marks.
+
+- After you press an Edge marks tab, a note at the top of the board says whose pointer you are at and offers `Follow` for a few seconds. Hold Shift as you press the tab to follow at once.
+- While you follow someone, your view moves with theirs, at their zoom, and a thin ring in their colour runs round the board. The note says whom you follow and has `Stop`.
+- Pressing, scrolling or zooming the board, or pressing a key, stops following: your own move always wins. If they leave the board, it stops and says so.
+- While the switch is on, the middle of your view and your zoom go out with your presence, so others can follow you. Someone who does not have it on is followed by their pointer instead, at the zoom you have.
+- Nothing is kept.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

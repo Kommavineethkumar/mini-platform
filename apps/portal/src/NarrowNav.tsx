@@ -110,6 +110,17 @@ export function AdminFold({ open, onToggle, admin, operator, current, badge, onO
   );
 }
 
+/** Plain words offered when nothing matches; a press tries the word. Each is a SECTION_KEYWORDS word, so it finds a page. */
+export const FIND_TIPS = ["invite", "budget"] as const;
+
+/** `label` with the first place it holds `query` (case ignored) wrapped in <mark>, so a found row shows why it matched. */
+export function markMatch(label: string, query: string): ComponentChildren {
+  const q = query.trim().toLowerCase();
+  const at = q ? label.toLowerCase().indexOf(q) : -1;
+  if (at < 0) return label;
+  return <>{label.slice(0, at)}<mark class="portal-find-hit">{label.slice(at, at + q.length)}</mark>{label.slice(at + q.length)}</>;
+}
+
 /** True when a key press lands where typing goes (a field, an editable area), so a bare-key shortcut must leave it alone. */
 export function typingIn(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
@@ -159,9 +170,9 @@ export function FindPage({ items, groupLabel, onOpen }: {
         trailing={q ? undefined : <span class="portal-find-key" aria-hidden="true" title="Press / to find a page"><Kbd>/</Kbd></span>} />
       {asked && (hits.length ? (
         <ul aria-label="Pages found" style={{ listStyle: "none", margin: 0, padding: "var(--sp-1) 0 0" }}>
-          {hits.map((h) => <li key={h.section + h.label}><ListRow size="sm" icon={h.icon} title={h.label} sub={h.where || undefined} onClick={() => open(h)} /></li>)}
+          {hits.map((h) => <li key={h.section + h.label}><ListRow size="sm" icon={h.icon} title={markMatch(h.label, q)} sub={h.where || undefined} onClick={() => open(h)} /></li>)}
         </ul>
-      ) : <p class="muted" style={{ margin: 0, padding: "var(--sp-2) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>No pages match</p>)}
+      ) : <p class="muted" style={{ margin: 0, padding: "var(--sp-2) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>No pages match. Try a plain word, like {FIND_TIPS.map((w, i) => <span key={w}>{i ? " or " : ""}<button type="button" class="portal-find-tip" onClick={() => setQ(w)}>{w}</button></span>)}.</p>)}
       <span class="sr-only" aria-live="polite">{asked ? `${hits.length} ${hits.length === 1 ? "page" : "pages"} found` : ""}</span>
     </search>
   );

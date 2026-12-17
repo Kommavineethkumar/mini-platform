@@ -286,3 +286,22 @@ it("Down and Up walk the pages found from the field", async () => {
   expect(go).toHaveBeenCalled();
   root.remove();
 });
+
+it("marks the part of a found page's name that matched", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", quiet));
+  const field = need(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']"), "find field");
+  act(() => { field.value = "MEMB"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const hit = need(root.querySelector("ul[aria-label='Pages found'] mark.portal-find-hit"), "marked match");
+  expect(hit.textContent?.toLowerCase()).toBe("memb");
+});
+
+it("offers plain words to try when no page matches", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", quiet));
+  const field = need(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']"), "find field");
+  act(() => { field.value = "zzz"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const tip = need([...root.querySelectorAll<HTMLButtonElement>("button.portal-find-tip")].find((b) => b.textContent === "invite"), "invite tip");
+  act(() => tip.click());
+  expect(root.querySelector("ul[aria-label='Pages found']")?.textContent).toContain("Members");
+});

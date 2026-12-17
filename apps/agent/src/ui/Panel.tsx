@@ -1,7 +1,7 @@
 // A2 · Side panel: the chat as a calm transcript (earlier turns folded, the latest whole, one activity line per run), a
 // handoff card when the task waits on the person, and a compact composer to steer it. Its header switches between your
 // bots and recent chats without opening the full Agent.
-import { Button, Empty, EmptyPanel, Icon, IconButton, MenuItem, Pill, Popover } from "@mini/kit";
+import { Button, Empty, EmptyPanel, Icon, IconButton, MenuItem, Pill, Popover, ago } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { agentsLaunchParams } from "../core/launch";
@@ -95,6 +95,7 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
         <span class="t">{x.title}</span>
         {x.bot && x.pinned && <Icon name="pin" size={11} color="var(--muted)" />}
         {x.unread && cur?.id !== x.id && <span class="ubadge" role="img" aria-label="Unread" />}
+        {!x.bot && x.updatedAt > 0 && <span class="ag-switch-when" title={new Date(x.updatedAt).toLocaleString()}>{ago(x.updatedAt)}</span>}
       </span>
       {x.bot && x.botRole && <span class="s">{x.botRole}</span>}
     </button>

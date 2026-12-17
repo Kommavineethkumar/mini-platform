@@ -64,6 +64,9 @@ export function isSearchSlash(e: KeyboardEvent): boolean {
   return !t?.closest?.("input,textarea,select,[contenteditable],[contenteditable=''],[role=textbox]");
 }
 
+/** The quiet count beside the catalog's title: every widget, or "3 of 12" while a search or filter narrows the list. */
+export const catalogCount = (shown: number, all: number): string => (shown === all ? String(all) : `${shown} of ${all}`);
+
 /** The most apps the catalog filter shows as chips; more than this and it is one menu. */
 const CHIP_APPS = 5;
 
@@ -109,7 +112,7 @@ export function Catalog() {
   return (
     <aside class="cat" aria-label="Widget catalog" data-mini-region="catalog" data-mini-region-label="Widget catalog">
       <div class="cat-head">
-        <h2 class="cat-t">Widgets</h2>
+        <h2 class="cat-t">Widgets <span class="muted cat-count">{catalogCount(shown.length, all.length)}</span></h2>
         <span class="muted cat-sub">Drag one onto your dashboard, or press Add.</span>
       </div>
       <div ref={search} class="cat-search" title="Search widgets (/)"

@@ -2,6 +2,7 @@
 // Escape puts the name back. A blank name saves nothing.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
+import "./RenameField.css";
 
 export type RenameResult = "unconfirmed" | "duplicate-folder" | undefined;
 
@@ -45,7 +46,7 @@ export function RenameField(props: { value: string; label: string; opener: HTMLB
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
       <input ref={input} class="inp" type="text" aria-label={props.label} defaultValue={props.value}
-        readOnly={status === "saving" || status === "unconfirmed"} aria-busy={status === "saving"} style={{ minWidth: 0 }}
+        readOnly={status === "saving" || status === "unconfirmed"} aria-busy={status === "saving"} aria-keyshortcuts="Enter Escape" style={{ minWidth: 0 }}
       onInput={(e) => {
         if (rejectedName.current !== undefined && e.currentTarget.value.trim() !== rejectedName.current) {
           rejectedName.current = undefined;
@@ -75,6 +76,7 @@ export function RenameField(props: { value: string; label: string; opener: HTMLB
         blurred.current = true;
         if (!composing.current && settleBlur.current === undefined) finish(true);
       }} />
+      {status === undefined && <small class="rnf-hint" aria-hidden="true"><kbd>Enter</kbd> saves · <kbd>Esc</kbd> cancels</small>}
       {status === "duplicate-folder" && <small role="alert">A folder with that name already exists.</small>}
       {status === "unconfirmed" && <>
         <small role="alert">Couldn’t confirm the rename. You can copy this name. Check the saved name before trying again.</small>

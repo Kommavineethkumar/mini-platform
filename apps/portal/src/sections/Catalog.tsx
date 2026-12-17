@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
-import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, ErrorState, Note, Page, SearchBox, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
 import { Fold } from "../fold";
@@ -81,6 +81,7 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [status, setStatus] = useState<(typeof STATUSES)[number]>("");
+  const [q, setQ] = useState("");
   const bundle = useResource(() => api.catalogBundle(), [org]);
   const last = s.isOperator ? importSummary(bundle.data?.lastImport ?? null) : null;
   const imported = Object.keys(bundle.data?.origins ?? {}).length;
@@ -88,17 +89,35 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
     <>
       {last && <Note icon={last.ok ? "check" : "warn"}>Private catalog bundle: {last.text}</Note>}
       {!last && imported > 0 && <Note>{plural(imported, "app version")} in this catalog came from a signed bundle.</Note>}
-      <Segmented label="Status" value={status} onChange={setStatus} items={STATUSES.map((v) => ({ value: v, label: v ? v.charAt(0).toUpperCase() + v.slice(1) : "All" }))} />
-      <ListingResults key={JSON.stringify([org, status])} org={org} status={status} onOpen={onOpen} bundle={bundle.data} />
+      <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center", flexWrap: "wrap" }}>
+        <Segmented label="Status" value={status} onChange={setStatus} items={STATUSES.map((v) => ({ value: v, label: v ? v.charAt(0).toUpperCase() + v.slice(1) : "All" }))} />
+        <SearchBox value={q} onInput={setQ} placeholder="Find an app or requester" />
+      </div>
+      <ListingResults key={JSON.stringify([org, status])} org={org} status={status} query={q} onOpen={onOpen} bundle={bundle.data} />
     </>
   );
 }
 
-function ListingResults({ org, status, onOpen, bundle }: { org: string; status: string; onOpen: (l: Listing) => void; bundle?: BundleStatus }) {
+/** Listings whose app name, package id, version or requester holds `query` (case ignored). */
+export function matchListings(rows: readonly Listing[], query: string, nameOf: (userId: string) => string = () => ""): Listing[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...rows];
+  return rows.filter((l) => [l.name, l.packageId, l.version, l.requestedByName ?? nameOf(l.requestedBy)].some((v) => (v ?? "").toLowerCase().includes(q)));
+}
+
+function ListingResults({ org, status, query, onOpen, bundle }: { org: string; status: string; query: string; onOpen: (l: Listing) => void; bundle?: BundleStatus }) {
+  const s = useSession();
   const res = useResource(() => api.orgListings(org, status), [org, status]);
   return (
     <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title={status ? `No ${status} listings` : "No listings yet"} sub="Publish an app, or approve what members request, and it shows up here." />}>
-      {(rows) => <ListingTable rows={rows} onOpen={onOpen} bundle={bundle} />}
+      {(rows) => {
+        const found = matchListings(rows, query, s.nameOf);
+        if (!found.length) return <EmptyState icon="search" title="No listings match" sub="Try an app name, a version or who asked for it." />;
+        return <>
+          {query.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{found.length}</span> of {plural(rows.length, "listing")}</p>}
+          <ListingTable rows={found} onOpen={onOpen} bundle={bundle} />
+        </>;
+      }}
     </Async>
   );
 }

@@ -1,0 +1,30 @@
+/** Keyboard shortcuts for Capital: Alt+1–5 switch sections, "?" opens the shortcuts sheet. */
+export function isTyping(target: EventTarget | null): boolean {
+  if (!target || typeof (target as Element).closest !== "function") return false;
+  const el = target as HTMLElement;
+  if (el.isContentEditable) return true;
+  return !!el.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']");
+}
+
+/** The section index (0-based) for Alt+1..9, or -1. Uses the physical key so Option on a Mac still works. */
+export function sectionIndexFor(e: KeyboardEvent, count: number): number {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return -1;
+  const m = /^Digit([1-9])$/.exec(e.code);
+  if (!m) return -1;
+  const i = Number(m[1]) - 1;
+  return i < count ? i : -1;
+}
+
+export function isSheetKey(e: KeyboardEvent): boolean {
+  return e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey;
+}
+
+const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
+
+export const SHORTCUTS: ReadonlyArray<{ keys: string[]; label: string }> = [
+  { keys: [mac ? "⌥" : "Alt", "1–5"], label: "Switch section" },
+  { keys: ["/"], label: "Search Backlog or History" },
+  { keys: [mac ? "⌘" : "Ctrl", "Shift", "K"], label: "Plan an hour" },
+  { keys: ["?"], label: "Show these shortcuts" },
+  { keys: ["Esc"], label: "Close this sheet" },
+];

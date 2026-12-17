@@ -287,3 +287,18 @@ describe("keyboard shortcuts and the stage", () => {
     expect(undoBtn?.title).toMatch(/Undo the last change \((⌘Z|Ctrl\+Z)\)/);
   });
 });
+
+describe("Duplicate in the App", () => {
+  it("keeps a copy named '<name> copy' and offers to open it", async () => {
+    const store = new Store(memoryKv());
+    await store.save({ ...draftOf("focus"), projectId: "p1", name: "Tally" });
+    await store.save({ ...draftOf("focus"), projectId: "p0", name: "Other" });
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ store }) }), root); });
+    await until(() => root.querySelector('[aria-label="More for Tally"]') !== null, "Tally in the list");
+    await press("More for Tally");
+    await press("Duplicate");
+    await until(() => (document.body.textContent ?? "").includes("Made Tally copy"), "the toast");
+    expect((await store.projects()).some((p) => p.name === "Tally copy")).toBe(true);
+    expect((await store.project("p1")).name).toBe("Tally");
+  });
+});

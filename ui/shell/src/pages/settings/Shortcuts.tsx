@@ -16,6 +16,7 @@ import {
 import { loadCommands } from "../../frame/commandsLoader";
 import type { PageProps } from "../common/shell";
 import { RowMenu, Setting, SettingGroup } from "./SettingsUi";
+import { isTyping, useSlashFind } from "./slashFind";
 import "./shortcuts.css";
 
 const OS_NAME: Record<Os, string> = { mac: "macOS", windows: "Windows", linux: "Linux" };
@@ -36,16 +37,7 @@ export const HYPER_NOTES: Record<Os, string[]> = {
   ],
 };
 
-/** True when a key press lands in something that takes text, so "/" types there instead of jumping to Find. */
-export function isTyping(t: EventTarget | null): boolean {
-  if (!(t instanceof HTMLElement)) return false;
-  if (t.isContentEditable || t.closest("[contenteditable=''], [contenteditable='true']")) return true;
-  const tag = t.tagName;
-  if (tag === "TEXTAREA" || tag === "SELECT") return true;
-  if (tag !== "INPUT") return t.getAttribute("role") === "textbox";
-  const type = (t as HTMLInputElement).type;
-  return !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"].includes(type);
-}
+export { isTyping };
 
 /** The chips under Find: every action, only the ones with a key you changed, only the ones with no key. */
 export type ShowOnly = "all" | "changed" | "noKey";
@@ -102,19 +94,8 @@ export function Shortcuts(props: PageProps) {
   // No key runs anything while a chord is being recorded; leaving the page ends recording and the lit map.
   useEffect(() => { recordingChord.value = !!rec; }, [rec]);
   useEffect(() => () => { recordingChord.value = false; mapKeepLit.value = false; mapButtonHeld.value = false; }, []);
-  // "/" anywhere on the page jumps to Find an action, as on most sites with one search box. Typing in a field keeps its "/".
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || recordingChord.peek()) return;
-      if (isTyping(e.target)) return;
-      const input = findBox.current?.querySelector("input");
-      if (!input) return;
-      e.preventDefault();
-      input.focus(); input.select();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  // "/" anywhere on the page jumps to Find an action. Typing in a field keeps its "/".
+  useSlashFind(findBox, () => recordingChord.peek());
   useEffect(() => { if (rec && !rec.taken) box.current?.focus(); else if (rec?.taken) moveBtn.current?.focus(); }, [rec?.cmd, rec?.slot, !!rec?.taken]);
 
   const opts = { os, hyper };

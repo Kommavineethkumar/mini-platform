@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Icon, IconButton, TextArea } from "@mini/kit";
+import { Button, Chip, ChipGroup, Icon, IconButton, TextArea, ago } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
 import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
@@ -182,8 +182,8 @@ function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
   );
 }
 
-function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother }: {
-  turn: Turn; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean;
+function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse }: {
+  turn: Turn; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean; onReuse?: () => void;
   onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void; onAnother?: () => void;
 }) {
   const reply = turn.say || (turn.status === "stopped" ? "Stopped." : "Updated your app.");
@@ -192,9 +192,15 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
   return (
     <article class="bd-turn" aria-current={current ? "step" : undefined}>
       {(current || undone) && <p class="muted small">{current ? "Current draft" : "Undone"}</p>}
-      <p class="bd-turn-ask">{asked.said}</p>
+      <div class="bd-turn-askrow">
+        {onReuse && asked.said.trim() && <span class="bd-turn-reuse"><IconButton icon="rotate-left" size={12} label="Put this ask back in the box" onClick={onReuse} /></span>}
+        <p class="bd-turn-ask">{asked.said}</p>
+      </div>
       <PointedLine names={asked.pointed} />
       <p class="bd-turn-say bd-turn-line"><span class="bd-turn-mark agent" aria-hidden="true"><Icon name="agent" size={14} /></span><span>{reply}</span></p>
+      {turn.at > 0 && (
+        <time class="bd-turn-when muted" dateTime={new Date(turn.at).toISOString()} title={new Date(turn.at).toLocaleString()}>{ago(turn.at)}</time>
+      )}
       {failed && (
         <div class="bd-turn-problem">
           <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>{problem ? `Something's still wrong: ${problem}` : "Something's still wrong."}</span></p>
@@ -271,6 +277,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const boxRef = useEnterSend(send);
   // Up in an empty box brings back the last thing asked, to send again or tweak, the way a terminal recalls a command.
   const recallLast = (e: KeyboardEvent) => {
+    // Esc in the box while a change is being made stops it, as in most chat apps; what was asked comes back into the box.
+    if (e.key === "Escape" && running && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); e.stopPropagation(); stop(); return; }
     if (e.key !== "ArrowUp" || text || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
     if (!(e.target instanceof HTMLTextAreaElement)) return;
     const last = lastAsk(turns);
@@ -332,6 +340,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           <TurnView key={turn.id} turn={turn} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}
             running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix}
             onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
+            onReuse={() => fill({ id: "follow-up", ask: splitPointed(turn.ask).said, why: "" })}
             {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})} />,
           ...(ask?.asked ?? []).map((a, k) => (a.after === i + 1 || (i === lastIndex && a.after > turns.length)
             ? <AskedView key={`asked-${k}`} asked={a} busy={running !== undefined} onUse={(c) => fill({ id: "follow-up", ask: c, why: "" })} />

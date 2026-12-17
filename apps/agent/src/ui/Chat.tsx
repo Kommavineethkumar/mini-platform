@@ -1104,7 +1104,7 @@ export function Chat({ c }: { c: Controller }) {
             </AgentViewContext.Provider>
           )}
         </div>
-        {conv && page === "chat" && <JumpToLatest target={scroller} watch={conv.id} />}
+        {conv && page === "chat" && <JumpToLatest target={scroller} watch={conv.id} count={conv.items.length} />}
         {conv && page === "chat" && <FindInChat target={scroller} chatId={conv.id} />}
         </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}

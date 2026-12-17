@@ -151,3 +151,29 @@ it("closes on Escape and on Cancel without sending anything", async () => {
   expect(second.onSave).not.toHaveBeenCalled();
   expect(second.onReset).not.toHaveBeenCalled();
 });
+
+it("offers short names from the title as chips; one tap fills the field and Save sends it", async () => {
+  const { onSave } = await open({ current: "Quarterly report – Google Docs" });
+  const chip = must(button("Google Docs"), "chip");
+  expect(chip.getAttribute("type")).toBe("button");
+  expect(chip.getAttribute("aria-pressed")).toBe("false");
+  await act(async () => { chip.click(); });
+  expect(input().value).toBe("Google Docs");
+  expect(must(button("Google Docs")).getAttribute("aria-pressed")).toBe("true");
+  await act(async () => { button("Save")?.click(); });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith("Google Docs");
+});
+
+it("shows no suggestions for a short title", async () => {
+  await open({ current: "Weather" });
+  expect(root.ownerDocument.body.textContent).not.toContain("Suggestions from the title");
+});
+
+it("counts the characters of the name and says plainly when a long one will be cut", async () => {
+  await open({ current: "Trip" });
+  expect(root.ownerDocument.body.textContent).toContain("4 / 60");
+  expect(root.ownerDocument.body.textContent).not.toContain("Only the first 60 characters are kept.");
+  await type("x".repeat(70));
+  expect(root.ownerDocument.body.textContent).toContain("60 / 60");
+  expect(root.ownerDocument.body.textContent).toContain("Only the first 60 characters are kept.");
+});
