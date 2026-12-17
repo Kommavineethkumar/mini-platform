@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, ago } from "@mini/kit";
 import { closingSeconds, type VoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
-import { CLOSING_WARN_MS, KEEP_LABEL, closingAnnouncement, historyId, replayMessage, talkClock } from "../core/liveBits";
+import { CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, KEEP_LABEL, closingAnnouncement, historyId, replayMessage, talkClock } from "../core/liveBits";
 import "./history.css";
 
 type Call = (name: VoiceCall, args?: unknown) => Promise<unknown>;
@@ -68,7 +68,7 @@ export function ListenTimer({ now = Date.now }: { now?: () => number }) {
  * answer, spoken again through the same path as any reply, `say`), Keep in Notes and Stop this session (only on the session that is
  * still open, `end`). Open Agent is said once, on the heading row. The outcome is said politely in one place.
  */
-export function HistoryList({ s, call, pill, onOpenAgent, onKeep }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void }) {
+export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void; onCopy?: (heard: string) => Promise<boolean> }) {
   const [msg, setMsg] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   if (s.history.length === 0) return null;
@@ -79,6 +79,10 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep }: { s: VoiceSe
     setMsg(replayMessage(r));
   };
   const stop = async () => { await call("end"); setMsg("Stopped. The session is closed."); };
+  const copy = async (copyIt: (heard: string) => Promise<boolean>, heard: string) => {
+    const ok = await copyIt(heard).catch(() => false);
+    setMsg(ok ? COPIED : COPY_FAILED);
+  };
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   return (
     <>
@@ -86,6 +90,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep }: { s: VoiceSe
       <ul class="history" aria-label="Recent requests">
         {s.history.map((h) => {
           const keep = onKeep && h.text.trim() ? onKeep : null;
+          const copyIt = onCopy && h.text.trim() ? onCopy : null;
           const open = h.id === openId;
           const shown = menu?.id === h.id;
           return (
@@ -94,7 +99,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep }: { s: VoiceSe
               {h.reply && <div class="a faint">{h.reply}</div>}
               <div class="meta">
                 {pill(h.agent)}<span class="faint num">{ago(h.at)}</span><span style={{ flex: 1 }} />
-                {(h.reply || keep || open) && (
+                {(h.reply || keep || copyIt || open) && (
                   <span class="hist-more" data-open={shown ? "" : undefined}>
                     <IconButton icon="more" label={`More for “${h.text}”`} haspopup="menu" expanded={shown}
                       onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(shown ? null : { id: h.id, x: r.right - 200, y: r.bottom + 4 }); }} />
@@ -104,8 +109,9 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep }: { s: VoiceSe
               {shown && (
                 <Popover x={menu.x} y={menu.y} width={200} label={`More for “${h.text}”`} onClose={() => setMenu(null)}>
                   {h.reply && <MenuItem icon="speaker" onClick={pick(() => void replay(h.reply))}>Replay answer</MenuItem>}
+                  {copyIt && <MenuItem icon="copy" onClick={pick(() => void copy(copyIt, h.text))}>{COPY_LABEL}</MenuItem>}
                   {keep && <MenuItem icon="note" onClick={pick(() => keep(h.text))}>{KEEP_LABEL}</MenuItem>}
-                  {open && (h.reply || keep) && <MenuSep />}
+                  {open && (h.reply || keep || copyIt) && <MenuSep />}
                   {open && <MenuItem icon="stop" onClick={pick(() => void stop())}>Stop this session</MenuItem>}
                 </Popover>
               )}

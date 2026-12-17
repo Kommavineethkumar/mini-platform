@@ -17,7 +17,7 @@ import { ShortcutRecorder } from "./Recorder";
 import { useBots } from "./useBots";
 import { useVoice, type VoiceView } from "./useVoice";
 import { ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
-import { keepView } from "../core/liveBits";
+import { copyWords, keepView } from "../core/liveBits";
 
 /** "Keep in Notes": Notes' sheet with what was heard, as a transcript; nothing is saved until the person presses Save there. */
 const keepInNotes = (heard: string) => {
@@ -313,7 +313,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
         )
       )}
 
-      <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} />
+      <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} />
     </div>
   );
 }

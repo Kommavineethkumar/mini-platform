@@ -52,3 +52,21 @@ export function talkClock(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
+
+// ---------------------------------------------------------------- Copy words
+
+export const COPY_LABEL = "Copy words";
+export const COPIED = "Copied what you said.";
+export const COPY_FAILED = "Could not copy: the clipboard is not available here.";
+
+/** Puts what was heard on the clipboard; false when neither the Clipboard API nor the older copy command worked. */
+export async function copyWords(heard: string): Promise<boolean> {
+  const text = heard.trim();
+  if (!text) return false;
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* the frame may block it: try the older way */ }
+  if (typeof document === "undefined") return false;
+  const area = document.createElement("textarea");
+  area.value = text; area.setAttribute("readonly", ""); area.style.position = "fixed"; area.style.opacity = "0";
+  document.body.append(area); area.select();
+  try { return document.execCommand("copy"); } catch { return false; } finally { area.remove(); }
+}
