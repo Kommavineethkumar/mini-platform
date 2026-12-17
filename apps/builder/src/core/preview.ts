@@ -2,6 +2,7 @@
 // `mini`: the person's code talks to the pretend SDK of previewRuntime.ts. An html app (`draft.app`) is previewed as its own page
 // instead, by `buildAppDoc` (build plan §1.9).
 import { deriveCaps } from "./app/permissions";
+import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
 import { appBootSource } from "./app/runtime";
 import { runnableScript, sanitize } from "./app/sanitize";
 import { surfacesOf } from "./app/surfaces";
@@ -159,6 +160,11 @@ export interface AppPreviewOptions {
   look?: boolean;
   /** Every size at once (Labs `labsAllSizes`): add the checker that measures what runs off the side (sizes.ts). */
   fit?: { phone: boolean };
+  /**
+   * Builder answers the app's `mini.ask` over the preview channel with its own model (app/reach.ts `previewAsker`). Absent,
+   * and always in the smoke run: `mini.ask` rejects with a plain message, as `mini.fetch` always does here.
+   */
+  answers?: boolean;
 }
 
 /** What the preview reports (as an `app-error`) when it stops showing an app's dialogs. */
@@ -172,9 +178,20 @@ export const DIALOG_LOOP_MESSAGE = "The app kept opening dialogs without a click
  */
 export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): string {
   const page = sanitize(html).html;
-  const notify = deriveCaps(page, [], []).caps.includes("notify");
+  const derived = deriveCaps(page, [], []);
+  const notify = derived.caps.includes("notify");
   const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, loop: DIALOG_LOOP_MESSAGE };
-  const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)})`;
+  // The internet and the AI model (app/reach.ts): never the real thing here. The smoke run is offline and the same every time.
+  const reachConfig: PreviewReachConfig = {
+    channel,
+    sites: derived.sites,
+    ask: derived.caps.includes("model"),
+    answers: Boolean(o.answers) && !o.smoke,
+    away: o.smoke ? { fetch: SMOKE_FETCH_MESSAGE, ask: SMOKE_ASK_MESSAGE } : { fetch: PREVIEW_FETCH_MESSAGE, ask: PREVIEW_ASK_MESSAGE },
+    waitMs: PREVIEW_ASK_WAIT_MS,
+  };
+  const reach = `(${inScript(previewReach.toString())})(window, ${asJson(reachConfig)})`;
+  const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach})`;
   const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })});` : "";
   const words = o.words && !o.smoke ? `\n(${inScript(bootWords.toString())})(window, ${asJson({ channel, max: MAX_WORDS })});` : "";
   const look = o.look && !o.smoke ? `\n(${inScript(bootLook.toString())})(window, ${asJson({ channel })});` : "";
@@ -209,10 +226,10 @@ const lines = (text: string) => text.split("\n").length - 1;
  * Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. Returns the
  * in-frame store, for `AppPreviewOptions.smoke`.
  */
-function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; loop: string }) {
-  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean }): unknown; memory(seed: Record<string, unknown>): unknown };
+function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; loop: string }, reach?: unknown) {
+  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown }): unknown; memory(seed: Record<string, unknown>): unknown };
   const store = mb.memory(cfg.kv);
-  mb.kv(store, { notify: cfg.notify });
+  mb.kv(store, { notify: cfg.notify, reach });
   const root = win.document.documentElement;
   const setTheme = (theme: "light" | "dark") => {
     root.classList.toggle("dark", theme === "dark");

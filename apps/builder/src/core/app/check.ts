@@ -4,12 +4,14 @@
 // the sandbox are). Pure: no DOM, no Preact. The only import is the kit's icon table.
 import { ICONS } from "@mini/kit/src/icons";
 import type { AppHeader } from "./format";
+import { fetchProblems } from "./reach";
 import { BRIDGE_ATTR } from "./sanitize";
 
 export type CheckCode =
   | "html.no-script"
   | "html.navigate"
   | "html.network"
+  | "html.fetch-url"
   | "html.inline-handler"
   | "html.storage"
   | "html.size"
@@ -34,7 +36,7 @@ const MAX_PER_CODE = 5;
 const MESSAGES = {
   noScript: "The app has no script, so nothing on it can respond.",
   navigate: "The app tries to open another page or website. Mini apps stay on one screen.",
-  network: "The app tries to reach the internet. Mini apps work offline.",
+  network: 'The app uses fetch, XMLHttpRequest or a socket, which Mini blocks. To get data from a website use await mini.fetch("https://…") instead; otherwise keep everything in the page.',
   inlineHandler: "The page uses onclick-style attributes, which Mini blocks. Attach handlers in the script with addEventListener.",
   storage: "The app reaches past localStorage to the browser's own storage. Use localStorage on its own; Mini saves it for the app.",
   color: "A color is set outside the color variables, so it may not match light and dark mode. Use a variable like var(--accent).",
@@ -114,6 +116,8 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
     for (const re of SCRIPT_NAVIGATE_RES) found.each(body, at, re, "html.navigate", "error", MESSAGES.navigate);
     for (const re of SCRIPT_NETWORK_RES) found.each(body, at, re, "html.network", "error", MESSAGES.network);
     for (const re of SCRIPT_STORAGE_RES) found.each(body, at, re, "html.storage", "error", MESSAGES.storage);
+    // The internet only through mini.fetch, and only to a site the code names in plain text (reach.ts).
+    for (const p of fetchProblems(body)) found.add("html.fetch-url", "error", p.at === undefined ? undefined : at + p.at, p.message);
   }
 
   for (const style of html.matchAll(STYLE_RE)) {

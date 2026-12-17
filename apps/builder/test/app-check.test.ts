@@ -75,7 +75,8 @@ describe("checkApp: each code fires on a minimal sample", () => {
   ])("html.network: %s", (_name, script) => {
     const found = errors(doc({ script }));
     expect(codes(found)).toEqual(["html.network"]);
-    expect(found[0].message).toBe("The app tries to reach the internet. Mini apps work offline.");
+    expect(found[0].message).toContain("which Mini blocks");
+    expect(found[0].message).toContain("mini.fetch");
   });
 
   it("html.inline-handler on a markup attribute", () => {

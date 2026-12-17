@@ -5,6 +5,7 @@ import { readPointed, type Pointed } from "../core/point";
 import { beforeLabel, clampSplit, splitKey, type Before } from "../core/compare";
 import { readRetext, type Retext } from "../core/words";
 import type { Look } from "../core/look";
+import type { PreviewAnswer } from "../core/app/reach";
 import { LOOK_WIDTH, LookPanel } from "./LookPanel";
 import { AllSizes } from "./AllSizes";
 
@@ -125,6 +126,11 @@ export interface AppStageProps {
    * chat box when a size does not fit.
    */
   sizes?: { onFix?: (ask: string) => void };
+  /**
+   * Answers the app's `mini.ask` in the preview with Builder's own model (core/app/reach.ts). Absent: the call fails in the
+   * preview with a plain message. Only used when the app's kept permissions include the AI model, which the person allowed.
+   */
+  answer?: PreviewAnswer;
 }
 
 /** What the stage needs for Quick style: where a kept look goes, and whether a change is running. */
@@ -157,7 +163,8 @@ export interface StagePoint {
  * with a label of its width, and Reload. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes }: AppStageProps) {
+export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes, answer }: AppStageProps) {
+  const answers = answer && draft.app?.header.permissions.includes("model") ? answer : undefined;
   const [comparing, setComparing] = useState(false);
   const [allSizes, setAllSizes] = useState(false);
   const [styling, setStyling] = useState<{ x: number; y: number } | null>(null);
@@ -181,7 +188,8 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   pointRef.current = point;
   const wordsRef = useRef(words);
   wordsRef.current = words;
-  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look ? {
+  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || answers ? {
+    ...(answers ? { answer: answers } : {}),
     point: Boolean(point),
     words: Boolean(words),
     look: Boolean(look),

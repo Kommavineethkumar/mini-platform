@@ -40,6 +40,25 @@ export const PLATFORM: readonly PlatformCapability[] = [
       text: 'mini.notify("short text") shows a Mini notification (permission "notify"). Call it as: if (typeof mini !== "undefined" && mini.notify) mini.notify(text). It works only while the app is open, so a timer uses setTimeout/setInterval; for something due at a set time use Reminders below.',
     },
   },
+  // The internet and the AI model (reach.ts). Neither is auto-granted: the person is asked before the app is kept.
+  {
+    id: "net.fetch",
+    use: /(?<![\w$.])mini\s*\.\s*fetch(?![\w$])/,
+    autoGranted: false,
+    prompt: {
+      label: "Internet",
+      text: 'await mini.fetch("https://api.example.com/path", { method, headers, body }) gets or sends data on the internet (permission "net.fetch"). It is asynchronous and resolves to { ok, status, text(), json() }; await text() and json() too. Write the address inside the call, starting with "https://" and the site in plain text, and add values with + encodeURIComponent(value). The person is asked to allow each site by name, so use one or two well-known public APIs that need no key, never a made-up address. It is the only way out: fetch, XMLHttpRequest and WebSocket stay blocked. It can fail (not allowed, offline, and always in Builder\'s preview): call it in try/catch, show "Loading…" while waiting, and on failure show a plain message with a Try again button and keep the last saved result on screen.',
+    },
+  },
+  {
+    id: "model",
+    use: /(?<![\w$.])mini\s*\.\s*ask(?![\w$])/,
+    autoGranted: false,
+    prompt: {
+      label: "AI",
+      text: 'await mini.ask("the question", { system: "how to answer" }) asks the person\'s own AI model and resolves to its answer as plain text (permission "model"). It is asynchronous, takes a few seconds, and the person is asked to allow it. Put everything the model needs in the question, ask for a short answer in a stated shape (for a list: one item per line), and show it with textContent. It can fail (not allowed, no model set up): call it in try/catch from a button press, never in a loop or on every keystroke; disable the button and show "Thinking…" while waiting, and on failure show a plain message with a Try again button.',
+    },
+  },
 ];
 
 /**

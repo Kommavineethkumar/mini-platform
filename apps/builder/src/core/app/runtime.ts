@@ -12,9 +12,11 @@
 //                              model's file, so error lines point at what the model wrote.
 //
 // The model's script never sees the host: it gets two Storage-like shims and a frozen `mini` that
-// has only `notify`, and only when the app's derived capabilities include it. This runs in the
-// app's own realm, so it is a convenience boundary, not a security one; the derived capabilities
-// (storage.kv for its own namespace, notify) bound what a hostile script can reach.
+// has `notify`, `fetch` and `ask`, each only when the app's derived capabilities include it
+// (`fetch` and `ask` come from reach.ts, through `__mbReach`). This runs in the app's own realm, so
+// it is a convenience boundary, not a security one; the derived capabilities in the manifest
+// (storage.kv for its own namespace, notify, net.fetch for the sites the code names, model) and the
+// host's own checks bound what a hostile script can reach.
 //
 // `bootRuntime` is serialised with `toString()` (as package.ts does with installedRuntime), so it
 // must not reference anything outside its own body: constants come in through `config`.
@@ -29,6 +31,8 @@ export const PRELOAD_LIMIT = 2000;
 export const FLUSH_MS = 300;
 /** The host's per-call batch limit for `setMany` / `deleteMany`. */
 export const BATCH_MAX = 500;
+
+import { reachBootSource } from "./reach";
 
 /** What the shim talks to: the installed page's `cap()` or `__mb.memory(seed)`. */
 export interface AppHost {
@@ -61,7 +65,7 @@ interface BootConfig {
 export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders">): string {
   const config: BootConfig = { prefix: KV_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX };
   // An app that uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`.
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});${surfaceBootSource(surfaces)}`;
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
@@ -116,15 +120,18 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
 
   let host: { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown> } | null = null;
   let notify = false;
+  // What reach.ts needs to know about this app (`mini.fetch`, `mini.ask`); passed through to `__mbReach` untouched.
+  let reach: unknown;
   let local: ReturnType<typeof storage> | null = null;
   let ready: Promise<void> | null = null;
   let flush: () => Promise<void> = async () => {};
   const session = storage(new Map());
 
-  const kv = (h: typeof host, opts?: { notify?: boolean }) => {
+  const kv = (h: typeof host, opts?: { notify?: boolean; reach?: unknown }) => {
     if (ready) return local;
     host = h;
     notify = !!opts?.notify;
+    reach = opts?.reach;
     const values = new Map<string, string>();
     const sets = new Map<string, string>();
     const dels = new Set<string>();
@@ -279,9 +286,11 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     await ready;
     patch();
     const h = host;
-    const mini = Object.freeze(
-      notify && h ? { notify: (text: unknown) => h.cap("notify", "toast", { text: String(text) }).then(() => undefined) } : {},
-    );
+    const more = (win as { __mbReach?: (host: typeof h, reach: unknown) => object }).__mbReach?.(h, reach);
+    const mini = Object.freeze({
+      ...(notify && h ? { notify: (text: unknown) => h.cap("notify", "toast", { text: String(text) }).then(() => undefined) } : {}),
+      ...more,
+    });
     // What a plug adds to `mini` (surfaces.ts: `inbox`). The built-in members above win over a plug's.
     let given: unknown = mini;
     if (plugs.length > 0) {

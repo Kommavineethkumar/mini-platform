@@ -169,7 +169,7 @@ export function withApp(draft: Draft, app: AppDraft): Draft {
   return { ...draft, app };
 }
 
-const PERMISSIONS: ReadonlySet<string> = new Set<AppPermission>(["storage.kv", "notify"]);
+const PERMISSIONS: ReadonlySet<string> = new Set<AppPermission>(["storage.kv", "notify", "net.fetch", "model"]);
 const STATUSES: ReadonlySet<string> = new Set<TurnStatus>(["done", "failed", "stopped"]);
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isString = (v: unknown): v is string => typeof v === "string";

@@ -1,0 +1,97 @@
+# What a generated app can use (Builder)
+
+A person types a sentence and Builder's model writes one HTML file. This page says what that file may use from Mini,
+how the person is asked, and where the limits are. The single table is `apps/builder/src/core/app/platform.ts`; the
+internet and the AI model live in `apps/builder/src/core/app/reach.ts`.
+
+## What an app can call
+
+| In the app's script | Capability | Asked? |
+| --- | --- | --- |
+| `localStorage` (keys under `app:`) | `storage.kv` | No, Mini grants it |
+| `mini.notify("text")` | `notify` | No, Mini grants it |
+| `await mini.fetch("https://api.example.com/path", { method, headers, body })` | `net.fetch` | Yes, each site by name |
+| `await mini.ask("question", { system })` | `model` | Yes |
+
+`mini.fetch` resolves to a small response: `ok`, `status`, `url`, `headers.get(name)`, `await text()`, `await json()`.
+A `body` that is not text is sent as JSON. `mini.ask` resolves to the model's answer as plain text (one request to the
+person's default model through the host's `model/complete` with `stream: false`). Both reject with a plain message when
+they cannot work, and the model is told to catch that and show a friendly state.
+
+Raw `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and `sendBeacon` stay a check error (`html.network`); the
+message now points at `mini.fetch`.
+
+## Which sites
+
+The sites an app may reach are read from its code, never from what the model says it wants. Only an address written as
+a literal at the start of a `mini.fetch(` call counts: `"https://site/..."`, `'https://site/...'` or a template literal
+whose site is plain text. The site must be https, a public name (two or more labels, a top-level name in letters), with
+no port and no sign-in in the address: never a wildcard, a number address, `localhost` or a local name such as
+`.local` or `.internal`. An app may name at most 6 sites.
+
+A `mini.fetch(` call whose address is not written that way is a check error (`html.fetch-url`), so the model gets a
+repair turn that tells it to write the address inside the call.
+
+The manifest of the installed app declares `net.fetch` with exactly those sites as `hosts`, and `model` only when the
+script calls `mini.ask`. The page's runtime is handed the same list.
+
+## How the person is asked
+
+Neither capability is auto-granted (the contract's `AUTO_GRANTED`; a test pins the table against
+`crates/mini-contract/src/lib.rs`).
+
+1. **In Builder, before the turn is kept.** The thread asks "This app wants to send and receive information with
+   api.example.com over the internet" or "use your AI model to answer questions", with Allow and Not now. It asks on a
+   new app as well as on a change, and again each time a change adds a site. Not now keeps nothing and puts the ask back
+   in the box. Saving and notifications are not asked about on a new app, as before.
+2. **In Mini, when the app is added.** The package's manifest declares both, so Mini's own install review lists each
+   site and the AI model. Builder draws no review of its own.
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Sites per app | 6 |
+| Request body | 256 KB |
+| Answer handed to the app | 2 MB of text (the host stops at 10 MB) |
+| `mini.fetch` calls | 60 a minute |
+| Question / `system` text | 12,000 / 4,000 characters |
+| Answer length (`maxTokens`) | 1,024 tokens |
+| `mini.ask` calls | 20 a minute, 2 at once |
+
+## Where the boundary is
+
+The app's script runs in the app's own page, so the runtime's checks (the site list, sizes, rates) are defence in
+depth and a clear early error, not a fence: a hostile script could tamper with the page's built-ins. The fences are:
+
+- **The manifest.** It carries only what the code was derived to use, with the exact sites.
+- **The host.** `net.fetch` checks the declared sites on every request and every redirect hop
+  (`crates/mini-caps/src/net.rs`); `model` injects provider keys itself and never hands them to the app. The app's
+  token stays in a closure the script cannot read, and `connect-src` is narrowed to Mini's own origin, so the only way
+  out is the capability route.
+- **The person.** Asked in Builder and again at install.
+
+## Preview and smoke run
+
+The preview runs the app in a sandboxed frame with no network (`default-src 'none'`) and no host.
+
+- **`mini.fetch` in the preview** always rejects with "Live data shows once the app is added to Mini. This preview
+  cannot reach the internet." Builder holds no `net.fetch` to lend, and routing the call through Builder would let a
+  draft reach sites nobody has reviewed.
+- **`mini.ask` in the preview** is answered by Builder's own model (Builder's manifest has `model`) over the preview's
+  message channel, only when the app's kept permissions include the AI model (the person pressed Allow). Builder
+  bounds it: one question at a time, 20 per loaded preview, 600 tokens an answer, thinking off. Elsewhere (Rapid, Fan
+  out, other previews) it rejects with "The AI answers once the app is added to Mini."
+- **The smoke run** is offline and the same every time: both calls reject. An app that catches the failure passes. One
+  that does not is reported with a message written for the model ("Wrap every mini.fetch in try/catch…"), which starts
+  a repair turn. So every kept app has a working failure state.
+
+## Not done
+
+- The builder's own system prompt (`SYSTEM_PROMPT` in `prompt.ts`) still lists only `storage.kv` and `notify` in the
+  header line. The planner's brief carries the call syntax to it on a new app; on a change to an existing app the model
+  learns `mini.fetch` from the `html.network` repair message, and is not told about `mini.ask` at all.
+- An exact entry in `net.fetch` `hosts` skips the host's private-address resolver guard. Builder never writes a local
+  name or a number address, but a public-looking name that resolves to a private address would be reached. Closing that
+  needs a host change.
+- The host has no per-request size limit below 10 MB, so the 2 MB cap is applied after the answer has arrived.

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Icon, IconButton, TextArea } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
+import { askWords, isReachAsk } from "../core/app/reach";
 import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
 import type { Idea } from "../core/ideas";
 import type { Asked } from "../core/askabout";
@@ -153,10 +154,14 @@ function tweaksForPins(pins: readonly Pointed[]) {
 
 /** "Keep its own data on this Mac and show progress and messages in Mini": the plain words for what a change adds. */
 export function capsSentence(ids: readonly string[]): string {
-  const parts = ids.map((id) => {
-    const s = capabilityInfo(id).sentence;
-    return s.charAt(0).toLowerCase() + s.slice(1);
-  });
+  // The internet (each website by name) and the AI model have their own words (core/app/reach.ts); the rest are the install review's.
+  const parts = [
+    ...ids.filter((id) => !isReachAsk(id)).map((id) => {
+      const s = capabilityInfo(id).sentence;
+      return s.charAt(0).toLowerCase() + s.slice(1);
+    }),
+    ...askWords(ids),
+  ];
   return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
@@ -401,7 +406,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             <PlanView plan={running.plan} />
             {running.approval && running.approval.length > 0 && (
               <div class="bd-turn-cap">
-                <p>This change lets the app {capsSentence(running.approval)}.</p>
+                <p>{turns.length === 0 ? "This app wants to" : "This change lets the app"} {capsSentence(running.approval)}.{running.approval.some(isReachAsk) ? " Allow it only if that is what you asked for." : ""}</p>
                 <div class="bd-turn-foot">
                   <Button size="sm" onClick={onAllow}>Allow</Button>
                   <Button kind="ghost" size="sm" onClick={onNotNow}>Not now</Button>

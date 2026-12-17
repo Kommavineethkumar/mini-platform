@@ -11,8 +11,10 @@ their edge cases, the rules and formulas, what the app uses from Mini and how it
 Mini cannot do it, and how to tell the app is done. The app is then written from the person's words plus that brief.
 
 The meta-prompt carries what Mini gives an html app, the same limits the checks enforce: one offline HTML file,
-`localStorage` under `app:` keys (`storage.kv`), `mini.notify(text)` (`notify`), what is built into the page, what is
-not there (internet, accounts, files, AI calls, background work) and the usual swaps for each.
+`localStorage` under `app:` keys (`storage.kv`), `mini.notify(text)` (`notify`), `mini.fetch` for the internet
+(`net.fetch`) and `mini.ask` for the person's AI model (`model`), both of which the person is asked to allow
+([builder-app-capabilities.md](builder-app-capabilities.md)), what is built into the page, what is not there (accounts,
+files, background work, any other way to the internet) and the usual swaps for each.
 
 The person sees "Reading your request and planning the app…" during the turn. The thread keeps their own words as the
 ask, never the brief.
