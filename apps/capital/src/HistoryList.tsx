@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Chip, ChipGroup, Icon } from "@mini/kit";
 import type { Row } from "./core";
-import { categoryCounts, filterHours, groupByDay, isoDay, weekSummary } from "./history";
+import { categoryCounts, filterHours, groupByDay, highlight, isoDay, weekSummary } from "./history";
 import "./history.css";
 
 function typing(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+}
+
+function Marked({ text, query }: { text: string; query: string }) {
+  return <>{highlight(text, query).map((part, i) => part.hit ? <mark key={i} class="ch-hist-hit">{part.text}</mark> : part.text)}</>;
 }
 
 /** Past hours, searchable ("/" focuses the field, Escape clears it), filtered by category and grouped by day. */
@@ -46,10 +50,10 @@ export function HistoryList({ hours, today = isoDay(new Date()) }: { hours: Row[
         {counts.map((c) => <Chip key={c.category} size="sm" pressed={active === c.category} count={c.count} onClick={() => setCategory(active === c.category ? null : c.category)}>{c.category}</Chip>)}
       </ChipGroup>}
     </div>
-    {!groups.length && <p class="quiet">No hours match.</p>}
+    {(query.trim() || active) && <p class="ch-hist-found" role="status">{shown.length ? `${shown.length} of ${hours.length} ${hours.length === 1 ? "hour" : "hours"}` : "No hours match."}</p>}
     {groups.map((g) => <section key={g.day} aria-label={g.label}>
       <h3 class="ch-hist-day">{g.label}<span class="ch-hist-day-count">{g.hours.length}</span></h3>
-      {g.hours.map((h) => <article key={String(h.id)}><strong>{String(h.startTime ?? "")} · {String(h.intention ?? "")}</strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{h.category}</span> : null}{h.output ? <p>{String(h.output)}</p> : null}</article>)}
+      {g.hours.map((h) => <article key={String(h.id)}><strong>{String(h.startTime ?? "")} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{h.category}</span> : null}{h.output ? <p><Marked text={String(h.output)} query={query} /></p> : null}</article>)}
     </section>)}
   </>;
 }

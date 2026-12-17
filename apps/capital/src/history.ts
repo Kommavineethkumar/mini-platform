@@ -70,3 +70,12 @@ export function weekSummary(hours: Row[], today: string): { logged: number; topC
   const week = hours.filter((h) => h.status === "completed" && text(h.date) >= from && text(h.date) <= today);
   return { logged: week.length, topCategory: categoryCounts(week)[0]?.category ?? null };
 }
+
+/** `text` cut into parts, with each match of a word of `query` (any case) marked as a hit. */
+export function highlight(text: string, query: string): { text: string; hit: boolean }[] {
+  const words = query.split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!words.length || !text) return [{ text, hit: false }];
+  const re = new RegExp(`(${words.join("|")})`, "gi");
+  // split with one capturing group puts each match at an odd index.
+  return text.split(re).map((part, i) => ({ text: part, hit: i % 2 === 1 })).filter((part) => part.text);
+}
