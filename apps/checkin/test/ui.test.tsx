@@ -1220,3 +1220,19 @@ it("shows how many days in a row someone has checked in", async () => {
   await vi.waitFor(() => expect(host.textContent).toContain("Day 2"));
   expect(host.querySelector(".streak")?.textContent).toBe("3 days in a row");
 });
+
+it("searches past check-ins, with / to jump to the search box", async () => {
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), ["Shipped login", "Fixed search", "Wrote docs", "Planned launch"].map((body, n) => ({ id: `s${n}`, body, health: "on_track", createdAt: 100 + n })));
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Planned launch"));
+  const input = must(host.querySelector<HTMLInputElement>('input[aria-label="Search check-ins"]'), "search box");
+  await act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
+  expect(document.activeElement).toBe(input);
+  await act(() => { input.value = "login"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(host.textContent).toContain("Shipped login");
+  expect(host.textContent).not.toContain("Wrote docs");
+  await act(() => { input.value = "nothing here"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(host.textContent).toContain("No check-ins match");
+  await act(() => { must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Clear search"), "clear").click(); });
+  expect(host.textContent).toContain("Wrote docs");
+});
