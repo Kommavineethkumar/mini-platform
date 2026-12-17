@@ -14,6 +14,13 @@ export function noMatchTitle(query: string, filterName: string): string {
   if (q) return `Nothing matches “${q}”`;
   return what ? `No ${what} here` : "No matches found";
 }
+/** "https://www.github.com/login" reads "github.com" in the list; anything that isn't a web address is shown as saved. */
+export function siteLabel(site: string): string {
+  try {
+    const host = new URL(site.trim()).hostname;
+    return host ? host.replace(/^www\./, "") : site;
+  } catch { return site; }
+}
 export const kindLabel = (kind: string): string => kind === "login" ? "Login" : kind === "api_key" ? "API key" : "Secure note";
 const filterOrder: Filter[] = ["login", "api_key", "note", "totp"];
 // A chip is offered only when it would split the list (some items match, not all); the chosen one always stays.
