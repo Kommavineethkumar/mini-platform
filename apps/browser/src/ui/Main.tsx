@@ -87,7 +87,8 @@ const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => 
 import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
 import { askWhereOn } from "../askWhere";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
-import { BlockedNote, EngineAskNote, FailedNote, PageNote, StartingNote } from "./PageNotes";
+import { BlockedNote, EngineAskNote, FailedNote, LinkWarnNote, PageNote, StartingNote } from "./PageNotes";
+import { allowWarned, warnedTabs } from "../linkWarn";
 import { FrameRefusedNote } from "./FrameRefusedNote";
 import { frameRefusedOn, openRefusedOutside, refusedFor } from "../frameRefused";
 import { crashedAgain } from "../core/pageFailure";
@@ -170,13 +171,15 @@ function findViewOf(reader: ReaderState | undefined, rewriteFront: boolean, type
 const runningDownloads = computed(() => inProgress(downloads.value));
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
 const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
+// A look-alike warning (linkWarn.ts) holds the tab like the policy does, but only when the policy has not already stopped it.
+const activeWarned = computed(() => { const t = activeTab.value; return t && !blockedTabs.value[t.id] ? warnedTabs.value[t.id] : undefined; });
 const activeEngine = computed(() => { const t = activeTab.value; return t ? engineInfoOfTab(t.id) : undefined; });
 
 // An opaque preview cannot distinguish a refusal from a working page. Offer an exit in the existing banner, never an overlay.
 function opaquePreviewSource() {
   if (!frameRefusedOn.value || mode.value !== "iframe" || window.origin !== "null") return;
   const tab = activeTab.value, page = activeShellPage.value;
-  if (!tab || tab.private || tab.agent || tab.profile || tab.sleeping || tab.snoozedUntil || activeReader.value || activeBlocked.value) return;
+  if (!tab || tab.private || tab.agent || tab.profile || tab.sleeping || tab.snoozedUntil || activeReader.value || activeBlocked.value || activeWarned.value) return;
   if (!page?.loadCompletion || page.loading || page.wvId || page.failed || page.elsewhere || page.askEngine || page.starting) return;
   if (!isWebUrl(tab.url) || iframeSrc.value[tab.id] !== tab.url || refusedFor(tab.id, tab.url) || blockFor(tab.url)) return;
   return untracked(() => capturePageActionSource(tab.id));
@@ -418,6 +421,8 @@ export function Main() {
   // Point it out to the Agent (Labs): only for a website, and never for a private tab or one an agent holds, whose pages are not the person's to hand over.
   const canPointOut = settings.value.labsDesignPick === true && web && !!tab && !tab.private && !tab.agent;
   const blockedInfo = activeBlocked.value;
+  const warnedInfo = activeWarned.value;
+  const stopped = !!blockedInfo || !!warnedInfo;
   const covered = !!internal || !!rd;
   const engInfo = activeEngine.value;
   const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
@@ -1534,9 +1539,9 @@ export function Main() {
             );
           })}
           {pageStill.value && pageStill.value.tabId === tab?.id && !covered && <img class="page-still" src={pageStill.value.src} alt="" aria-hidden="true" draggable={false} />}
-          <OffscreenPages interactive={!agentDriving} onContextMenu={handlePageContextMenu} shownId={!covered && !info?.failed && !info?.askEngine && !blockedInfo ? tab?.id ?? null : null} />
+          <OffscreenPages interactive={!agentDriving} onContextMenu={handlePageContextMenu} shownId={!covered && !info?.failed && !info?.askEngine && !stopped ? tab?.id ?? null : null} />
           {/* Visible hands (Labs): only over a page the Browser paints itself; a native page would cover it. Empty with the switch off. */}
-          {tab?.agent && offscreenTab && info?.wvId && !covered && !info.failed && !info.askEngine && !blockedInfo && <HandsLayer tab={tab} wvId={info.wvId} />}
+          {tab?.agent && offscreenTab && info?.wvId && !covered && !info.failed && !info.askEngine && !stopped && <HandsLayer tab={tab} wvId={info.wvId} />}
           {internal === "newtab" && <StartPage key={JSON.stringify([startEpoch, tab?.id, tab?.openedAt, tab?.profile, tab?.private, tab?.agent])}
             privateTab={!!tab?.private} viewer={tab} searchDraft={savedStart?.draft} onSearchDraftChange={keepStartDraft}
             onOpen={(u) => goFromStart(tab, u)} onOpenAtChange={(u) => goFromStart(tab, u, true)}
@@ -1583,10 +1588,15 @@ export function Main() {
           {blockedInfo && web && !covered && tab && (
             <BlockedNote blocked={blockedInfo} agent={!!tab.agent} onOpen={(u) => void navigate(tab.id, u).catch(toastErr)} />
           )}
+          {warnedInfo && web && !covered && tab && (
+            <LinkWarnNote warned={warnedInfo} agent={!!tab.agent}
+              onBack={() => void navigate(tab.id, warnedInfo.from ?? "mini://newtab").catch(toastErr)}
+              onOpenAnyway={() => { allowWarned(tab.id, warnedInfo.host); void navigate(tab.id, warnedInfo.url).catch(toastErr); }} />
+          )}
           {/* This site does not allow embedding (Labs, SET-39): a framed page the site refused, in place of the blank frame. */}
-          {mode.value === "iframe" && web && !covered && tab && !blockedInfo && (() => { const url = refusedFor(tab.id, iframeSrc.value[tab.id]); return url ? <FrameRefusedNote url={url} /> : null; })()}
+          {mode.value === "iframe" && web && !covered && tab && !stopped && (() => { const url = refusedFor(tab.id, iframeSrc.value[tab.id]); return url ? <FrameRefusedNote url={url} /> : null; })()}
           {info?.starting && !info.failed && !info.wvId && web && !covered && <StartingNote engineName={info.starting} />}
-          {info?.failed && !blockedInfo && web && !covered && tab && (
+          {info?.failed && !stopped && web && !covered && tab && (
             <FailedNote failed={info.failed} engineName={info.failedEngine ? shortName(engineById(info.failedEngine)) : undefined} url={tab.url} crashedAgain={crashedAgain(tab.id)}
               offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onRetry={() => recoverFailedPage(retryPage)} onBuiltIn={() => recoverFailedPage(useBuiltIn)} />
           )}

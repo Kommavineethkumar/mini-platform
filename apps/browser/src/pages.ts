@@ -50,6 +50,7 @@ import { loadErrorFailed, noteCrash } from "./core/pageFailure";
 import { engineFailureText, needsAsk, returnsEvalValues, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
+import { forgetLinkTab, forgetWarned, stopTab, warnedTabs } from "./linkWarn";
 import { noteFrameLoad, readFrameDocument } from "./frameRefused";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 import { identityOf, storeOf } from "./core/identity";
@@ -1051,7 +1052,7 @@ function take(tabId: string, given?: Transition): { placed: Promise<void>; done:
         await reopening.get(tabId)?.catch(() => {});
       }
       const t = tabs.value.tabs.find((x) => x.id === tabId);
-      if (!t || enforceTab(t)) { await endUncommitted(tabId, txn); return; }
+      if (!t || stopTab(t)) { await endUncommitted(tabId, txn); return; }
       if (pendingCommits.has(tabId)) throw new Error("The page is still being replaced. Try again in a moment.");
       if (!held(tabId)) throw new Error(pages.value[tabId]?.failed || "The tab could not be opened in this window. It stays where it was.");
       if (txn) {
@@ -1158,7 +1159,7 @@ async function reattachOwnPage(tab: Tab): Promise<boolean> {
  */
 async function adoptPage(tabId: string, txn?: Transition) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
-  if (!t || held(tabId) || enforceTab(t)) return;
+  if (!t || held(tabId) || stopTab(t)) return;
   // Finish any automatic ownership check before explicitly taking the page.
   await creating.get(tabId);
   if (held(tabId)) return;
@@ -1233,7 +1234,7 @@ export function ensurePage(tab: Tab): Promise<void> {
   if (close) return close.then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tab.id); return fresh ? ensurePage(fresh) : undefined; });
   if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || tab.snoozedUntil) return Promise.resolve();
   // The organization's policy decides before any page is opened (a new tab, a restored one, a pop-up): a blocked tab gets a card, not a page.
-  if (enforceTab(tab, orgPolicy.value, { before: !(pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) })) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
+  if (stopTab(tab, orgPolicy.value, { before: !(pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) })) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
   // A tab whose project profile is gone (deleted, or never made on this computer) waits: it must not open with another profile.
   if (holdIfProfileMissing(tab)) { if (pages.value[tab.id]?.wvId) void closePage(tab.id); return Promise.resolve(); }
   if (held(tab.id)) return Promise.resolve();
@@ -2103,6 +2104,7 @@ export function startPageEffects() {
       for (const id of Object.keys(iframeSrc.peek())) if (!live.has(id)) void closePage(id);
       for (const id of [...trails.keys()]) if (!open.has(id)) trails.delete(id);
       for (const id of Object.keys(blockedTabs.peek())) if (!open.has(id)) forgetBlocked(id);
+      for (const id of Object.keys(warnedTabs.peek())) if (!open.has(id)) forgetLinkTab(id);
       // Labs, Ask from where it asked: a tab that closed, left its site or was let go by its run ends its task's answers.
       // A yes's mark on the page goes with its task, or, for Allow once, when the tab navigates (askPageMarks.ts).
       untracked(() => { endFinishedTasks(list); endPageMarks(list); endBeforeMarks(list); endPopupOpenerMarks(list); });
@@ -2125,6 +2127,21 @@ export function startPageEffects() {
         }
       });
     }),
+    // The look-alike warning was turned on or off: open tabs are looked at again. Off, a warned tab gets its page; on, a page for an
+    // address that now draws a warning is closed.
+    effect(() => {
+      const on = settings.value.linkSafety;
+      untracked(() => {
+        if (!on && !Object.keys(warnedTabs.value).length) return;
+        for (const t of tabs.value.tabs) {
+          if (!isWebUrl(t.url) || blockedTabs.value[t.id]) continue;
+          const was = !!warnedTabs.value[t.id];
+          const now = !!stopTab(t, orgPolicy.value, {});
+          if (now && (pages.value[t.id]?.wvId || iframeSrc.value[t.id])) void closePage(t.id);
+          else if (!now && was && t.id === activeTab.value?.id) void ensurePage(t);
+        }
+      });
+    }),
   ];
 }
 
@@ -2141,9 +2158,9 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   await dispatch({ type: "update", id: tabId, patch: { url } }, { type: "wake", id: tabId });
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t) return; // The tab may have closed in the same save.
-  if (isInternal(url)) { forgetBlocked(tabId); return; }
+  if (isInternal(url)) { forgetBlocked(tabId); forgetWarned(tabId); return; }
   // Checked before the engine is asked for the new address, so nothing was sent to it (Pre-mended's card, core/policyBlock.ts).
-  if (enforceTab(t, orgPolicy.value, { before: true })) { if (pages.value[tabId]?.wvId || iframeSrc.value[tabId]) await closePage(tabId); return; }
+  if (stopTab(t, orgPolicy.value, { before: true, from: tab.url })) { if (pages.value[tabId]?.wvId || iframeSrc.value[tabId]) await closePage(tabId); return; }
   if (pages.value[tabId]?.failed) setPage(tabId, { failed: undefined });
   // `mini serve` has no native views, so Built-in pages are frames; an engine that streams its pages (Chromium) still runs through the host.
   if (mode.value === "iframe" && !isOff(pages.value[tabId]) && targetFor(t).kind === "native") {
@@ -2278,7 +2295,7 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
         setPage(tabId, { elsewhere: heldElsewhere(inflight.prevOwner) });
       };
       const tab = tabs.value.tabs.find((t) => t.id === tabId);
-      if (!tab || tab.sleeping || tab.snoozedUntil || isInternal(tab.url) || !isWebUrl(tab.url) || enforceTab(tab)) {
+      if (!tab || tab.sleeping || tab.snoozedUntil || isInternal(tab.url) || !isWebUrl(tab.url) || stopTab(tab)) {
         await restoreTransferOwner();
         if (tab && opts.engine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
         return;
@@ -2794,7 +2811,7 @@ function onEvent(e: WebviewEvent) {
       if (e.url && e.url !== tab.url) {
         void dispatch({ type: "update", id: tabId, patch: { url: e.url } }).then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tabId); if (fresh && !blockedTabs.value[tabId] && !pendingCommits.has(tabId)) void followEngineRule(fresh); });
         // A redirect or a followed link can land somewhere the organization blocks: the page goes and the card takes its place.
-        if (isWebUrl(e.url) && enforceTab({ id: tabId, url: e.url, agent: tab.agent })) { void closePage(tabId); dropTabPrompts(tabId); break; }
+        if (isWebUrl(e.url) && stopTab({ id: tabId, url: e.url, agent: tab.agent })) { void closePage(tabId); dropTabPrompts(tabId); break; }
         if (isWebUrl(e.url)) noteVisit(tab, e.url);
         dropTabPrompts(tabId);
       } else if (e.url && isWebUrl(e.url)) noteVisit(tab, e.url);

@@ -44,6 +44,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.tidyAfterDays === "number" && Number.isFinite(raw.tidyAfterDays) && raw.tidyAfterDays >= 1) s.tidyAfterDays = Math.min(365, Math.floor(raw.tidyAfterDays));
   if (typeof raw.autoTidy === "boolean") s.autoTidy = raw.autoTidy;
   if (typeof raw.blockThirdPartyCookies === "boolean") s.blockThirdPartyCookies = raw.blockThirdPartyCookies;
+  if (typeof raw.linkSafety === "boolean") s.linkSafety = raw.linkSafety;
   if (raw.tabStrip === "auto" || raw.tabStrip === "always" || raw.tabStrip === "never") s.tabStrip = raw.tabStrip;
   if (typeof raw.newTabsOnTop === "boolean") s.newTabsOnTop = raw.newTabsOnTop;
   if (typeof raw.newTabsInGroup === "boolean") s.newTabsInGroup = raw.newTabsInGroup;
