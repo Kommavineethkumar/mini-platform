@@ -127,7 +127,9 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
         <pre aria-label="Answer to share" style={{ whiteSpace: "pre-wrap", maxHeight: "18rem", overflow: "auto" }}>{review.answer.content}</pre>
       </>}
       {operation === "checking" ? <p role="status">Checking the saved share in Portal… Mini will not send it again.</p>
-        : state === "unconfirmed" && <p role="status">Portal did not confirm the share. Check Portal; Mini will not send it again.</p>}
+        : operation === "sharing" ? <p role="status">Waiting for Mini to confirm this share…</p>
+        : state === "unconfirmed" ? <p role="status">Portal did not confirm the share. Check Portal; Mini will not send it again.</p>
+        : review?.pending && !error && <p role="status">A previous share attempt still needs checking. Checking Portal will not send the answer again.</p>}
       {state === "shared" && <p role="status">Shared. Your teammates can open it under Shared snapshots.</p>}
       {state === "unavailable" && <p role="status">This answer is no longer available in Portal.</p>}
       {state === "different-answer" && <p role="alert">This saved share attempt belongs to a different version of the answer. Mini did not send this version.</p>}
