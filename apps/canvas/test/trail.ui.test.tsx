@@ -262,7 +262,10 @@ describe("Trail in Canvas (Labs)", () => {
     expect(trail.querySelector(".mini-trail-people")).toBeNull();
     expect(mocks.toast).not.toHaveBeenCalled();
   });
-  it.each(["Trail book", "catalogue"] as const)("retires a Canvas-to-Creative handoff when a copy opens during the %s read", async waitingOn => {
+  const handoffCommand = (target: "creative" | "builder") => target === "builder" ? "Make an app from this" : "Start a session about this";
+  it.each([
+    ["creative", "Trail book"], ["creative", "catalogue"], ["builder", "Trail book"], ["builder", "catalogue"],
+  ] as const)("retires a Canvas-to-%s handoff when a copy opens during the %s read", async (target, waitingOn) => {
     await mount();
     const collab = mocks.collab as MiniCollab;
     const board = "canvas.copy.fixture";
@@ -287,7 +290,7 @@ describe("Trail in Canvas (Labs)", () => {
 
     const lookups = () => mocks.requests.mock.calls.filter(([method, path]) => method === "GET" && path === APPS_PATH).length;
     const before = lookups();
-    await pick("Start a session about this");
+    await pick(handoffCommand(target));
     const alreadyRead = before + (waitingOn === "catalogue" ? 1 : 0);
     expect(lookups()).toBe(alreadyRead);
     expect(mocks.openView).not.toHaveBeenCalled();
@@ -300,31 +303,33 @@ describe("Trail in Canvas (Labs)", () => {
     expect(mocks.openView).not.toHaveBeenCalled();
     expect(lookups()).toBe(alreadyRead);
 
-    const deliberate = await pick("Start a session about this");
+    const deliberate = await pick(handoffCommand(target));
     expect(lookups()).toBe(alreadyRead + 1);
     expect(mocks.openView).toHaveBeenCalledOnce();
-    expect(deliberate.app).toBe("dev.mini.creative");
-    expect(deliberate.params.handoff).toMatchObject({ from: "canvas", cards: ["Second board fixture card"], back: { go: "next:1", board } });
+    expect(deliberate.app).toBe(`dev.mini.${target}`);
+    const draft = target === "builder" ? { prefill: expect.stringContaining("Second board fixture card") } : { cards: ["Second board fixture card"] };
+    expect(deliberate.params.handoff).toMatchObject({ from: "canvas", ...draft, back: { go: "next:1", board } });
     expect(deliberate.params.handoff).not.toHaveProperty("trail");
     expect([...roomKv.store.entries()]).toEqual(storedBoards);
     expect(appKv.store.get(TRAIL_BOOK_KEY)).toEqual(book);
   });
 
-  it("preserves the same-board click snapshot if the Canvas selection changes while the catalogue is read", async () => {
+  it.each(["creative", "builder"] as const)("preserves the same-board %s click snapshot if the Canvas selection changes while the catalogue is read", async target => {
     await mount();
     await viewParams(sending({ trail: [EARLIER] }));
     const installed = mocks.apps;
     let release!: (apps: unknown) => void;
     mocks.apps = new Promise(resolve => { release = resolve; });
-    await pick("Start a session about this");
+    await pick(handoffCommand(target));
     expect(mocks.openView).not.toHaveBeenCalled();
     await viewParams({ go: "abc:1" });
     await vi.waitFor(() => expect(host.querySelector("canvas")?.getAttribute("aria-label")).toMatch(/1 selected$/));
     await act(() => release(installed));
     await vi.waitFor(() => expect(mocks.openView).toHaveBeenCalledOnce());
     const sent = mocks.openView.mock.calls.at(-1)?.[0] as { app: string; params: { handoff: Record<string, unknown> } };
-    expect(sent.app).toBe("dev.mini.creative");
-    expect(sent.params.handoff).toMatchObject({ title: "Offsite ideas", cards: expect.arrayContaining(["Idea: Walk and talk"]), trail: expect.arrayContaining([EARLIER]) });
+    expect(sent.app).toBe(`dev.mini.${target}`);
+    const draft = target === "builder" ? { prefill: expect.stringContaining("Idea: Walk and talk") } : { cards: expect.arrayContaining(["Idea: Walk and talk"]) };
+    expect(sent.params.handoff).toMatchObject({ title: "Offsite ideas", ...draft, trail: expect.arrayContaining([EARLIER]) });
   });
 
 });

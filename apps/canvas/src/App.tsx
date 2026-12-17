@@ -1405,7 +1405,7 @@ export function App() {
   // Builder's prompt box or to a new session in Creative, for the person to read there and start. The way back is a link to
   // the selection. Nothing is made or added until they press the button in the other app.
   const sendSelection = async (to: "builder" | "creative") => {
-    const current = to === "creative" ? readableCopyTarget() : () => true;
+    const current = readableCopyTarget();
     if (!current?.()) return;
     const sel = selRef.current;
     if (!sel.length) return;
