@@ -1275,6 +1275,8 @@ export function App() {
   // Builder's prompt box or to a new session in Creative, for the person to read there and start. The way back is a link to
   // the selection. Nothing is made or added until they press the button in the other app.
   const sendSelection = async (to: "builder" | "creative") => {
+    const current = to === "creative" ? readableCopyTarget() : () => true;
+    if (!current?.()) return;
     const sel = selRef.current;
     if (!sel.length) return;
     const layout = store.current;
@@ -1286,8 +1288,13 @@ export function App() {
     const back: CanvasBack | null = link?.go ? { go: link.go, ...(link.board ? { board: link.board } : {}) } : null;
     const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back) : toCreative(outline, handoffId(), Date.now(), back);
     const params = trailRef.current ? withTrail(made, await trailOfSelection(sel)) : made;
-    const sent = await sendTo(to, params, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
-    if (!sent.ok) setToast(sent.message);
+    if (!current()) return;
+    const sent = await sendTo(to, params, {
+      request: (m, path) => mini.request(m, path),
+      // Both the local Trail read and the catalogue can finish after a different board opens.
+      openView: o => { if (current()) mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]); },
+    });
+    if (current() && !sent.ok) setToast(sent.message);
   };
   /** Trail (Labs): the path the selected shapes came by, when they (or a frame they sit in) arrived from another app. */
   const trailOfSelection = async (sel: readonly ShapeId[]): Promise<TrailStop[]> => {

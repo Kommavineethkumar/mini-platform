@@ -9,7 +9,7 @@ import { personalCollabScope, type CollabScope } from "@mini/types";
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(), params: {} as unknown,
   listeners: new Map<string, Set<(data: unknown) => void>>(), openView: vi.fn(), apps: [] as unknown, settings: {} as Record<string, unknown>,
-  link: undefined as unknown,
+  link: undefined as unknown, requests: vi.fn(),
 }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
@@ -22,15 +22,18 @@ vi.mock("@mini/sdk", async (actual) => ({
       return () => { set.delete(cb); };
     },
     handle: () => () => {},
-    request: async () => mocks.apps,
+    request: async (method: string, path: string) => { mocks.requests(method, path); return mocks.apps; },
     ui: { setTitle: vi.fn(), toast: (t: string) => mocks.toast(t), openView: (o: unknown) => mocks.openView(o) },
     activeInterval: () => () => {},
   },
 }));
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
-import { validShape, type BoxShape as Shape } from "../src/model";
+import { validShape, type BoxShape as Shape, type Shape as CanvasShape } from "../src/model";
+import type { Coords } from "../src/collab";
 import { TRAIL_BOOK_KEY } from "../src/trail";
+import { APPS_PATH } from "../src/handoff";
+import { copyOps } from "../src/duplicate";
 
 function must<T>(v: T | null | undefined, what = "value"): T {
   if (v == null) throw new Error(`missing ${what}`);
@@ -105,7 +108,7 @@ describe("Trail in Canvas (Labs)", () => {
   };
 
   beforeEach(() => {
-    mocks.toast.mockReset(); mocks.openView.mockReset(); mocks.listeners.clear(); mocks.params = {}; mocks.settings = { labsTrail: true }; mocks.link = undefined;
+    mocks.toast.mockReset(); mocks.openView.mockReset(); mocks.requests.mockClear(); mocks.listeners.clear(); mocks.params = {}; mocks.settings = { labsTrail: true }; mocks.link = undefined;
     mocks.apps = [{ id: "dev.mini.builder", enabled: true }, { id: "dev.mini.creative", enabled: true }];
   });
   afterEach(() => { render(null, host); void roomKv; });
@@ -227,4 +230,69 @@ describe("Trail in Canvas (Labs)", () => {
     expect(trail.querySelector(".mini-trail-people")).toBeNull();
     expect(mocks.toast).not.toHaveBeenCalled();
   });
+  it.each(["Trail book", "catalogue"] as const)("retires a Canvas-to-Creative handoff when a copy opens during the %s read", async waitingOn => {
+    await mount();
+    const collab = mocks.collab as MiniCollab;
+    const board = "canvas.copy.fixture";
+    const copyRoom = await collab.room<CanvasShape, Coords>(board, { validate: validShape, scope: "personal" });
+    await copyRoom.batch(copyOps(new Map([["next:1", shape({ kind: "sticky", text: "Second board fixture card" })]])));
+    copyRoom.close();
+    await viewParams(sending({ trail: [EARLIER] }));
+    const book = appKv.store.get(TRAIL_BOOK_KEY);
+    expect(book).toBeTruthy();
+    const storedBoards = [...roomKv.store.entries()];
+    const installed = mocks.apps;
+    let resolveHeld!: (data: unknown) => void;
+    let queuedRead = false;
+    const held = new Promise<unknown>(resolve => { resolveHeld = resolve; });
+    if (waitingOn === "Trail book") {
+      const normalGet = appKv.get.bind(appKv);
+      vi.spyOn(appKv, "get").mockImplementation(async (key: string) => {
+        if (key === TRAIL_BOOK_KEY && !queuedRead) { queuedRead = true; return held; }
+        return normalGet(key);
+      });
+    } else mocks.apps = held;
+
+    const lookups = () => mocks.requests.mock.calls.filter(([method, path]) => method === "GET" && path === APPS_PATH).length;
+    const before = lookups();
+    await pick("Start a session about this");
+    const alreadyRead = before + (waitingOn === "catalogue" ? 1 : 0);
+    expect(lookups()).toBe(alreadyRead);
+    expect(mocks.openView).not.toHaveBeenCalled();
+    if (waitingOn === "Trail book") expect(queuedRead).toBe(true);
+    await viewParams({ board, go: "next:1" });
+    await vi.waitFor(() => expect(host.querySelector("canvas")?.getAttribute("aria-label")).toBe("Canvas with 1 shape, 1 selected"));
+    mocks.apps = installed;
+    await act(() => resolveHeld(waitingOn === "Trail book" ? book : installed));
+    await tick(30);
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(lookups()).toBe(alreadyRead);
+
+    const deliberate = await pick("Start a session about this");
+    expect(lookups()).toBe(alreadyRead + 1);
+    expect(mocks.openView).toHaveBeenCalledOnce();
+    expect(deliberate.app).toBe("dev.mini.creative");
+    expect(deliberate.params.handoff).toMatchObject({ from: "canvas", cards: ["Second board fixture card"], back: { go: "next:1", board } });
+    expect(deliberate.params.handoff).not.toHaveProperty("trail");
+    expect([...roomKv.store.entries()]).toEqual(storedBoards);
+    expect(appKv.store.get(TRAIL_BOOK_KEY)).toEqual(book);
+  });
+
+  it("preserves the same-board click snapshot if the Canvas selection changes while the catalogue is read", async () => {
+    await mount();
+    await viewParams(sending({ trail: [EARLIER] }));
+    const installed = mocks.apps;
+    let release!: (apps: unknown) => void;
+    mocks.apps = new Promise(resolve => { release = resolve; });
+    await pick("Start a session about this");
+    expect(mocks.openView).not.toHaveBeenCalled();
+    await viewParams({ go: "abc:1" });
+    await vi.waitFor(() => expect(host.querySelector("canvas")?.getAttribute("aria-label")).toMatch(/1 selected$/));
+    await act(() => release(installed));
+    await vi.waitFor(() => expect(mocks.openView).toHaveBeenCalledOnce());
+    const sent = mocks.openView.mock.calls.at(-1)?.[0] as { app: string; params: { handoff: Record<string, unknown> } };
+    expect(sent.app).toBe("dev.mini.creative");
+    expect(sent.params.handoff).toMatchObject({ title: "Offsite ideas", cards: expect.arrayContaining(["Idea: Walk and talk"]), trail: expect.arrayContaining([EARLIER]) });
+  });
+
 });
