@@ -1630,3 +1630,32 @@ it("uses plain Enter in a Mail reply subject to edit the body without submitting
   await act(() => send.click());
   expect(sends()).toEqual([["send", "c3", { subject: "Re: Planning", body: "Keep this unfinished reply" }]]);
 });
+
+it.each(["keyboard", "pointer", "unfocused", "background", "wide", "deep link"] as const)(
+  "focuses the narrow conversation log only for a current foreground keyboard row activation: %s", async mode => {
+    const getSize = HTMLElement.prototype.getBoundingClientRect;
+    const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
+      return this.classList.contains("msg-root") ? new DOMRect(0, 0, mode === "wide" ? 1040 : 400, 700) : getSize.call(this);
+    });
+    const visible = vi.spyOn(document, "hasFocus").mockReturnValue(mode !== "background");
+    try {
+      await mount(mode === "deep link" ? session({ conversation: "c3" }) : session());
+      if (mode !== "deep link") {
+        const row = rowFor(/^Mail: Launch notes/);
+        if (mode === "unfocused") must(root.querySelector<HTMLInputElement>('input[type="search"]')).focus();
+        else row.focus();
+        await act(() => { row.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: mode === "pointer" ? 1 : 0 })); });
+        await settle();
+      }
+      const log = must(root.querySelector<HTMLElement>(".msg-log"));
+      expect(log.getAttribute("aria-label")).toBe("Messages in Launch notes");
+      if (mode === "keyboard") expect(document.activeElement).toBe(log);
+      else if (mode === "wide") expect(document.activeElement).toBe(rowFor(/^Mail: Launch notes/));
+      else expect(document.activeElement).not.toBe(log);
+      expect(world.calls.filter(([kind]) => kind === "send" || kind === "mail.send" || kind === "create")).toEqual([]);
+    } finally {
+      measure.mockRestore();
+      visible.mockRestore();
+    }
+  },
+);

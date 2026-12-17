@@ -334,9 +334,26 @@ export function Messages() {
     (row || searchRef.current)?.focus();
   }, [narrow, openId, creating, confirmedReads, shown, state]);
 
-  const pick = (id: string, from?: Conversation) => {
+  const forwardFocus = useRef<{ root: HTMLElement; origin: ListOrigin }>();
+  useLayoutEffect(() => {
+    const next = forwardFocus.current;
+    forwardFocus.current = undefined;
+    if (!next || !narrow || creating || !open || !next.root.isConnected || listOrigin.current !== next.origin ||
+        next.origin.scope !== activeReadScope.current || open.id !== next.origin.id ||
+        conversationFocusKey(open) !== next.origin.key) return;
+    const doc = next.root.ownerDocument;
+    if (!doc.hasFocus() || (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement !== doc.documentElement)) return;
+    // The row is replaced in a narrow pane. Land on the reader now, not on an action or a delayed history receipt.
+    next.root.querySelector<HTMLElement>(".msg-log")?.focus({ preventScroll: true });
+  }, [narrow, creating, open]);
+  const pick = (id: string, from?: Conversation, event?: MouseEvent) => {
     backFocus.current = undefined;
-    listOrigin.current = from ? { id, key: conversationFocusKey(from), scope: confirmedReads } : undefined;
+    const origin = from ? { id, key: conversationFocusKey(from), scope: confirmedReads } : undefined;
+    listOrigin.current = origin;
+    const source = event?.currentTarget;
+    const root = narrow && event?.detail === 0 && source instanceof HTMLButtonElement &&
+      source.ownerDocument.activeElement === source && source.ownerDocument.hasFocus() ? source.closest<HTMLElement>(".msg-root") : null;
+    forwardFocus.current = root && origin ? { root, origin } : undefined;
     setOpenId(id);
     setFocus(null);
   };
@@ -394,7 +411,7 @@ export function Messages() {
             const remote = c.members.some((a) => addressParts(a)?.host);
             return (
               <li key={c.id}>
-                <button type="button" class="msg-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => pick(c.id, c)}
+                <button type="button" class="msg-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={e => pick(c.id, c, e)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
                   <span class="msg-row-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
                   <span class="msg-row-main">
