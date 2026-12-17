@@ -202,6 +202,54 @@ describe("Pocket Mini on the phone remote", () => {
     expect(sent.filter((c) => c.op === "invoke_action")).toHaveLength(1);
   });
 
+  it.each([false, true])("keeps a Pocket action draft through reconnection (context changes: %s)", async (changed) => {
+    const history = stubSearchHistory();
+    try {
+      const before = quietSearchSnapshot();
+      await mountWith(before);
+      await click(kk());
+      await click(stop(3));
+      await click(must([...host.querySelectorAll(".pocket-row")].find((row) => row.textContent?.includes("Create a note")), "Create a note row"));
+      const form = () => $('form[aria-label="Action: Create a note"]');
+      const field = must(form()?.querySelector<HTMLTextAreaElement>("textarea"), "note text field");
+      await act(async () => { field.value = "Keep this thought"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+
+      // The snapshot can announce the disconnected desktop immediately before the transport status changes.
+      await push({ ...before, hostOnline: false });
+      expect(form()?.querySelector<HTMLButtonElement>("button[type=submit]")?.disabled).toBe(true);
+      await act(async () => { listener?.state("offline", "Your desktop is offline."); });
+      await flush();
+      // An implicit form submission can fire without clicking the submit button.
+      await act(async () => { must(form()).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+      await flush();
+      expect(form()?.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Keep this thought");
+      expect(form()?.querySelector<HTMLButtonElement>("button[type=submit]")?.disabled).toBe(true);
+      expect(sent).toEqual([]);
+
+      await act(async () => { listener?.state("reconnecting"); });
+      await flush();
+      expect(form()?.querySelector<HTMLButtonElement>("button[type=submit]")?.disabled).toBe(true);
+      await act(async () => {
+        listener?.snapshot(changed ? { ...before, context: { ...before.context, workspace: "local:two" } } : before);
+        listener?.state("live");
+      });
+      await flush();
+      expect(sent).toEqual([]);
+      if (changed) {
+        expect(form()).toBeNull();
+        expect($('.notice')?.textContent).toContain("workspace or project changed");
+      } else {
+        const submit = must(form()?.querySelector<HTMLButtonElement>("button[type=submit]"));
+        expect(submit.disabled).toBe(false);
+        await click(submit);
+        expect(sent).toEqual([{ op: "invoke_action", action: "notes.create.v1", input: { text: "Keep this thought" } }]);
+        expect(form()).toBeNull();
+      }
+    } finally {
+      history.restore();
+    }
+  });
+
   it.each(["Enter", "Escape"])("lets the input method handle %s in Search before a deliberate key press", async (k) => {
     const mockHistory = stubSearchHistory();
     try {
