@@ -62,8 +62,12 @@ const decode = (s: string) => s.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]
 });
 /** Control characters other than the white space a line break or tab is. */
 const isControl = (c: number) => (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d) || (c >= 0x7f && c <= 0x9f);
-/** The invisible characters of the injection scanner, except the two joiners: they are part of Persian words and emoji sequences. */
-const keepJoiners = (ch: string) => (ch === "\u200C" || ch === "\u200D" ? ch : "");
+/**
+ * The invisible characters of the injection scanner, except the two joiners (part of Persian words and emoji sequences) and the
+ * variation selectors, which `clean` decides on once it knows what comes before each one.
+ */
+const keepJoiners = (ch: string) => (ch === "\u200C" || ch === "\u200D" || isSelector(ch.charCodeAt(0)) ? ch : "");
+const isSelector = (c: number) => c >= 0xfe00 && c <= 0xfe0f;
 
 const isDigit = (c: number) => c >= 0x30 && c <= 0x39;
 /** Where a "<" opens something that reads as a tag: a letter, a slash, "!" or "?" (a comment) or a timing tag ("<00:01.500>"), but not "<3". */
@@ -94,10 +98,21 @@ function stripTags(s: string): string {
 }
 
 // Control characters and the invisible ones used to hide words from a reader carry nothing a summary needs. An escaped tag
-// ("&lt;b&gt;") is decoded before the last look for tags, so it cannot come out as one.
+// ("&lt;b&gt;") is decoded before the last look for tags, so it cannot come out as one. A variation selector (U+FE00 to U+FE0F)
+// stays only straight after a character it can modify (the picture form of an emoji needs U+FE0F); at the start, after white
+// space, a joiner or another selector it is stray and goes. One pass, so a long run of them costs no more than any other text.
 const clean = (s: string) => {
   let kept = "";
-  for (const ch of decode(stripTags(s)).replace(INVISIBLE, keepJoiners)) if (!isControl(ch.codePointAt(0) ?? 0)) kept += ch;
+  let modifiable = false;
+  for (const ch of decode(stripTags(s)).replace(INVISIBLE, keepJoiners)) {
+    const c = ch.codePointAt(0) ?? 0;
+    if (isControl(c)) continue;
+    if (isSelector(c)) {
+      if (!modifiable) continue;
+      modifiable = false;
+    } else modifiable = !/\s/.test(ch) && ch !== "\u200C" && ch !== "\u200D";
+    kept += ch;
+  }
   return stripTags(kept).replace(/\s+/g, " ").trim();
 };
 

@@ -1,6 +1,6 @@
 // The caption parser: pure text in, plain blocks out. No page, no network.
 import { describe, expect, it } from "vitest";
-import { blocksOf, fitTranscript, parseJson3, parseVtt, pickTrack, videoIdOf, type CaptionTrack } from "./transcript";
+import { blocksOf, CAPTION_PARSE_MS, fitTranscript, parseJson3, parseVtt, pickTrack, videoIdOf, type CaptionTrack } from "./transcript";
 
 const track = (lang: string, extra: Partial<CaptionTrack> = {}): CaptionTrack => ({ lang, name: lang, auto: false, src: `https://www.youtube.com/api/timedtext?lang=${lang}`, ...extra });
 
@@ -143,5 +143,38 @@ describe("a '<' that is not a tag", () => {
   });
   it("still takes out a timing tag", () => {
     expect(parseVtt("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nhello<00:00:01.500><c> world</c>\n")).toEqual([{ start: 1, text: "hello world" }]);
+  });
+});
+
+describe("variation selectors", () => {
+  const cue = (text: string) => parseVtt(`WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n${text}\n`)[0]?.text;
+  it("keeps the picture form of an emoji that needs U+FE0F", () => {
+    expect(cue("I \u2764\uFE0F this")).toBe("I \u2764\uFE0F this");
+    expect(cue("\u2764\uFE0F\u200D\uD83D\uDD25 fire")).toBe("\u2764\uFE0F\u200D\uD83D\uDD25 fire");
+  });
+  it("keeps the text form mark U+FE0E after a character it can modify", () => {
+    expect(cue("a \u2764\uFE0E b")).toBe("a \u2764\uFE0E b");
+  });
+  it("keeps the mark in the json3 form too", () => {
+    const body = JSON.stringify({ events: [{ tStartMs: 0, segs: [{ utf8: "ok \u2764\uFE0F" }] }] });
+    expect(parseJson3(body)).toEqual([{ start: 0, text: "ok \u2764\uFE0F" }]);
+  });
+  it("drops a selector at the start of a cue, after white space and a repeated one", () => {
+    expect(cue("\uFE0Fhello")).toBe("hello");
+    expect(cue("a \uFE0F b")).toBe("a b");
+    expect(cue("\u2764\uFE0F\uFE0F\uFE0E x")).toBe("\u2764\uFE0F x");
+  });
+  it("drops a selector after a tag or an invisible character that leaves nothing before it", () => {
+    expect(cue("<c>\uFE0F</c>hi")).toBe("hi");
+    expect(cue("\u200B\uFE0Fhi")).toBe("hi");
+  });
+  it("still takes out the other invisible characters", () => {
+    expect(cue("a\u200B\u2764\u2060\uFE0Fb")).toBe("a\u2764\uFE0Fb");
+  });
+  it("stays linear and inside the caps for long runs of selectors", () => {
+    const run = "\uFE0F".repeat(500_000);
+    const t0 = performance.now();
+    expect(cue(`a${run}b ${run} ${"\u2764\uFE0F\uFE0E".repeat(50_000)}`)?.length).toBeLessThan(100_100);
+    expect(performance.now() - t0).toBeLessThan(CAPTION_PARSE_MS);
   });
 });
