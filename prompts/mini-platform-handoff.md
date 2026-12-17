@@ -29217,3 +29217,13 @@ These were synthetic renderer checks. The addenda do not add prompt IDs or imply
 **Task:** Carry the exact clicked checkpoint ID alongside the existing file route. After the current draft-navigation guard and the existing authorized history list succeed, highlight only that checkpoint in its owning file and workspace. Opening the card must not load its contents or start a comparison. An explicit Compare action can use the existing exact comparison. Older file-only links still open unselected history. A missing or unavailable target never selects a different checkpoint.
 
 **Acceptance:** Use two checkpoints for one file and a file with the same basename in a different folder. Open each labeled card, verify the correct row and owning history, and see no comparison until explicitly requested. Cover Keep editing with no target history read, switching workspaces while history is held, missing or retired checkpoints, and an old file-only card. Preserve the one existing history read on clean open, the ordinary authorization and draft guards, and zero restore, file write, or cross-scope disclosure.
+
+## Prompt 3468: Ask before replacing an unsent Recipe setup with a new Browser page
+
+**Status:** Proposed; reproduced with actual Browser and Recipes renderers in a synthetic workspace. No recipe was run.
+
+**Why:** Opening a second Browser page in a warm Recipe can silently replace an unsent URL while keeping the first page's “Run in background” choice. The result is a mix of two setups before the user presses Run.
+
+**Task:** If a setup is dirty, keep it visible and offer Keep editing or Use new page. Bind the offer to the exact Recipe visit, workspace, incoming page URL and arrival, never to title alone. Keep editing leaves the URL and background choice intact. Use new page applies that exact page preset and resets the other fields to the normal fresh setup defaults. Declining, dismissing or accepting a proposal must not run, save, or retry anything. Keep clean warm prefill, IME behavior and existing deliberate Run consent.
+
+**Acceptance:** With two same-title test pages, edit A's URL and turn on background, then propose B. Confirm Keep editing and dismissal leave A untouched. A fresh deliberate Use new page applies only B, with clean foreground defaults. A replaced or stale proposal cannot affect a newer visit or workspace. The ordinary clean prefill still works; none of these cases runs a recipe or calls a real provider.
