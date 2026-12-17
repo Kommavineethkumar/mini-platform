@@ -50,7 +50,12 @@ function Lightbox({ shots, index, onIndex, onClose }: { shots: Screenshot[]; ind
   const go = (d: number) => onIndex((index + d + shots.length) % shots.length);
   return (
     <div class="lightbox" ref={root} role="dialog" aria-modal="true" aria-label={`Screenshot ${index + 1} of ${shots.length}`} onClick={onClose}
-      onKeyDown={(e) => { if (e.key === "ArrowRight") { e.preventDefault(); go(1); } else if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); } }}>
+      onKeyDown={(e) => {
+        if (shots.length < 2 || e.defaultPrevented || e.isComposing || e.keyCode === 229 ||
+            e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (e.key === "ArrowRight") { e.preventDefault(); go(1); }
+        else if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); }
+      }}>
       <figure onClick={(e) => e.stopPropagation()}>
         <LightboxImage key={JSON.stringify([url, s.alt])} url={url} alt={s.alt} more={shots.length > 1} />
         <figcaption>{s.alt}<span class="muted num"> · {index + 1} of {shots.length}</span></figcaption>
