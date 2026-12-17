@@ -228,7 +228,7 @@ describe("band and sidebar details", () => {
     click(ctx);
     const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="Switch workspace"]')!;
     const item = menu.querySelector<HTMLElement>(".ws-mi")!;
-    expect(item.textContent).toBe("Home");
+    expect(item.querySelector(".t")?.textContent).toBe("Home");
     expect(item.getAttribute("aria-current")).toBe("true");
     expect(item.querySelector(".mi-ic .ws-mosaic")).not.toBeNull();
   });

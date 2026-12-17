@@ -7,6 +7,7 @@ import { api, decideShown, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf, questionShown } from "../pages/requests/logic";
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
+import { orderedWorkspaces, workspaceGoNumber } from "../state/workspaceStepModel";
 import {
   appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
 } from "../state/store";
@@ -367,6 +368,12 @@ function rowKeys(r: SheetRow): ComponentChildren {
   return <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>;
 }
 
+/** A jump to workspace N is listed only while there is one (two workspaces show two rows, not nine). */
+function jumpExists(cmd: string): boolean {
+  const n = workspaceGoNumber(cmd);
+  return n === null || n <= orderedWorkspaces(contexts.value).length;
+}
+
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
   const reg = useRegistry();
@@ -374,7 +381,7 @@ export function ShortcutsSheet() {
   // Groups follow the command registry: keys the person moved show where they are now, keys they added show too (Settings › Shortcuts).
   const all = buildSheet({
     os: shortcutOs, bindings: activeBindings.value, registry: reg.titles, carried: reg.carried, hand: withPaletteRows(lab),
-    shown: (cmd) => LAB_KEYED[cmd]?.() ?? true, appName: (id) => appById.value.get(id)?.manifest.name,
+    shown: (cmd) => (LAB_KEYED[cmd]?.() ?? true) && jumpExists(cmd), appName: (id) => appById.value.get(id)?.manifest.name,
   });
   const groups = filterSheet(all, query, shortcutOs);
   return (
