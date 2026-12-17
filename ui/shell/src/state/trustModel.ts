@@ -335,6 +335,19 @@ export const UNDO_TONE: Record<UndoState, "ok" | "warn" | "danger" | "neutral"> 
 
 // ---------------------------------------------------------------- the card from a request
 
+/** An action on the person's own tabs (Browser: tidy tabs into groups) is about no one site. */
+export const isTabAction = (action?: string): boolean => /^browser\.tabs\./.test(action ?? "");
+
+/** The kind's words for the review dialog: a tab action is not "Open site". */
+export const kindTitleFor = (kind: ActionKind, action?: string): string => (kind === "site" && isTabAction(action) ? "Your tabs" : KIND_TITLE[kind]);
+
+const tabUndo = (action: string): UndoCell | undefined => {
+  if (!isTabAction(action)) return undefined;
+  if (/\.close\./.test(action)) return undoCell("no", "Can't be undone");
+  if (/\.(group|tidy)\./.test(action)) return undoCell("partly", "Ungroup by hand", "The tabs stay open");
+  return undoCell("readonly", "Read only");
+};
+
 export const KIND_TITLE: Record<ActionKind, string> = {
   send: "Send message", pay: "Pay", delete: "Delete", edit: "Edit file", run: "Run command", site: "Open site", share: "Share data",
   install: "Install", guest: "Guest enters a pane", credential: "Use a saved login", connect: "Connect an agent", update: "Update", other: "Action",
@@ -756,6 +769,11 @@ function hostShown(c: ApprovalCard): ApprovalCard {
   };
 }
 
+/** The Where of a web search, which has no site yet. */
+export const SEARCH_WHERE = "Browser · your search engine";
+/** The dialog's line for what kind of action a card is: a search is not "Open site". */
+export const kindLabel = (c: Pick<ApprovalCard, "kind" | "where">, action?: string): string => (c.kind === "site" && c.where.text === SEARCH_WHERE ? "Search the web" : kindTitleFor(c.kind, action));
+
 function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
   const s = seenOf(r);
   const app = s.app ?? (r.action ? r.action.split(".")[0] : undefined);
@@ -838,10 +856,17 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
         // An older host without detail.bind binds a task yes to a site only for an action whose `where` is that site
         // (allow_task_site, H6b).
         if (!bind && s.whereKind === "site" && s.where) { bound = s.where; boundIsSite = true; }
+      } else if (isTabAction(r.action)) {
+        // An action on the person's own tabs (tidy them into groups) is about no one site, so nothing is missing from the card.
+        where = cell("Browser · your open tabs");
+        narrow = true;
+      } else if (wordsOf(r.action ?? "").slice(1).includes("search")) {
+        // A search has no site yet: it goes to the person's own search engine, so that is a place, not a gap.
+        where = cell(SEARCH_WHERE, undefined, {}, 60); narrow = true;
       } else { where = cell("Browser · site not shown", undefined, { unknown: true }); narrow = true; }
       const verbs = wordsOf(r.action ?? "").slice(1);
       const submits = verbs.some((w) => w === "submit" || w === "click" || w === "type" || w === "fill");
-      undo = submits ? undoCell("no", "Can't be undone") : undoCell("undoable", "Close the tab");
+      undo = tabUndo(r.action ?? "") ?? (submits ? undoCell("no", "Can't be undone") : undoCell("undoable", "Close the tab"));
       mapped = submits ? "medium" : "low";
       break;
     }

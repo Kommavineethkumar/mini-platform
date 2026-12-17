@@ -10,6 +10,7 @@ import { labBar, labBarAnswers } from "../state/labs";
 import { barAnswers } from "./palette/barAnswers";
 import { clearLabUse, quietDays } from "../state/labUse";
 import { BAR_OWN_CAP } from "./palette/bar";
+import { HostError } from "../api/client";
 import { confirmWhy, fullAction, ownCommands, paneActions, planRun, runAction, runsAsLine } from "./paneRun";
 
 const answer = vi.hoisted(() => ({ next: null as unknown, invokes: [] as InvokeRequest[], list: [] as unknown[] }));
@@ -135,6 +136,14 @@ describe("runAction: the host decides, and the toast says what it decided", () =
     answer.next = { status: "denied" };
     await runAction(act("share", "notes"), {});
     expect(lastToast()?.text).toBe("That action was denied.");
+  });
+  it("an app saying it is not the moment (conflict) is a plain notice with the info icon, not a warning", async () => {
+    answer.next = new HostError(409, { code: "conflict", message: "Nothing is playing sound right now." });
+    expect(await runAction(act("browser.media.control.v1", "browser"), {}, { viaBar: true })).toBeUndefined();
+    expect(lastToast()).toMatchObject({ text: "Nothing is playing sound right now.", icon: "info" });
+    answer.next = new HostError(500, { code: "internal", message: "Disk full." });
+    await runAction(act("browser.media.control.v1", "browser"), {});
+    expect(lastToast()).toMatchObject({ icon: "warn" });
   });
   it("a call that fails answers undefined and says so", async () => {
     answer.next = new Error("offline");

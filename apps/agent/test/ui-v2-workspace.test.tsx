@@ -253,7 +253,7 @@ describe("2 · Composer: slash commands and templates", () => {
     expect(send).toHaveBeenCalledTimes(1);
     const [text, opts] = send.mock.calls[0] ?? [];
     expect(opts).toEqual({ literal: true });
-    expect(text.startsWith("Fill in the empty boxes of a form")).toBe(true);
+    expect(text.startsWith("Fill in the empty boxes of the web page")).toBe(true);
     expect(text).toContain("Also use the details I typed at the end");
     expect(text.trimEnd().endsWith("my company is Acme")).toBe(true);
     expect(text).toContain("Never press Submit");

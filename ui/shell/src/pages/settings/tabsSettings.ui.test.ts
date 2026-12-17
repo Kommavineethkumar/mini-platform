@@ -153,6 +153,29 @@ describe("Settings › Tabs", () => {
     expect(row("tab-tidy-auto").textContent).not.toContain("Set the days above first.");
   });
 
+  it("keeps the tidy switch off and disabled while the days are 0, but lets a switch that is already on be turned off", async () => {
+    await mount();
+    expect(toggle("tab-tidy-auto").disabled).toBe(true);
+    await act(() => { render(null, root); });
+    await mount({ tidyAfterDays: 14 });
+    expect(toggle("tab-tidy-auto").disabled).toBe(false);
+    await act(() => { render(null, root); });
+    await mount({ tidyAfterDays: 0, autoTidy: true });
+    expect(toggle("tab-tidy-auto").disabled).toBe(false);
+  });
+
+  it("makes the Tab layout line follow the chosen option", async () => {
+    await mount({ tabStrip: "never" });
+    expect(row("tab-layout").textContent).toContain("Tabs stay in the sidebar.");
+    expect(row("tab-layout").textContent).not.toContain("Automatic moves");
+    await act(() => { render(null, root); });
+    await mount({ tabStrip: "always" });
+    expect(row("tab-layout").textContent).toContain("Tabs stay in the top bar.");
+    await act(() => { render(null, root); });
+    await mount();
+    expect(row("tab-layout").textContent).toContain("Automatic moves tabs to the top when the sidebar is closed.");
+  });
+
   it("puts a change back and says so when the host refuses it", async () => {
     await mount();
     vi.spyOn(api, "saveSettings").mockRejectedValue(new Error("boom"));
