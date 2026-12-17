@@ -1915,7 +1915,10 @@ export class Controller {
         if (out?.available === true) {
           if (typeof out.tabId === "string" && out.tabId !== tab.id) throw new Error("the captions came from another tab");
           ofCaptions = true;
-          chip = this.tabChip(res.output, tab, videoChipText(res.output as Record<string, unknown>));
+          const fitted = videoChipText(res.output as Record<string, unknown>, ATTACH_MAX_CHARS);
+          chip = this.tabChip(res.output, tab, fitted);
+          const whole = videoChipText(res.output as Record<string, unknown>).length;
+          if (whole > fitted.length) this.cutAttachments.set(chip, whole);
         } else if (out?.available === false && out.reason === "not_a_video") {
           // The tab holds no video after all (the page changed since the list was read): it is read as a page.
           res = await this.mini.invoke(src.action, { tabId: tab.id });

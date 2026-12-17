@@ -330,12 +330,23 @@ export function videoReadError(reason: VideoReadReason | string | undefined, tit
  * The words that go with a video's captions in the chip: that they are captions, and when they are less than a person might
  * think (written by a machine, or cut short and how far they reach). Built from the Browser's flags only; nothing from the page.
  */
-export function videoChipText(out: { text?: unknown; auto?: unknown; truncated?: unknown; coveredSeconds?: unknown }): string {
-  const text = typeof out.text === "string" ? out.text : "";
+export function videoChipText(out: { text?: unknown; auto?: unknown; truncated?: unknown; coveredSeconds?: unknown }, max = Number.POSITIVE_INFINITY): string {
+  let text = typeof out.text === "string" ? out.text : "";
+  let truncated = out.truncated === true;
+  let covered = typeof out.coveredSeconds === "number" && Number.isFinite(out.coveredSeconds) ? out.coveredSeconds : 0;
   const lead = ["Captions of this video."];
   if (out.auto === true) lead.push("A machine wrote them from the sound, so names and terms may be wrong.");
-  if (out.truncated === true) {
-    const covered = typeof out.coveredSeconds === "number" && Number.isFinite(out.coveredSeconds) ? out.coveredSeconds : 0;
+  // The chip is cut at `max` by the composer; cut here instead, at a line edge, so the words below say how far the captions reach.
+  const room = max - lead.join(" ").length - 140;
+  if (text.length > room) {
+    const edge = text.lastIndexOf("\n", Math.max(0, room));
+    text = edge > 0 ? text.slice(0, edge) : text.slice(0, Math.max(0, room));
+    const stamps = [...text.matchAll(/^\[(?:(\d+):)?(\d+):(\d\d)\]/gm)];
+    const last = stamps[stamps.length - 1];
+    covered = last ? Number(last[1] ?? 0) * 3600 + Number(last[2]) * 60 + Number(last[3]) + 30 : 0;
+    truncated = true;
+  }
+  if (truncated) {
     const minutes = Math.max(1, Math.floor(covered / 60));
     lead.push(`The video is longer: only the first ${minutes} ${minutes === 1 ? "minute" : "minutes"} are here.`);
   }
