@@ -1719,13 +1719,15 @@ function ColumnView(p: {
         <span class="col-dot" aria-hidden="true" />
         <span class="name" title={p.column.name}>{p.column.name}</span>
         {(p.total > 0 || p.filtered) && <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length}/${p.total}` : p.total}</span>}
-        <span class="grow" />
-        {p.canWrite && p.allowAdd && <IconButton icon="plus" label={`Add a task to ${p.column.name}`} onClick={p.onAdd} />}
       </div>
       <div class="col-body">
         {items}
         {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <EmptyPanel size="inline" icon={null} class="col-empty" title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
         {p.adding && <QuickAdd draftProbe={p.draftProbe} column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
+        {/* One way to add, where the next card would land: at the foot of the column. An empty column leads with it. */}
+        {p.canWrite && p.allowAdd && !p.adding && <button type="button" class="col-add" aria-label={`Add a task to ${p.column.name}`} onClick={p.onAdd}>
+          <Icon name="plus" size={12} /> Add task
+        </button>}
       </div>
     </section>
   );

@@ -39,6 +39,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* An empty column says so quietly, centred under its heading (not where a task title would start). */
 .col-body > .col-empty.mini-empty-panel[data-size="inline"] { justify-content: center; text-align: center; }
 .col-body > .col-empty.mini-empty-panel[data-size="inline"] .mini-empty-panel-text { justify-content: center; }
+/* Add task: a quiet ghost pill at the foot of each column that firms up on hover or focus. */
+.col-add { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); min-height: var(--icon-hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; box-shadow: inset 0 0 0 1px transparent; }
+.col-add:hover { color: var(--ink); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair2); }
+.col-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; color: var(--ink); }
 /* Columns give way down to 200px before the board scrolls; when it does, the edge with hidden columns fades. */
 .tb-cols[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); }
 .tb-cols[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); }
@@ -434,7 +438,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
   .tv-open { min-height: 44px; display: flex; align-items: center; }
   .tv-status, .tb-find .inp, .tb-ctl .inp.sm { min-height: 44px; }
   .tv td { height: 56px; }
-  .t-run, .task { min-height: 44px; }
+  .t-run, .task, .col-add { min-height: 44px; }
   .tl-pill, .tl-chip, .tl-marker, .tl-name-btn, .tl-ag, .ms-row, .ms-task, .dep-opt { min-height: 44px; }
   .tl-pill { height: auto; }
   .tl-grid { --lane: 48px; }

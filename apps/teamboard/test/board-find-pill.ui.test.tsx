@@ -39,10 +39,30 @@ async function mount(tasks: Task[], write = true) {
 
 it("shows the / key inside the search pill until something is typed", async () => {
   await mount([task("a", "todo")]);
-  const find = root.querySelector(".tb-find")!;
+  const find = root.querySelector(".tb-find");
+  if (!find) throw new Error("Missing search");
   expect(find.querySelector(".tb-find-key")?.textContent).toBe("/");
-  const search = find.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]')!;
+  const search = find.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]');
+  if (!search) throw new Error("Missing search field");
   await act(async () => { search.value = "Task"; search.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(find.querySelector(".tb-find-key")).toBeNull();
   expect(find.querySelector('button[aria-label="Clear search"]')).not.toBeNull();
+});
+
+it("offers Add task at the foot of every column, and opens the quick add in that column", async () => {
+  await mount([task("a", "todo")]);
+  const adds = [...root.querySelectorAll<HTMLButtonElement>(".col-add")];
+  expect(adds.map((b) => [b.getAttribute("aria-label"), b.textContent?.trim()])).toEqual([
+    ["Add a task to To do", "Add task"], ["Add a task to Doing", "Add task"]]);
+  // the empty Doing column says so, with the next step right under it
+  const doing = adds[1].closest(".col");
+  expect(doing?.querySelector(".col-empty")).not.toBeNull();
+  await act(async () => adds[1].click());
+  expect(doing?.querySelector('input[aria-label="New task in Doing"]')).not.toBeNull();
+  expect(doing?.querySelector(".col-add")).toBeNull();
+});
+
+it("shows no Add task to someone who can only view the board", async () => {
+  await mount([task("a", "todo")], false);
+  expect(root.querySelector(".col-add")).toBeNull();
 });
