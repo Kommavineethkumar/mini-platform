@@ -60,6 +60,8 @@ import { sproutLab } from "./sprout";
 import { turnLab, wrap, type Corner } from "./turn";
 import { borrowLab, borrowOps, lookOf, type Look } from "./borrow";
 import { cursorSayLab, hueOfId, sayStickyRect } from "./cursorSay";
+import { CHEER_GAP_MS, CHEER_HOLD_MS, cheerLab } from "./cheer";
+import { CheerBursts, CheerPicker, type BurstHandle, type CheerHandle } from "./CheerLayer";
 import { SayComposer, type SayHandle } from "./SayBubble";
 import { laserLab } from "./laser";
 import { centredOn, edgeLab } from "./edgeMarks";
@@ -288,6 +290,12 @@ export function App() {
   const sayOnRef = useRef(sayOn);
   sayOnRef.current = sayOn;
   const sayHandle = useRef<SayHandle | null>(null);
+  // Quick reactions (Labs, cheer.ts): E opens a row of six at the pointer; the pick rises from it for everyone.
+  const [cheerOn, setCheerOn] = useState(() => { try { return cheerLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const cheerOnRef = useRef(cheerOn);
+  cheerOnRef.current = cheerOn;
+  const cheerHandle = useRef<CheerHandle | null>(null), burstHandle = useRef<BurstHandle | null>(null);
+  const cheerSent = useRef<{ last: number; s: number; timer: ReturnType<typeof setTimeout> | null }>({ last: 0, s: 0, timer: null });
   // Laser (Labs, laser.ts): whether the switch is on, and whether the laser is in hand (K, the command menu, Stop).
   const [laserLabOn, setLaserLabOn] = useState(() => { try { return laserLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const laserLabRef = useRef(laserLabOn);
@@ -489,6 +497,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = laserLab(s); setLaserLabOn(on); if (!on) setLaserOn(false); }), []);
   useEffect(() => mini.on("settings", (s) => setEdgeOn(edgeLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setRollOn(rollLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => setCheerOn(cheerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setFacesOn(facesLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = hopLab(s); setHopOn(on); if (!on) setHop(null); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = followLab(s); setFollowOn(on); if (!on) { setFollowing(null); setFollowOffer(null); } }), []);
@@ -669,6 +678,8 @@ export function App() {
       commands.register({ id: "look.copy", label: "Copy look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && ctx.selection.length === 1, run: () => void borrowAct.current("copy") }),
       // Cursor chat (Labs): after the menu has closed and given the board its focus back, so the bubble keeps it.
       commands.register({ id: "say.open", label: "Say something to the board", keywords: ["cursor chat", "chat", "message", "bubble", "say"], enabled: (ctx) => sayOnRef.current && !ctx.presenting, run: () => { requestAnimationFrame(() => { sayHandle.current?.open(); }); } }),
+      // Quick reactions (Labs): after the menu has closed, so the row of reactions takes the focus.
+      commands.register({ id: "cheer.open", label: "React on the board", keywords: ["reaction", "emoji", "thumbs up", "celebrate", "quick reactions"], enabled: (ctx) => cheerOnRef.current && !!roomRef.current && roomRef.current.scope.kind !== "personal" && !ctx.presenting, run: () => { requestAnimationFrame(() => { cheerHandle.current?.open(); }); } }),
       // Spotlight (Labs): one entry that asks everyone to follow me, and ends it.
       commands.register({ id: "spotlight.toggle", label: "Spotlight: ask everyone to follow me", keywords: ["spotlight", "follow me", "present", "lead", "everyone", "bring everyone"], enabled: () => spotOnRef.current && !!roomRef.current, run: () => spotAct.current() }),
       // Frame hop (Labs): the two steps a drop takes, for the keyboard and for a shape already inside a frame's edges.
@@ -828,7 +839,7 @@ export function App() {
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
   };
-  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
     sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom,
@@ -918,6 +929,22 @@ export function App() {
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
   /** Cursor chat (Labs): open my bubble; false when the switch is off or there is no board, so the key does what it did. */
   const sayKey = () => sayOnRef.current && !!room && (sayHandle.current?.open() ?? false);
+  /** Quick reactions (Labs): only on a shared board, since on your own there is no one to see them. */
+  const cheerKey = () => cheerOnRef.current && !!room && room.scope.kind !== "personal" && (cheerHandle.current?.open() ?? false);
+  /** Sends reaction `r` from stage point `at`, plays it here at once, and takes it down again a moment later. */
+  const cheerSend = (r: number, at: { x: number; y: number }) => {
+    const c = cheerSent.current, now = performance.now(), v = vpRef.current;
+    if (now - c.last < CHEER_GAP_MS) return;
+    c.last = now;
+    // Numbers only grow, also across a reload, so a reader never takes a new reaction for an old one.
+    c.s = Math.max(c.s + 1, Date.now());
+    const x = v.x + at.x / v.zoom, y = v.y + at.y / v.zoom;
+    sendCheer({ r, x, y, s: c.s });
+    burstHandle.current?.play({ key: `me:${c.s}`, who: "You", hue: hueOfId(room?.scope.self?.id ?? "me"), r, x, y });
+    if (c.timer !== null) clearTimeout(c.timer);
+    c.timer = setTimeout(() => { c.timer = null; sendCheer(null); }, CHEER_HOLD_MS);
+  };
+  useEffect(() => () => { const t = cheerSent.current.timer; if (t !== null) clearTimeout(t); }, []);
   /** Mod+Enter in my bubble: the words become a sticky note where my pointer is, on a board I can change. */
   const keepSay = (text: string, at: { x: number; y: number }): boolean => {
     if (readOnly || mode.current.kind !== "idle") return false;
@@ -932,8 +959,8 @@ export function App() {
     else if (what === "actual") zoomBy(1 / vpRef.current.zoom);
     else if (selRef.current.length) nav.goTo(selRef.current);
   };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, hopKey, zoom: zoomKey, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, hopKey, zoom: zoomKey, mindKey: mind.key };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, hopKey, zoom: zoomKey, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, hopKey, zoom: zoomKey, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -1706,6 +1733,7 @@ export function App() {
       })() : null}
       laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => setLaserOn(false) } : null}
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
+      cheer={cheerOn && room && room.scope.kind !== "personal" ? <><CheerBursts peers={rs.peers} vp={vp} handle={burstHandle} /><CheerPicker handle={cheerHandle} canvasRef={canvasRef} send={cheerSend} /></> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       landed={landed && {
         text: landed.text, sub: landed.sub, icon: landed.from === "creative" ? "users" : "puzzle",

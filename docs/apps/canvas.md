@@ -1062,6 +1062,16 @@ People on the overview is a Labs feature and is off by default. Turn it on in Se
 - It needs the overview itself, which is on unless you turned it off in More or with `Hide overview`.
 - Everything is read from presence as it arrives; nothing is kept. A personal board has no one else, so nothing changes there.
 
+## Quick reactions
+
+Quick reactions is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Quick reactions`; the Canvas also lists it under its own settings as `Labs: Quick reactions`.
+
+- On a shared board, press `E` (or choose `React on the board` in the command menu). A row of six reactions opens at your pointer: Agree, Love it, Celebrate, Looking, Done and Question.
+- Press `1` to `6`, or click one, to send it. It rises from your pointer for everyone on the board and fades. The arrow keys move along the row; `Escape` or a press elsewhere closes it.
+- It works on a board you can only read too, because it changes nothing on the board. Nothing is kept: the reaction travels with your presence and is taken down a moment later.
+- Screen readers hear who reacted and with what. With reduced motion, a reaction fades where it is instead of rising.
+- A personal board has no one else to see it, so the key does nothing there.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

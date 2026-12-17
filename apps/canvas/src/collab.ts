@@ -7,6 +7,7 @@ import type { LiveView } from "./follow";
 import type { LiveLaser } from "./laser";
 import type { PresentState } from "./slides";
 import type { LiveSpot } from "./spotlight";
+import type { LiveCheer } from "./cheer";
 import { IDENTITY, localMatrix, multiply, type Mat } from "./transform";
 
 export const CANVAS_ROOM = "canvas";
@@ -145,9 +146,9 @@ export function livePresent(peer: Pick<CollabPeer, "live">): PresentState | null
  * This person's `live`. Presence replaces it whole (`setPresence({ live })`), so everything it carries is sent
  * together: an in-flight drag and a running presentation. Null when there is neither, which withdraws it.
  */
-export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined; view?: LiveView | null | undefined; spot?: LiveSpot | null | undefined }): Record<string, unknown> | null {
-  const { drag, present, say, laser, view, spot } = parts;
-  if (!drag && !present && !say && !laser && !view && !spot) return null;
+export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined; view?: LiveView | null | undefined; spot?: LiveSpot | null | undefined; cheer?: LiveCheer | null | undefined }): Record<string, unknown> | null {
+  const { drag, present, say, laser, view, spot, cheer } = parts;
+  if (!drag && !present && !say && !laser && !view && !spot && !cheer) return null;
   return {
     ...(drag ? { drag } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}),
     // Cursor chat (Labs, cursorSay.ts): the words beside this person's pointer.
@@ -158,6 +159,8 @@ export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: Pr
     ...(view ? { view: { cx: view.cx, cy: view.cy, zoom: view.zoom } } : {}),
     // Spotlight (Labs, spotlight.ts): this person asks everyone to follow them, since `s`.
     ...(spot ? { spot: { s: spot.s } } : {}),
+    // Quick reactions (Labs, cheer.ts): this person's latest reaction and where it rises from.
+    ...(cheer ? { cheer: { r: cheer.r, x: cheer.x, y: cheer.y, s: cheer.s } } : {}),
   };
 }
 
