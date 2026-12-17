@@ -13,6 +13,11 @@ export interface Removed<T> {
   /** The notice, such as "Card deleted". */
   text: string;
   items: { id: string; value: T }[];
+  /**
+   * A step that was not a removal (Builder telling the session what changed, sessionInStep.ts): how to take it back, in place
+   * of putting `items` back. Resolves false when the moment has passed.
+   */
+  restore?: () => Promise<boolean>;
 }
 
 interface Offer<T> { room: Room<T>; removed: Removed<T>; seq: number }
@@ -60,6 +65,7 @@ export function useUndo<T>(room: Room<T> | null) {
     if (!o || seq.current !== o.seq) return false;
     drop();
     const r = o.room;
+    if (o.removed.restore) return r === room && r.status !== "closed" && r.status !== "access-removed" && !r.readOnly ? o.removed.restore() : false;
     const [first, ...rest] = o.removed.items;
     if (!first || r !== room || r.status === "closed" || r.status === "access-removed" || r.readOnly || r.get(first.id) !== undefined) return false;
     const missing = rest.filter((i) => r.get(i.id) === undefined);

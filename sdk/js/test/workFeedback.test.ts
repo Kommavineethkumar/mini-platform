@@ -152,6 +152,60 @@ describe("serveWorkFeedback: the provider side", () => {
     serveWorkFeedback(link, "creative", { notes: () => null, answered: () => new Promise<boolean>(() => {}) }, { deadlineMs: 5 });
     expect(await served[0]?.opts.onCall?.(WORK_FEEDBACK_ANSWER_CALL, { project: "p1", id: "n1", done: true }, { appId: "a" })).toEqual({ ok: false });
   });
+  it.each([true, false])("only a confirmed late mark (%s) invalidates that project's kept notes", async (confirmed) => {
+    vi.useFakeTimers();
+    try {
+      const { link, served } = fakeProvide();
+      let done = false;
+      let finish = () => {};
+      const notes = vi.fn((project: string) => ({
+        notes: [project === "p1" && done ? note(1, { answered: true }) : note(1)],
+        place: PLACE,
+      }));
+      serveWorkFeedback(link, "creative", {
+        notes,
+        answered: () => new Promise<boolean>((resolve) => { finish = () => { done = confirmed; resolve(confirmed); }; }),
+      }, { deadlineMs: 5 });
+      const call = (name: string, args: unknown) => served[0]?.opts.onCall?.(name, args, { appId: "a" });
+      const ask = (project: string) => call(WORK_FEEDBACK_CALL, { project });
+      await ask("p1");
+      await ask("p2");
+      const reply = call(WORK_FEEDBACK_ANSWER_CALL, { project: "p1", id: "n1", done: true });
+      await vi.advanceTimersByTimeAsync(5);
+      expect(await reply).toEqual({ ok: false });
+      expect(await ask("p1")).toMatchObject({ notes: [note(1)] });
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await ask("p1")).toEqual({ notes: [confirmed ? note(1, { answered: true }) : note(1)], place: PLACE });
+      expect(await ask("p2")).toEqual({ notes: [note(1)], place: PLACE });
+      expect(notes.mock.calls).toEqual(confirmed ? [["p1"], ["p2"], ["p1"]] : [["p1"], ["p2"]]);
+    } finally { vi.useRealTimers(); }
+  });
+  it("does not reuse or cache an older in-flight read after a confirmed mark", async () => {
+    vi.useFakeTimers();
+    try {
+      const { link, served } = fakeProvide();
+      let releaseOld = () => {};
+      const old = { notes: [note(1)], place: PLACE };
+      const fresh = { notes: [note(1, { answered: true })], place: PLACE };
+      const notes = vi.fn(() => Promise.resolve(fresh))
+        .mockImplementationOnce(() => new Promise((resolve) => { releaseOld = () => resolve(old); }));
+      serveWorkFeedback(link, "canvas", { notes, answered: () => true }, { deadlineMs: 5 });
+      const call = (name: string, args: unknown) => served[0]?.opts.onCall?.(name, args, { appId: "a" });
+      const ask = () => call(WORK_FEEDBACK_CALL, { project: "p1" });
+      const before = ask();
+      await vi.advanceTimersByTimeAsync(5);
+      expect(await before).toBeNull();
+      expect(await call(WORK_FEEDBACK_ANSWER_CALL, { project: "p1", id: "n1", done: true })).toEqual({ ok: true });
+      const after = ask();
+      await vi.advanceTimersByTimeAsync(5);
+      releaseOld();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await after).toEqual(fresh);
+      expect(await ask()).toEqual(fresh);
+      expect(notes).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
   it("a slow read answers with the last answer now and keeps the new one for the next call", async () => {
     const { link, served } = fakeProvide();
     let release: (v: unknown) => void = () => {};
@@ -335,5 +389,24 @@ describe("1.2, keeping the board in step: the `update` call", () => {
     const f = fakeConsume({ answer: () => ({ ok: true, added: 0, gone: 0 }) });
     expect(await workFeedbackSource(f.link).update("../p", OUTLINE)).toEqual(absent);
     expect(f.calls).toEqual([]);
+  });
+  it("asks Creative on its own link when told to: the same args and the same answer, and an older Creative is not open", async () => {
+    const f = fakeConsume({ answer: (id) => (id === WORK_FEEDBACK_LINKS.creative ? { ok: true, added: 2, gone: 1 } : null) });
+    const s = workFeedbackSource(f.link);
+    expect(await s.update("p1", OUTLINE, "creative")).toEqual({ state: "updated", added: 2, gone: 1 });
+    expect(f.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} update`, { project: "p1", outline: OUTLINE }]]);
+    expect(f.opened).toEqual([`${WORK_FEEDBACK_LINKS.creative} ${WORK_FEEDBACK_RANGE}`]);
+    const old = fakeConsume({ peer: { appId: "dev.mini.creative", version: "1.2.0", features: ["answered"] }, answer: () => ({ ok: true, added: 1, gone: 0 }) });
+    expect(await workFeedbackSource(old.link).update("p1", OUTLINE, "creative")).toEqual({ state: "absent" });
+    expect(old.calls).toEqual([]);
+    expect(await workFeedbackSource(f.link).update("p1", OUTLINE, "elsewhere" as never)).toEqual({ state: "absent" });
+  });
+  it("Creative serves it the same way: the feature, the strict args and counts only", async () => {
+    const { link, served } = fakeProvide();
+    serveWorkFeedback(link, "creative", { notes: () => null, answered: () => true, update: () => ({ added: 1, gone: 0 }) });
+    expect(served[0]?.link).toBe(WORK_FEEDBACK_LINKS.creative);
+    expect(served[0]?.opts.features).toEqual(["answered", "update"]);
+    expect(await served[0]?.opts.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: OUTLINE }, { appId: "a" })).toEqual({ ok: true, added: 1, gone: 0 });
+    expect(await served[0]?.opts.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: OUTLINE, by: "Asha" }, { appId: "a" })).toEqual({ ok: false, added: 0, gone: 0 });
   });
 });

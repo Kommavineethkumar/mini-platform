@@ -369,6 +369,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .new-mark { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); line-height: 18px; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .new-dot { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--k); }
 .creative-app .card.arrived { border-color: var(--k); }
+/* Keeping the session in step (Trail, Labs): what Builder wrote fades in gently. The class is set only with full motion in a frame
+   on screen (Session.tsx); the rules below keep it still under reduced motion all the same. */
+.creative-app .card.told .card-text { animation: creative-told var(--dur-slow) var(--ease, ease-out) both; }
+@keyframes creative-told { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .card.told .card-text { animation: none; } }
+:root[data-motion="reduced"] .creative-app .card.told .card-text { animation: none; }
 /* A moved card already arrives in its new lane with the usual entrance; the ring and the words say where it went,
    then fade with the card's own border transition. */
 .creative-app .card.landed { border-color: var(--k); box-shadow: 0 0 0 3px var(--k-wash); /* style-ok: kind-coloured landing halo, no shadow token is a coloured ring */ }

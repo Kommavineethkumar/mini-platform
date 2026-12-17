@@ -260,9 +260,11 @@ export function usePointerInput(host: PointerHost): PointerApi {
   };
   const stopLaser = () => {
     const cur = stroke.current;
-    if (!cur) return;
+    const done = laserDone.current;
+    if (!cur && done === null) return;
+    if (done !== null) { clearTimeout(done); laserDone.current = null; }
     stroke.current = null;
-    if (activePointer.current === cur.pointer) activePointer.current = null;
+    if (cur && activePointer.current === cur.pointer) activePointer.current = null;
     laserSend(null, true);
   };
   useEffect(() => () => { if (laserDone.current !== null) clearTimeout(laserDone.current); }, []);
@@ -715,6 +717,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       refreshHover();
     };
     const off = () => {
+      stopLaser();
       hoverAt.current = null;
       setBorrowHot(null);
       if (hostRef.current.mode.current.kind === "idle") {

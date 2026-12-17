@@ -130,7 +130,11 @@ describe("Trail in Builder (Labs)", () => {
     let release!: (apps: unknown) => void;
     const pending = new Promise((resolve) => { release = resolve; });
     const request = vi.fn(() => pending);
-    const f = fakeHost({ request, onSettings: (fn) => { settings = fn; } }, { labsTrail: true }, [{ key: PROJECT, trail: [EARLIER] }]);
+    const keep = vi.fn(async (_book: unknown) => {});
+    const store = { get: async () => [], set: keep };
+    const f = fakeHost({ request, onSettings: (fn) => { settings = fn; },
+      feedback: { source: () => null, boards: store, sessions: store },
+    }, { labsTrail: true }, [{ key: PROJECT, trail: [EARLIER] }]);
     await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
     await settle();
     expect(chips(root.querySelector(".bd-trail-line"))).toContain("CreativeSpring launch");
@@ -144,6 +148,7 @@ describe("Trail in Builder (Labs)", () => {
     expect(f.opened).toStrictEqual([{ app, view: "main", params: { handoff: {
       v: 1, id: expect.any(String), at: expect.any(Number), from: "builder", ...content, back: { project: PROJECT },
     } } }]);
+    expect(keep).not.toHaveBeenCalled();
   });
 
   it("with the lab off, reads no trail, keeps none and sends none", async () => {

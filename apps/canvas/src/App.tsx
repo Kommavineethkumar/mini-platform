@@ -62,6 +62,7 @@ import { borrowLab, borrowOps, lookOf, type Look } from "./borrow";
 import { cursorSayLab, hueOfId, sayStickyRect } from "./cursorSay";
 import { SayComposer, type SayHandle } from "./SayBubble";
 import { laserLab } from "./laser";
+import { centredOn, edgeLab } from "./edgeMarks";
 import type { LaserHandle } from "./LaserLayer";
 import { turnOf } from "./transform";
 import { portsLab } from "./ports";
@@ -222,6 +223,7 @@ export function App() {
   /** Links: follow a link to a frame or shapes (set below, once navigation exists). */
   const linkOpen = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
+  const retireLaser = useRef<() => void>(() => {});
   const boardEpoch = useRef(0);
   // Access can change without a new Room. Retire only notices, not the edits themselves.
   const mindPasteNoticeEpoch = useRef(0);
@@ -286,6 +288,8 @@ export function App() {
   const laserRef = useRef(false);
   laserRef.current = laserOn && laserLabOn;
   const laserHandle = useRef<LaserHandle | null>(null);
+  // Edge marks (Labs, edgeMarks.ts): tabs on the edge of the view for teammates whose pointers are out of it.
+  const [edgeOn, setEdgeOn] = useState(() => { try { return edgeLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
   const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -332,7 +336,7 @@ export function App() {
   const { retryOpen, roomRef, legacy, converting, reread, convert, roomFor } = useBoardRoom({
     copyBoard, collabApi, explain, store, mode, selRef, history, gesture, frameReq,
     setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast,
-    retirePresentation: () => retirePresentation.current(), invalidate: () => invalidate(),
+    retirePresentation: () => retirePresentation.current(), retireLaser: () => retireLaser.current(), invalidate: () => invalidate(),
   });
   // Trail (Labs): who is working on a stop right now (`work.here`, docs/design/trail.md "Who is there now"). With the lab on,
   // Canvas answers for the board it has open, from the presence it already holds; and the trail it shows asks Canvas and
@@ -450,6 +454,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { gapsRef.current = gapsLab(s); }), []);
   useEffect(() => mini.on("settings", (s) => setSayOn(cursorSayLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = laserLab(s); setLaserLabOn(on); if (!on) setLaserOn(false); }), []);
+  useEffect(() => mini.on("settings", (s) => setEdgeOn(edgeLab(s))), []);
 
   const setSelection = (ids: ShapeId[]) => {
     selRef.current = ids;
@@ -778,6 +783,8 @@ export function App() {
     refreshHover();
     invalidate();
   }), []);
+  retireLaser.current = stopLaser;
+  useEffect(() => activeApi()?.((active) => { if (!active) retireLaser.current(); }), []);
   // Laser changes what a stationary pointer will do next, just like changing Borrow or Sprout.
   useLayoutEffect(() => {
     if (!laserRef.current) stopLaser();
@@ -1462,6 +1469,10 @@ export function App() {
   };
   return (
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+      edges={edgeOn ? { go: (at: { x: number; y: number }) => {
+        const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
+        if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
+      } } : null}
       laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => setLaserOn(false) } : null}
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}

@@ -61,7 +61,8 @@ export function catchUpOf(entries: readonly Entry<Item>[], board: Board, me: str
   for (const e of entries) {
     const v = e.value;
     if (v.t === "card") {
-      if (v.at > since && v.by.id !== me && onBoard.has(e.id)) { cards.add(e.id); who.push({ name: v.by.name, at: v.at }); }
+      // A card an app wrote counts as new, but names nobody.
+      if (v.at > since && v.by?.id !== me && onBoard.has(e.id)) { cards.add(e.id); if (v.by) who.push({ name: v.by.name, at: v.at }); }
     } else if (v.t === "vote" && !veiled) {
       if (v.at > since && v.by.id !== me && onBoard.has(v.card)) {
         votes.set(v.card, (votes.get(v.card) ?? 0) + 1);

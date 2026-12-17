@@ -7,6 +7,7 @@ import { personalCollabScope, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, readOnly: false, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
 const presences = vi.hoisted(() => vi.fn());
+const activeListeners = vi.hoisted(() => new Set<(active: boolean) => void>());
 const settings = vi.hoisted(() => new Set<(s: Record<string, boolean>) => void>());
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("@mini/sdk", async (actual) => {
@@ -19,7 +20,7 @@ vi.mock("@mini/sdk", async (actual) => {
       view: { get params() { return mocks.params; } }, on: (name: string, fn: (s: Record<string, boolean>) => void) => {
         if (name === "settings") settings.add(fn);
         return () => { settings.delete(fn); };
-      }, handle, duplicate: real.makeDuplicate(handle),
+      }, onActive: (fn: (active: boolean) => void) => { activeListeners.add(fn); return () => { activeListeners.delete(fn); }; }, handle, duplicate: real.makeDuplicate(handle),
       ui: { setTitle: (...a: unknown[]) => mocks.setTitle(...a), toast: vi.fn() },
       activeInterval: () => () => {},
     },
@@ -63,6 +64,9 @@ const lenderRing = () => lastPaint.calls.some(({ op, args }) =>
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 
 const scope: CollabScope = personalCollabScope("local:ws_1", { workspace: "My space" });
+let currentScope = scope;
+let otherKv: ReturnType<typeof fakeKv>;
+const scopeListeners = new Set<(s: CollabScope) => void>();
 let kv: ReturnType<typeof fakeKv>;
 let host: CollabHost;
 const room = () => createCollabRoom<Shape, never>(host, "canvas", { validate: validShape, scope: "personal" }) as unknown as Promise<CanvasRoom>;
@@ -89,7 +93,9 @@ const overlap = [126, 50] as const;
 
 beforeEach(async () => {
   kv = fakeKv();
-  host = { kv: kv as unknown as CollabHost["kv"], scope: () => mocks.readOnly ? { ...scope, capabilities: { ...scope.capabilities, canWrite: false, canArrange: false } } : scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas" };
+  currentScope = scope;
+  otherKv = fakeKv();
+  host = { get kv() { return (currentScope === scope ? kv : otherKv) as unknown as CollabHost["kv"]; }, scope: () => mocks.readOnly ? { ...currentScope, capabilities: { ...currentScope.capabilities, canWrite: false, canArrange: false } } : currentScope, onScope: (fn) => { scopeListeners.add(fn); return () => { scopeListeners.delete(fn); }; }, workspace: () => currentScope.workspaceId, appId: () => "dev.mini.canvas" };
   const collab: MiniCollab = { scope: host.scope, onScope: host.onScope, room: (async (name: string, opts: CollabRoomOptions<unknown> = {}) => {
     const r = await createCollabRoom(host, name, opts);
     const send = r.setPresence.bind(r);
@@ -101,7 +107,7 @@ beforeEach(async () => {
   await shared.batch([{ op: "set", id: "me1:1", value: rect() }, { op: "set", id: "me1:2", value: rect({ x: 120, fill: "danger", stroke: "progress", parent: { id: "root", pos: "b" } }) }]);
   shared.close();
 });
-afterEach(() => { render(null, el); handlers.clear(); settings.clear(); presences.mockClear(); mocks.readOnly = false; });
+afterEach(() => { render(null, el); handlers.clear(); settings.clear(); activeListeners.clear(); scopeListeners.clear(); presences.mockClear(); mocks.readOnly = false; mocks.setTitle = () => {}; });
 
 describe("Borrow a look beside Sprout controls", () => {
   it("borrows only the style under a Sprout control, keeps the original selection, and needs only one Undo", async () => {
@@ -287,4 +293,72 @@ it("clears the active trail when the Laser lab is switched off during a stroke",
   expect(presences).not.toHaveBeenCalledWith(expect.objectContaining({ live: expect.objectContaining({ laser: expect.anything() }) }));
   expect(await stored()).toEqual(before);
   expect(undo()?.disabled).toBe(true);
+});
+
+
+describe("A laser stroke stays within one active board view", () => {
+  const laserPresence = expect.objectContaining({ live: expect.objectContaining({ laser: expect.anything() }) });
+  const begin = async () => {
+    await mount();
+    await key("k");
+    await pointer("pointerdown", 126, 50);
+    await move(151, 66);
+    expect(presences).toHaveBeenCalledWith(laserPresence);
+    expect(el.querySelector(".laser-line")).not.toBeNull();
+    presences.mockClear();
+  };
+  const staleTail = async () => {
+    await move(206, 70);
+    await pointer("pointerup", 206, 70);
+    await tick(60);
+    expect(presences).not.toHaveBeenCalledWith(laserPresence);
+    expect(undo()?.disabled).toBe(true);
+  };
+
+  it.each(["window blur", "hidden pane"])("retires a held laser stroke on %s until a new press", async (boundary) => {
+    await begin();
+    const before = await stored();
+    await act(async () => {
+      if (boundary === "window blur") window.dispatchEvent(new Event("blur"));
+      else for (const fn of activeListeners) fn(false);
+    });
+    expect(presences).toHaveBeenCalledWith({ live: null });
+    await staleTail();
+    expect(await stored()).toEqual(before);
+
+    if (boundary === "hidden pane") await act(async () => { for (const fn of activeListeners) fn(true); });
+    await pointer("pointerdown", 150, 30);
+    await move(180, 50);
+    await pointer("pointerup", 180, 50);
+    expect(presences).toHaveBeenCalledWith(laserPresence);
+    expect(await stored()).toEqual(before);
+  });
+
+  it("drops the old trail and does not continue it on a different board", async () => {
+    const title = vi.fn();
+    mocks.setTitle = title;
+    await begin();
+    await act(async () => {
+      currentScope = personalCollabScope("local:ws_2", { workspace: "Another space" });
+      for (const fn of [...scopeListeners]) fn(currentScope);
+    });
+    await tick(60);
+    expect(title).toHaveBeenCalledWith("Canvas", "Another space");
+    const lingering = el.querySelector(".laser-line");
+    await staleTail();
+    expect(lingering).toBeNull();
+    expect(await stored()).toEqual(new Map());
+  });
+
+  it("does not extend or ring a stroke after pointer capture was lost", async () => {
+    await begin();
+    const before = await stored();
+    await pointer("lostpointercapture", 151, 66);
+    const finished = presences.mock.calls.flatMap(([p]) => p.live?.laser ?? []);
+    expect(finished).toHaveLength(1);
+    expect(finished[0]?.ring).toBeUndefined();
+    presences.mockClear();
+    await staleTail();
+    expect(await stored()).toEqual(before);
+  });
 });

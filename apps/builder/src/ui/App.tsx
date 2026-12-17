@@ -958,7 +958,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const sent = await sendTo(back.app, back.params, { request: host.request ?? (async () => null), openView: (o) => open(o) });
     if (!sent.ok) say(sent.message);
   };
-  // Keeping the board in step (Labs, Trail; core/inStep.ts): what the app would put on a board now, against what it last did.
+  // Keeping the board and session in step (Labs, Trail; core/inStep.ts): what the app would send now, against what it last did.
   const appHtml0 = draft.app?.html, appName0 = draft.name.trim() || draft.app?.header.name || "";
   const outline = useMemo(() => (trailLab && appHtml0 !== undefined ? outlineNow({ name: appName0, parts: partsOf(appHtml0) }) : null), [trailLab, appHtml0, appName0]);
   const boardInStep = useBoardInStep(working && !atStart ? draft.projectId : null, trailLab, outline, host.feedback);
@@ -969,15 +969,21 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (!d.app || !host.openView) return;
     const open = host.openView;
     const summary = { name: d.name.trim() || d.app.header.name, ask: d.app.turns[0]?.ask ?? "", parts: partsOf(d.app.html), ...(d.projectId ? { project: d.projectId } : {}) };
-    const made = to === "creative" ? toCreative(summary, handoffId(), Date.now()) : toCanvas(summary, handoffId(), Date.now());
+    const made0 = to === "creative" ? toCreative(summary, handoffId(), Date.now()) : toCanvas(summary, handoffId(), Date.now());
+    // Keeping the session in step (Labs, core/inStep.ts): the session is told what the app is now, so an update can say what changed.
+    const made = to === "creative" && trailLab ? { handoff: { ...made0.handoff, outline: outlineNow(summary) } } : made0;
     const params = withTrail<{ handoff: object }>(made, trailLab ? trailFor(trailBook, d.projectId) : null);
+    let openedWithTrail = false;
     const sent = await sendTo(to, params, {
       request: host.request ?? (async () => null),
-      // The installed-app check can outlast Trail. Keep the requested hand-off, but not its path, if switched off.
-      openView: (o) => open(trailLabNow.current ? o : { ...o, params: { ...made } }),
+      // The installed-app check can outlast Trail. Keep the hand-off but not its path or in-step outline if switched off.
+      openView: (o) => {
+        openedWithTrail = trailLab && trailLabNow.current;
+        return open(openedWithTrail ? o : { ...o, params: { ...made0 } });
+      },
     });
     setSendNote(sent.ok ? null : sent.message);
-    if (sent.ok && to === "canvas") boardInStep.sent(d.projectId, outlineNow(summary));
+    if (sent.ok && openedWithTrail && trailLabNow.current) boardInStep.sent(d.projectId, outlineNow(summary), to);
   };
   const renameApp = async (id: string, name: string) => {
     setAppsNotice(undefined);
@@ -1119,8 +1125,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           after={feedbackHome.after} onUndo={feedbackHome.undo} onHold={feedbackHome.hold}
           onChange={(n) => fillFrom("trail", changeRequest(n))}
           {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})} />
-        {/* Keeping the board in step (Labs, Trail): the board shows an older version of this app; one line, one button. */}
-        {trailLab && <BoardInStep behind={boardInStep.behind} said={boardInStep.said} busy={boardInStep.busy} onUpdate={() => { void boardInStep.update(); }} />}
+        {/* Keeping the board and session in step (Labs, Trail): the board or review session shows an older version; one line, one button. */}
+        {trailLab && <BoardInStep behind={boardInStep.behind} to={boardInStep.to} said={boardInStep.said} busy={boardInStep.busy} onUpdate={() => { void boardInStep.update(); }} />}
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."

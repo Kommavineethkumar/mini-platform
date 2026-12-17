@@ -173,15 +173,17 @@ that already carries the mark, from this device or another, counts as done and i
 - **Lab off.** As for `notes`: an app whose `labsTrail` is off does not serve the link, so nothing is marked; Builder with the
   lab off shows no notes and asks nothing. A mark already written stays on the thread or card for everyone.
 
-## Keeping the board in step
+## Keeping the board and session in step
 
-An app put on a board keeps changing in Builder, while the board still shows it as it was sent: people comment on parts that are
-gone and never see new ones. So when the app was put on a board and what it would put there now (its name and the words of its
-headings, buttons and fields) differs from what was sent last time, its working screen shows one quiet line under the feedback
-line: "The board shows an older version." with a button, **Update the board**. Nothing shows when the app was never put on a
-board, when it has not changed since, or with the lab off.
+An app put on a board or into a review session keeps changing in Builder, while the board and the session still show it as it was
+sent: people comment on parts that are gone and never see new ones. So when what Builder would send now (the app's name and the
+words of its headings, buttons and fields) differs from what a place was sent last time, its working screen shows one quiet line
+under the feedback line, naming only the places that are behind: "The board shows an older version.", "The review session shows
+an older version." or "The board and the review session show an older version.", with one button, **Update** (read out as
+"Update the board", "Update the review session" or "Update the board and the review session"). Nothing shows when the app was
+never sent to either, when neither is behind, or with the lab off.
 
-Update brings that board up to date in place, as one change on the board:
+One press brings every place that is behind up to date, side by side. On the board, Update works in place, as one change:
 
 - A part still in the app keeps its sticky exactly as it is: where it sits, its colour, its comments and any words people wrote
   over it.
@@ -194,25 +196,52 @@ Update brings that board up to date in place, as one change on the board:
 - The person on that board sees "Updated from Builder: 3 new, 1 not in the app now" with **Undo**, which takes all of it back in
   one step. Everyone else just sees the board change.
 
-Back in Builder the line says "Board updated: 3 new, 1 not in the app now." for a few seconds and goes. When Canvas is not open,
-or is older, it says "Canvas isn't open. Open it and try again."; when Canvas would not (a board that is view only for this
-person, looking at the board's history, presenting), it says so, and nothing changes on the board.
+In the review session nobody's card is touched. The session hears what changed as one card that no person wrote:
 
-- **How it asks.** `work.feedback` 1.2 adds a third call on `work.feedback.canvas`, `update`, with exactly `{ project, outline }`
-  where the outline is `{ title, groups: [{ title, items }] }`: words only, the title at most 120 characters, at most 8 groups
-  and 40 items each, every item cut to fit (`parseWorkFeedbackUpdate`). Builder cuts the words further when the whole call would
-  not fit the link (`fitWorkOutline`), and Canvas matches a cut item by its start. The answer is `{ ok, added, gone }`, counts
-  only. A provider says it has the call with the link feature `update`; Builder keeps `^1.0.0` and asks only a Canvas that says
-  so, so an older Canvas is simply "not open".
+- Its words are "What changed in Shop", then "New: Checkout, Coupon field" and "Not in the app now: Gift wrap", each list short
+  and cut ("and 3 more"). Its foot says "From Builder" where a card names its writer, and it sits in the first lane.
+- While nobody has taken that card up (no vote, no reaction, not stacked, labelled, edited or moved), the next update replaces
+  its words, so the session keeps one fresh card rather than a pile. Once people have taken it up, the next update adds a new
+  card and leaves theirs as it is. If the app goes back to what the session was first shown, an untouched card goes away.
+- Its words are measured from what the session was first shown, so the card always says what is different from what people
+  are judging; the counts Builder hears are what changed since the session was last told.
+- The card arrives with a gentle fade for the people looking at the session; with reduced motion, or in a hidden frame, it
+  simply appears. The person with that session open in Creative sees "Builder added what changed in Shop." with **Undo**, which
+  takes the card (or its earlier words) back in one step, unless someone has taken it up meanwhile.
+- Only the newest review session started from that Builder app is told. A session that is view only for this person or has
+  ended is refused, and nothing changes in it. A session started before this milestone (so with nothing kept about what it was
+  shown) is told quietly the first time: Creative keeps the outline and adds no card, and the next change is the first it tells.
+
+Back in Builder the line says what happened for five seconds and goes: "Updated: board 3 new, 1 not in the app now; session
+told." for both, "Board updated: 3 new, 1 not in the app now." or "Review session told: 2 new." for one. When a place could not
+be reached it says which in plain words, after what did go: "Canvas isn't open. Open it and try again.", "Creative isn't open.
+Open it and try again.", or that Canvas or Creative would not change it (a view-only board or session, the board's history,
+presenting, an ended session). The line stays for the place that did not go, and the next press asks only that place.
+
+- **How it asks.** `work.feedback` 1.2 has a third call, `update`, on both `work.feedback.canvas` and `work.feedback.creative`,
+  with exactly `{ project, outline }` where the outline is `{ title, groups: [{ title, items }] }`: words only, the title at most
+  120 characters, at most 8 groups and 40 items each, every item cut to fit (`parseWorkFeedbackUpdate`). Builder cuts the words
+  further when the whole call would not fit the link (`fitWorkOutline`), and Canvas matches a cut item by its start. The answer
+  is `{ ok, added, gone }`, counts only. A provider says it has the call with the link feature `update`; Builder keeps `^1.0.0`
+  and asks only an app that says so, so an older Canvas or Creative is simply "not open", and Builder never names a place it did
+  not send the app to.
+- **What the session was shown.** Get feedback in a session carries the outline on the hand-off (one optional `outline` field,
+  sent only with Builder's lab on and read only with Creative's on). Creative keeps it in the session's shared state as one
+  entry, `o:builder`: the outline it was last told, the outline it was first shown, the id of its card and that card's words.
+  Text only, under 10,000 characters, and the session's validator refuses any other key; it names no person.
+- **How the card is kept.** A card normally carries its writer. This one carries `fromApp: { app: "builder", at }` instead and
+  no writer at all; the validator refuses a card with both, a `fromApp` with any other key or app, and a card with neither.
+  Feedback that comes home to Builder skips these cards, since they are Builder's own words.
 - **Which board.** Canvas changes only the newest arrival from that Builder app on the shared board, found in Trail's book. It
   keeps, on this device, which stickies it put down for each arrival and their words (`mini.canvas.instep.v1`, ids and the app's
   own words, newest 20 arrivals), so a sticky someone added to the frame is never taken for one of the app's.
 - **Where the mark is kept.** One field on the sticky, as the "Changed in Builder" mark is kept on a thread: `notInApp: { at }`,
   when and nothing else; the board's validator refuses a mark with any other key. Taken back, the field is gone.
-- **Kept in Builder.** What was last put on a board, per app, on this device (`mini.builder.boards.v1`, the outline only, newest
-  20 apps). Put on a board and a successful update both set it.
-- **Lab off.** Canvas with its `labsTrail` off does not serve the link and changes nothing; Builder with the lab off shows no line,
-  keeps nothing and asks nothing.
+- **Kept in Builder.** What was last sent to each place, per app, on this device (`mini.builder.boards.v1` for boards,
+  `mini.builder.sessions.v1` for review sessions, the outline only, newest 20 apps each). Sending there and a successful update
+  set it, so each place is only asked when it differs.
+- **Lab off.** Canvas or Creative with its `labsTrail` off does not serve the link and changes nothing; Builder with the lab off
+  shows no line, keeps nothing, sends no outline and asks nothing.
 
 ## Choices
 
@@ -229,12 +258,14 @@ person, looking at the board's history, presenting), it says so, and nothing cha
 `sdk/js/src/workFeedback.ts` (the `work.feedback` link), `apps/canvas/src/feedbackLink.ts`, `apps/creative/src/feedbackLink.ts`,
 `apps/builder/src/core/feedback.ts` and `ui/FeedbackHome.tsx` (Feedback comes home, and Closing the loop with
 `apps/canvas/src/ChangedMark.tsx` and `apps/creative/src/ChangedMark.tsx`); `apps/canvas/src/boardInStep.ts`,
-`apps/builder/src/core/inStep.ts` and `ui/BoardInStep.tsx` (Keeping the board in step); the Labs
+`apps/creative/src/sessionInStep.ts`, `apps/builder/src/core/inStep.ts` and `ui/BoardInStep.tsx` (Keeping the board and session
+in step); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
 for Feedback comes home `sdk/js/test/workFeedback.test.ts`, `apps/canvas/test/feedbackLink.test.tsx`,
 `apps/creative/test/feedbackLink.test.tsx`, `apps/builder/test/feedback.test.tsx` and `ui/shell/src/state/workFeedbackMixed.test.ts`;
-for Keeping the board in step `apps/canvas/test/boardInStep.test.tsx` and `apps/builder/test/inStep.test.tsx`.
+for Keeping the board and session in step `apps/canvas/test/boardInStep.test.tsx`, `apps/creative/test/sessionInStep.test.tsx`,
+`apps/creative/test/session-told.test.tsx` and `apps/builder/test/inStep.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

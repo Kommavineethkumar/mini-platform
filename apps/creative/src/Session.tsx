@@ -10,12 +10,12 @@ import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, Spinner,
+  AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, frameHidden, Popover, Spinner,
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
 } from "@mini/kit";
 import {
   boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, RULES_ID, rulesOf,
-  spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, voteId, votesLeft, votesLeftText, votesUsed,
+  spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
 import { KEYS, SESSION_SHORTCUTS } from "./shortcuts";
@@ -30,6 +30,7 @@ import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneSwitch";
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
+import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 import { cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type SendHost, type ToBuilder, type ToCanvas } from "./handoff";
@@ -367,6 +368,9 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   // The "On screen" tag fades out for a moment when the card is taken off screen (or another card replaces it).
   const tagLeaving = useLeaving(onScreen);
   const { card } = view;
+  // Keeping the session in step (Trail, Labs): what Builder wrote fades in gently, also when its words were written again.
+  // Reduced motion (Settings, else the system) or a hidden frame: it simply appears.
+  const told = arrived && !!card.fromApp && motionLevel() === "full" && !frameHidden();
   const short = oneLine(card.text, 40);
   // A long card shows its first few lines; "Show more" opens the rest in place, and "Show less" folds it again.
   const textEl = useRef<HTMLParagraphElement>(null);
@@ -529,7 +533,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
 
   return (
     <li
-      ref={el} style={hold !== null || reveal !== undefined ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined}
+      ref={el} style={hold !== null || reveal !== undefined ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${told ? " told" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined}
       onAnimationEnd={onAnimationEnd}
       tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E L"}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
@@ -609,11 +613,11 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         {stackMore > 1 && <span class="stack-edge second" aria-hidden="true" />}
       </>}
       <div class="card-foot">
-        <span class="by">{card.by.name}</span>
+        <span class="by">{card.by ? card.by.name : `From ${writerOf(card)}`}</span>
         {stackOver && <span class="stack-here"><Icon name="layers" size={12} />Stack here</span>}
         {onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
           : tagLeaving && <span class="on-screen leaving" aria-hidden="true"><Icon name="eye" size={12} />On screen</span>}
-        {arrived && <span class="new-mark" title={`Just added by ${card.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
+        {arrived && <span class="new-mark" title={`Just added by ${writerOf(card)}`}><span class="new-dot" aria-hidden="true" />New</span>}
         {landed && <span class="landed-mark"><Icon name="move" size={12} />Moved here</span>}
         {top && <span class="top-mark" title="Most votes in this lane"><Icon name="star" size={12} />Top</span>}
         {/* Closing the loop (Trail, Labs): dealt with in Builder. */}
@@ -1856,7 +1860,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const shownCard = shown?.value.t === "card" ? shown.value : undefined;
   const shownPending = shown?.pending === true;
   const stageView = useMemo<StageView | null>(
-    () => shownCard && spot !== null ? { id: spot, text: shownCard.text, lane: laneOf(shownCard, kind).title, by: shownCard.by.name } : null,
+    () => shownCard && spot !== null ? { id: spot, text: shownCard.text, lane: laneOf(shownCard, kind).title, by: writerOf(shownCard) } : null,
     [shownCard, spot, kind],
   );
   const stageLeaving = useStageExit(stageView);
@@ -1930,6 +1934,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setNotice({ tone: "ok", text: `${cards.length === 1 ? "1 card" : `${cards.length} cards`} from ${origin?.from ?? "another app"} added to ${first.title}.` });
   });
   const seenCards = useRef<Set<string> | null>(null);
+  const appCardsSeen = useRef(new Map<string, number>());
   const [arrived, setArrived] = useState<ReadonlySet<string>>(NONE);
   const arrivedTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => () => { for (const t of arrivedTimers.current) clearTimeout(t); }, []);
@@ -1937,9 +1942,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!ready) { seenCards.current = null; return; }
     const before = seenCards.current;
     const ids = cardIdsOf(board);
-    if (!before) { seenCards.current = ids; return; }
+    if (!before) { seenCards.current = ids; appCardsSeen.current = appCardTimes(board.lanes.flatMap((l) => l.cards)); return; }
     // Every card seen on this screen stays seen: one that comes back (Undo, or a delete that did not go through) is not new.
-    const added = newCards(before, board, me.id);
+    // A card Builder's update wrote again (sessionInStep.ts) arrives again.
+    const added = [...newCards(before, board, me.id), ...refreshedAppCards(appCardsSeen.current, board.lanes.flatMap((l) => l.cards))];
     for (const id of ids) before.add(id);
     if (added.length === 0) return;
     setArrived((prev) => new Set([...prev, ...added]));
@@ -1998,6 +2004,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const retried = useCallback((of: string, ...what: string[]) => setNotice((n) => (n?.of === of && n.what !== undefined && what.includes(n.what) ? null : n)), []);
   // A deleted card can be put back for a few seconds, votes and all.
   const { offer: undoOffer, offerUndo, undo, drop: dropUndo, hold: holdUndo } = useUndo<Item>(room);
+  // Keeping the session in step (Trail, Labs; sessionInStep.ts): what Builder just told this session, offered back as one step.
+  useEffect(() => (room ? onSessionTold((t) => {
+    if (t.session === opening.session && t.room === room) offerUndo(room, { text: t.said, items: [], restore: t.undo });
+  }) : undefined), [room, opening.session, offerUndo]);
   const renameTo = useMemo(() => rename && ((title: string, base: string) => track(rename(title, base))), [rename, track]);
   const renameFailed = useCallback((e: unknown) => failed("The title was not changed")(e), [failed]);
   // `failure`, when given, is the plain line for a call that threw or was refused for no named reason; the call's
