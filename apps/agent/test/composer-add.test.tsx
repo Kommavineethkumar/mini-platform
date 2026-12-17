@@ -271,7 +271,59 @@ describe("PDF chip · Attach files… and the Reader's text", () => {
   it("gives undefined for a non-object, no pages, or pages whose text is empty or not a string", () => {
     for (const v of [undefined, null, "text", 5, {}, { pages: "x" }, { pages: [] }]) expect(pdfAttachText(v, MAX)).toBeUndefined();
     expect(pdfAttachText({ pages: [{ page: 1, text: "  \n" }, { page: 2, text: 5 }, { text: "no number" }, null] }, MAX)).toBeUndefined();
-    expect(pdfAttachText({ pages: [{ page: 1, text: " " }, pg(2, "kept")] }, MAX)).toBe("[Page 2]\nkept");
+    expect(pdfAttachText({ pages: [{ page: 1, text: "  \n" }, { page: 2, text: 5 }, { text: "no number" }, null] }, MAX)).toBeUndefined();
+  });
+
+  describe("pages with no text", () => {
+    const blank = (page: number) => ({ page, label: String(page), text: " \n" });
+
+    it("names the one page that has no text, after the pages that do", () => {
+      expect(pdfAttachText({ pages: [blank(1), pg(2, "kept")], totalPages: 2, truncated: false }, MAX)).toBe("[Page 2]\nkept\n\nPage 1 has no text (blank or a scan), so nothing from it is here.");
+    });
+
+    it("names two, three and up to six pages in plain words, and 'and N more' beyond", () => {
+      const run = (empties: number[]) => pdfAttachText({ pages: [pg(1, "x"), ...empties.map(blank)], totalPages: 20, truncated: false }, MAX) ?? "";
+      expect(run([3, 5])).toContain("Pages 3 and 5 have no text (blank or a scan), so nothing from them is here.");
+      expect(run([3, 5, 7])).toContain("Pages 3, 5 and 7 have no text");
+      expect(run([2, 3, 4, 5, 6, 7])).toContain("Pages 2, 3, 4, 5, 6 and 7 have no text");
+      expect(run([2, 3, 4, 5, 6, 7, 8, 9])).toContain("Pages 2, 3, 4, 5, 6, 7 and 2 more have no text");
+    });
+
+    it("leaves the text alone when every page has words, and still says nothing for an all-empty PDF", () => {
+      expect(pdfAttachText({ pages: [pg(1, "a"), pg(2, "b")], totalPages: 2, truncated: false }, MAX)).toBe("[Page 1]\na\n\n[Page 2]\nb");
+      expect(pdfAttachText({ pages: [blank(1), blank(2)], totalPages: 2, truncated: false }, MAX)).toBeUndefined();
+    });
+
+    it("ignores page entries whose number is not a whole number", () => {
+      const out = pdfAttachText({ pages: [pg(1, "a"), { page: 1.5, text: "" }, { page: "2", text: "" }, { page: -1, text: "" }], totalPages: 3, truncated: false }, MAX) ?? "";
+      expect(out).toBe("[Page 1]\na");
+    });
+
+    it("puts the empty-pages line before 'The PDF goes on', and lists only pages up to where the text stops", () => {
+      const pages = [blank(1), pg(2, "a".repeat(300)), blank(3), pg(4, "b".repeat(300)), blank(9)];
+      const out = pdfAttachText({ pages, totalPages: 12, truncated: true }, 900) ?? "";
+      expect(out).toContain("Pages 1 and 3 have no text");
+      expect(out).not.toContain("9");
+      expect(out.indexOf("have no text")).toBeLessThan(out.indexOf("The PDF goes on"));
+      expect(out.endsWith("of 12.")).toBe(true);
+      expect(out.length).toBeLessThanOrEqual(900);
+    });
+
+    it("counts toward the character cap, and is dropped before any text or the 'goes on' line is cut", () => {
+      const pages = [pg(1, "x".repeat(100)), blank(2)];
+      const exact = pdfAttachText({ pages, totalPages: 2, truncated: false }, MAX) ?? "";
+      expect(exact).toContain("Page 2 has no text");
+      const tight = pdfAttachText({ pages, totalPages: 2, truncated: false }, exact.length - 1) ?? "";
+      expect(tight).toBe(`[Page 1]\n${"x".repeat(100)}`);
+      expect(pdfAttachText({ pages, totalPages: 2, truncated: false }, exact.length)).toBe(exact);
+    });
+
+    it("keeps the 'goes on' line even when the empty-pages line does not fit", () => {
+      const out = pdfAttachText({ pages: [pg(1, "x".repeat(50)), blank(2)], totalPages: 8, truncated: true }, 150) ?? "";
+      expect(out).toContain("The PDF goes on: the text stops on page 1 of 8");
+      expect(out.length).toBeLessThanOrEqual(150);
+      expect(out).not.toContain("no text");
+    });
   });
 
   it("pdfSource picks the newest reader.text.vN that only reads, and ignores one with a side effect or another app", () => {
