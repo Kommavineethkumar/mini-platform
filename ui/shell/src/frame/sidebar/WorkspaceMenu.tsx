@@ -5,8 +5,8 @@
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { contextFor, contexts, newWorkspaceOpen, switchContext } from "../../state/store";
 import { WorkspaceMenuItem } from "./WorkspaceMosaic";
-import { keyFor, shortcutOs } from "../../state/shortcuts";
-import { formatChord } from "../../state/shortcutsModel";
+import { chordLabel } from "../../state/shortcuts";
+import { workspaceGoCommand, WORKSPACE_JUMPS } from "../../state/shortcutsModel";
 import { orderedWorkspaces, stepWorkspace } from "../../state/workspaceStep";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
 import { useRevealFocus } from "./revealFocus";
@@ -15,8 +15,11 @@ import { useRevealFocus } from "./revealFocus";
  *  these are the ones that follow it in the menu's own order. */
 export const WORKSPACE_ROWS = 5;
 
-/** A command's key as the shortcuts sheet writes it, or nothing when the person removed it. */
-const keyOf = (cmd: string): string | undefined => { const k = keyFor(cmd); return k ? formatChord(k, shortcutOs) : undefined; };
+/** The key that jumps to a workspace, by its place in the switcher (the first nine have one). */
+const jumpKey = (order: readonly string[], id: string): string | undefined => {
+  const i = order.indexOf(id);
+  return i >= 0 && i < WORKSPACE_JUMPS ? chordLabel(workspaceGoCommand(i + 1)) : undefined;
+};
 
 /** `up`: (x, y) is the menu's bottom-left corner, for a button low in the window. */
 export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?: boolean; onClose: () => void }) {
@@ -35,7 +38,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
   return (
     <Popover x={x} y={y} up={up} width={284} onClose={onClose} label="Switch workspace">
       {local.length > 0 && <div class="sb-mh">Local</div>}
-      {local.map((w) => <WorkspaceMenuItem key={w.id} seed={w.id} check={act?.workspace === w.id} onClick={go({ workspace: w.id })}>{w.name}</WorkspaceMenuItem>)}
+      {local.map((w) => <WorkspaceMenuItem key={w.id} seed={w.id} check={act?.workspace === w.id} shortcut={jumpKey(order, w.id)} onClick={go({ workspace: w.id })}>{w.name}</WorkspaceMenuItem>)}
       {t?.accounts.filter((a) => a.orgs.length === 0 || a.orgs.some((o) => o.workspaces.some((w) => shows(w.id)))).map((a, i) => (
         <div key={a.id}>
           {(local.length > 0 || i > 0) && <MenuSep />}
@@ -45,7 +48,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
               <div style={{ padding: "var(--sp-15) var(--sp-2) var(--sp-05)", fontSize: "var(--fs-sm)", display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><Icon name="org" size={13} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted">{o.role}</span></div>
               {o.workspaces.filter((w) => shows(w.id)).map((w) => (
                 <div key={w.id}>
-                  <WorkspaceMenuItem seed={w.id} indent={10} check={act?.workspace === w.id && !act?.project} onClick={go({ account: a.id, org: o.id, workspace: w.id })}>{w.name}</WorkspaceMenuItem>
+                  <WorkspaceMenuItem seed={w.id} indent={10} shortcut={jumpKey(order, w.id)} check={act?.workspace === w.id && !act?.project} onClick={go({ account: a.id, org: o.id, workspace: w.id })}>{w.name}</WorkspaceMenuItem>
                   {w.projects.map((p) => <MenuItem key={p.id} icon="flag" indent={26} check={act?.workspace === w.id && act?.project === p.id} onClick={go({ account: a.id, org: o.id, workspace: w.id, project: p.id })}>{p.name}</MenuItem>)}
                 </div>
               ))}
@@ -57,8 +60,8 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
       <MenuSep />
       {/* Flow ACC-10: step through the workspaces from here too; the toast after it names where you landed. */}
       {order.length > 1 && <>
-        <MenuItem icon="right" shortcut={keyOf("workspaceNext")} onClick={() => { onClose(); void stepWorkspace(1); }}>Next workspace</MenuItem>
-        <MenuItem icon="left" shortcut={keyOf("workspacePrev")} onClick={() => { onClose(); void stepWorkspace(-1); }}>Previous workspace</MenuItem>
+        <MenuItem icon="right" shortcut={chordLabel("workspaceNext")} onClick={() => { onClose(); void stepWorkspace(1); }}>Next workspace</MenuItem>
+        <MenuItem icon="left" shortcut={chordLabel("workspacePrev")} onClick={() => { onClose(); void stepWorkspace(-1); }}>Previous workspace</MenuItem>
         <MenuSep />
       </>}
       <MenuItem icon="plus" onClick={() => { onClose(); newWorkspaceOpen.value = true; }}>New local workspace…</MenuItem>
