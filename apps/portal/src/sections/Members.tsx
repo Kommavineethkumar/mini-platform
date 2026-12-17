@@ -729,7 +729,18 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
               setDraft(e.currentTarget.value);
             }}
             onInput={(e) => { if (running.current || !isCurrent()) return; const v = e.currentTarget.value; if (!composingRecipient.current && (/[\s,;]$/.test(v) || v.includes("\n"))) commit(v); else setDraft(v); }}
-            onPaste={(e) => { if (composingRecipient.current) return; const t = e.clipboardData?.getData("text") ?? ""; if (/[\s,;]/.test(t.trim())) { e.preventDefault(); commit(`${currentDraft.current} ${t}`); } }}
+            onPaste={(e) => {
+              if (composingRecipient.current) return;
+              const text = e.clipboardData?.getData("text") ?? "";
+              if (!/[\s,;]/.test(text.trim())) return;
+              e.preventDefault();
+              const input = e.currentTarget;
+              const start = input.selectionStart ?? input.value.length;
+              const end = input.selectionEnd ?? start;
+              // At the end, add a new batch; elsewhere, replace only the selected text just like a native paste.
+              commit(start === end && end === input.value.length ? `${input.value} ${text}`
+                : input.value.slice(0, start) + text + input.value.slice(end));
+            }}
             onBlur={() => currentDraft.current.trim() && commit()}
             onKeyDown={(e) => {
               if (e.isComposing || composingRecipient.current) return;

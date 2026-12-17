@@ -118,6 +118,46 @@ it("keeps the creating cue for an explicitly requested invitation", async () => 
   } finally { finish(me()); }
 });
 
+it.each(["single address", "composing"])("leaves native recipient paste alone for a %s", async mode => {
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) => fallback(route));
+  await act(() => render(el(), root));
+  await fill("old@acme.test");
+  const input = need(root.querySelector<HTMLInputElement>("#invite-emails"), "recipient");
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { getData: () => mode === "composing" ? "one@acme.test,two@acme.test" : "one@acme.test" } });
+  await act(() => {
+    input.setSelectionRange(0, input.value.length);
+    if (mode === "composing") input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.dispatchEvent(event);
+  });
+  expect(event.defaultPrevented).toBe(false);
+  expect(root.querySelector("[aria-label^='Remove ']")).toBeNull();
+  expect(posts()).toHaveLength(0);
+});
+
+it.each([
+  { mode: "whole selection", draft: "old@acme.test", start: 0, end: 13, paste: "one@acme.test,two@acme.test", wanted: ["kept@acme.test", "one@acme.test", "two@acme.test"] },
+  { mode: "partial selection", draft: "old@acme.test", start: 0, end: 3, paste: "one@acme.test,two", wanted: ["kept@acme.test", "one@acme.test", "two@acme.test"] },
+  { mode: "unselected end", draft: "old@acme.test", start: 13, end: 13, paste: "one@acme.test,two@acme.test", wanted: ["kept@acme.test", "old@acme.test", "one@acme.test", "two@acme.test"] },
+])("pastes an invitation list at the actual recipient selection: $mode", async ({ draft, start, end, paste, wanted }) => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) =>
+    method === "POST" && body ? { invite: invite(body.email, body.email) } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("kept@acme.test,");
+  await fill(draft);
+  const input = need(root.querySelector<HTMLInputElement>("#invite-emails"), "recipient input");
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { getData: (type: string) => type === "text" ? paste : "" } });
+  await act(() => { input.setSelectionRange(start, end); input.dispatchEvent(event); });
+  expect(event.defaultPrevented).toBe(true);
+  expect([...root.querySelectorAll("[aria-label^='Remove ']")].map(node => node.getAttribute("aria-label")?.slice(7))).toEqual(wanted);
+  expect(input.value).toBe("");
+  expect(posts()).toHaveLength(0);
+  await click(`Create ${wanted.length} invites`);
+  await text("Invitation status");
+  expect(posts().map(call => (call[3] as InviteInput).email)).toEqual(wanted);
+});
+
 it("retires the old invitation-check retry after account recovery", async () => {
   fx.request
     .mockRejectedValueOnce(new Error("Fixture read refused."))
