@@ -141,6 +141,7 @@ function ZoomDesk() {
     const mod = e.metaKey || e.ctrlKey;
     if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
+      if (e.repeat) return;
       if (deskCarry.peek()) { deskCarry.value = null; return; }
       closeDesk();
       return;
@@ -164,6 +165,7 @@ function ZoomDesk() {
     }
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
+      if (e.repeat) return;
       if (deskCarry.peek()) drop(c.id); else enter(c);
     }
   };

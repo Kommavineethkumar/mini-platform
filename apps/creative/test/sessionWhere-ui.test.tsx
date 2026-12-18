@@ -204,7 +204,7 @@ describe("The board knows the session", () => {
   const OLDER = { name: "Design team", older: true, back: { go: "f:3" } };
   const COPY = { name: "Copy of the board", older: false, back: { go: "f:7", board: "canvas.copy.abc" } };
 
-  it("a board Canvas says shows the session makes the chip a button on its own; its row opens it, and never offers Update", async () => {
+  it("a board Canvas says shows the session makes the chip a button on its own; its row opens it, an older one offers Update", async () => {
     const calls = fakeCanvas(() => ({ ok: true, boards: [OLDER, COPY] }));
     await openSession();
     await settle();
@@ -213,14 +213,31 @@ describe("The board knows the session", () => {
     await press(chip());
     await settle();
     expect(rows()).toEqual([
-      ["board", "Design team", "Older version on the board", "Open"],
+      ["board", "Design team", "Older version on the board", "Update"],
       ["board", "Copy of the board", "Shows this session", "Open"],
     ]);
-    expect([...document.querySelectorAll(".session-where button")].map((b) => b.textContent)).not.toContain("Update");
+    // Update is the first thing the keyboard reaches, named in words, its title saying what it does.
+    const update = document.activeElement as HTMLButtonElement;
+    expect(update.getAttribute("aria-label")).toBe("Update Design team in Canvas");
+    expect(update.title).toBe("Opens Design team in Canvas, ready to bring in the session's new cards");
     // Asked again when the panel opened, so what it says is current.
     expect(calls).toHaveLength(2);
     await press(document.querySelector<HTMLButtonElement>('[aria-label="Open Copy of the board in Canvas"]'));
     expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.canvas", view: "main", params: { go: "f:7", board: "canvas.copy.abc" } });
+  });
+
+  it("Update opens the board as Open does, with Canvas's hint and nothing else, and closes the panel", async () => {
+    fakeCanvas(() => ({ ok: true, boards: [OLDER, COPY] }));
+    await openSession();
+    await settle();
+    await press(chip());
+    await settle();
+    await press(document.querySelector<HTMLButtonElement>('[aria-label="Update Design team in Canvas"]'));
+    await frame();
+    expect(fx.openView).toHaveBeenCalledTimes(1);
+    expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.canvas", view: "main", params: { go: "f:3", inStep: { v: 1, session: SESSION } } });
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(chip());
   });
 
   it("the board the session came from is one row, its state saying both", async () => {
@@ -230,7 +247,7 @@ describe("The board knows the session", () => {
     await press(chip());
     await settle();
     expect(rows()).toEqual([
-      ["board", "Launch board", "The work was here before · Older version on the board", "Open"],
+      ["board", "Launch board", "The work was here before · Older version on the board", "Update"],
       ["app", "Tally", "Reviewing this app", "Open"],
     ]);
   });

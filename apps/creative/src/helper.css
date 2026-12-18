@@ -51,6 +51,10 @@
 .creative-app .helper-earlier-text { color: var(--ink); line-height: var(--lh); text-wrap: pretty; }
 .creative-app .helper-earlier-asks { font-size: var(--fs-meta); line-height: var(--lh); }
 
+/* Under a prompt, what came of it: a quiet count that ticks up as people write, and the helper nods. */
+.creative-app .helper-since { margin: 0; font-size: var(--fs-meta); color: var(--agent-ink); font-variant-numeric: tabular-nums; }
+.creative-app .helper-since-tick { display: inline-block; animation: creative-helper-tick var(--dur-slow) var(--ease-pop) both; }
+
 /* Thinking: three dots in the agent colour, breathing one after another. */
 .creative-app .helper-thinking { margin: 0; display: inline-flex; gap: var(--sp-1); align-items: center; height: var(--lh-px, 1.4em); }
 .creative-app .helper-thinking > span { width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--agent); opacity: .35; animation: creative-helper-breathe var(--dur-loop) var(--ease-in-out) infinite; }
@@ -99,6 +103,8 @@
 .creative-app .helper-face.helper-away { opacity: .25; }
 .creative-app .card.helper-lit.helper-touched { animation: creative-helper-tap var(--dur-slow) var(--ease-pop) both; }
 
+.creative-app .helper-face.helper-nod > :first-child { animation: creative-helper-nod var(--dur-slow) var(--ease-pop); }
+
 @keyframes creative-helper-in { from { opacity: 0; translate: 0 -6px; } to { opacity: 1; translate: none; } }
 @keyframes creative-helper-breathe { 0%, 100% { opacity: .3; scale: .8; } 50% { opacity: 1; scale: 1; } }
 @keyframes creative-helper-word { from { opacity: 0; translate: 0 4px; filter: blur(2px); } to { opacity: 1; translate: none; filter: none; } }
@@ -106,15 +112,19 @@
 @keyframes creative-helper-fan { from { opacity: 0; translate: 0 calc(-1 * var(--sp-3)); scale: .97; } to { opacity: 1; translate: none; scale: none; } }
 @keyframes creative-helper-lift { from { opacity: 0; scale: .6; } to { opacity: 1; scale: none; } }
 @keyframes creative-helper-tap { 0% { scale: 1; } 35% { scale: .985; } 70% { scale: 1.025; } 100% { scale: 1.01; } }
+@keyframes creative-helper-tick { from { opacity: .4; translate: 0 40%; } to { opacity: 1; translate: none; } }
+@keyframes creative-helper-nod { 0%, 100% { rotate: 0deg; } 30% { rotate: -8deg; translate: 0 1px; } 65% { rotate: 5deg; } }
 @keyframes creative-helper-lean { from { scale: 1; } 50% { scale: 1.02; } to { scale: 1; } }
 
 :root[data-motion="reduced"] .creative-app .helper-strip, :root[data-motion="reduced"] .creative-app .helper-word, :root[data-motion="reduced"] .creative-app .helper-note.fresh li,
+:root[data-motion="reduced"] .creative-app .helper-since-tick, :root[data-motion="reduced"] .creative-app .helper-face.helper-nod > :first-child,
 :root[data-motion="reduced"] .creative-app .card.helper-lit, :root[data-motion="reduced"] .creative-app .helper-strip .helper-earlier > li,
 :root[data-motion="reduced"] .creative-app .helper-strip::before, :root[data-motion="reduced"] .creative-app .helper-strip::after, :root[data-motion="reduced"] .creative-app .helper-thinking > span,
 :root[data-frame-hidden] .creative-app .helper-thinking > span { animation: none; }
 :root[data-motion="reduced"] .creative-app .helper-thinking > span { opacity: .7; }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .creative-app .helper-strip, :root:not([data-motion="full"]) .creative-app .helper-word, :root:not([data-motion="full"]) .creative-app .helper-note.fresh li,
+  :root:not([data-motion="full"]) .creative-app .helper-since-tick, :root:not([data-motion="full"]) .creative-app .helper-face.helper-nod > :first-child,
   :root:not([data-motion="full"]) .creative-app .card.helper-lit, :root:not([data-motion="full"]) .creative-app .helper-strip .helper-earlier > li,
   :root:not([data-motion="full"]) .creative-app .helper-strip::before, :root:not([data-motion="full"]) .creative-app .helper-strip::after, :root:not([data-motion="full"]) .creative-app .helper-thinking > span { animation: none; }
 }

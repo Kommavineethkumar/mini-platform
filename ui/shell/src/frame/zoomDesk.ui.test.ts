@@ -175,6 +175,58 @@ describe("the desk", () => {
     expect(apps0(ids.run)).toEqual(["term"]);
   });
 
+  it.each(["Enter", " "] as const)("a held %j moves a pane once without entering its destination room", (activation) => {
+    act(() => { openDesk(); });
+    mount();
+    const notes = card("Write").querySelector<HTMLButtonElement>('.zd-pane[data-key="c1"]');
+    if (!notes) throw new Error("Missing Notes pane on the desk");
+    notes.focus();
+    key(notes, "m");
+    expect(deskCarry.value).toEqual({ from: ids.write, key: "c1" });
+    key(card("Read"), "ArrowRight");
+    const run = card("Run");
+    expect(document.activeElement).toBe(run);
+    key(run, activation);
+    expect(deskCarry.value).toBeNull();
+    expect(apps0(ids.run)).toEqual(["term", "notes"]);
+    expect(apps0(ids.write)).toEqual(["agent"]);
+
+    key(run, activation, { repeat: true });
+    expect(deskOpen.value).toBe(true);
+    expect(currentRoomId.value).toBe(ids.read);
+    expect(document.activeElement).toBe(run);
+    expect(root.querySelector(".zd-bar")?.textContent).toMatch(/Undo move/);
+    key(run, "z", { ctrlKey: true });
+    expect(apps0(ids.run)).toEqual(["term"]);
+    expect(apps0(ids.write)).toEqual(["agent", "notes"]);
+
+    key(run, activation);
+    expect(deskOpen.value).toBe(false);
+    expect(currentRoomId.value).toBe(ids.run);
+    expect(columns(layout.value).map((c) => c.appId)).toEqual(["term"]);
+  });
+
+  it("held Escape safely puts down a pane; a new Escape leaves the desk", () => {
+    act(() => { openDesk(); });
+    mount();
+    const notes = card("Write").querySelector<HTMLButtonElement>('.zd-pane[data-key="c1"]');
+    if (!notes) throw new Error("Missing Notes pane on the desk");
+    key(notes, "m");
+    const read = card("Read");
+    expect(document.activeElement).toBe(read);
+    key(read, "Escape");
+    expect(deskCarry.value).toBeNull();
+    key(read, "Escape", { repeat: true });
+    expect(deskOpen.value).toBe(true);
+    expect(document.activeElement).toBe(read);
+    expect(apps0(ids.write)).toEqual(["agent", "notes"]);
+    expect(currentRoomId.value).toBe(ids.read);
+
+    key(read, "Escape");
+    expect(deskOpen.value).toBe(false);
+    expect(currentRoomId.value).toBe(ids.read);
+  });
+
   it("moves a pane dragged onto another room, and the room on screen follows", () => {
     act(() => { openDesk(); });
     mount();
