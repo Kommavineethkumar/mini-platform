@@ -55,6 +55,8 @@ import { helperInvite, helperOf, HELPER_ID } from "./helper";
 import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
 import { asOf, momentsOf, spanOf, tallyAt, ticksOf, type Moment as RewindMoment } from "./rewind";
 import { RewindBar, useRewindLab } from "./RewindBar";
+import { backSaid, drawOne, laneTitle, parkedSummary, parkId, parkSaid, ticketsOf, withoutParked, type Ticket } from "./park";
+import { ParkLot, useParkLab } from "./ParkLot";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CatchMeUp } from "./CatchMeUpPanel";
@@ -103,6 +105,9 @@ const NO_MOMENTS: readonly RewindMoment[] = [];
 const NO_TALLY = { cards: 0, people: 0 };
 const REWIND_SAID = "Looking back at the session. The board is read only until you go back to now.";
 const NOW_SAID = "Back to now.";
+const PARK_FAILED = "The card was not parked";
+const BACK_FAILED = "The card did not come back";
+const NO_TICKETS: readonly Ticket[] = [];
 /** The line near the cards while the votes are hidden; whoever runs the session also gets Show votes beside it. */
 export const VOTES_HIDDEN = "Votes are hidden until they are shown.";
 /** What the session menu and the line near the cards call showing hidden votes, and how long the counts take to come in. */
@@ -176,6 +181,9 @@ interface CardActions {
   /** Settles true once the new text is stored, false when it was not (the board says why). */
   rewrite(c: CardView, text: string): Promise<boolean>;
   remove(c: CardView): void;
+  /** Parking lot (Labs): whether a card can be parked now, and parking it (with any stack under it). */
+  canPark(): boolean;
+  park(c: CardView): void;
   /** Make an app from this card: its words go to Builder's prompt box (handoff.ts). */
   app(c: CardView): void;
   /** Card stacks (Labs): puts the card (and any stack under it) into the stack `onto` is in, or under `onto`. */
@@ -769,6 +777,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {stackMore > 0 && <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem>}
           {stackMore > 0 && <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem>}
           <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
+          {act.canPark() && <MenuItem icon="box" onClick={pick(() => act.park(view))}>{stackMore > 0 ? "Park the stack for later" : "Park for later"}</MenuItem>}
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
         </Popover>
@@ -1957,7 +1966,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
-  const entries = useMemo(() => withoutDown(rs.entries, down), [rs.entries, down]);
+  const unparked = useMemo(() => withoutDown(rs.entries, down), [rs.entries, down]);
+  // Parking lot (Labs, park.ts): Creative's own `labsPark` setting, followed live. Parked cards leave the board for the
+  // lot under the lanes, with their votes and stacks kept for when they come back; off, every card shows as before.
+  const parkLabOn = useParkLab();
+  const tickets = useMemo(() => (parkLabOn ? ticketsOf(unparked) : NO_TICKETS), [parkLabOn, unparked]);
+  const entries = useMemo(() => withoutParked(unparked, tickets), [unparked, tickets]);
   const piles = useMemo(() => pilesOf(down), [down]);
   const roundTally = useMemo(() => roundCount(rs.entries, round), [rs.entries, round]);
   // Rewind (Labs, rewind.ts): Creative's own `labsRewind` setting, followed live. While this person looks back, their
@@ -1967,7 +1981,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const span = useMemo(() => (rewindLabOn ? spanOf(entries, rewind?.opened ?? Date.now()) : null), [rewindLabOn, entries, rewind?.opened]);
   const rewinding = rewind !== null && span !== null;
   const rewindAt = rewinding ? rewind.at : null;
-  const asThen = useMemo(() => (rewindAt === null ? entries : asOf(entries, rewindAt)), [rewindAt, entries]);
+  // Looking back, a card parked later is still on the board as it was then.
+  const asThen = useMemo(() => {
+    if (rewindAt === null) return entries;
+    const then = asOf(unparked, rewindAt);
+    return parkLabOn ? withoutParked(then, ticketsOf(then)) : then;
+  }, [rewindAt, entries, unparked, parkLabOn]);
   const ticks = useMemo(() => (rewinding && span ? ticksOf(entries, span) : NO_TICKS), [rewinding, entries, span]);
   const moments = useMemo(() => (rewinding && span ? momentsOf(entries, span, round) : NO_MOMENTS), [rewinding, entries, span, round]);
   const rewindTally = useMemo(() => (rewindAt === null ? NO_TALLY : tallyAt(entries, rewindAt)), [rewindAt, entries]);
@@ -2018,6 +2037,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => { if (marksOn && loaded && !rewinding) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, rewinding, opening.session, board.cards]);
   const stacksNow = useRef<Stacks>(NO_STACKS);
   stacksNow.current = stacks ?? NO_STACKS;
+  const ticketsNow = useRef(tickets);
+  ticketsNow.current = tickets;
+  const kindNow = useRef(kind);
+  kindNow.current = kind;
+  const parkNow = useRef(false);
+  parkNow.current = parkLabOn && !rewinding;
+  // Changes each time this person parks a card, so the lot opens to show the ticket.
+  const [parkedAt, setParkedAt] = useState(0);
   const stackNames = useMemo(() => (stacks ? stackNamesOf(asThen, stacks) : undefined), [stacks, asThen]);
   // The recap's themes: each stack by its name, with how many cards it holds and their votes.
   const themes = useMemo(() => (stacks ? themesOf(board, stacks, stackNames ?? new Map()) : NO_THEMES), [stacks, stackNames, board]);
@@ -2400,6 +2427,19 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (offered) setNotice((n) => (n?.tone === "ok" || (n?.what === DELETE_FAILED && n.of === c.id) ? null : n));
       track(r.batch(ops)).catch((e: unknown) => { if (offered?.()) dropUndo(); failed(DELETE_FAILED, c.id)(e); });
     },
+    canPark: () => parkNow.current,
+    park(c) {
+      const { room: r, me: self, spot: sp, canShow: cs, live: lv } = ctxRef.current;
+      if (!r || r.readOnly || !parkNow.current) return;
+      if (sp === c.id && cs) host(lv?.spotlight(null));
+      // A stack is parked whole, its top card first, so its tickets sit together and it stacks again once all are back.
+      const going = [c.id, ...(stacksNow.current.piles.get(c.id) ?? [])];
+      const n = ticketsNow.current.length + going.length;
+      const at = Date.now();
+      setSaid("");
+      track(r.batch(going.map((id, i) => ({ op: "set" as const, id: parkId(id), value: { t: "park" as const, card: id, by: self, at: at + i } }))))
+        .then(() => { retried(c.id, PARK_FAILED); setParkedAt(Date.now()); setSaid(parkSaid(c.card.text, n)); }, failed(PARK_FAILED, c.id));
+    },
     show(id) { host(ctxRef.current.live?.spotlight(id)); },
     look(id) {
       // The live session deduplicates focus and clears it on stop; an idle gesture does not publish.
@@ -2521,7 +2561,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // Card reactions (Labs) add their awards after the lanes; never while the votes are hidden.
     // Card stacks (Labs) add the themes after that, with their votes only once the votes can be seen.
     return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "")
-      + themesText(themesNow.current, veiled);
+      + themesText(themesNow.current, veiled) + parkedSummary(ticketsNow.current, LANES[kind]);
   };
   const awardsNow = useRef<readonly Award[] | undefined>(undefined);
   const saveRecapNow = useRef<() => boolean>(() => false);
@@ -2926,6 +2966,19 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setSaid(NOW_SAID);
     screen.current?.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]')?.focus();
   }, []);
+  // Parking lot (Labs): a ticket comes back into its lane, the way it went; Surprise me picks one at random.
+  const bringBack = useCallback((t: Ticket) => {
+    const r = ctxRef.current.room;
+    if (!r || r.readOnly) return;
+    setSaid("");
+    const lane = laneTitle(LANES[kindNow.current], t.card.lane);
+    track(r.batch([{ op: "del" as const, id: parkId(t.id) }]))
+      .then(() => { retried(t.id, BACK_FAILED); setSaid(backSaid(t, lane)); }, failed(BACK_FAILED, t.id));
+  }, [track, retried, failed]);
+  const surprise = useCallback(() => {
+    const t = drawOne(ticketsNow.current);
+    if (t) bringBack(t);
+  }, [bringBack]);
   // A round starting or ending is said once to everyone. When it ends, the cards that were face down turn over into their
   // lanes one after another, in the order they were written (not under reduced motion). A round already on or over when
   // the board loaded is not news.
@@ -3260,6 +3313,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             </aside>
           )}
         </div>
+      )}
+      {room && !loading && tickets.length > 0 && (
+        <ParkLot tickets={tickets} lanes={LANES[kind]} canWrite={!rs.readOnly && !rewinding} ends={opening.ends} onBack={bringBack} onSurprise={surprise} opened={parkedAt} />
       )}
       {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}

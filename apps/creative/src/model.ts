@@ -7,6 +7,7 @@
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { ROUND_ID, roundProblem, type Round } from "./round";
 import { isTogetherKind, togetherIdProblem, togetherProblem, type TogetherItem } from "./together";
+import { parkId, parkProblem, type Park } from "./park";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -214,7 +215,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Park;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -268,6 +269,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "helpnote") return noteProblem(x);
   // Build an app together (Labs; together.ts): who builds, who steers, the ask, the stage and the built turns.
   if (isTogetherKind(x.t)) return togetherProblem(x);
+  // Parking lot (Labs; park.ts): which card is parked.
+  if (x.t === "park") return parkProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -366,6 +369,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // Build an app together: each item at the id of its kind, and those ids hold nothing else.
   const together = togetherIdProblem(id, value);
   if (together !== null) return together;
+  // A parked card's ticket lives under that card's own place in the lot.
+  if ((value as { t?: unknown }).t === "park" && id !== parkId((value as Park).card)) return "A parked card has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;

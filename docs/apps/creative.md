@@ -254,6 +254,16 @@ Looking back is read only and for you alone: nobody else's board moves, and you 
 
 The idea comes from vibrant.design's [Earth Deep-Time Scroll Timeline](https://vibrant.design/feed/36imvo0-earth-deep-time-scroll-timeline) by manu, a scroll-driven scrubber of fine ticks that walks a long history back to today; nothing is copied. Mini makes the ticks the session's own rhythm, marks its moments, and lets the board itself go back in time.
 
+### Labs: Parking lot
+
+Off by default. Turn it on in Settings › Labs (`Parking lot`) or in Creative's own settings. Anyone who can write in a session can choose `Park for later` from a card's menu (`Park the stack for later` on a stack's top card). The card leaves the board and waits under the lanes as a numbered ticket (`No. 03`) that keeps its lane, who wrote it and who parked it. The session hears it once: `Parked: Weekly demo. 3 cards parked.`
+
+The lot shows only while something is parked. Its button says how many (`3 cards parked`) and opens the tickets. `Bring back` returns a ticket to its lane, and `Surprise me` brings one back at random, for when the room needs a nudge. A parked card keeps its votes, reactions and place in a stack: they count again once it is back, and a parked stack stands again once all its cards are back. While a card is parked its votes do not count against anyone's limit.
+
+In a session with an end time, the lot opens once in the last five minutes and says what is still parked (`The session ends soon. 2 cards are still parked.`), since the end is when a parking lot is meant to be gone through. Copy summary and Save as file list parked cards under `Parked for later`, without their votes. Looking back with Rewind shows a card on the board for as long as it was there. Parked is a place, not a lock: with the lab off, every card shows on the board as before.
+
+The idea comes from vibrant.design's [Sardine Tin Mini-Projects](https://vibrant.design/feed/ee7afuq-sardine-tin-mini-projects) by Anni Wang, small projects as numbered tickets spilling from an open tin with a Surprise me die; nothing is copied. Mini turns it into a facilitator's parking lot, so a room can move on without anyone's idea being thrown away.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -360,5 +370,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Live sessions from the Schedule (Labs) | `apps/creative/src/liveAhead.ts` (reading Schedule's answer, warmth, answers, nudges), `LiveTickets.tsx`, `liveAhead.css`, `App.tsx`, `Home.tsx`; Schedule's side: `apps/schedule/src/liveAhead.ts` (action `schedule.live.upcoming.v1`), `planLive.ts` |
 | Life on the lane tabs (Labs) | `apps/creative/src/laneLife.ts` (who is in each lane, what is new, words), `LaneLifeWatch.tsx` (follows the board and the live session), `laneLife.css`, `LaneSwitch.tsx` (draws it in each tab), `Session.tsx` |
 | Within thumb reach (Labs) | `apps/creative/src/thumbReach.ts` (what the dock offers, dots, slide side), `ThumbDock.tsx` (draws it, Raise hand), `thumbDock.css`, `Session.tsx` |
+| Rewind a session (Labs) | `apps/creative/src/rewind.ts` (the span, the board as it was, ticks, moments and words), `RewindBar.tsx`, `Session.tsx`, `styles.css` |
+| Parking lot (Labs) | `apps/creative/src/park.ts` (tickets, numbering, words and the summary part), `ParkLot.tsx`, `model.ts` (the stored parking), `Session.tsx`, `styles.css` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

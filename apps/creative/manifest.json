@@ -184,6 +184,13 @@
       "default": false
     },
     {
+      "key": "labsPark",
+      "type": "boolean",
+      "title": "Labs: Parking lot",
+      "description": "Parking lot in a Creative session: a card's menu has Park for later, which takes the card off the board into a tray of numbered tickets under the lanes, with its votes and stack kept. Bring back returns a ticket to its lane, Surprise me brings one back at random, and in a session's last five minutes the lot points out what is still parked. The summary lists parked cards under their own heading. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",
