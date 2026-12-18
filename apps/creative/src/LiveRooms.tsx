@@ -11,6 +11,7 @@ import { cardCount, KIND_LABEL, type Listed } from "./model";
 import { doingText, peopleText, sinceText, type LiveRoom } from "./liveNow";
 import "./ActivityLine.css";
 import "./LiveRooms.css";
+import { hopFrom } from "./hop";
 
 /** Rooms shown at most; the rest are counted. */
 export const LIVE_MAX = 4;
@@ -77,7 +78,7 @@ export function LiveNow({ rooms, rows, now, onOpen }: {
                 <span class="live-room-since muted">{KIND_LABEL[row.kind]} · {going === "just now" ? "started just now" : going}</span>
               </div>
               <HereLine room={room} />
-              <Button kind="primary" size="sm" class="live-room-go" label={`Hop in to ${row.title}`} onClick={() => onOpen(row)}>Hop in</Button>
+              <Button kind="primary" size="sm" class="live-room-go" label={`Hop in to ${row.title}`} onClick={(e: MouseEvent) => { hopFrom((e.currentTarget as HTMLElement).closest(".live-room")); onOpen(row); }}>Hop in</Button>
             </li>
           );
         })}

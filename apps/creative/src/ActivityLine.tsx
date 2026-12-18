@@ -14,7 +14,7 @@
 // asked for, and nothing is announced on its own (the kit's live bar already says hands and the countdown).
 import { Fragment } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { frameHidden, onFrameHidden, peerHue, peerInitials, Popover, useLiveSession, type CollabPeerLike, type LiveSessionLike } from "@mini/kit";
+import { frameHidden, onFrameHidden, peerHue, peerInitials, Popover, type CollabPeerLike, type LiveSessionLike } from "@mini/kit";
 import { hashOf } from "./lightUp";
 import "./ActivityLine.css";
 import type { Board, Entry, Item, Person } from "./model";
@@ -60,15 +60,39 @@ export interface Activity {
 }
 
 /** Follows the session and keeps its happenings. Does nothing while `on` is false. */
+function bitsOf(session: LiveSessionLike): LiveBits {
+  const snap = session.snapshot();
+  const st = snap?.state;
+  if (snap?.phase !== "live" || !st) return NO_LIVE;
+  return { hands: snap.hands.map((h) => ({ id: h.id, name: h.name })), spotlight: st.spotlight, timer: st.timer, host: st.host };
+}
+
+/**
+ * What of the live session the line tells: hands, spotlight, timer and host. Reactions and every other signal change
+ * the session many times a minute in a crowd; this hands on a change only when one of those four did, so the session
+ * screen that holds it is not drawn again for a reaction.
+ */
+function useLiveBits(session: LiveSessionLike | null): LiveBits {
+  const [bits, setBits] = useState<LiveBits>(() => (session ? bitsOf(session) : NO_LIVE));
+  const key = useRef("");
+  useEffect(() => {
+    const take = () => {
+      const next = session ? bitsOf(session) : NO_LIVE;
+      const k = JSON.stringify(next);
+      if (k === key.current) return;
+      key.current = k;
+      setBits(next);
+    };
+    take();
+    return session ? session.subscribe(take) : undefined;
+  }, [session]);
+  return bits;
+}
+
 export function useActivity({ on, ready, entries, board, peers, live, me, veiled }: ActivityInput): Activity {
-  const snap = useLiveSession(live);
+  const bits = useLiveBits(on ? live : null);
   const lanes = board.lanes;
   const laneTitle = useCallback((id: string) => lanes.find((l) => l.lane.id === id)?.lane.title, [lanes]);
-  const bits = useMemo<LiveBits>(() => {
-    const st = snap?.state;
-    if (snap?.phase !== "live" || !st) return NO_LIVE;
-    return { hands: snap.hands.map((h) => ({ id: h.id, name: h.name })), spotlight: st.spotlight, timer: st.timer, host: st.host };
-  }, [snap]);
   const people = useMemo(() => peers.map((p) => ({ id: p.id, name: p.name })), [peers]);
   const sight = useMemo<Sight | null>(() => (on && ready ? sightOf(entries, people, bits) : null), [on, ready, entries, people, bits]);
 
