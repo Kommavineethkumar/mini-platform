@@ -11155,6 +11155,13 @@
           "default": false
         },
         {
+          "key": "labsHuddle",
+          "type": "boolean",
+          "title": "Labs: Huddle",
+          "description": "A huddle in a live Creative session, to talk while you work. Join it from More and your face joins a small dock at the foot of the board, in the order people came. Hold Talk or the Space bar and your face lifts with rings rippling out of it, everyone reads who is talking, and the card under your pointer or keyboard is ringed in your colour with your name on it on every screen, so “this one” means the same card for everyone. Mute keeps you in the huddle with Talk locked and a slashed microphone on your face. Creative does not carry sound: it does not use the microphone, so talk on your call or in the room. Shared only for the moment, never saved. Under reduced motion nothing ripples and a thick still ring marks who is talking. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",

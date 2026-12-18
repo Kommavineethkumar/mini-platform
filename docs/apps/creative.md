@@ -223,6 +223,20 @@ Off by default. Turn it on in Settings › Labs (`Life on the lane tabs`) or in 
 
 A screen reader hears each tab's name, its cards, what is new and who is there (`Shortlist, 5 cards, 2 new, Amy Park here`), and one line when cards arrive out of sight (`2 new cards in Shortlist.`). Under reduced motion nothing pops. In forced colours the faces and the count are outlined.
 
+### Labs: Huddle
+
+Off by default. Turn it on in Settings › Labs (`Huddle`) or in Creative's own settings. It is for people who are already talking, on a call or in the same room, while they work on the board. Creative carries no sound: it does not ask for the microphone and Mini has no way to carry live sound between people. What the huddle carries is what a board can see of a conversation. Nothing is saved to the board; it is shared through presence only while it lasts.
+
+More › `Join the huddle` (in a live session) puts your face in a small dock at the bottom-right of the screen, beside anyone already in, in the order people came. While others are in and you are not, the dock is one line with a Join button (`Asha and Ben are in a huddle`). The first time you join, a quiet line says that Creative doesn't carry sound.
+
+Hold `Hold to talk`, or hold the Space bar anywhere on the board but a field, a button or a menu, and you are talking: your face lifts out of the row, rings ripple out of it, and everyone's dock reads `Asha is talking about “Hack week”`. The card under your pointer, or the card with the keyboard when you talk from the keyboard, is ringed in your colour with your name on a small tag on every screen, so "this one" means the same card for everyone. Moving to another card while you talk moves the ring with you. Letting go, leaving the window or switching away stops talking; a talk is let go by itself after three minutes.
+
+`Mute` keeps you in the huddle with Talk locked and a slashed microphone on your face; pressing Talk while muted says `You're muted. Unmute to talk.` `Leave the huddle` (in the dock or in More) takes you out. Leaving the session, closing the window or turning the lab off takes you out too. A person with two windows open shows once: in if either is, muted only if both are.
+
+Under reduced motion nothing ripples or lifts: a talking face keeps a thick still ring and the caption says who is talking. A screen reader hears who joins, who leaves and who starts talking, once each. The rings on the cards take no pointer.
+
+The idea comes from Vinny's live-building prototype, "Apps made together", where people build while they talk. Creative takes it where a board can go without sound: who is in, who is talking, and which card they mean.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -328,5 +342,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Move cards by holding them (Labs) | `apps/creative/src/holdMove.ts` (targets, paging, scrolling, lean and words), `HoldCarry.tsx` (the touch path and the copy that follows the finger), `holdMove.css`, `LaneSwitch.tsx` (no swipe while a card is carried), `Session.tsx` |
 | Live sessions from the Schedule (Labs) | `apps/creative/src/liveAhead.ts` (reading Schedule's answer, warmth, answers, nudges), `LiveTickets.tsx`, `liveAhead.css`, `App.tsx`, `Home.tsx`; Schedule's side: `apps/schedule/src/liveAhead.ts` (action `schedule.live.upcoming.v1`), `planLive.ts` |
 | Life on the lane tabs (Labs) | `apps/creative/src/laneLife.ts` (who is in each lane, what is new, words), `LaneLifeWatch.tsx` (follows the board and the live session), `laneLife.css`, `LaneSwitch.tsx` (draws it in each tab), `Session.tsx` |
+| Huddle (Labs) | `apps/creative/src/huddle.ts` (who is in and talking, and the words), `HuddleLayer.tsx` (the dock, push to talk and the rings on cards), `huddle.css`, `liveExtra.ts`, `Session.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

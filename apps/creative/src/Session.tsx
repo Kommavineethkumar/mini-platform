@@ -30,6 +30,8 @@ import { OccasionLights, useOccasion, useOccasionsLab } from "./OccasionLights";
 import { deviceZone, localDay, occasionMomentsOf } from "./occasions";
 import type { Moment } from "./play";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
+import { HuddleDock, HuddleHalos, inHuddle, joinHuddle, leaveHuddle, useHuddleLab } from "./HuddleLayer";
+import { HUDDLE_KEY } from "./huddle";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
@@ -74,7 +76,7 @@ import { SessionPins } from "./PinBoard";
 const NO_OCCASION_MOMENTS: readonly Moment[] = [];
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
-keepOffBoard(PLAY_KEY, SAY_KEY);
+keepOffBoard(PLAY_KEY, SAY_KEY, HUDDLE_KEY);
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -1941,6 +1943,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Who is here for the board's group moments (PlayMore.tsx): everyone's id, me included, and their colours (mine null).
   const hereIds = useMemo(() => [...new Set([me.id, ...peers.map((p) => p.id)])], [peers, me.id]);
   const hereHues = useMemo(() => hereIds.map((id) => (id === me.id ? null : peers.find((p) => p.id === id)?.hue ?? null)), [hereIds, peers, me.id]);
+  // Huddle (Labs, HuddleLayer.tsx): who is talking while people work, and which card they mean.
+  const huddleOn = useHuddleLab();
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
@@ -3041,6 +3045,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {live && playOn && (
             <MenuItem icon="speaker" check={soundsOn} onClick={() => { setMenu(null); setSoundOn(!soundsOn); setSaid(soundsOn ? "Sounds off" : "Sounds on"); }}>Play sounds</MenuItem>
           )}
+          {live && huddleOn && (inHuddle(live)
+            ? <MenuItem icon="logout" onClick={() => { setMenu(null); leaveHuddle(live); }}>Leave the huddle</MenuItem>
+            : <MenuItem icon="mic" onClick={() => { setMenu(null); joinHuddle(live); }}>Join the huddle</MenuItem>)}
           {live && (
             <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>
           )}
@@ -3162,6 +3169,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
             {room && !loading && occasion && <OccasionLights occasion={occasion} here={hereIds} hues={hereHues} />}
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
+            {signalRoom && live && huddleOn && <HuddleHalos live={live} room={signalRoom} me={me} host={lanesRef} />}
           </div>
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
           {lifeLab && narrow && <span class="sr-only lane-life-said" role="status" aria-live="polite">{life.said}</span>}
@@ -3190,6 +3198,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && live && playOn && <PlaySayBox live={live} />}
       {room && (playOn || occasionsOn) && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room}
         base={playOn} extra={occasionMoments} />}
+      {signalRoom && live && huddleOn && <HuddleDock live={live} room={signalRoom} me={me} host={lanesRef} cardLabel={focusLabel} />}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>
