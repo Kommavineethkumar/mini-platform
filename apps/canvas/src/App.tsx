@@ -4,7 +4,7 @@ import type { DocOp, SketchedPart } from "./model";
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, serveWorkHere, workCardsSource, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type UiHandlerCtx, type WorkCardsSource, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts } from "@mini/sdk";
-import { doorwayLab, frameHidden, keepTrail, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useCollabRoom, useDoorway, useTrailHere, withTrail, type TrailStop } from "@mini/kit";
+import { doorwayLab, frameHidden, keepTrail, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, TrailArrive, useCollabRoom, useDoorway, useTrailHere, withTrail, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
 import type { WorkshopEntry } from "./workshop";
@@ -104,6 +104,7 @@ import { selectionScreen } from "./sketchToApp";
 import { boundsOfAll } from "./fit";
 import { linkParams } from "./links";
 import { boardHere, boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
+import { arrivedOnScreen, boardArrived, type BoardArrived } from "./trailArrive";
 import { arrivalsFrom, useServeBoardFeedback } from "./feedbackLink";
 import { askBoardRoom } from "./askLink";
 import { arrivalRecord, INSTEP_KEY, inStepPlan, inStepWords, keepInStep, readInStep } from "./boardInStep";
@@ -218,6 +219,8 @@ export function App() {
   // Like the delete notice, it goes as soon as any other step lands in the undo history.
   const [landed, setLanded] = useState<{ text: string; sub: string; from: AppKey; back?: Back; icon?: string; open?: { label: string; act: () => void }; at: number; trail?: TrailStop[]; title?: string; undone?: () => void; undo?: () => void } | null>(null);
   const arriveLanding = useRef(false);
+  /** Arrive where you were sent (Labs, Trail; trailArrive.ts): what Trail last put on the board, for its moment. */
+  const [boardArrival, setBoardArrival] = useState<BoardArrived | null>(null);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
   const [chatOpen, setChatOpenState] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
@@ -1792,6 +1795,7 @@ export function App() {
     const sub = arrivalSentence(placed.frames, placed.notes, placed.parts);
     setDeleted(null);
     setLanded({ text, sub, from: h.from, ...(h.back ? { back: h.back } : {}), at: Date.now(), ...(trail && trail.length > 1 ? { trail, title: h.title } : {}) });
+    if (trailRef.current) setBoardArrival(boardArrived(h.id, h.from, h.title, placed.top));
     say(`${text}. ${sub}`);
   };
   // Keeping the board in step (Labs, Trail; boardInStep.ts): Builder's "Update the board" brings the newest arrival from that
@@ -1835,6 +1839,7 @@ export function App() {
       const text = `Updated from Builder: ${inStepWords(added, gone, plan.titled)}`;
       // The person on this board sees the notice when Canvas is in front; everyone else just sees the board change.
       if (!frameHidden()) { setDeleted(null); setLanded({ text, sub: u.outline.title, from: "builder", at: Date.now() }); }
+      setBoardArrival(boardArrived(`update:${entry.key}:${Date.now()}`, "builder", u.outline.title, [...plan.added, ...plan.back]));
       say(`${text}.`);
     }
     return { added, gone };
@@ -1932,6 +1937,7 @@ export function App() {
     // A new frame is one of the arrival's now: what is sent from it later carries the trail on.
     if (plan.frames.length) void k.set(TRAIL_BOOK_KEY, keepTrail(book, { key: entry.key, trail: entry.trail, ids: [...(entry.ids ?? []), ...plan.frames] })).catch(() => {});
     const text = broughtText(plan.added.length, n.title);
+    setBoardArrival(boardArrived(`cards:${n.key}:${Date.now()}`, "creative", n.title, plan.added));
     setDeleted(null);
     setLanded({
       text, sub: broughtWhere(plan.lanes), from: "creative", at: Date.now(),
@@ -2260,7 +2266,7 @@ export function App() {
     const selected = selRef.current.filter(shape => doc.has(shape));
     setSelection(!additive ? [id] : selected.includes(id) ? selected.filter(shape => shape !== id) : [...selected, id]);
   };
-  return (
+  return (<>
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
@@ -2339,5 +2345,7 @@ export function App() {
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, firstSticky, startLayout, layoutPicker, setLayoutPicker, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
       }}
     />
-  );
+    <TrailArrive arrival={trailOn ? boardArrival?.arrival : null} announce={false}
+      rect={() => arrivedOnScreen(boardArrival?.ids ?? [], (id) => store.current.bounds(id as ShapeId), shownRef.current, stageRef.current?.getBoundingClientRect() ?? null)} />
+  </>);
 }

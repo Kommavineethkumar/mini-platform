@@ -4,7 +4,7 @@
 // (Schedule's "Join in Mini"). A session someone was sent to is added to the list, so it can be found again.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type WorkOutline, type WorkScreen } from "@mini/sdk";
-import { keepTrail, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useCollabRoom, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
+import { keepTrail, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
 import { listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
@@ -18,6 +18,7 @@ import { arrivalSketchKey, keepSketchReviewIn, reviewSessionIn } from "./reviewF
 import { arrivalSeeds, type SeedCard } from "./talkOver";
 import { arrivalTalk, keepTalkIn, listTalkOn, seedsToAdd, talkKeyOf, talkSessionHere, type TalkArrival } from "./talkAgain";
 import { keepSessionListing } from "./talkBoard";
+import { sessionArrived, sessionScreen } from "./trailArrive";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
@@ -61,6 +62,8 @@ export function App() {
   trailOnNow.current = trailOn;
   useEffect(() => { try { return mini.on("settings", (s) => setTrailOn(trailLab(s))); } catch { return undefined; } }, []);
   const [book, setBook] = useState<TrailEntry[]>([]);
+  // Arrive where you were sent (Labs, Trail; trailArrive.ts): the session a hand-off started or opened again, once.
+  const [arrived, setArrived] = useState<TrailArrival | null>(null);
   useEffect(() => {
     if (!trailOn) return;
     let live = true;
@@ -215,6 +218,7 @@ export function App() {
         });
       }
       setOffer(null);
+      setArrived(sessionArrived(h, trailOnNow.current));
       setOpen({ opening: { session, title: o.title, kind: o.kind }, scope: room.scope.key });
     } catch (e) {
       setOfferFailed(`The session could not be started: ${e instanceof Error ? e.message : String(e)}`);
@@ -238,6 +242,7 @@ export function App() {
       const seeds = seedsToAdd(h.seeds, t.add);
       setStarted((m) => new Map(m).set(session, { from: APP_NAME[h.from], title: h.title, ...(h.back ? { back: h.back } : {}), cards: [], ...(seeds.length ? { seeds } : {}) }));
       setOffer(null);
+      setArrived(sessionArrived(h, trailOnNow.current));
       setOpen({ opening: { session, title: info.title, kind: info.kind, ...(info.starts !== undefined ? { starts: info.starts } : {}), ...(info.ends !== undefined ? { ends: info.ends } : {}) }, scope: room.scope.key });
     });
     return () => { live = false; };
@@ -253,6 +258,7 @@ export function App() {
       if (!live) return;
       if (!session || !info || mini.collab.scope().key !== room.scope.key) { setOffer({ ...h, reviewChecked: true }); return; }
       setOffer(null);
+      setArrived(sessionArrived(h, trailOnNow.current));
       setOpen({ opening: { session, title: info.title, kind: info.kind, ...(info.starts !== undefined ? { starts: info.starts } : {}), ...(info.ends !== undefined ? { ends: info.ends } : {}) }, scope: room.scope.key });
     });
     return () => { live = false; };
@@ -326,7 +332,7 @@ export function App() {
         setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined, listVisit: returnedVisit });
         setOpen(null);
       }} />
-  </SessionScope.Provider></>;
+  </SessionScope.Provider><TrailArrive arrival={trailOn ? arrived : null} target={sessionScreen} edge /></>;
   return (
     <>
     {offerSheet}

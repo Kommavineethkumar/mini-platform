@@ -1507,6 +1507,53 @@ talk row in `apps/creative/src/sessionWhere.ts`, the ask in `useSessionWhere` (`
 `sdk/js/test/workFeedback.test.ts` (1.9); step 5b of `ui/shell/src/state/trailEndToEnd.test.ts` (device B, a shell of its own, sees
 the talk row with the board's name and Open, to the same frame as device A's row) and its second pass (not confirmed, no row).
 
+## Arrive where you were sent
+
+Part of the same lab (Canvas, Creative and Builder `labsTrail`), with no switch of its own and no new Labs entry. Until now the app
+that received Trail work just showed it: a hand-off felt like a page switch. Now the thing that arrived settles into its new room
+with one shared, calm moment from the kit (`TrailArrive`), so it reads as one piece of work moving between rooms.
+
+- **What moves.** The arrived thing lifts the last `--motion-shift` into place while it grows the last few percent of its size, on
+  the kit's settling curve (`--dur-settle`, `--ease-settle`). A ring in the sender's tint lands with it on the same curve, holds
+  so the eye finds it, then breathes out by as much as it settled in and clears: one clock, `--dur-loop-slow`, in percent of it,
+  as Unfold keeps its parts in step. A beat after the landing (`--dur-settle`) one quiet line arrives at the thing's top-left corner
+  (under it when there is no room above), the place's name a beat after that (`--dur-base`), the way the trail's chips are walked:
+  **From Canvas · Launch board**, the sender's icon in its tint, the app in ink, the place muted. It stays about four seconds and
+  fades (`--dur-slow`). Every time is a kit token; the apps add no number.
+- **Where it plays.** Canvas: what Put on a board from Creative or Builder put down, what Builder's Update brought in or back, and
+  the session's new cards brought in; the board is painted, so the ring is placed where the shapes are drawn and follows the view
+  as it eases to them, a pan or a zoom (`apps/canvas/src/trailArrive.ts`). Builder: Start's prompt box, when Make an app from this
+  filled it (`apps/builder/src/ui/trailArrive.ts`). Creative: the session a hand-off started (Review the sketch, Talk it over, Get
+  feedback in a session), or the talk or review it opened again; the whole screen arrived, so the ring lights the inside of the
+  window's edge and the line sits at its foot (`apps/creative/src/trailArrive.ts`).
+- **The words.** "From" the sender's app name and the place's name as the hand-off already carries it (its title). Nothing else
+  travels for it.
+- **Once, quietly.** It plays once per arrival (the hand-off's id; one key per update), never on a re-render; each app already
+  takes a hand-off once per device, so a reload brings none back. It never takes focus or a pointer. The line is said once, politely
+  ("From Canvas: Launch board"), except in Canvas, whose own notice already says it aloud. A hidden window skips it, and one hidden
+  while it plays ends it; it does not wait to be seen.
+- **Reduced motion and forced colours.** Nothing moves: no lift, the ring is drawn still and fades, the line fades in and out
+  (Settings, else the system). Motion off makes the fades instant. Forced colours: the ring is a `Highlight` outline and the line a
+  `CanvasText` bordered pill.
+- **Lab off.** Nothing is played, in any of the three apps.
+
+Why it goes beyond a highlight. A highlight says "this changed"; this says "this came from there". The ring is in the sender's tint
+(Mini has no colour per app, so each app's is the kit hue nearest its own icon: Canvas indigo, Creative violet-pink, Builder blue),
+the line is the trail's next chip written out at the thing itself, and the motion is the opening's own vocabulary at a smaller scale:
+the thing rises the last bit into place and lands, as Unfold's flower lands, and the ring then opens out and clears the way Unfold's
+warm layer opens into the window. On a whole screen the ring lights the window's edge from the inside, as the opening's glass lights
+where it meets the window. The same moment in all three apps makes the three rooms feel like one house.
+
+Not covered here. The cards a session was seeded with live in Creative's session screen, which this change does not touch, so they
+are ringed with the whole screen and not one by one. A way back that only opens an app in Builder (`{ project }`, from a chip or
+Open) carries no sender and no place, so it has no moment.
+
+Code: `ui/kit/src/trailArrive.tsx` (`TrailArrive`, `trailArriveWords`, `trailArriveSaid`) and `trailArrive.css`;
+`apps/canvas/src/trailArrive.ts` (`boardArrived`, `arrivedOnScreen`) with the three arrival points in `App.tsx`;
+`apps/builder/src/ui/trailArrive.ts` (`promptArrived`, `promptBox`) in `ui/App.tsx`; `apps/creative/src/trailArrive.ts`
+(`sessionArrived`, `sessionScreen`) in `App.tsx`. Tests: `ui/kit/src/trailArrive.test.tsx`, `apps/canvas/test/trailArrive.ui.test.tsx`,
+`apps/builder/test/trailArrive.test.tsx`, `apps/creative/test/trailArrive-ui.test.tsx`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -1517,7 +1564,7 @@ the talk row with the board's name and Open, to the same frame as device A's row
 
 ## Files
 
-`ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`, `trailSaid.ts` (the shared
+`ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`, `trailArrive.tsx` and `trailArrive.css` (Arrive where you were sent), `trailSaid.ts` (the shared
 words for another app's state, Say only what was confirmed); `apps/canvas/src/trail.ts`,
 `apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; `sdk/js/src/workHere.ts` (the `work.here` link);
 `sdk/js/src/workFeedback.ts` (the `work.feedback` link), `apps/canvas/src/feedbackLink.ts`, `apps/creative/src/feedbackLink.ts`,
