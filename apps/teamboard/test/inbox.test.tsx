@@ -659,6 +659,48 @@ describe("a team workspace", () => {
     },
   );
 
+  it.each(["keyboard", "pointer", "unfocused"] as const)(
+    "handles %s read-mark retry without losing the reader’s next focus", async mode => {
+      seedTeam();
+      const open = sdk.mini.messages.open;
+      let finish!: () => void;
+      const held = new Promise<void>(resolve => { finish = resolve; });
+      const read = vi.fn<(arg: { seq?: number }) => Promise<void>>()
+        .mockRejectedValueOnce(new Error("First mark was not confirmed")).mockReturnValueOnce(held);
+      const observer = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => ({ ...open(id), markRead: read }));
+      const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      try {
+        await mount(TEAM);
+        const row = need(rows().find(row => row.dataset.conversation === "c1"));
+        await click(row);
+        const retry = need(btn("Retry read mark"));
+        const log = need(host.querySelector<HTMLElement>('[role="log"]'));
+        const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'));
+        await focus(mode === "unfocused" ? search : retry);
+        await act(() => {
+          retry.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: mode === "pointer" ? 1 : 0 }));
+        });
+        expect(btn("Retry read mark")).toBeUndefined();
+        expect(read.mock.calls).toEqual([[{ seq: 3 }], [{ seq: 3 }]]);
+        expect(row.getAttribute("aria-label")).toContain("2 unread");
+        expect(log.textContent).toContain("Thoughts?");
+        if (mode === "keyboard") expect(document.activeElement).toBe(log);
+        if (mode === "pointer") expect(document.activeElement).not.toBe(log);
+        if (mode === "unfocused") expect(document.activeElement).toBe(search);
+        await focus(search);
+        await act(async () => { finish(); await held; });
+        expect(document.activeElement).toBe(search);
+        expect(row.getAttribute("aria-label")).not.toContain("unread");
+        expect(read).toHaveBeenCalledTimes(2);
+        expect(fake.sent).toEqual([]);
+      } finally {
+        finish();
+        observer.mockRestore();
+        foreground.mockRestore();
+      }
+    },
+  );
+
   it("pages older messages on demand and shows a queued send in place", async () => {
     seedTeam();
     fake.convs[0] = conv({ id: "c1", kind: "channel", title: "design", head: 60, lastAt: 3_000 });

@@ -691,7 +691,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   const latest = latestSeq(items);
   const readMark = useRef<{ handle: ConversationHandle; confirmed: number; busy: boolean; refused: boolean }>();
   const [readMarkFailed, setReadMarkFailed] = useState(false);
-  const mark = async (retry = false) => {
+  const mark = async (retry = false, focusFrom?: HTMLButtonElement) => {
     const h = handle.current;
     const el = log.current;
     if (!h || !el || !stick.current || !nearLatest(el) || !conv || !member || status !== "ready" ||
@@ -704,6 +704,11 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
     if (scope.busy || latest <= scope.confirmed || (!retry && scope.refused)) return;
     const seq = latest;
     scope.busy = true;
+    // A started Retry hides its failure control; keep deliberate keyboard focus in the current log.
+    if (focusFrom?.isConnected && el.isConnected && focusFrom.ownerDocument === el.ownerDocument &&
+        focusFrom.ownerDocument.hasFocus() && focusFrom.ownerDocument.activeElement === focusFrom) {
+      el.focus({ preventScroll: true });
+    }
     setReadMarkFailed(false);
     try {
       await h.markRead({ seq });
@@ -775,7 +780,10 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
         setAttempt(n => n + 1);
       }}>Try again</Button></div>}
       {status === "ready" && member && readMarkFailed && <div class="tb-in-note" role="status">
-        Portal did not mark this conversation as read. {!followingLatest && "Scroll to the latest message to retry. "}<Button size="sm" disabled={!followingLatest} onClick={() => void mark(true)}>Retry read mark</Button>
+        Portal did not mark this conversation as read. {!followingLatest && "Scroll to the latest message to retry. "}<Button size="sm" disabled={!followingLatest} onClick={event => {
+          const button = event.currentTarget;
+          void mark(true, event.detail === 0 && button instanceof HTMLButtonElement ? button : undefined);
+        }}>Retry read mark</Button>
       </div>}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes keyboard focus so its messages can be scrolled without a pointer */}
       <div ref={log} class="tb-in-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`} aria-busy={status === "loading" || older} onScroll={onScroll} tabIndex={0}>
