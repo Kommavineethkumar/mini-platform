@@ -34,7 +34,7 @@ export const PART_NAME: Record<PartKind, string> = { add: "Add cards", sort: "So
 export const PART_HINT: Record<PartKind, string> = {
   add: "Write what you think. Others read it later.",
   sort: "Read what came in, react and group cards.",
-  vote: "Give your votes to what matters most.",
+  vote: "Give your votes to what matters most. The counts show when wrapping up starts.",
   wrap: "See where it landed and add a last word.",
 };
 /** What the session hears when a part opens. */
@@ -378,4 +378,80 @@ export function notesFor(visits: readonly Visit[], me: string, plan: Plan, max =
     .flatMap((v) => (v.by.id !== me && v.note && v.note.at >= plan.starts ? [{ id: v.by.id, name: v.by.name, text: v.note.text, at: v.note.at }] : []))
     .sort((a, b) => b.at - a.at)
     .slice(0, max);
+}
+
+// ---------------------------------------------------------------- the votes, held by the plan
+
+/**
+ * How a plan holds the session's votes at `now`. Before the Vote part nobody votes yet (`hold` says when voting opens);
+ * through the Vote part the counts stay hidden, so early votes do not sway later ones, and they show together when
+ * wrapping up starts. Null when the plan holds nothing (no plan, wrapping up, or done).
+ */
+export interface VoteGate { hold?: string; veil: boolean }
+export function voteGate(plan: Plan | null, now: number, locale?: string): VoteGate | null {
+  if (!plan) return null;
+  const { index, done } = partAt(plan, now);
+  const vote = PARTS.indexOf("vote");
+  if (done || index > vote) return null;
+  if (index === vote) return { veil: true };
+  const opens = plan.parts[vote - 1]?.ends ?? plan.starts;
+  return { hold: `Voting opens ${whenText(opens, now, locale)}.`, veil: true };
+}
+/** Whether two gates say the same, so the session is not drawn again each minute for nothing. */
+export const sameGate = (a: VoteGate | null, b: VoteGate | null): boolean => (a === null ? b === null : b !== null && a.veil === b.veil && a.hold === b.hold);
+
+// ---------------------------------------------------------------- the plan on the list of sessions
+
+/** Where this device keeps the plans of sessions run over days, for their line on the list of sessions. */
+export const PLANS_KEY = "mini.creative.overDays.plans";
+/** How many it keeps: the ones seen most recently. */
+export const PLANS_KEPT = 80;
+type KeptPlans = Record<string, [starts: number, ...ends: number[]]>;
+
+function readPlans(): KeptPlans {
+  try {
+    const raw = localStorage.getItem(PLANS_KEY);
+    const v: unknown = raw ? JSON.parse(raw) : null;
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as KeptPlans) : {};
+  } catch { return {}; /* storage is off or the value is not ours */ }
+}
+
+/** Keeps a session's plan (or forgets it, for null), so the list of sessions can say what comes next without opening it. */
+export function rememberPlan(session: string, plan: Plan | null): void {
+  const kept = readPlans();
+  if (!plan) {
+    if (!(session in kept)) return;
+    delete kept[session];
+  } else {
+    const row: [number, ...number[]] = [plan.starts, ...plan.parts.map((p) => p.ends)];
+    const was = kept[session];
+    if (Array.isArray(was) && was.length === row.length && was.every((x, i) => x === row[i])) return;
+    delete kept[session]; // in again at the end: the newest last
+    kept[session] = row;
+    const ids = Object.keys(kept);
+    for (const id of ids.slice(0, Math.max(0, ids.length - PLANS_KEPT))) delete kept[id];
+  }
+  try { localStorage.setItem(PLANS_KEY, JSON.stringify(kept)); } catch { /* no storage: the list says nothing */ }
+}
+
+/** The plan this device last saw for a session, rebuilt as far as the list needs it; null when there is none. */
+export function rememberedPlan(session: string): Pick<Plan, "starts" | "parts"> | null {
+  const row = readPlans()[session];
+  if (!Array.isArray(row) || row.length !== PARTS.length + 1 || !row.every((x) => typeof x === "number" && Number.isFinite(x))) return null;
+  const [starts, ...ends] = row;
+  return { starts, parts: PARTS.map((k, i) => ({ k, ends: ends[i] ?? starts })) };
+}
+
+const NEXT_OPENS: Record<PartKind, string> = { add: "Adding cards opens", sort: "Sorting opens", vote: "Voting opens", wrap: "Wrapping up starts" };
+
+/**
+ * What comes next for a session on the list: "Voting opens Friday at 6 pm", "Ends Saturday at 9 am" in the last part,
+ * "Wrapped up" once it is over. `now` marks the part that is on, so the line can say "Voting is open" too.
+ */
+export function upcomingText(plan: Pick<Plan, "starts" | "parts">, now: number, locale?: string): { now: string; next: string } {
+  const at = partAt({ t: "plan", by: { id: "", name: "" }, at: plan.starts, ...plan }, now);
+  if (at.done) return { now: "Wrapped up", next: "" };
+  const following = plan.parts[at.index + 1];
+  const next = following ? `${NEXT_OPENS[following.k]} ${whenText(at.part.ends, now, locale)}` : `Ends ${whenText(at.part.ends, now, locale)}`;
+  return { now: PART_NAME[at.part.k], next };
 }

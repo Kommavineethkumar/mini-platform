@@ -11,7 +11,8 @@ import type { Person } from "./model";
 import {
   arcAt, backText, daysRoomOf, deviceOffset, faceText, facesOn, headText, LENGTHS, movedOn, newPlan, nextOf, nextText, nextTurn, NOTE_MAX,
   notesFor, agoText, openText, OVER_DAYS_LABEL, overDaysLab, PART_HINT, PART_NAME, partAt, PLAN_ID, planOf, progressOf, validDays,
-  visitId, VISIT_EVERY_MS, visitNow, visitsOf, whenText, withNote, type DaysEntry, type DaysItem, type Face, type Plan, type Visit,
+  visitId, VISIT_EVERY_MS, visitNow, visitsOf, whenText, withNote, rememberedPlan, rememberPlan, sameGate, upcomingText, voteGate,
+  type DaysEntry, type DaysItem, type Face, type Plan, type Visit, type VoteGate,
 } from "./overDays";
 import { explain, useRoom } from "./rooms";
 import "./overDays.css";
@@ -43,17 +44,22 @@ export interface SessionOverDaysProps {
   /** Whoever runs the session sets the plan and moves it on. */
   canRun: boolean;
   readonly?: boolean;
+  /** Told how the plan holds the votes (voteGate), and null when it holds nothing or the lab is off. */
+  onGate?: (gate: VoteGate | null) => void;
 }
 
 /** The strip and its dialog, when the lab is on. */
 export function SessionOverDays(props: SessionOverDaysProps) {
-  return useOverDaysLab() ? <DaysOn {...props} /> : null;
+  const on = useOverDaysLab();
+  const { onGate } = props;
+  useEffect(() => { if (!on) onGate?.(null); }, [on, onGate]);
+  return on ? <DaysOn {...props} /> : null;
 }
 
 const vars = (o: Record<string, string | number>) => o as unknown as JSX.CSSProperties;
 const MAX_WAIT = 2 ** 31 - 1;
 
-function DaysOn({ session, me: sessionMe, peers, canRun, readonly = false }: SessionOverDaysProps) {
+function DaysOn({ session, me: sessionMe, peers, canRun, readonly = false, onGate }: SessionOverDaysProps) {
   const { room, error } = useRoom<DaysItem>(daysRoomOf(session), validDays);
   const [entries, setEntries] = useState<DaysEntry[]>([]);
   const [live, setLive] = useState(false);
@@ -80,6 +86,18 @@ function DaysOn({ session, me: sessionMe, peers, canRun, readonly = false }: Ses
     return () => clearInterval(t);
   }, []);
   const turn = nextTurn(plan, now);
+
+  // The votes, held by the plan: told to the session only when what it holds changes, and let go when the strip goes.
+  const told = useRef<VoteGate | null>(null);
+  const gate = voteGate(plan, now);
+  useEffect(() => {
+    if (!onGate || sameGate(told.current, gate)) return;
+    told.current = gate;
+    onGate(gate);
+  });
+  useEffect(() => () => { told.current = null; onGate?.(null); }, [onGate]);
+  // The list of sessions says what comes next for this one, from what this device last saw.
+  useEffect(() => { if (live) rememberPlan(session, plan); }, [live, session, plan]);
   useEffect(() => {
     if (turn === null) return;
     const t = setTimeout(() => setNow(Date.now()), Math.min(MAX_WAIT, Math.max(0, turn - Date.now()) + 50));
@@ -372,5 +390,24 @@ function PlanDialog({ plan, now, onStart, onMoveOn, onStop, onClose }: {
         ))}
       </ol>
     </Dialog>
+  );
+}
+
+/**
+ * A session's line on the list of sessions, when it runs over days: the part that is on and what comes next ("Vote ·
+ * Wrapping up starts Friday at 6 pm"), from the plan this device last saw. Nothing when the lab is off or no plan is known.
+ */
+export function SessionDaysLine({ session, now }: { session: string; now: number }) {
+  const on = useOverDaysLab();
+  const plan = useMemo(() => (on ? rememberedPlan(session) : null), [on, session]);
+  if (!plan) return null;
+  const { now: part, next } = upcomingText(plan, now);
+  const whole = plan.parts.map((p) => `${PART_NAME[p.k]} until ${whenText(p.ends, now)}`).join("; ");
+  return (
+    <span class="days-line" title={whole}>
+      <Icon name="sunmoon" size={12} />
+      <span class="days-line-now">{part}</span>
+      {next && <span class="days-line-next muted">{next}</span>}
+    </span>
   );
 }

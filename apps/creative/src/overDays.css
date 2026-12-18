@@ -102,6 +102,11 @@
 .days-plan li.now { background: color-mix(in oklab, var(--accent) 10%, transparent); }
 .days-plan li.past { opacity: .6; }
 
+/* On the list of sessions: the part that is on and what comes next, beside the session's other details. */
+.creative-app .days-line { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--k-ink, var(--ink)); font-size: var(--fs-micro); }
+.creative-app .days-line-now { font-weight: var(--fw-semibold); white-space: nowrap; }
+.creative-app .days-line-next { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 @media (max-width: 40rem) {
   .creative-app .days-world { grid-template-columns: 1fr; }
   .creative-app .days-hint { display: none; }

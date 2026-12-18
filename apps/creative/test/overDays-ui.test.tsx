@@ -6,7 +6,8 @@ import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newPlan, PLAN_ID, visitId } from "../src/overDays";
+import { newPlan, PLAN_ID, PLANS_KEY, rememberPlan, visitId } from "../src/overDays";
+import { SessionDaysLine } from "../src/OverDaysStrip";
 import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ rooms: new Map<string, unknown>(), settings: {} as Record<string, unknown> }));
@@ -78,9 +79,9 @@ afterEach(async () => {
 const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
 
-async function open(settings: Record<string, unknown>, days: Row[] = []) {
+async function open(settings: Record<string, unknown>, days: Row[] = [], board: Row[] = []) {
   fx.settings = settings;
-  fx.rooms.set("board", fakeRoom([]));
+  fx.rooms.set("board", fakeRoom(board));
   const d = fakeRoom(days);
   fx.rooms.set("days", d);
   await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
@@ -144,5 +145,39 @@ describe("sessions over days", () => {
       { id: visitId("ana"), value: { t: "visit", by: { id: "ana", name: "Ana" }, at: now - 3 * 3_600_000, off: 0 } },
     ]);
     expect(root.querySelector(".days-back")?.textContent).toMatch(/^Since you were here yesterday, Ana came by/);
+  });
+
+  it("holds voting until the Vote part opens, then hides the counts until wrapping up", async () => {
+    const now = Date.now();
+    const card = { id: "c1", value: { t: "card", text: "Picnic by the lake", lane: "ideas", by: { id: "ben", name: "Ben" }, at: now - 60_000 } };
+    await open({ labsOverDays: true }, [{ id: PLAN_ID, value: newPlan(3, by, now - 60_000) }], [card]);
+    const board = fx.rooms.get("board") as ReturnType<typeof fakeRoom>;
+    const vote = root.querySelector<HTMLButtonElement>(".card button.vote");
+    expect(vote?.getAttribute("title")).toMatch(/^Voting opens /);
+    await act(() => { vote?.click(); });
+    expect(board.update).not.toHaveBeenCalled();
+    expect(board.patch).not.toHaveBeenCalled();
+    expect(board.batch).not.toHaveBeenCalled();
+  });
+
+  it("hides the counts while the Vote part is on", async () => {
+    const now = Date.now();
+    const p = newPlan(3, by, now - 50 * 3_600_000); // voting opened a little before now
+    const card = { id: "c1", value: { t: "card", text: "Picnic by the lake", lane: "ideas", by: { id: "ben", name: "Ben" }, at: now - 60_000 } };
+    await open({ labsOverDays: true }, [{ id: PLAN_ID, value: p }], [card]);
+    const vote = root.querySelector<HTMLButtonElement>(".card button.vote");
+    expect(vote?.classList.contains("veiled")).toBe(true);
+    expect(vote?.getAttribute("title")).toBe("Votes are hidden until they are shown");
+  });
+
+  it("says on the list of sessions what comes next, from the plan this device saw", async () => {
+    const now = Date.now();
+    fx.settings = { labsOverDays: true };
+    rememberPlan("x1", newPlan(3, by, now - 60_000));
+    await act(async () => { render(<main class="creative-app"><SessionDaysLine session="x1" now={now} /><SessionDaysLine session="x2" now={now} /></main>, root); });
+    const lines = root.querySelectorAll(".days-line");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.textContent).toMatch(/^Add cardsSorting opens /);
+    localStorage.removeItem(PLANS_KEY);
   });
 });

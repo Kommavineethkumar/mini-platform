@@ -1,9 +1,10 @@
 // Sessions over days (Labs): the plan's four parts on a clock, the visits that place everyone on the day arc, who is likely
 // next, and the line for someone coming back. All pure: no room, no screen.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   agoText, arcAt, awake, backText, daysRoomOf, facesOn, hourOf, movedOn, newPlan, nextOf, nextText, nextTurn, notesFor, overDaysLab,
-  partAt, partOfDay, PARTS, planOf, planProblem, progressOf, untilMorning, validDays, visitId, visitNow, visitProblem, visitsOf, withNote,
+  partAt, partOfDay, PARTS, planOf, planProblem, PLANS_KEY, progressOf, rememberedPlan, rememberPlan, sameGate, untilMorning, upcomingText, validDays,
+  visitId, visitNow, visitProblem, visitsOf, voteGate, withNote,
   type Visit,
 } from "../src/overDays";
 
@@ -191,5 +192,53 @@ describe("coming back", () => {
     expect(agoText(30_000)).toBe("just now");
     expect(agoText(3 * HOUR)).toBe("3 hours ago");
     expect(agoText(30 * HOUR)).toBe("yesterday");
+  });
+});
+
+describe("the votes, held by the plan", () => {
+  const p = newPlan(3, me, T);
+  it("holds voting until the Vote part, and hides the counts until wrapping up", () => {
+    const before = voteGate(p, T + HOUR);
+    expect(before?.veil).toBe(true);
+    expect(before?.hold).toMatch(/^Voting opens .+\.$/);
+    expect(voteGate(p, end(p, 1))).toEqual({ veil: true });
+    expect(voteGate(p, end(p, 2))).toBeNull();
+    expect(voteGate(p, end(p, 3) + HOUR)).toBeNull();
+    expect(voteGate(null, T)).toBeNull();
+  });
+  it("tells a change only when the gate says something else", () => {
+    expect(sameGate({ veil: true }, { veil: true })).toBe(true);
+    expect(sameGate({ veil: true, hold: "a" }, { veil: true, hold: "b" })).toBe(false);
+    expect(sameGate(null, null)).toBe(true);
+    expect(sameGate(null, { veil: true })).toBe(false);
+  });
+});
+
+describe("the plan on the list of sessions", () => {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage ??= {
+    getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); },
+  };
+  afterEach(() => { localStorage.removeItem(PLANS_KEY); });
+  it("remembers a plan, forgets it when it stops, and rebuilds it for the list", () => {
+    const p = newPlan(3, me, T);
+    rememberPlan("s1", p);
+    expect(rememberedPlan("s1")).toEqual({ starts: p.starts, parts: p.parts });
+    rememberPlan("s1", null);
+    expect(rememberedPlan("s1")).toBeNull();
+  });
+  it("keeps only the most recent ones and refuses what is not a plan", () => {
+    for (let i = 0; i < 85; i++) rememberPlan(`s${i}`, newPlan(1, me, T + i));
+    expect(rememberedPlan("s0")).toBeNull();
+    expect(rememberedPlan("s84")).not.toBeNull();
+    localStorage.setItem(PLANS_KEY, JSON.stringify({ bad: [1, 2] }));
+    expect(rememberedPlan("bad")).toBeNull();
+  });
+  it("says the part that is on and what comes next", () => {
+    const p = newPlan(3, me, T);
+    expect(upcomingText(p, T + HOUR).now).toBe("Add cards");
+    expect(upcomingText(p, T + HOUR).next).toMatch(/^Sorting opens /);
+    expect(upcomingText(p, end(p, 2)).next).toMatch(/^Ends /);
+    expect(upcomingText(p, end(p, 3))).toEqual({ now: "Wrapped up", next: "" });
   });
 });
