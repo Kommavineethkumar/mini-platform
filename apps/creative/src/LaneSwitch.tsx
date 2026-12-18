@@ -82,6 +82,8 @@ export function useSwipe(el: { current: HTMLElement | null }, on: boolean, onSte
     const up = (e: TouchEvent) => {
       const t = e.changedTouches[0];
       if (!start || !t) return;
+      // A card carried by a finger (Move cards by holding them, Labs) is not a swipe, wherever it is let go.
+      if (node.hasAttribute("data-carrying")) { start = null; return; }
       const rtl = getComputedStyle(node).direction === "rtl";
       const s = swipeStep(t.clientX - start.x, t.clientY - start.y, rtl);
       start = null;
