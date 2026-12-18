@@ -584,8 +584,10 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .tb-in-chips[data-error] { border-color: var(--danger); }
 .tb-in-chips input { flex: 1; min-width: 120px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--field-fs); padding: var(--sp-05); }
 .tb-in-chips:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.tb-in-chip { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 1px var(--sp-05) 1px var(--sp-2); border-radius: var(--r-pill); background: var(--sel); font-size: var(--fs-sm); max-width: 100%; }
-.tb-in-chip-x { border: 0; background: transparent; color: var(--muted); border-radius: var(--r-pill); width: var(--hit-sm); height: var(--hit-sm); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.tb-in-chip { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 1px var(--sp-05) 1px var(--sp-2); border-radius: var(--r-pill); background: var(--sel); font-size: var(--fs-sm); max-width: 100%; box-sizing: border-box; }
+/* A repeated recipient name needs the visible address tail, not just the common prefix. */
+.tb-in-chip > .ell { white-space: normal; overflow-wrap: anywhere; }
+.tb-in-chip-x { border: 0; background: transparent; color: var(--muted); border-radius: var(--r-pill); width: var(--hit-sm); height: var(--hit-sm); flex: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .tb-in-chip-x:focus-visible { outline: 2px solid var(--focus-ring); }
 .tb-in-error { color: var(--danger-ink); }
 
