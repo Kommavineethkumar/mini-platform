@@ -2490,6 +2490,51 @@ it("preserves the exact focused Inbox button through a live reorder", async () =
   }
 });
 
+it("makes same-subject older-year Mail rows distinguishable before opening them", async () => {
+  seedTeam();
+  const year = new Date().getFullYear();
+  const boundary = new Date(year, 0, 1).getTime();
+  const stamp = (id: string, at: number) => conv({ id, kind: "mail", title: "Release update", head: 1, lastAt: at,
+    mine: [{ address: ME, readSeq: 1, unread: 0 }],
+    last: { id: `${id}-one`, seq: 1, from: PRIYA, at, preview: "Follow-up details", subject: "Release update" } });
+  const earlier = new Date(year - 2, 11, 31, 23, 59).getTime(), previous = boundary - 60_000;
+  fake.convs = [
+    stamp("earlier", earlier), stamp("previous", previous), stamp("current", boundary),
+    conv({ id: "direct", kind: "dm", head: 1, lastAt: previous, mine: [{ address: ME, readSeq: 1, unread: 0 }] }),
+  ];
+  fake.hist = { direct: [msg("direct", 1, PRIYA, "A direct update", previous)] };
+  const get = vi.spyOn(sdk.mini.messages, "get");
+  try {
+    await mount(TEAM);
+    expect(rows().map(row => row.dataset.conversation)).toEqual(["current", "previous", "direct", "earlier"]);
+    const row = (id: string) => need(rows().find(button => button.dataset.conversation === id));
+    const format = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "long" });
+    const compact = new Intl.DateTimeFormat(undefined, {
+      day: "numeric", month: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
+    });
+    for (const [id, at] of [["earlier", earlier], ["previous", previous]] as const) {
+      const time = need(row(id).querySelector<HTMLTimeElement>("time"));
+      expect(time.getAttribute("datetime")).toBe(new Date(at).toISOString());
+      expect(time.textContent).toBe(compact.format(at));
+      expect(time.title).toBe(format.format(at));
+      expect(row(id).getAttribute("aria-label")).toContain(format.format(at));
+      expect(row(id).getAttribute("aria-label")).toContain("Follow-up details");
+    }
+    expect(row("current").querySelector("time")).toBeNull();
+    expect(row("direct").querySelector("time")).toBeNull();
+    const date = new Date(previous);
+    expect(row("direct").querySelector(".tb-in-time")?.textContent).toBe(date.toLocaleString([], {
+      month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+    }));
+    const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'));
+    await type(search, "Release");
+    expect(rows().map(button => button.dataset.conversation)).toEqual(["current", "previous", "earlier"]);
+    expect(get).not.toHaveBeenCalled();
+    expect(fake.read).toEqual([]);
+    expect(fake.sent).toEqual([]);
+  } finally { get.mockRestore(); }
+});
+
 it("distinguishes archived Mail years without adding a control or changing the current-year label", async () => {
   seedTeam();
   const year = new Date().getFullYear();

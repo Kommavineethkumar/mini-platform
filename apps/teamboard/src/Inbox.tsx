@@ -562,6 +562,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     catch (e) { if (current()) mini.ui.toast(say(e)); }
   };
 
+  const currentYear = new Date().getFullYear();
   const list = (
     <section ref={listRef} class="tb-in-list" aria-label="Conversations">
       <div class="tb-in-list-head">
@@ -603,17 +604,20 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             const line = c.kind === "mail" && c.last && c.last.seq === c.head ? `${whoText(c.last.from, names, me)}: ${mailPreview(c.last.preview, c.members, localNames)}`
               : lastLine(preview?.seq === c.head ? preview : undefined, names, me);
             const remote = c.members.some((a) => addressParts(a)?.host);
+            const archiveTime = c.kind === "mail" && c.head > 0 ? archivedInboxTime(c.lastAt, currentYear) : null;
             return (
               <li key={c.id}>
                 <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={event => openFromRow(c.id, event)}
-                  aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${localDraft ? ". Local draft" : ""}${line ? `. ${line}` : ""}`}>
+                  aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${localDraft ? ". Local draft" : ""}${archiveTime ? `. ${archiveTime.exact}` : ""}${line ? `. ${line}` : ""}`}>
                   <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
                   <span class="tb-in-main">
                     <span class="tb-in-top">
                       <span class="tb-in-title ell">{c.kind === "channel" ? `# ${title}` : title}</span>
                       {localDraft && <Badge>Draft</Badge>}
                       {remote && <Icon name="globe" size={11} color="var(--muted)" />}
-                      <span class="tb-in-time num">{c.head > 0 ? when(c.lastAt) : ""}</span>
+                      {archiveTime
+                        ? <time class="tb-in-time num" dateTime={archiveTime.iso} title={archiveTime.exact}>{archiveTime.label}</time>
+                        : <span class="tb-in-time num">{c.head > 0 ? when(c.lastAt) : ""}</span>}
                     </span>
                     <span class="tb-in-line ell">{line || (c.head > 0 ? " " : "No messages yet")}</span>
                   </span>
@@ -889,6 +893,15 @@ const archivedMailTime = new Intl.DateTimeFormat(undefined, {
   day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
 });
 const exactMailTime = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "long" });
+const archivedMailInboxTime = new Intl.DateTimeFormat(undefined, {
+  day: "numeric", month: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
+});
+
+function archivedInboxTime(at: number, currentYear: number) {
+  const date = new Date(at);
+  if (!Number.isFinite(at) || !Number.isFinite(date.getTime()) || date.getFullYear() === currentYear) return null;
+  return { iso: date.toISOString(), exact: exactMailTime.format(date), label: archivedMailInboxTime.format(date) };
+}
 
 function MailHistoryTime({ at }: { at: number }) {
   const date = new Date(at);
