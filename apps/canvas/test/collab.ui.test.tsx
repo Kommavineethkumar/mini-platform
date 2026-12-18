@@ -6649,6 +6649,19 @@ describe("Comments on frames", () => {
     } finally { release(); }
   });
 
+  it.each(["viewer", "member"] as const)("gives the %s an accurate empty Canvas Comments hint", async (role) => {
+    await mount(teamScope(role));
+    const before = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    await click(await reachButton("Comments"));
+    await waitFor(() => expect(host.textContent).toContain("No comments yet."));
+    expect(host.textContent).toContain(role === "viewer" ? "Comments on this board appear here." : "Select a frame on the board to comment on it.");
+    if (role === "viewer") {
+      expect(host.textContent).toContain("You can read these comments but not add to them");
+      expect(host.textContent).not.toContain("Select a frame on the board to comment on it.");
+    }
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(before);
+  });
+
   it("does not call an offline Canvas comment list empty", async () => {
     await mount(teamScope("member"));
     await click(button("Comments"));

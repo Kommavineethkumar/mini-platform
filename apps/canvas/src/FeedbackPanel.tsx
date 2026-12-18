@@ -421,7 +421,8 @@ export function FeedbackPanel(p: FeedbackProps) {
                 : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}
           </p>}
           {!shown.length && state.status !== "offline" && <div class="panel-empty"><EmptyState icon="pin" title={focus ? "No comments on this frame yet." : "No comments yet."}
-            sub={focus ? "Comments on this frame appear here." : "Select a frame on the board to comment on it."} /></div>}
+            sub={focus ? "Comments on this frame appear here."
+              : readOnly ? "Comments on this board appear here." : "Select a frame on the board to comment on it."} /></div>}
           {reviewQueue &&
             <ReviewQueue source={reviewQueue.source} comments={reviewQueue.room} resolving={id => resolving.current.get(reviewQueue.room)?.has(id) === true}
               replyNeedsAttention={replyNeedsAttention} onShow={showComments} />}
