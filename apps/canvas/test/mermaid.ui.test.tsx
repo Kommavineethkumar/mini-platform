@@ -82,6 +82,7 @@ const typeInto = async (input: HTMLInputElement | HTMLTextAreaElement, text: str
   await tick(10);
 };
 const dialog = () => document.querySelector<HTMLElement>(".canvas-mermaid");
+const commandSearch = () => el.querySelector<HTMLInputElement>('input[aria-label="Search commands"]');
 const area = () => need(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Mermaid text"]'), "the Mermaid field");
 const button = (label: string, within: ParentNode = document) => need([...within.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.textContent ?? "").trim() === label), `button "${label}"`);
 const click = async (b: HTMLElement) => { await act(async () => { b.click(); }); await tick(40); };
@@ -157,6 +158,31 @@ describe("pasting Mermaid onto the board", () => {
 });
 
 describe("the import dialog", () => {
+  it("keeps the command menu out of an editable Mermaid draft and restores its shortcut on cancel", async () => {
+    await mount();
+    expect(await paste(FLOW)).toBe(true);
+    const before = await shapes();
+    await openImport();
+    const field = area(), draft = "\nflowchart LR\n  draft[Unfinished plan]\n";
+    await typeInto(field, draft);
+    field.focus();
+    await key("j", { ctrlKey: true }, field);
+    expect(commandSearch()).toBeNull();
+    expect(field.value).toBe(draft);
+    expect(document.activeElement).toBe(field);
+    expect(await shapes()).toEqual(before);
+
+    await key("Escape", {}, field);
+    expect(dialog()).toBeNull();
+    const canvas = need(el.querySelector("canvas"), "the active canvas");
+    canvas.focus();
+    await key("j", { ctrlKey: true }, canvas);
+    const search = need(commandSearch(), "the command menu after cancel");
+    await key("j", { ctrlKey: true }, search);
+    expect(commandSearch()).toBeNull();
+    expect(await shapes()).toEqual(before);
+  });
+
   it("keeps the board's Undo and Redo out of the focused import dialog", async () => {
     await mount();
     expect(await paste(FLOW)).toBe(true);
@@ -254,6 +280,12 @@ describe("the import dialog", () => {
       expect(area().readOnly).toBe(true);
       expect(added()).toBe(false);
       expect(insert.disabled).toBe(true);
+      // A native disabled Insert can leave no focus inside the dialog. The lock belongs to the modal, not the key target.
+      await key("j", { metaKey: true }, document.body);
+      expect(commandSearch()).toBeNull();
+      await key("Escape", {}, document.body);
+      expect(dialog()).not.toBeNull();
+      expect(area().value).toBe(source);
       await act(() => { insert.click(); });
       expect(writes).toBe(1);
       if (outcome === "for a departed board") {
@@ -275,6 +307,9 @@ describe("the import dialog", () => {
         expect(area().value).toBe(source);
         expect(area().readOnly).toBe(true);
         expect(added()).toBe(false);
+        await key("j", { ctrlKey: true }, area());
+        expect(commandSearch()).toBeNull();
+        expect(area().value).toBe(source);
         await act(() => { insert.click(); });
         expect(writes).toBe(1);
         await click(button("Close and check board", need(dialog(), "source recovery dialog")));

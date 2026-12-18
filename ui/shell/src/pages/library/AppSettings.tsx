@@ -217,9 +217,9 @@ export function AppSettings(props: {
   // Typed fields (labs.typedfields, flow SET-34): JSON settings as JSON text, numbers held to their range.
   const typed = labTypedFields.value;
   const settingsScope = a?.id === props.appId
-    ? JSON.stringify([appVisit, a.version, a.scope.kind, a.scope.id, a.sha256, a.installedAt, typed]) : null;
-  // Identity is per visit, not just per key: coming back to the same app or switching the Lab back on starts a fresh form.
-  const settingsVisit = useMemo(() => ({ scope: settingsScope }), [settingsScope]);
+    ? JSON.stringify([appVisit, a.version, a.scope.kind, a.scope.id, a.sha256, a.installedAt]) : null;
+  // Scope identifies the underlying settings, while changing the Lab opens a fresh form for that same scope.
+  const settingsVisit = useMemo(() => ({ scope: settingsScope, typed }), [settingsScope, typed]);
   const liveSettings = useRef<typeof settingsVisit>();
   const loadedSettings = useRef<typeof settingsVisit>();
   const [saveFailure, setSaveFailure] = useState<{ visit: typeof settingsVisit; error: string }>();
@@ -280,7 +280,7 @@ export function AppSettings(props: {
   const slots = slotsOf(a);
 
   const doSave = async () => {
-    const current = () => liveSettings.current === settingsVisit && labTypedFields.peek() === typed;
+    const current = () => liveSettings.current === settingsVisit && labTypedFields.peek() === settingsVisit.typed;
     if (!readyToSave || !current() || pendingApps.current.has(a.id)) return;
     // Unedited JSON is not part of this save; the plain field may also stringify it lossily.
     const fields = defs.filter((d) => !isJsonDef(d) || values[d.key] !== saved[d.key]);
@@ -292,7 +292,12 @@ export function AppSettings(props: {
     setSaveFailure(undefined);
     try {
       const receipt = await api.saveSettings(a.id, payload);
-      if (!current()) return;
+      if (!current()) {
+        // The Lab may have reopened this form while the save was pending. Read the same installation again,
+        // but do not apply the retired form's receipt or toast to the new draft.
+        if (settingsVisit.scope && liveSettings.current?.scope === settingsVisit.scope) void app.reload();
+        return;
+      }
       const resetFields = typed ? fields.filter((d) => isJsonDef(d) && payload[d.key] === null) : [];
       if (resetFields.length) {
         // A reset may leave the effective Host settings unchanged, so the reload alone need not hydrate it.

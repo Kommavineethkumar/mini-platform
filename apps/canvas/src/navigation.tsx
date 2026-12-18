@@ -385,6 +385,8 @@ export function useNavigation(host: NavigationHost): Navigation {
       const slash = !mod && !e.altKey && e.key === "/" && !isTyping(t) && !t?.closest?.('[role="dialog"], [role="alertdialog"]');
       if (!chord && !slash) return;
       e.preventDefault(); e.stopPropagation();
+      // A non-command dialog owns the board until it closes, even if a disabled button dropped focus.
+      if (dialogOpen()) return;
       setMenuOpen(activeMenu.current === undefined);
     };
     window.addEventListener("keydown", onKey, true);

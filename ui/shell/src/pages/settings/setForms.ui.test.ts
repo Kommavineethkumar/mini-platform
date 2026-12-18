@@ -287,6 +287,7 @@ describe("Typed Fields focused synthetic form", () => {
     await act(async () => { oldSave.resolve({ templates: { weekly: false }, autosave: 25 }); });
     expect(toast).not.toHaveBeenCalled();
     expect(api.app).toHaveBeenCalledTimes(reads);
+    expect(JSON.parse(box().value)).toEqual({ weekly: true });
     expect(number().value).toBe("35");
     expect(save().disabled).toBe(false);
 
@@ -313,6 +314,39 @@ describe("Typed Fields focused synthetic form", () => {
     expect(number().value).toBe("12");
     expect(save().disabled).toBe(false);
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("refreshes a reopened Lab after a retired reset succeeds, without replacing the new draft", async () => {
+    templateDefault = { weekly: true };
+    const oldSave = delayedSave();
+    await mount(true, workspace("same"));
+    await vi.waitFor(() => expect(JSON.parse(box().value)).toEqual({ weekly: false }));
+    input(box(), "");
+    await pressSave();
+    expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith(id, { templates: null, autosave: 15 });
+
+    await act(() => { labTypedFields.value = false; });
+    await vi.waitFor(() => expect(jsonRow().querySelector("textarea")).toBeNull());
+    await act(() => { labTypedFields.value = true; });
+    await vi.waitFor(() => expect(JSON.parse(box().value)).toEqual({ weekly: false }));
+    input(number(), "19");
+    expect(need(buttons("Saving…")[0]).disabled).toBe(true);
+    const reads = vi.mocked(api.app).mock.calls.length;
+
+    delete savedSettings.templates;
+    await act(async () => { oldSave.resolve(effectiveSettings()); });
+    await vi.waitFor(() => {
+      expect(api.app).toHaveBeenCalledTimes(reads + 1);
+      expect(JSON.parse(box().value)).toEqual({ weekly: true });
+      expect(number().value).toBe("19");
+      expect(save().disabled).toBe(false);
+    });
+    expect(toast).not.toHaveBeenCalled();
+    expect(savedSettings).not.toHaveProperty("templates");
+
+    await pressSave();
+    expect(api.saveSettings).toHaveBeenLastCalledWith(id, { autosave: 19 });
+    expect(savedSettings).not.toHaveProperty("templates");
   });
 
   it("does not show the previous app's form or announce its save while opening another app", async () => {
