@@ -971,3 +971,26 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .session-mark .mark-g.on, :root[data-motion="reduced"] .creative-app .session-mark .mark-g.new .mark-s, :root[data-frame-hidden] .creative-app .session-mark .mark-g.on, :root[data-frame-hidden] .creative-app .session-mark .mark-g.new .mark-s { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .session-mark .mark-g.on, :root:not([data-motion="full"]) .creative-app .session-mark .mark-g.new .mark-s { animation: none; } }
 @media (forced-colors: active) { .creative-app .session-row.marked .session-mark { border: 1px solid CanvasText; background: Canvas; color: CanvasText; } .creative-app .session-row.marked:hover .session-mark .mark-art { filter: none; } }
+
+/* Writing round (Labs, round.ts): a few quiet minutes of writing. The lane being written in is lit warm, like the one desk
+   lamp left on, and the rest of the board dims a little; other people's cards wait face down at the foot of their lane
+   and turn over one after another when the round ends. The line above the board says the time left in words too. */
+.creative-app .round-bar { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3) var(--sp-25); border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 10%, var(--raised)); font-size: var(--fs-sm); overflow: hidden; }
+.creative-app .round-lamp { display: inline-grid; place-items: center; color: var(--warn-ink); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--warn) 70%, transparent)); }
+.creative-app .round-clock { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--warn-ink); }
+.creative-app .round-line { position: absolute; inset: auto 0 0 0; height: 3px; background: var(--warn); transform: scaleX(var(--round-left, 1)); transform-origin: left center; transition: transform 1s linear; /* style-ok: follows the one-second clock */ }
+.creative-app .round-bar.last .round-line { background: var(--warn-ink); }
+.creative-app.round-on .lane:not(:focus-within) > :not(.lane-add, h2, .face-pile) { opacity: .72; transition: opacity var(--dur-slow) var(--ease); }
+.creative-app.round-on .lane:focus-within { background-image: radial-gradient(120% 70% at 50% 100%, color-mix(in srgb, var(--warn) 18%, transparent), transparent 72%); }
+.creative-app.round-on .lane-add:focus-within { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--warn) 45%, transparent)); }
+.creative-app .face-pile { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); border: 1px dashed color-mix(in srgb, var(--warn-ink) 40%, var(--hair)); border-radius: var(--r-sm); font-size: var(--fs-meta); }
+.creative-app .face-backs { position: relative; flex: none; width: 28px; height: 20px; }
+.creative-app .face-back { position: absolute; inset: 2px 3px; border-radius: var(--r-xs); background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--warn) 35%, var(--raised)) 0 2px, color-mix(in srgb, var(--warn) 14%, var(--raised)) 2px 4px); box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn-ink) 30%, transparent); transform: rotate(calc((var(--b, 0) - 1) * 6deg)) translateY(calc(var(--b, 0) * -1px)); }
+.creative-app .face-back.drop { animation: creative-pile-drop var(--dur-slow) var(--ease, ease-out) both; }
+.creative-app .card.turning { animation: creative-turn calc(var(--dur-slow) * 2) var(--ease, ease-out) both; animation-delay: calc(var(--ti, 0) * var(--dur-slow) / 2); transform-origin: center bottom; }
+@keyframes creative-pile-drop { from { opacity: 0; translate: 0 -8px; } to { opacity: 1; translate: none; } }
+@keyframes creative-turn { from { opacity: 0; transform: perspective(600px) rotateX(-80deg); } 60% { opacity: 1; } to { opacity: 1; transform: none; } }
+:root[data-motion="reduced"] .creative-app .card.turning, :root[data-motion="reduced"] .creative-app .face-back.drop, :root[data-frame-hidden] .creative-app .card.turning, :root[data-frame-hidden] .creative-app .face-back.drop { animation: none; }
+:root[data-motion="reduced"] .creative-app .round-line { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .card.turning, :root:not([data-motion="full"]) .creative-app .face-back.drop { animation: none; } :root:not([data-motion="full"]) .creative-app .round-line { transition: none; } }
+@media (forced-colors: active) { .creative-app .round-bar { border: 1px solid CanvasText; } .creative-app .round-line { background: Highlight; } .creative-app .face-back { background: Canvas; border: 1px solid CanvasText; } .creative-app.round-on .lane:not(:focus-within) > :not(.lane-add, h2, .face-pile) { opacity: 1; } }

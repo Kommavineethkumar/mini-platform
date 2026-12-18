@@ -38,6 +38,8 @@ import { useCardLeave } from "./cardLeave";
 import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackChoices, stackedText, stackFacts, stackNamesOf, stacksLab, stacksOf, themesOf, themesText, unnamedText, unstackedText, type Stacks, type Theme } from "./stacks";
 import { markWhen, onNow, rememberCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
+import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
@@ -63,6 +65,9 @@ const NO_THEMES: readonly Theme[] = [];
 const DELETE_FAILED = "The card was not deleted";
 const LABEL_FAILED = "The label was not changed";
 const RULES_FAILED = "The voting rules were not changed";
+const ROUND_FAILED = "The writing round was not changed";
+/** Writing round (Labs): no card turning over. */
+const NO_TURN: ReadonlyMap<string, number> = new Map();
 /** The line near the cards while the votes are hidden; whoever runs the session also gets Show votes beside it. */
 export const VOTES_HIDDEN = "Votes are hidden until they are shown.";
 /** What the session menu and the line near the cards call showing hidden votes, and how long the counts take to come in. */
@@ -120,6 +125,10 @@ export const ARRIVED_MS = 3000;
 /** How long the quiet "Saved" tick stays on a card after its new text is saved (its CSS fade is --dur-loop-fast). */
 export const SAVED_MS = 1200;
 const NONE: ReadonlySet<string> = new Set();
+/** Writing round (Labs): no card face down. */
+const NO_DOWN: readonly Down[] = [];
+/** How long the cards of a round that ended keep turning over, the last of them included. */
+const TURN_MS = 2400;
 
 interface CardActions {
   /** `said`: pressed from the keyboard on the card, so the result is read out once it lands. */
@@ -311,6 +320,9 @@ interface CardProps {
   onStackDrop?: (onto: CardView) => void;
   /** The name of the stack this card is on top of, if it has one. */
   stackName?: string;
+  /** Writing round (Labs): the round has just ended and this card was face down; its place in the order written, so the
+   *  cards turn over one after another. */
+  turn?: number;
 }
 const NO_HUES: ReadonlyMap<string, number> = new Map();
 const NO_REACTS: readonly ReactionView[] = [];
@@ -322,7 +334,7 @@ const stackClaims = new WeakSet<Event>();
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -546,7 +558,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
 
   return (
     <li
-      ref={el} style={hold !== null || reveal !== undefined ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${told ? " told" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined}
+      ref={el} style={hold !== null || reveal !== undefined || turn !== undefined ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}), ...(turn !== undefined ? { "--ti": Math.min(turn, 16) } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${told ? " told" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}${turn !== undefined ? " turning" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined}
       onAnimationEnd={onAnimationEnd}
       tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E L"}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
@@ -731,6 +743,9 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
 });
 
 interface LaneProps {
+  /** Writing round (Labs): the lane's face-down pile while a round is on, and the cards turning over once it ends. */
+  pile?: Pile;
+  turning?: ReadonlyMap<string, number>;
   view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions;
   onAdd: (lane: string, text: string, about?: CardAbout) => void;
   /** A card about a part (Trail, Labs): the part the next card written here is about; `n` changes on each press of a part. */
@@ -795,7 +810,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   // A card about a part: a press on a part in the sketch brings the person here, to write the card.
@@ -1017,12 +1032,14 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
               reactions={reacts ? reacts.get(c.id) ?? NO_REACTS : undefined} meId={meId}
               {...(stacks ? stackProps(c, stacks, views, openStacks, dragTop, readonly) : null)} stackName={stackNames?.get(c.id)}
               stackChoices={stacks && !readonly ? choicesOf : undefined} onStackToggle={onStackToggle} onStackDrop={onStackDrop}
+              turn={turning?.get(c.id)}
             />
           ))}
           {lineY !== null && <li class="drop-line" aria-hidden="true" style={{ transform: `translateY(${lineY}px)` }} />}
           {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
         </ul>
       )}
+      {pile && <FacePile pile={pile} />}
       {!readonly && about && <AboutDraftChip about={about.about} onRemove={() => { onAboutClear?.(); field()?.focus(); }} />}
       {!readonly && (
         <form ref={form} class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
@@ -1882,6 +1899,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [opening.title]);
 
   const me = room?.scope.self ?? ME;
+  // Writing round (Labs, round.ts): Creative's own `labsRound` setting, followed live. While a round is on, the cards other
+  // people write in it are left out of this person's board and gather face down at the foot of their lane; off, or once
+  // the round is over, every card shows as before.
+  const roundLabOn = useRoundLab();
+  const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
+  const roundLive = useRoundLive(round);
+  const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
+  const entries = useMemo(() => withoutDown(rs.entries, down), [rs.entries, down]);
+  const piles = useMemo(() => pilesOf(down), [down]);
+  const roundTally = useMemo(() => roundCount(rs.entries, round), [rs.entries, round]);
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
@@ -1893,9 +1920,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const byVotes = order === "votes" && !veiled;
   const lastBoard = useRef<Board | null>(null);
   const board = useMemo(() => {
-    const read = boardOf(rs.entries, kind, me.id, byVotes);
+    const read = boardOf(entries, kind, me.id, byVotes);
     return keepViews(lastBoard.current, veiled ? veil(read) : read);
-  }, [rs.entries, kind, me.id, byVotes, veiled]);
+  }, [entries, kind, me.id, byVotes, veiled]);
   lastBoard.current = board;
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
   // One function for every lane, so a change on the board does not draw lanes it did not touch; it reads the board of
@@ -1907,7 +1934,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // and stacks made while it was on come back when it is turned on again.
   const [stacksOn, setStacksOn] = useState(() => { try { return stacksLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setStacksOn(stacksLab(s))); } catch { return undefined; } }, []);
-  const stacks = useMemo(() => (stacksOn ? stacksOf(rs.entries, board) : undefined), [stacksOn, rs.entries, board]);
+  const stacks = useMemo(() => (stacksOn ? stacksOf(entries, board) : undefined), [stacksOn, entries, board]);
   // Session marks (Labs, marks.ts): the header's mark lights a glyph for each card, and this device keeps the count so the
   // list shows the session as full as it was when this person last looked.
   const marksOn = useMarksLab();
@@ -1915,7 +1942,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => { if (marksOn && loaded) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, opening.session, board.cards]);
   const stacksNow = useRef<Stacks>(NO_STACKS);
   stacksNow.current = stacks ?? NO_STACKS;
-  const stackNames = useMemo(() => (stacks ? stackNamesOf(rs.entries, stacks) : undefined), [stacks, rs.entries]);
+  const stackNames = useMemo(() => (stacks ? stackNamesOf(entries, stacks) : undefined), [stacks, entries]);
   // The recap's themes: each stack by its name, with how many cards it holds and their votes.
   const themes = useMemo(() => (stacks ? themesOf(board, stacks, stackNames ?? new Map()) : NO_THEMES), [stacks, stackNames, board]);
   const themesNow = useRef<readonly Theme[]>(NO_THEMES);
@@ -2406,7 +2433,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   };
   // The summary, as Copy summary and Save as file give it: hidden votes stay hidden in it too.
   const summaryText = () => {
-    const read = boardOf(rs.entries, kind, me.id);
+    const read = boardOf(entries, kind, me.id);
     // Card reactions (Labs) add their awards after the lanes; never while the votes are hidden.
     // Card stacks (Labs) add the themes after that, with their votes only once the votes can be seen.
     return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "")
@@ -2463,14 +2490,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (current()) handedOff(sent);
   };
   const putOnBoard = () => sendFromSession("canvas", () => {
-    const read = boardOf(rs.entries, kind, me.id);
+    const read = boardOf(entries, kind, me.id);
     // New cards from the session (Trail, Labs; cardsLink.ts): with the lab on, each note's card id goes too, so the board knows
     // later which of the session's cards it already has.
     const ids = (() => { try { return trailLab(mini.settings); } catch { return false; } })() ? (entry: string) => cardIdOf(opening.session, entry) : undefined;
     return withTrail(toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now(), ids), trail);
   });
   const makeApp = (card: CardView | null) => sendFromSession("builder", () => {
-    const read = boardOf(rs.entries, kind, me.id);
+    const read = boardOf(entries, kind, me.id);
     const shown = veiled ? veil(read) : read;
     const prefill = card ? cardPrefill(sessionBack(), card) : sessionPrefill(sessionBack(), shown, veiled);
     return withTrail(toBuilder(sessionBack(), prefill, handoffId(), Date.now()), trail);
@@ -2595,11 +2622,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const lastReacts = useRef<ReadonlyMap<string, readonly ReactionView[]> | undefined>(undefined);
   const reacts = useMemo(() => {
     if (!reactOn) { lastReacts.current = undefined; return undefined; }
-    const from = veiled ? rs.entries.filter((e) => e.value.t !== "react" || e.value.by.id === me.id) : rs.entries;
+    const from = veiled ? entries.filter((e) => e.value.t !== "react" || e.value.by.id === me.id) : entries;
     const out = reactionsOf(from, me.id, lastReacts.current);
     lastReacts.current = out;
     return out;
-  }, [reactOn, rs.entries, me.id, veiled]);
+  }, [reactOn, entries, me.id, veiled]);
   // The recap's small awards: the card with the most of each reaction, once the votes can be seen.
   const awards = useMemo(() => (reacts && !veiled ? awardsOf(reacts, (id) => cards.get(id)?.card.text) : undefined), [reacts, veiled, cards]);
   awardsNow.current = awards;
@@ -2618,7 +2645,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!catchUpOn || !ready || !room || seenRead.current) return;
     seenRead.current = true;
     const since = lastSeen(room.scope.key, opening.session);
-    if (since !== null) setCaught(catchUpOf(rs.entries, board, me.id, since, veiled));
+    if (since !== null) setCaught(catchUpOf(entries, board, me.id, since, veiled));
     markSeen(room.scope.key, opening.session);
   }, [catchUpOn, ready, room]);
   useEffect(() => {
@@ -2758,6 +2785,42 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       .then(() => retried(RULES_ID, RULES_FAILED), failed(RULES_FAILED, RULES_ID));
   }, [failed, retried, track]);
   const showVotes = useCallback(() => setRules({ ...ctxRef.current.rules, hidden: false }), [setRules]);
+  // Writing round (Labs): one entry of the room, written whole. Whoever runs the session starts it for everyone, and
+  // finishing it early writes it again with an end of now.
+  const setRound = useCallback((next: Round) => {
+    const { room: r } = ctxRef.current;
+    if (!r) return;
+    track(r.update(ROUND_ID, next)).then(() => retried(ROUND_ID, ROUND_FAILED), failed(ROUND_FAILED, ROUND_ID));
+  }, [failed, retried, track]);
+  const startRound = (minutes: number) => setRound(newRound(minutes, ctxRef.current.me, Date.now()));
+  const finishRound = useCallback(() => { if (round) setRound(finished(round, ctxRef.current.me, Date.now())); }, [round, setRound]);
+  // A round starting or ending is said once to everyone. When it ends, the cards that were face down turn over into their
+  // lanes one after another, in the order they were written (not under reduced motion). A round already on or over when
+  // the board loaded is not news.
+  const [turning, setTurning] = useState<ReadonlyMap<string, number>>(NO_TURN);
+  const heardRound = useRef<{ live: boolean; down: readonly Down[] } | null>(null);
+  useEffect(() => {
+    if (!ready) { heardRound.current = null; return; }
+    const before = heardRound.current;
+    heardRound.current = { live: roundLive, down };
+    if (!before || before.live === roundLive) return;
+    let text: string;
+    if (roundLive && round) {
+      const mins = Math.max(1, Math.round((round.ends - round.starts) / 60_000));
+      text = `A writing round has started: ${minutesText(mins)}. Other people's cards stay face down until it ends.`;
+    } else {
+      text = overText(roundTally);
+      if (before.down.length > 0 && motionLevel() === "full") setTurning(new Map(before.down.map((d, i) => [d.id, i])));
+    }
+    setSaid("");
+    const t = setTimeout(() => setSaid(text), 0);
+    return () => clearTimeout(t);
+  }, [roundLive, ready]);
+  useEffect(() => {
+    if (turning.size === 0) return;
+    const t = setTimeout(() => setTurning(NO_TURN), TURN_MS);
+    return () => clearTimeout(t);
+  }, [turning]);
   // Hidden votes shown: the counts come in one card after another (not under reduced motion), and everyone hears it once.
   // Rules that were already set when the board loaded are not news.
   const [revealing, setRevealing] = useState(false);
@@ -2778,16 +2841,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return () => clearTimeout(t);
   }, [revealing]);
   // The voting choices replace the menu rows. Returning from them keeps the keyboard on the Voting row.
-  const [menuView, setMenuView] = useState<"main" | "voting">("main");
+  const [menuView, setMenuView] = useState<"main" | "voting" | "round">("main");
   const votingRow = useRef<HTMLSpanElement>(null);
+  const roundRow = useRef<HTMLSpanElement>(null);
   const menuSwitched = useRef(false);
   useLayoutEffect(() => {
     if (!menuSwitched.current || !menu) return;
     menuSwitched.current = false;
-    const returned = menuView === "main" ? votingRow.current?.closest<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') : null;
+    const returned = menuView === "main" ? (roundRow.current ?? votingRow.current)?.closest<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') : null;
     (returned ?? document.querySelector<HTMLElement>('[role="menu"][aria-label="Session options"] button[role="menuitem"]:not(:disabled)'))?.focus();
   }, [menuView, menu]);
-  const showMenuView = (v: "main" | "voting") => () => { menuSwitched.current = true; setMenuView(v); };
+  const showMenuView = (v: "main" | "voting" | "round") => () => { menuSwitched.current = true; setMenuView(v); };
   // The keyboard shortcuts: `?` anywhere outside a field, or More. From the menu the sheet opens once the menu has handed
   // the keyboard back to More, so closing the sheet returns it there.
   const [keysOpen, setKeysOpen] = useState(false);
@@ -2837,7 +2901,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [cards]);
 
   return (
-    <main ref={screen} class={`creative-app session ${kind}${enter ? " slide-in" : ""}`}>
+    <main ref={screen} class={`creative-app session ${kind}${enter ? " slide-in" : ""}${roundLive ? " round-on" : ""}`}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         {marksOn && <SessionMark session={opening.session} kind={kind} cards={rs.status === "loading" ? 0 : board.cards} when={markWhen(opening, Date.now(), onNow(opening, Date.now()))} size="head" />}
@@ -2869,6 +2933,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <MenuItem icon={rules.hidden ? "eyeoff" : "eye"} check={rules.hidden} onClick={() => { setMenu(null); setRules({ ...rules, hidden: !rules.hidden }); }}>{HIDE_VOTES}</MenuItem>
         </Popover>
       )}
+      {menu && menuView === "round" && (
+        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Session options" onClose={() => setMenu(null)}>
+          <MenuItem icon="left" onClick={showMenuView("main")}>Back</MenuItem>
+          <MenuSep />
+          {ROUND_MINUTES.map((n) => (
+            <MenuItem key={n} icon="clock" onClick={() => { setMenu(null); startRound(n); }}>{`Write for ${minutesText(n)}`}</MenuItem>
+          ))}
+        </Popover>
+      )}
       {menu && menuView === "main" && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Session options" onClose={() => setMenu(null)}>
           {/* The actions people reach for most come first, then the order of the cards as one checked pair. A row
@@ -2882,6 +2955,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>
           )}
           {canRun && <MenuItem icon="sliders" sub={rulesSummary(rules)} onClick={showMenuView("voting")}><span ref={votingRow}>Voting</span></MenuItem>}
+          {canRun && roundLabOn && (roundLive
+            ? <MenuItem icon="check" onClick={() => { setMenu(null); finishRound(); }}>Finish the writing round</MenuItem>
+            : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -2942,6 +3018,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         </>
       )}
 
+      {room && !loading && roundLive && round && (
+        <RoundBar round={round} count={roundTally} canRun={canRun} onFinish={finishRound} />
+      )}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />
       )}
@@ -2974,6 +3053,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 marks={marks} pulse={pulse} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
                 stacks={stacks} stackNames={stackNames} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} revealing={revealing}
+                pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined}
                 about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}
               />
             ))}

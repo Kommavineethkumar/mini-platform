@@ -93,6 +93,13 @@
       "default": false
     },
     {
+      "key": "labsRound",
+      "type": "boolean",
+      "title": "Labs: Writing round",
+      "description": "A writing round in a Creative session: whoever runs it starts a few quiet minutes (3, 5 or 10) for everyone. While it is on, other people's new cards wait face down at the foot of their lane, saying how many and from whom but not what; the lane you write in is lit warm and the rest dims a little. When the time is up, or it is finished early, the cards turn over one after another in the order they were written. Face down is a courtesy, not a lock: anyone with this off sees the cards. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",
