@@ -41,6 +41,7 @@ export * from "./doorway";
 export * from "./droplet";
 export * from "./pour";
 export * from "./trail";
+export * from "./trailArrive";
 export * from "./trailSaid";
 export * from "./widgets";
 export * from "./connection";
