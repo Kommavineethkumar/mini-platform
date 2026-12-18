@@ -202,7 +202,8 @@ export interface MomentFacts {
   /** While votes are hidden, "everyone has voted" is not said. */
   veiled: boolean;
 }
-export interface Moment { id: string; text: string }
+/** A moment: a stable id, its words, and the small mark before them (✦ when not given). */
+export interface Moment { id: string; text: string; mark?: string }
 
 /** The moments true of the board now, biggest news first. Each has a stable id, so it is celebrated once. */
 export function momentsOf(f: MomentFacts): Moment[] {
