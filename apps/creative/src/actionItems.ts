@@ -294,6 +294,19 @@ export function inTasksText(actions: readonly ActionView[]): string {
   return sent === actions.length ? "All in Tasks" : `${sent} in Tasks`;
 }
 
+/**
+ * The action items as the recap's copied summary and saved file give them, after the lanes: what, who, by when and
+ * whether it is in Tasks. Names, never "You", since the summary is read by people who were not there.
+ */
+export function actionItemsText(actions: readonly Pick<ActionView, "text" | "owner" | "due" | "task">[], locale?: string): string {
+  if (actions.length === 0) return "";
+  const lines = actions.map((a) => {
+    const about = [a.owner ? a.owner.name : "No one yet", a.due ? `by ${localDate(a.due).toLocaleDateString(locale, { month: "short", day: "numeric" })}` : "", a.task ? "in Tasks" : ""].filter((s) => s !== "");
+    return `- ${a.text.replace(/\s+/g, " ").trim() || "A card"} (${about.join(", ")})`;
+  });
+  return `\n## Action items\n\n${lines.join("\n")}\n`;
+}
+
 // ---------------------------------------------------------------- Tasks
 
 /** A person on the board, as `teamboard.project.people.v1` lists them. */

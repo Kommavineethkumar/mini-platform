@@ -2,6 +2,7 @@
 // accepts, the order the line lists them in, and the task each one becomes on the Board.
 import { describe, expect, it } from "vitest";
 import {
+  actionItemsText,
   actionId, actionItemsLab, actionsOf, byOwner, dueWords, guessDue, guessOwner, heldBy, inTasksText, looksLikeAction, newAction,
   ownerChoices, quickDays, SENDING_HOLD_MS, sentText, taskInput, toSend, type ActionItem,
 } from "../src/actionItems";
@@ -151,4 +152,16 @@ describe("the task each item becomes", () => {
     expect(sentText(3, 0, 0)).toBe("Sent 3 action items to Tasks.");
     expect(sentText(1, 1, 1)).toBe("Sent 1 action item to Tasks. 1 owner is not on the board, so the task says who it is for. 1 could not be sent. Try again.");
   });
+});
+
+describe("the copied summary", () => {
+  const V = { id: "u1", name: "Vinny Kumar" };
+  it("lists what, who, by when and whether it is in Tasks, after the lanes", () => {
+    const text = actionItemsText([
+      { text: "Book  the\nroom", owner: V, due: "2026-12-20", task: { id: "t1", by: V, at: 1 } },
+      { text: "Send notes", owner: null, due: null, task: null },
+    ], "en-US");
+    expect(text).toBe("\n## Action items\n\n- Book the room (Vinny Kumar, by Dec 20, in Tasks)\n- Send notes (No one yet)\n");
+  });
+  it("adds nothing when there are none", () => { expect(actionItemsText([])).toBe(""); });
 });

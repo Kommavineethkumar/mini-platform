@@ -159,6 +159,8 @@ The session keeps one line under its other lines while it has action items: `3 a
 
 Sending runs on the press of the person who sends, through the Board's own actions, so Mini asks them the first time as for any app. Nothing is sent by itself. Under reduced motion the stamp does not land and the tick does not pop; the words are the same.
 
+The recap lists the action items too, after the themes: one line each with the owner's face, the words, who and by when, and `In Tasks` once sent, with `Send to Tasks` for the rest. Copy summary and Save as file add an `Action items` part after the lanes, with names rather than `You`, since people who were not there read it.
+
 ### Labs: Writing round
 
 Off by default. Turn it on in Settings › Labs (`Writing round`) or in Creative's own settings. Whoever runs a session (the host while it runs, else anyone who can write on the board) can start a few quiet minutes of writing from More › `Writing round`: `Write for 3 minutes`, `5 minutes` or `10 minutes`. The round is kept in the session, so everyone with the lab on sees it.

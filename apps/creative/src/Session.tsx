@@ -45,7 +45,8 @@ import { SessionMark, useMarksLab } from "./SessionMark";
 import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
-import { ActionItemsContext, ActionItemsLayer, ActionStamp, useActionItems, useActionItemsHere, useActionItemsLab } from "./ActionStamps";
+import { ActionItemsContext, ActionItemsLayer, ActionItemsRecap, ActionStamp, useActionItems, useActionItemsHere, useActionItemsLab } from "./ActionStamps";
+import { actionItemsText, type ActionView } from "./actionItems";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
@@ -1676,8 +1677,11 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
     setSaid({ ok, text: ok ? SAVED_FILE : SAVE_FAILED, copy: false });
   };
   const copied = !!said?.ok && said.copy;
+  // Action items (Labs): who leaves with what, under the themes.
+  const actionItems = useActionItemsHere();
   // Rows come in one after another: the top cards first, then each lane's.
   let row = 0;
+  const rows = (n: number) => { const from = row; row += n; return (i: number) => rowIn(from + i); };
   return (
     <section class={`recap${open ? " open" : ""}${arriving ? " arrive" : ""}`} aria-label="Recap"
       onAnimationEnd={(e) => { if (e.target === e.currentTarget && e.animationName === "creative-recap-in") setArriving(false); }}>
@@ -1727,6 +1731,7 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
                     ))}
                   </ul>
                 </>}
+                {actionItems && actionItems.actions.length > 0 && <ActionItemsRecap ai={actionItems} rowStyle={rows(actionItems.actions.length)} />}
               </div>
               <div class="recap-lanes-wrap">
                 <h3>By lane</h3>
@@ -2474,10 +2479,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const read = boardOf(entries, kind, me.id);
     // Card reactions (Labs) add their awards after the lanes; never while the votes are hidden.
     // Card stacks (Labs) add the themes after that, with their votes only once the votes can be seen.
-    return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "")
+    return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "") + actionItemsText(actionsNow.current)
       + themesText(themesNow.current, veiled);
   };
   const awardsNow = useRef<readonly Award[] | undefined>(undefined);
+  // Action items (Labs) add theirs after the awards: what, who, by when, and whether each is in Tasks.
+  const actionsNow = useRef<readonly ActionView[]>([]);
   const saveRecapNow = useRef<() => boolean>(() => false);
   saveRecapNow.current = () => room !== null && canCopy() && saveText(recapFileName(opening.title), summaryText());
   const onRecapSave = useCallback(() => saveRecapNow.current(), []);
@@ -2858,6 +2865,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const actionsOn = useActionItemsLab();
   const herePeople = useMemo(() => peers.flatMap((p) => (p.id && p.name ? [{ id: p.id, name: p.name }] : [])), [peers]);
   const actionItems = useActionItems({ on: actionsOn && room !== null, room, entries: rs.entries, cards, me, here: herePeople, hues, title: opening.title, kind, readonly: rs.readOnly, ended });
+  actionsNow.current = actionItems?.actions ?? [];
   const finishRound = useCallback(() => { if (round) setRound(finished(round, ctxRef.current.me, Date.now())); }, [round, setRound]);
   // A round starting or ending is said once to everyone. When it ends, the cards that were face down turn over into their
   // lanes one after another, in the order they were written (not under reduced motion). A round already on or over when

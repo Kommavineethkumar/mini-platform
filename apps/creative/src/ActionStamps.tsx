@@ -10,6 +10,8 @@
 // - Sending: each item becomes a task on the Board (Mini's Tasks), labelled "creative", saying which session it came from;
 //   its owner is assigned when the board knows them. The stamps turn to "In Tasks" one after another, and Open takes you
 //   to the task in Board.
+// - The recap (and the wrap-up, once it shows it): "Action items", one line each with the owner's face, the day and
+//   "In Tasks", and Send to Tasks for the rest. Copy summary and Save as file add them after the lanes.
 //
 // Reduced motion (Settings, else the system) or a hidden frame: nothing moves; the words say the same.
 import { createContext, type ComponentChildren, type JSX } from "preact";
@@ -391,6 +393,55 @@ function ActionTray({ ai, cardText }: { ai: ActionItems; cardText: (card: string
       )}
       {ai.problem && <p class="ai-problem" role="alert">{ai.problem}</p>}
       <span class="sr-only" role="status">{ai.said}</span>
+    </section>
+  );
+}
+
+/**
+ * The recap's action items: who leaves with what, by when, and whether it is in Tasks, with one press to send the rest.
+ * It stands alone, so the session's recap and the wrap-up at its end can both show it; with no `ai` it reads the
+ * session's own (the context). Nothing while the lab is off or there are no action items.
+ */
+export function ActionItemsRecap({ ai: given, rowStyle, heading = "Action items" }: {
+  ai?: ActionItems | null; rowStyle?: (i: number) => JSX.CSSProperties; heading?: string;
+}) {
+  const here = useActionItemsHere();
+  const ai = given === undefined ? here : given;
+  if (!ai || ai.actions.length === 0) return null;
+  const waiting = toSend(ai.actions, ai.me.id, ai.now);
+  const where = inTasksText(ai.actions);
+  return (
+    <section class="ai-recap" aria-label={heading}>
+      <h3 class="recap-awards-head ai-recap-head">
+        <span>{heading}</span>{where && <span class="muted ai-recap-where">{where}</span>}
+      </h3>
+      <ul class="ai-recap-list">
+        {ai.actions.map((a, i) => (
+          <li key={a.card} class={`ai-recap-item${a.task ? " sent" : ""}${ai.fresh.get(a.card) === "sent" ? " fresh-sent" : ""}`} style={rowStyle?.(i)}>
+            <Face person={a.owner} hues={ai.hues} />
+            <span class="ai-recap-body">
+              <span class="ai-recap-text">{oneLine(a.text, 90) || "A card"}</span>
+              <span class="ai-recap-meta muted">
+                {ownerName(a.owner, ai.me.id)}
+                {a.due && <>{" · "}<span class={a.due < ai.today && !a.task ? "ai-when late" : ""} title={dueLong(a.due)}>{dueWords(a.due, ai.today)}</span></>}
+              </span>
+            </span>
+            {a.task && (
+              <Button size="sm" kind="ghost" class="ai-open" aria-label={`Open in Board: ${oneLine(a.text, 60)}`} onClick={() => a.task && ai.open(a.task.id)}>
+                <Icon name="check" size={12} />In Tasks
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!ai.readonly && waiting.length > 0 && (
+        <p class="ai-recap-send">
+          <Button size="sm" disabled={ai.sending} onClick={() => void ai.send()}>
+            <Icon name="send" size={14} />{ai.sending ? "Sending…" : waiting.length === ai.actions.length ? "Send to Tasks" : `Send ${waiting.length} to Tasks`}
+          </Button>
+        </p>
+      )}
+      {ai.problem && <p class="ai-problem" role="alert">{ai.problem}</p>}
     </section>
   );
 }

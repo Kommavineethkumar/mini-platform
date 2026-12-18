@@ -97,7 +97,20 @@
 .ai-item.sent .ai-item-text { color: var(--muted); }
 .ai-problem { margin: 0; color: var(--danger-ink); font-size: var(--fs-meta); }
 
+/* In the recap: one line each, the owner's face, then what and who by when, arriving with the recap's other rows. */
+.ai-recap { max-width: 60ch; }
+.ai-recap-head { display: flex; align-items: baseline; gap: var(--sp-2); }
+.ai-recap-where { font-weight: normal; font-size: var(--fs-sm); }
+.ai-recap-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); }
+.ai-recap-item { display: flex; align-items: flex-start; gap: var(--sp-2); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
+.ai-recap-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.ai-recap-text { overflow-wrap: anywhere; }
+.ai-recap-meta { font-size: var(--fs-sm); }
+.ai-recap-item.sent .ai-recap-text { color: var(--muted); }
+.ai-recap-item.fresh-sent .ai-open { animation: ai-tick var(--dur-enter) var(--ease-pop) both; }
+.ai-recap-send { margin: var(--sp-2) 0 0; }
+
 @media (prefers-reduced-motion: reduce) {
-  .ai-row .ai-stamp, .ai-row .ai-stamp .ai-ink, .ai-row .ai-stamp .ai-in, .ai-groups .ai-item .ai-open { animation: none; transition: none; }
+  .ai-row .ai-stamp, .ai-row .ai-stamp .ai-ink, .ai-row .ai-stamp .ai-in, .ai-groups .ai-item .ai-open, .ai-recap-list .ai-recap-item, .ai-recap-list .ai-recap-item .ai-open { animation: none; transition: none; }
 }
-:root[data-motion="reduced"] .ai-row .ai-stamp, :root[data-motion="reduced"] .ai-row .ai-stamp .ai-ink, :root[data-motion="reduced"] .ai-row .ai-stamp .ai-in, :root[data-motion="reduced"] .ai-groups .ai-item .ai-open { animation: none; transition: none; }
+:root[data-motion="reduced"] .ai-row .ai-stamp, :root[data-motion="reduced"] .ai-row .ai-stamp .ai-ink, :root[data-motion="reduced"] .ai-row .ai-stamp .ai-in, :root[data-motion="reduced"] .ai-groups .ai-item .ai-open, :root[data-motion="reduced"] .ai-recap-list .ai-recap-item, :root[data-motion="reduced"] .ai-recap-list .ai-recap-item .ai-open { animation: none; transition: none; }

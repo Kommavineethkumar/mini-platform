@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { useMemo, useState } from "preact/hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { actionId, type ActionItem } from "../src/actionItems";
-import { ActionItemsContext, ActionItemsLayer, ActionStamp, TASKS_APP, useActionItems, type ActionHost } from "../src/ActionStamps";
+import { ActionItemsContext, ActionItemsLayer, ActionItemsRecap, ActionStamp, TASKS_APP, useActionItems, type ActionHost } from "../src/ActionStamps";
 import type { Card, CardView, Entry, Item } from "../src/model";
 import type { Room } from "../src/rooms";
 
@@ -21,7 +21,7 @@ let host: HTMLDivElement;
 beforeEach(() => { host = document.createElement("div"); document.body.append(host); });
 afterEach(() => { render(null, host); host.remove(); document.body.innerHTML = ""; });
 
-function Harness({ start, board, readonly = false, ended = false }: { start: Entry<Item>[]; board: ActionHost; readonly?: boolean; ended?: boolean }) {
+function Harness({ start, board, readonly = false, ended = false, recap = false }: { start: Entry<Item>[]; board: ActionHost; readonly?: boolean; ended?: boolean; recap?: boolean }) {
   const [entries, setEntries] = useState(start);
   const room = useMemo(() => ({
     update: async (id: string, value: Item) => { setEntries((es) => [...es.filter((e) => e.id !== id), { id, value }]); },
@@ -38,6 +38,7 @@ function Harness({ start, board, readonly = false, ended = false }: { start: Ent
     <ActionItemsContext.Provider value={ai}>
       <ul>{[...cards.values()].map((v) => <li key={v.id} data-card={v.id}><p>{v.card.text}</p><ActionStamp card={v.id} view={v.card} /></li>)}</ul>
       <ActionItemsLayer cardText={(id) => cards.get(id)?.card.text ?? ""} />
+      {recap && <div id="recap"><ActionItemsRecap /></div>}
       <button type="button" id="make" onClick={(e) => ai?.edit("c1", e.currentTarget)}>Make it an action</button>
     </ActionItemsContext.Provider>
   );
@@ -140,5 +141,34 @@ describe("action items", () => {
     expect(button(/I'll take it/)).toBeUndefined();
     expect(button(/Send to Tasks/)).toBeUndefined();
     expect(document.querySelector(".ai-stamp")).toBeTruthy();
+  });
+  it("shows the action items in the recap on their own, and sends the rest from there", async () => {
+    const { board, calls, opened } = fakeBoard();
+    render(<Harness recap start={[
+      { id: "c1", value: card("Book the room") }, { id: "c2", value: card("Send the notes") },
+      { id: actionId("c1"), value: item("c1", { owner: PRIYA, due: "2026-12-20" }) },
+      { id: actionId("c2"), value: item("c2", { owner: ME, at: 6 }) },
+    ]} board={board} />, host);
+    await flush();
+    const recap = document.getElementById("recap") as HTMLElement;
+    expect(recap.querySelector("h3")?.textContent).toBe("Action items");
+    const rows = [...recap.querySelectorAll(".ai-recap-item")].map((li) => li.textContent);
+    expect(rows[0]).toContain("Book the room");
+    expect(rows[0]).toContain("Priya Shah");
+    expect(rows[1]).toContain("You");
+    await act(async () => { [...recap.querySelectorAll("button")].find((b) => /Send to Tasks/.test(b.textContent ?? ""))?.click(); });
+    await flush();
+    expect(calls.filter((c) => c.action === "teamboard.task.create.v1")).toHaveLength(2);
+    expect(recap.querySelector("h3")?.textContent).toContain("All in Tasks");
+    expect([...recap.querySelectorAll("button")].some((b) => /Send/.test(b.textContent ?? ""))).toBe(false);
+    await act(async () => { recap.querySelector<HTMLButtonElement>(".ai-open")?.click(); });
+    expect(opened).toHaveLength(1);
+  });
+
+  it("shows nothing in the recap while there are no action items", async () => {
+    const { board } = fakeBoard();
+    render(<Harness recap start={[{ id: "c1", value: card("Book the room") }]} board={board} />, host);
+    await flush();
+    expect(document.getElementById("recap")?.innerHTML).toBe("");
   });
 });
