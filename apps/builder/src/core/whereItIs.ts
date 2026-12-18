@@ -3,14 +3,22 @@
 // review session it was sent to, the sketch it was made from. The strip under the app's name says at most one thing about all of
 // that; this gathers it in one quiet place instead, opened from the app's own chip at the end of the Trail path. One row per
 // place, always in the same order (the board, the review session, the talk, the sketch), each with its name, its state in a short
-// phrase and exactly one action: Update where that place shows an older version, else Open where Builder has a way back, else none.
+// phrase and exactly one action: Update where this device sent that place an older version, else Open where Builder has a way
+// back, else none.
 //
 // The talk (docs/design/trail.md "The talk in Where this app is"): when the frame the app was made from was talked over in Creative
 // ("Talk it over" on the board), Canvas gives Builder that talk's key (`talk-key`, work.feedback 1.8) and Creative says how it is
 // going and its way back (`talk` with `back`). It sits after the review session, so the two Creative sessions read together, and
 // just before the sketch it compares the app with, the order Canvas's "Where this frame went" uses too.
 //
+// Say only what was confirmed (docs/design/trail.md): the board's and the session's version is what this device sent there ("Sent
+// this version", "Sent an older version"), from Builder's own books, never a claim about what the other app shows now. The talk's
+// state is Creative's answer, in the kit's shared words (trailSaid.ts) that Canvas uses for the same talk: "1 of 4 cards done",
+// "Review started in Creative"; when a later ask gets no answer, the row keeps its Open and says "Creative review not confirmed"
+// rather than the answer before (`talkAfter`).
+//
 // Pure: which places, the words of each row, and which action.
+import { TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, trailCardsDone } from "@mini/kit";
 import type { WorkBoardUpdate, WorkFeedback, WorkFeedbackApp, WorkTalk, WorkTalkKey } from "@mini/sdk";
 import { askedTo, waitingQuestions, type AskedQuestion } from "./ask";
 import { isSketchNoteId, type SketchRecord } from "./arrivedSketch";
@@ -33,7 +41,7 @@ export interface WherePlace {
   app: WorkFeedbackApp;
   /** The place's name there, in plain words ("Launch board"), else what it is ("The board"). */
   name: string;
-  /** Its state in a short phrase: "Shows this version", "Shows an older version · 3 notes", "Sketched here". */
+  /** Its state in a short phrase: "Sent this version", "Sent an older version · 3 notes", "Sketched here". */
   state: string;
   action: WhereAction;
   /** The re-checked way back, when Builder would open it. */
@@ -47,7 +55,7 @@ export interface WherePlace {
 export interface WhereSent {
   /** This device sent the app there (Keeping the board and session in step keeps what it sent). */
   sent: boolean;
-  /** It shows an older version than the app now. */
+  /** What this device sent there is older than the app now. */
   behind: boolean;
   /** What that place answered for `notes` (its name and way back), or null when it has not (not open, or never sent). */
   answer: WorkFeedback | null | undefined;
@@ -59,6 +67,8 @@ export interface WhereTalk {
   done?: number;
   /** The session's way back, read again by Builder's own rule; none when Creative gave none (an older Creative). */
   back?: Back;
+  /** Creative gave no answer to the latest ask: this is what it said before, and the row says it is not confirmed now. */
+  unconfirmed?: boolean;
 }
 
 export interface WhereInput {
@@ -76,15 +86,18 @@ export interface WhereInput {
 
 export const BOARD_NAME = "The board";
 export const SESSION_NAME = "The review session";
-export const SHOWS_THIS = "Shows this version";
-export const SHOWS_OLDER = "Shows an older version";
+/** What this device sent to a place, from its own books: the app as it is now, or an older version of it. */
+export const SHOWS_THIS = "Sent this version";
+export const SHOWS_OLDER = "Sent an older version";
 /** A place that answered but that this device did not send to (sent from another device): no version to compare. */
 export const SENT_HERE = "Sent here";
 export const SKETCHED_HERE = "Sketched here";
 /** The talk's row: the same name Canvas gives it in "Where this frame went". */
 export const TALK_NAME = "Talk about the differences";
-/** A talk Creative started but could not count yet. */
-export const TALK_STARTED = "Started";
+/** A talk Creative confirmed started but could not count yet (the kit's shared words). */
+export const TALK_STARTED = TRAIL_REVIEW_STARTED;
+/** A talk Creative said before, with no answer to the latest ask. */
+export const TALK_NOT_CONFIRMED = TRAIL_REVIEW_NOT_CONFIRMED;
 /** Its Open, read out. */
 export const TALK_OPEN_LABEL = "Open the talk about the differences in Creative";
 export const OPEN_WORDS = "Open";
@@ -100,12 +113,22 @@ export const whereLabel = (name: string): string => {
 /** "1 question waiting", "2 questions waiting". */
 export const waitingWords = (n: number): string => (n === 1 ? "1 question waiting" : `${n} questions waiting`);
 
-/** How the talk is going, in words: "1 of 4 cards done", "All 4 cards done", "1 of 1 card done"; "Started" without counts. */
-export function talkState(t: Pick<WhereTalk, "cards" | "done">): string {
-  const { cards, done } = t;
-  if (cards === undefined || done === undefined || cards <= 0) return TALK_STARTED;
-  if (cards >= 2 && done >= cards) return `All ${cards} cards done`;
-  return `${Math.min(done, cards)} of ${cards} ${cards === 1 ? "card" : "cards"} done`;
+/**
+ * How the talk is going, in words: "1 of 4 cards done", "All 4 cards done", "1 of 1 card done"; "Review started in Creative" without
+ * counts; "Creative review not confirmed" when the latest ask got no answer.
+ */
+export function talkState(t: Pick<WhereTalk, "cards" | "done" | "unconfirmed">): string {
+  if (t.unconfirmed) return TALK_NOT_CONFIRMED;
+  return (t.cards !== undefined && t.done !== undefined && trailCardsDone(t.cards, t.done)) || TALK_STARTED;
+}
+
+/**
+ * The talk after an ask (`askTalk`'s answer): the answer as it is, a talk or none; with no answer, the talk Creative named before,
+ * marked not confirmed, so its row keeps its Open but never shows the old counts as current; nothing when there was none.
+ */
+export function talkAfter(before: WhereTalk | null | undefined, answer: WhereTalk | null | undefined): WhereTalk | null {
+  if (answer !== undefined) return answer;
+  return before ? { ...before, unconfirmed: true } : null;
 }
 
 /**
@@ -166,7 +189,7 @@ export const SHOW_ALL_NOTES = "Show all notes";
 export const notesFromLabel = (count: number, name: string): string => `${count === 1 ? "1 note" : `${count} notes`} from ${name}`;
 
 /**
- * A row's state split around its notes count, so the count can be a quiet link: "Shows an older version" and "3 notes". No count
+ * A row's state split around its notes count, so the count can be a quiet link: "Sent an older version" and "3 notes". No count
  * part when the place has no notes, or its phrase does not end with them.
  */
 export function stateParts(p: Pick<WherePlace, "state" | "notes">): { lead: string; count: string | null } {

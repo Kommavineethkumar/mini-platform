@@ -13,11 +13,16 @@
 //   of 6 sketched parts" line beside the mark, so it alone never turns the mark into a panel. Otherwise the mark is exactly as
 //   it was: it opens the app, or it is words.
 //
+// Say only what was confirmed (docs/design/trail.md): each state says where it comes from. The app's "Made from this frame" is
+// what Builder told this board when it made the app (the frame's own mark); "Sketch sent for review" is what this device did; the
+// talk's state is Creative's answer for this opening only, in the kit's shared words (trailSaid.ts), and "Creative review not
+// confirmed" while there is none; the saved sketch is the board's own.
+//
 // Words only: the app's name, the review's name as it was offered, counts. No people, ids or votes.
 import type { WorkTalk } from "@mini/sdk";
-import type { TrailApp } from "@mini/kit";
+import { trailCardsDone, type TrailApp } from "@mini/kit";
 import { TALKED_LINE } from "./talkAgain";
-import { talkProgressWords, TALK_UNCONFIRMED } from "./talkGoing";
+import { TALK_UNCONFIRMED } from "./talkGoing";
 
 /** The made mark's words (MadeMark.tsx). */
 export const madeWords = (app: string): string => `Made in Builder · ${app}`;
@@ -59,13 +64,10 @@ export interface FrameWhereInput {
   kept?: string | null;
 }
 
-const upper = (s: string): string => (s ? s[0]?.toUpperCase() + s.slice(1) : s);
-
 /** The talk's state in words: use only the progress or start Creative confirmed. */
 export function talkState(going: WorkTalk | null | undefined): string {
   if (going?.state !== "started") return TALK_STATE;
-  if (going.cards === undefined || going.done === undefined || going.cards === 0) return TALKED_LINE;
-  return upper(talkProgressWords(going.cards, going.done));
+  return (going.cards !== undefined && going.done !== undefined && trailCardsDone(going.cards, going.done)) || TALKED_LINE;
 }
 
 /** The rows, in their one order, for the places this device knows. */

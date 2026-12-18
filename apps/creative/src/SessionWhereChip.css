@@ -12,3 +12,6 @@
 .session-where-name { color: var(--ink); font-size: var(--fs-sm); }
 .session-where-state { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .session-where-act { flex: none; }
+/* Forced colours (Windows High Contrast): the marks and words take the system's colours. A board Canvas did not confirm says so in
+   its words, so nothing here depends on colour. */
+@media (forced-colors: active) { .session-where-mark, .session-where-state, .session-where-head { color: CanvasText; } }

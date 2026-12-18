@@ -700,10 +700,11 @@ adding to the strip:
   this app is), the sketch. Each row is the app's mark (Canvas or Creative), the place's
   name there ("Launch board", "Spring launch review", the sketch's name; "The board" or "The review session" until that place
   has answered), its state in a short phrase, and exactly one action:
-  - the state: "Shows this version" or "Shows an older version" (only where this device sent the app, so there is something to
-    compare; else "Sent here"), then "3 notes" from there, else "1 question waiting" there; the sketch says "Sketched here" and
+  - the state: "Sent this version" or "Sent an older version" (what this device sent there, from Builder's own books, never a
+    claim about what that place shows now; only where this device sent the app, so there is something to compare; else "Sent
+    here"), then "3 notes" from there, else "1 question waiting" there; the sketch says "Sketched here" and
     its own note ("· 1 note") while the app lacks parts it has;
-  - the action: **Update** where that place shows an older version, which does what the strip's Update does for that place only;
+  - the action: **Update** where this device sent that place an older version, which does what the strip's Update does for that place only;
     else **Open**, through the re-checked way back, which closes the panel; else nothing, when Builder has no way back to it yet.
     The button stays the same element when Update turns into Open, so the focus stays on the row (a row left with no action
     hands the focus to the panel).
@@ -711,7 +712,7 @@ adding to the strip:
   board") and every Update in the panel is `aria-disabled`, so the focus stays and a second press does nothing. When it is done,
   the row says the result under its state in a polite live region of its own ("Updated", "Couldn't reach Canvas", "Canvas
   couldn't update the board"), and the strip's live region says it too, even while the other place is still behind. Once
-  Builder's books say the place shows this version, the row's state reads "Shows this version" and its action becomes Open (or
+  Builder's books say the place has this version, the row's state reads "Sent this version" and its action becomes Open (or
   none). The words stay while the panel is open; a failed one keeps its Update for another try.
 - **Notes from one place.** A row's notes count ("3 notes") is a quiet link, the kit's muted link button in the state's own
   words, named "3 notes from Launch board"; it is not a second action (each row still has one). Pressed, it closes the panel and
@@ -1014,8 +1015,9 @@ Part of the same lab (Canvas and Creative `labsTrail`), with no switch of its ow
 twice for the same frame used to start two Creative sessions with the same cards, and the first talk was lost. Now the second press
 picks the first talk up.
 
-- **On the board.** Once a frame was talked over from this device, "Saved sketch and current frame" ends with a quiet line, "This
-  frame was talked over in Creative.", in the muted meta type, and the action becomes:
+- **On the board.** Once a frame was talked over from this device, "Saved sketch and current frame" ends with a quiet line in the
+  muted meta type (at first "This frame was talked over in Creative."; now only what Creative confirms, see How the talk is going
+  and Say only what was confirmed), and the action becomes:
   - **Open the talk** when this frame differs in no way not already sent (also when it no longer differs at all). It opens the same
     session in Creative and adds nothing.
   - **Add 2 new differences** ("Add 1 new difference") when some differences are new: their card words were not among the cards
@@ -1056,13 +1058,14 @@ session, and the board never learned how the talk went. Now the list asks.
 - **When.** Once each time "Saved sketch and current frame" opens for a frame talked over from this device: never on a render,
   never on a timer. Nothing extra shows while it waits, and the button works at once, as it did.
 - **Started.** Creative has a session for the talk, still listed in this workspace: the quiet line says how it is going,
-  "Talked over in Creative · 3 of 5 cards done", "· all 5 cards done" or "· 1 of 1 card done", and the action stays **Open the talk**
-  or **Add 2 new differences**. A session Creative cannot read now, or with no cards left, keeps "This frame was talked over in
-  Creative.". The line is words in the muted meta type, plain text inside the dialog; no colour, no new motion.
+  "Review started in Creative · 3 of 5 cards done", "· all 5 cards done" or "· 1 of 1 card done", and the action stays **Open the
+  talk** or **Add 2 new differences**. A session Creative cannot count now, or with no cards left, says "Review started in
+  Creative". The line is words in the muted meta type, plain text inside the dialog; no colour, no new motion.
 - **Never started.** Creative has no session for the key (the start sheet was closed), or the session is deleted or in another
   workspace: the list is as before the talk, **Talk it over** and no line. It sends the same key, so the session it starts is
   noted against it and found next time, and `seeded` carries every difference, so the start sheet offers them all.
-- **No answer.** Creative not there, older, its lab off, or no answer in time: Pick the talk up again exactly as before.
+- **No answer.** Creative not there, older, its lab off, or no answer in time (and while the ask is on its way): "Creative review not
+  confirmed", with the same action as Pick the talk up again.
 - **Which cards, and done.** The session's cards people wrote about a part of the screen (`about`): the talk's seeded cards are
   exactly such cards, and a card with no part is a remark (often "Works well") rather than a difference, so counting every card
   would call remarks done. A card an app wrote is never counted. Done means settled where the session can say so: in the lane its
@@ -1124,7 +1127,7 @@ its own way. Now the made mark is the frame's one way in, the board's counterpar
   - the review of the sketch: the name it was offered under ("Sign-up idea"; "Review of the sketch" for one sent before names were
     kept) · "Sketch sent for review" · **Open**;
   - the talk: "Talk about the differences" · "3 of 5 cards done" once Creative says so (asked once each time the panel opens,
-    as the kept list asks, How the talk is going), else "Talked over" · **Open the talk**, which opens it and adds nothing. A talk
+    as the kept list asks, How the talk is going), "Review started in Creative" when it confirms a start without counts, else "Creative review not confirmed" · **Open the talk**, which opens it and adds nothing. A talk
     Creative says was never started is no place, and its row leaves;
   - the saved sketch: "The saved sketch" · the kept line's words ("Keeps 4 of 6 sketched parts") · **Compare**, which closes the
     panel and opens the existing "Saved sketch and current frame" list in its place, so the list is never drawn twice; closing it
@@ -1202,8 +1205,9 @@ was in a record nobody saw, and the frame a talk is about was nowhere. Now the s
 - **When it asks.** Once when the session opens (so a board can make the chip a button on its own, the only place this device
   knows) and once each time the panel opens (so what it says is current). Never on a timer. Nothing waits for the answer: the chip
   and the panel work at once with what is known; an answer to an earlier ask, or for another session, is dropped; no answer
-  (Canvas not there, older, its lab off, late) keeps what was last known, which at first is nothing, exactly as before. The link
-  rests after each ask.
+  (Canvas not there, older, its lab off, late) keeps each board Canvas named before as a row with its Open, saying "Canvas board
+  not confirmed" in place of what Canvas said then (no Update, since nobody confirmed it is older); with none named before, nothing
+  shows, exactly as before. The link rests after each ask.
 - **How it travels.** `work.feedback.canvas` 1.7, feature `boards`: Creative calls `boards` with exactly `{ session }` (the id the
   session's way back carries). Canvas answers `{ ok: true, boards: [{ name, older?, back }] }`: at most 8, newest first, one per
   board (its newest arrival of the session), the name one line of at most 120, `older` a boolean only when Canvas can tell, `back`
@@ -1274,7 +1278,7 @@ someone looking at the app could not see that its frame was being talked over, o
 - **The row.** One more row, in Creative: **Talk about the differences** (the same name Canvas gives it in Where this frame went),
   its state, and one action, **Open** (read out "Open the talk about the differences in Creative"), which opens that session in
   Creative through Builder's re-checked way back and closes the panel. The state is how the talk is going, in the words the board
-  uses: "1 of 4 cards done", "All 4 cards done", "1 of 1 card done", or "Started" while Creative cannot count. The talk's cards
+  uses: "1 of 4 cards done", "All 4 cards done", "1 of 1 card done", or "Review started in Creative" while Creative cannot count (the same words Canvas uses). The talk's cards
   stay in Creative (they are the board's talk, not the app's notes), so the row has no notes count. With no way back the row says
   where the talk is and offers nothing.
 - **Order.** Always the board, the review session, the talk, the sketch: the two Creative sessions read together, and the talk sits
@@ -1283,8 +1287,9 @@ someone looking at the app could not see that its frame was being talked over, o
   the panel opens, so it is current; never on a timer or a render. Only for an app made from a sketch that Canvas was told about
   (The sketch knows its app): only then can Canvas tell which frame. Nothing shows while it asks; the row arrives with the answer.
 - **No talk, no row.** No talk about that frame, a talk Creative never started (the start sheet was closed) or no longer has, or
-  no answer from Canvas or Creative (not there, older, their lab off, late): no row, and the panel is as before. No answer keeps
-  what was last known for this app, so a slow link does not make the row flicker away.
+  no answer from Canvas or Creative (not there, older, their lab off, late) before any answer: no row, and the panel is as before.
+  No answer after Creative named the talk keeps the row and its Open, so a slow link does not make the row flicker away, but the
+  state says "Creative review not confirmed" rather than the counts it had.
 - **How it travels.** `work.feedback` 1.8, two strict additions, both words only:
   - Canvas, feature `talk-key`: Builder calls `talk-key` with exactly `{ project }`, the app's Builder project id that Canvas
     already keeps with the frame (Canvas's Trail book files an app's sketch under the board and project, The sketch knows its app).
@@ -1310,6 +1315,77 @@ as `talk-key` in `feedbackLink.ts`); `readTalkStatus` in `apps/creative/src/feed
 Tests: `apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`; `apps/canvas/test/talkKey.test.ts`;
 `apps/creative/test/talkGoing.test.tsx`; `sdk/js/test/workFeedback.test.ts`; `ui/shell/src/state/trailEndToEnd.test.ts`.
 
+## Say only what was confirmed
+
+Part of the same lab (Canvas, Creative and Builder `labsTrail`), with no switch of its own and no new Labs entry. Each app's Trail
+panel says where shared work went, and some of those lines speak of another app: whether a review started in Creative, which boards
+in Canvas show a session. A line that said "Talked over" after the person had closed Creative's start sheet, or that went on showing
+an answer from minutes ago after the other app had closed, told the person something nobody had confirmed. Now every line comes from
+one of three sources, and says which by its words:
+
+- **This app.** What this app did or made itself, or keeps on this device: "Sketch sent for review", "Sent this version", "This
+  session started here". These are said in the words of what was done, never as a claim about what the other app shows now.
+- **Confirmed.** What the other app answered to the latest ask: "Review started in Creative", "3 of 5 cards done", "Shows this
+  session". Only that answer's words, and only for the place it was asked about.
+- **Not confirmed.** When the other app gave no usable answer (not there, older, its lab off, late), a line about it says so plainly,
+  the app's name first: "Creative review not confirmed", "Canvas board not confirmed". The row keeps its one action (Open, Open the
+  talk), since opening still goes through the other app's own check; a remembered answer is never shown as if it were current, and
+  an Update that only an answer could justify becomes Open. Where nothing was ever confirmed and this app knows nothing itself,
+  there is no row, as before.
+
+**One vocabulary.** The words for another app's state live in one place, `ui/kit/src/trailSaid.ts`, and all three apps import them,
+so the same situation reads the same in each: `TRAIL_REVIEW_NOT_CONFIRMED` ("Creative review not confirmed"),
+`TRAIL_REVIEW_STARTED` ("Review started in Creative"), `TRAIL_BOARD_NOT_CONFIRMED` ("Canvas board not confirmed", from
+`trailNotConfirmed(app, what)`), `trailCardsDone` ("3 of 5 cards done", "All 5 cards done", "all 5 cards done" after a " · ") and
+`trailReviewGoing` ("Review started in Creative · 3 of 5 cards done"). The kept list's line used to read "Talked over in Creative ·
+3 of 5 cards done"; it now reads "Review started in Creative · 3 of 5 cards done", because "talked over" claims the talk is finished,
+which Creative never says, and so the line grows from the start line rather than changing its words when counts arrive. Builder's
+talk row said "Started"; it now says "Review started in Creative", the words Canvas uses for the same answer.
+
+| App, panel | Line | Source |
+| --- | --- | --- |
+| Canvas, Where this frame went | app · "Made from this frame" | This app: the frame's made mark, written when Builder told the board it made the app |
+| | review · "Sketch sent for review" | This app: this device sent it |
+| | talk · "3 of 5 cards done", "All 5 cards done" | Confirmed: Creative's answer for this opening |
+| | talk · "Review started in Creative" | Confirmed: Creative says started, nothing to count |
+| | talk · "Creative review not confirmed" | No answer yet (also while asking) or none; Open the talk stays |
+| | saved sketch · "Keeps 4 of 6 sketched parts" | This app: the board's own comparison |
+| Canvas, Saved sketch and current frame | "Review started in Creative · 3 of 5 cards done" | Confirmed: Creative's answer for this opening |
+| | "Review started in Creative" | Confirmed, nothing to count |
+| | "Creative review not confirmed" | No answer yet or none; the action stays |
+| Canvas, `boards` answer (Creative's board rows) | the board's name, `older` | This app: Canvas's Trail book on this device; `older` only when Creative's cards came in time; a board not open here is not checked |
+| Canvas, Update from the session | "This board already shows the session's cards" | Confirmed: Creative answered and the open board has every card; when it cannot tell, nothing is said |
+| Creative, Where this session is | board · "This session started here", "The sketch came from here", "The work was here before" | This app: the session's path on this device |
+| | board · "Shows this session", "Older version on the board" | Confirmed: Canvas's answer to the latest ask |
+| | board · "Canvas board not confirmed" | No answer to the latest ask, for a board Canvas named before; Open (never Update) |
+| | app · "Reviewing this app" | This app: what Builder last told the session, kept in its room |
+| | app · "Made from the reviewed sketch" | This app: this device's record of Builder's `made` |
+| | app · "· 2 cards changed in Builder" | This app: the session's own cards |
+| | talk · "The frame this talk is about · 3 of 5 cards done" | This app: the session's own cards |
+| Builder, Where this app is | board, session · "Sent this version", "Sent an older version" | This app: what this device sent there (it was "Shows this version", a claim nothing confirmed) |
+| | board, session · "Sent here" and the place's name | Confirmed: that place's latest `notes` answer |
+| | "3 notes", "1 question waiting" | This app: notes that came back, questions asked here |
+| | talk · "1 of 4 cards done", "All 4 cards done" | Confirmed: Creative's answer to the latest ask |
+| | talk · "Review started in Creative" | Confirmed, nothing to count |
+| | talk · "Creative review not confirmed" | No answer to the latest ask, for a talk named before; Open stays |
+| | sketch · "Sketched here" | This app: the sketch kept with the app |
+| | a row's "Updated", "Couldn't reach Canvas" | Confirmed: that Update's own answer |
+
+**When an answer counts.** Canvas asks Creative each time its panel or list opens, and shows "Creative review not confirmed" until the
+answer comes, since its talk row exists by this device's record alone. Builder's talk row and Creative's board rows exist only because
+the other app answered: the answer to the latest ask counts until a later ask goes unanswered, and then the row says it is not
+confirmed. Nothing new travels or is kept; no answer is stored.
+
+**Not in this pass.** Builder's strip line "The board and the review session show an older version." (Keeping the board and session
+in step) still speaks of the other app's state; it belongs to the strip, not these panels, and is left for its own change.
+
+Code: `ui/kit/src/trailSaid.ts`; `apps/canvas/src/talkGoing.ts` (`talkedLine`), `frameWhere.ts` (`talkState`), `talkAgain.ts`
+(`TALKED_LINE`); `apps/creative/src/sessionWhere.ts` (`boardsAfter`, `boardsConfirmed`), `SessionWhereChip.tsx`;
+`apps/builder/src/core/whereItIs.ts` (`talkAfter`, `talkState`, `SHOWS_THIS`, `SHOWS_OLDER`), `ui/talkHome.ts`. Tests:
+`ui/kit/src/trailSaid.test.ts`, `apps/canvas/test/talkGoing.test.tsx`, `frameWhere.test.ts`, `apps/creative/test/sessionWhere.test.ts`,
+`sessionWhere-ui.test.tsx`, `apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`, and the "other app not there" pass of
+`ui/shell/src/state/trailEndToEnd.test.ts`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -1320,7 +1396,8 @@ Tests: `apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`; `apps/can
 
 ## Files
 
-`ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`; `apps/canvas/src/trail.ts`,
+`ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`, `trailSaid.ts` (the shared
+words for another app's state, Say only what was confirmed); `apps/canvas/src/trail.ts`,
 `apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; `sdk/js/src/workHere.ts` (the `work.here` link);
 `sdk/js/src/workFeedback.ts` (the `work.feedback` link), `apps/canvas/src/feedbackLink.ts`, `apps/creative/src/feedbackLink.ts`,
 `apps/builder/src/ui/AroundThisApp.tsx` (the one strip under the app's name, which draws all of Builder's Trail lines);
@@ -1379,7 +1456,9 @@ the talk is going tests and `sdk/js/test/workFeedback.test.ts`; for the one stri
 End to end: `ui/shell/src/state/trailEndToEnd.test.ts` walks the whole chain once with the three apps together: a frame drawn as a
 screen to Builder, the sketch reviewed before it's built, the review following it into the app, the board kept in step (and what it
 kept), Talk it over twice, how the talk is going, the talk in Builder's Where this app is (and opening it), where the session is, and
-Update from the session. Each app's real link and pure code
+Update from the session. A second pass runs the asking side with nobody serving the link and checks that each app's rows say
+"Creative review not confirmed" or "Canvas board not confirmed" in the same words, and that nothing claims the other app's state
+(Say only what was confirmed). Each app's real link and pure code
 runs in its own frame on the real SDK link client, with the shell's real broker between them and the apps' own manifests; only the host
 (kv, rooms, opening views, time) is faked, and the few lines of glue that live in an app's component are repeated around the same
 functions. It also checks that nothing which crossed between the apps (link messages, calls, answers, hand-offs) carries a person's

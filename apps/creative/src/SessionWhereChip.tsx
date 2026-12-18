@@ -10,8 +10,10 @@
 // The board knows the session: the boards the session was put on are Canvas's to know. With the lab on, Creative asks Canvas
 // (`boards`, `work.feedback.canvas` 1.7) when the session opens, so a board can make the chip a button on its own, and again each
 // time the panel opens, so what it says is current. Nothing waits for the answer; an answer for an earlier ask or another session is
-// dropped; no answer (Canvas not there, older, its lab off, late) keeps what was last known, which at first is nothing: as before.
-// A board that shows an older version offers Update (sessionWhere.ts): the same open, with Canvas's in-step hint on its link.
+// dropped. Say only what was confirmed: no answer (Canvas not there, older, its lab off, late) keeps a board Canvas named before
+// as a row with its Open, saying "Canvas board not confirmed" rather than what Canvas said then (`boardsAfter`); with none named
+// before, nothing shows, as before. A board Canvas says shows an older version offers Update (sessionWhere.ts): the same open, with
+// Canvas's in-step hint on its link.
 //
 // Motion: the panel fades and scales in as every kit pop-up does, and not with reduced motion; the rows do not move. Kit tokens
 // only (SessionWhereChip.css). Off, or with nothing known: no button and no panel.
@@ -22,7 +24,7 @@ import { mini, workFeedbackSource, type MiniLink, type WorkBoards } from "@mini/
 import { readBack } from "./handoff";
 import type { Kind } from "./model";
 import { readSketchReviews, SKETCH_REVIEWS_KEY } from "./reviewFollows";
-import { sessionFacts, sessionWhere, whereLabel, type SessionBoard, type SessionPlace } from "./sessionWhere";
+import { boardsAfter, sessionFacts, sessionWhere, whereLabel, type KnownBoards, type SessionBoard, type SessionPlace } from "./sessionWhere";
 import { readTalks, TALKS_KEY } from "./talkAgain";
 import { trailLab } from "./trail";
 import "./SessionWhereChip.css";
@@ -130,19 +132,18 @@ export function useSessionWhere(o: UseSessionWhere): { chip: TrailHereOpen | und
   // The board knows the session: asked of Canvas when the session opens and each time the panel opens; late answers are dropped.
   const source = useMemo(() => { const link = linkApi(); return on && link ? workFeedbackSource(link) : null; }, [on]);
   useEffect(() => () => source?.rest(), [source]);
-  const [boards, setBoards] = useState<{ session: string; list: SessionBoard[] } | null>(null);
+  const [boards, setBoards] = useState<KnownBoards | null>(null);
   const boardAsk = useRef(0);
   useEffect(() => {
     if (!source) return;
     const n = ++boardAsk.current, session = o.session;
-    void source.boards(session).then((a) => {
-      const list = boardsOf(a);
-      if (n !== boardAsk.current || !list) return;
-      setBoards({ session, list });
-    }, () => undefined).finally(() => { if (n === boardAsk.current) source.rest(); });
+    // Canvas's answer, or none: a board named before then says it is not confirmed now.
+    const heard = (list: SessionBoard[] | null) => { if (n === boardAsk.current) setBoards((b) => boardsAfter(b, session, list)); };
+    void source.boards(session).then((a) => heard(boardsOf(a)), () => heard(null)).finally(() => { if (n === boardAsk.current) source.rest(); });
   }, [source, o.session, asked]);
-  const shown = boards && boards.session === o.session ? boards.list : null;
-  const places = useMemo(() => (on ? sessionWhere({ session: o.session, trail: o.trail, ...facts, ...kept, boards: shown }) : []), [on, o.trail, facts, kept, shown]);
+  const known = boards && boards.session === o.session ? boards : null;
+  const places = useMemo(() => (on ? sessionWhere({ session: o.session, trail: o.trail, ...facts, ...kept, boards: known?.list ?? null, boardsConfirmed: known?.confirmed ?? true }) : []),
+    [on, o.trail, facts, kept, known]);
   const [at, setAt] = useState<{ x: number; y: number; w: number; chip: HTMLButtonElement } | null>(null);
   const has = places.length > 0;
   useEffect(() => { if (!has) setAt(null); }, [has]);

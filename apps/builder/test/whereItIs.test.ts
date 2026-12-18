@@ -10,7 +10,7 @@ import {
   actionWords, BOARD_NAME, inStepPlace, notesPerPlace, sentState, SESSION_NAME, SHOWS_OLDER, SHOWS_THIS, SKETCHED_HERE, waitingPerPlace,
   waitingWords, whereLabel, wherePlaces, WHERE_TITLE, type WhereInput,
   notesFrom, notesFromLabel, notesFromLine, placeOfNote, rowUpdated, SHOW_ALL_NOTES, stateParts, updatingLabel,
-  askTalk, TALK_NAME, TALK_OPEN_LABEL, TALK_STARTED, talkOf, talkState, WHERE_ORDER,
+  askTalk, TALK_NAME, TALK_NOT_CONFIRMED, TALK_OPEN_LABEL, TALK_STARTED, talkAfter, talkOf, talkState, WHERE_ORDER,
 } from "../src/core/whereItIs";
 
 const BOARD: WorkFeedback = { notes: [], place: { title: "Launch board", back: { go: "f1:3" } } };
@@ -103,9 +103,9 @@ describe("Where this app is: each place's state", () => {
   });
 
   it("says the version first, then the notes, else the questions waiting: two short items at most", () => {
-    expect(sentState({ sent: true, behind: false }, 3, 1)).toBe("Shows this version · 3 notes");
-    expect(sentState({ sent: true, behind: true }, 0, 1)).toBe("Shows an older version · 1 question waiting");
-    expect(sentState({ sent: true, behind: false }, 1, 0)).toBe("Shows this version · 1 note");
+    expect(sentState({ sent: true, behind: false }, 3, 1)).toBe("Sent this version · 3 notes");
+    expect(sentState({ sent: true, behind: true }, 0, 1)).toBe("Sent an older version · 1 question waiting");
+    expect(sentState({ sent: true, behind: false }, 1, 0)).toBe("Sent this version · 1 note");
     expect(sentState({ sent: false, behind: false }, 0, 2)).toBe("2 questions waiting");
     expect(sentState({ sent: false, behind: false }, 0, 0)).toBe("Sent here");
     expect(waitingWords(1)).toBe("1 question waiting");
@@ -115,7 +115,7 @@ describe("Where this app is: each place's state", () => {
     const places = wherePlaces(input({
       board: { sent: true, behind: false, answer: BOARD }, session: { sent: true, behind: false, answer: SESSION }, sketch: SKETCH, notes, questions,
     }));
-    expect(places.map((p) => p.state)).toEqual(["Shows this version · 3 notes", "Shows this version · 1 note", "Sketched here · 1 note"]);
+    expect(places.map((p) => p.state)).toEqual(["Sent this version · 3 notes", "Sent this version · 1 note", "Sketched here · 1 note"]);
     expect(places.map((p) => [p.notes, p.waiting])).toEqual([[3, 1], [1, 2], [1, 0]]);
   });
 });
@@ -151,12 +151,12 @@ describe("Notes from one place", () => {
   });
 
   it("splits a row's state around its count, so the count can be a link", () => {
-    expect(stateParts({ state: "Shows an older version · 3 notes", notes: 3 })).toEqual({ lead: "Shows an older version", count: "3 notes" });
+    expect(stateParts({ state: "Sent an older version · 3 notes", notes: 3 })).toEqual({ lead: "Sent an older version", count: "3 notes" });
     expect(stateParts({ state: "1 note", notes: 1 })).toEqual({ lead: "", count: "1 note" });
     expect(stateParts({ state: `${SKETCHED_HERE} · 1 note`, notes: 1 })).toEqual({ lead: SKETCHED_HERE, count: "1 note" });
     // No notes, or a phrase that says questions instead: no count part.
     expect(stateParts({ state: SHOWS_THIS, notes: 0 })).toEqual({ lead: SHOWS_THIS, count: null });
-    expect(stateParts({ state: "Shows this version · 1 question waiting", notes: 2 })).toEqual({ lead: "Shows this version · 1 question waiting", count: null });
+    expect(stateParts({ state: "Sent this version · 1 question waiting", notes: 2 })).toEqual({ lead: "Sent this version · 1 question waiting", count: null });
   });
 });
 
@@ -209,8 +209,25 @@ describe("The talk in Where this app is", () => {
     expect(talkState({ cards: 1, done: 1 })).toBe("1 of 1 card done");
     expect(talkState({ cards: 1, done: 0 })).toBe("0 of 1 card done");
     expect(talkState({ cards: 3, done: 7 })).toBe("All 3 cards done");
-    expect(talkState({})).toBe("Started");
-    expect(talkState({ cards: 0, done: 0 })).toBe("Started");
+    // Creative confirmed the talk started but has nothing to count: the same words Canvas uses for it.
+    expect(talkState({})).toBe("Review started in Creative");
+    expect(talkState({ cards: 0, done: 0 })).toBe("Review started in Creative");
+    // No answer to the latest ask: never the counts it had.
+    expect(talkState({ cards: 4, done: 1, unconfirmed: true })).toBe("Creative review not confirmed");
+    expect(talkState({ unconfirmed: true })).toBe(TALK_NOT_CONFIRMED);
+  });
+
+  it("no answer leaves a talk named before as not confirmed, with its way back; an answer always wins", () => {
+    const back = { app: "creative" as const, params: TALK_BACK };
+    const before = { cards: 4, done: 1, back };
+    expect(talkAfter(before, undefined)).toEqual({ cards: 4, done: 1, back, unconfirmed: true });
+    expect(talkAfter(null, undefined)).toBeNull();
+    expect(talkAfter(undefined, undefined)).toBeNull();
+    expect(talkAfter({ ...before, unconfirmed: true }, { cards: 4, done: 2, back })).toEqual({ cards: 4, done: 2, back });
+    expect(talkAfter(before, null)).toBeNull();
+    // The row: still the talk, still Open, saying only that Creative did not confirm it now.
+    const [row] = wherePlaces(input({ talk: talkAfter(before, undefined) }));
+    expect(row).toMatchObject({ kind: "talk", state: "Creative review not confirmed", action: "open", back });
   });
 
   it("reads Creative's answer: only a started talk is a place, its way back only by Builder's own rule", () => {
@@ -224,7 +241,7 @@ describe("The talk in Where this app is", () => {
     expect(talkOf(null)).toBeNull();
   });
 
-  it("asks Canvas for the key, then Creative with the key alone and back: true; no answer keeps what was known", async () => {
+  it("asks Canvas for the key, then Creative with the key alone and back: true; no answer is no answer", async () => {
     const calls: unknown[] = [];
     const ask = (k: WorkTalkKey, t: WorkTalk) => ({
       talkKey: async (p: string) => { calls.push(["talkKey", p]); return k; },

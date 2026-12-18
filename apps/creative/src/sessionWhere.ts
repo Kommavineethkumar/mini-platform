@@ -23,9 +23,14 @@
 //   with one small hint on Canvas's own link (`inStep: { v: 1, session }`, the id Canvas already keeps for the session), so
 //   Canvas shows its own "Bring them in" offer for this session at once, with the focus on it. Nothing changes on the board
 //   until the person presses it there. An older Canvas, or one with its lab off, ignores the hint and just opens the board.
+// - Say only what was confirmed (docs/design/trail.md): the board, app and talk rows say what this device knows itself (the path,
+//   its records, the session's own room). A board row's "Shows this session" or "Older version on the board" is Canvas's answer to
+//   the latest ask; when Canvas gave none since (not there, older, its lab off, late), a board it named before keeps its row and
+//   Open, and says "Canvas board not confirmed" (the kit's shared words, trailSaid.ts) instead of the remembered answer. Update
+//   needs Canvas to have said the board is older, so such a row offers Open.
 //
 // Words only: the names the places had, counts of cards. No people, ids or votes.
-import type { TrailApp, TrailStop } from "@mini/kit";
+import { TRAIL_BOARD_NOT_CONFIRMED, trailCardsDone, type TrailApp, type TrailStop } from "@mini/kit";
 import { appOutlineId, isAppOutline, type Card, type Kind } from "./model";
 import { keptSketch } from "./sketchSession";
 import { talkProgress } from "./talkAgain";
@@ -86,6 +91,8 @@ export interface SessionWhereInput extends Partial<SessionFacts> {
    * only when Canvas could tell.
    */
   boards?: readonly SessionBoard[] | null;
+  /** False when Canvas gave no answer to the latest ask, so `boards` is only what it said before (`boardsAfter`). */
+  boardsConfirmed?: boolean;
 }
 
 /** One board Canvas says shows the session: its name, whether it shows an older version (when known), and how to open it. */
@@ -93,6 +100,19 @@ export interface SessionBoard { name: string; older?: boolean; back: Record<stri
 
 /** "Shows this session" or "Older version on the board". */
 export const boardWords = (b: Pick<SessionBoard, "older">): string => (b.older ? OLDER_ON_BOARD : SHOWS_SESSION);
+
+/** The boards Canvas named for a session, and whether they are its answer to the latest ask. */
+export interface KnownBoards { session: string; list: SessionBoard[]; confirmed: boolean }
+
+/**
+ * What is known after an ask about `session`: Canvas's answer as it is; with no answer, the boards it named before for this same
+ * session, no longer confirmed; nothing when it never named one.
+ */
+export function boardsAfter(prev: KnownBoards | null | undefined, session: string, answer: SessionBoard[] | null): KnownBoards | null {
+  if (answer) return { session, list: answer, confirmed: true };
+  if (!prev || prev.session !== session || !prev.list.length) return null;
+  return { session, list: prev.list, confirmed: false };
+}
 
 /** The board a Canvas way back opens: a copy's name, or "" for the shared board. */
 const boardOfBack = (back: Record<string, unknown> | undefined): string => (typeof back?.board === "string" ? back.board : "");
@@ -114,12 +134,8 @@ export function sessionFacts(kind: Kind, entries: readonly { id: string; value: 
 /** "2 cards changed in Builder", or nothing for none. */
 export const changedWords = (n: number): string => (n > 0 ? `${n} ${n === 1 ? "card" : "cards"} changed in Builder` : "");
 
-/** "3 of 5 cards done", "All 5 cards done", "1 of 1 card done" (Canvas's talk words, as a phrase of its own). */
-export function progressWords(p: { cards: number; done: number } | undefined): string {
-  if (!p || p.cards <= 0) return "";
-  if (p.cards >= 2 && p.done >= p.cards) return `All ${p.cards} cards done`;
-  return `${Math.min(p.done, p.cards)} of ${p.cards} ${p.cards === 1 ? "card" : "cards"} done`;
-}
+/** "3 of 5 cards done", "All 5 cards done", "1 of 1 card done" (the kit's shared words; "all 5 cards done" after a " · "). */
+export const progressWords = (p: { cards: number; done: number } | undefined, after = false): string => (p ? trailCardsDone(p.cards, p.done, after) : "");
 
 const joined = (...parts: string[]): string => parts.filter(Boolean).join(" · ");
 
@@ -154,14 +170,18 @@ export function sessionWhere(i: SessionWhereInput): SessionPlace[] {
   const talkStop = i.talk && board && board === sender ? board : null;
   // The boards the session was put on: the board it came from is the same row, so it is never listed twice.
   const shown = [...(i.boards ?? [])];
+  // Canvas's words only for its answer to the latest ask; a board it named before is not confirmed now, and offers Open.
+  const confirmed = i.boardsConfirmed !== false;
+  const said = (b: SessionBoard): string => (confirmed ? boardWords(b) : TRAIL_BOARD_NOT_CONFIRMED);
+  const older = (b: SessionBoard | undefined): boolean => confirmed && !!b?.older;
   if (board && !talkStop) {
     const state = board !== sender ? WAS_HERE : i.sketched ? BOARD_SKETCH : STARTED_HERE;
     const same = shown.findIndex((b) => boardOfBack(b.back) === boardOfBack(board.back));
     const also = same >= 0 ? shown.splice(same, 1)[0] : undefined;
-    const open = also?.older ? updateOf(board.title, board.back, i.session) : openOf("canvas", board.title, board.back);
-    rows.push({ kind: "board", app: "canvas", name: board.title, state: also ? joined(state, boardWords(also)) : state, open });
+    const open = older(also) ? updateOf(board.title, board.back, i.session) : openOf("canvas", board.title, board.back);
+    rows.push({ kind: "board", app: "canvas", name: board.title, state: also ? joined(state, said(also)) : state, open });
   }
-  for (const b of shown) rows.push({ kind: "board", app: "canvas", name: b.name, state: boardWords(b), open: b.older ? updateOf(b.name, b.back, i.session) : openOf("canvas", b.name, b.back) });
+  for (const b of shown) rows.push({ kind: "board", app: "canvas", name: b.name, state: said(b), open: older(b) ? updateOf(b.name, b.back, i.session) : openOf("canvas", b.name, b.back) });
   const changed = changedWords(i.changed ?? 0);
   if (i.made) {
     const name = i.appName || i.made.name;
@@ -172,7 +192,7 @@ export function sessionWhere(i: SessionWhereInput): SessionPlace[] {
     rows.push({ kind: "app", app: "builder", name, state: joined(state, changed), open: openOf("builder", name, builder.back) });
   }
   if (talkStop) {
-    rows.push({ kind: "talk", app: "canvas", name: talkStop.title, state: joined(TALK_FRAME, progressWords(i.progress)), open: openOf("canvas", talkStop.title, talkStop.back) });
+    rows.push({ kind: "talk", app: "canvas", name: talkStop.title, state: joined(TALK_FRAME, progressWords(i.progress, true)), open: openOf("canvas", talkStop.title, talkStop.back) });
   }
   return rows;
 }

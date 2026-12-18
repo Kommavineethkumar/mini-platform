@@ -29,7 +29,7 @@
 // the newest such talk; never which board or frame, or anything about anyone. Builder then asks Creative how that talk is going.
 //
 // Pure, but for `talkAgainIn`, `readTalksIn` and `readTalkKeyIn`, which are handed this device's kv, and the `onTalked` signal.
-import type { TrailEntry } from "@mini/kit";
+import { TRAIL_REVIEW_STARTED, type TrailEntry } from "@mini/kit";
 import type { Kv, WorkTalkKeyAnswer } from "@mini/sdk";
 import { madeKey } from "./sketchMade";
 import { newSketchKey } from "./sketchReview";
@@ -46,7 +46,7 @@ export interface TalkRecord { board: string; frame: string; key: string; sent: s
 export interface TalkMark { v: typeof TALK_AGAIN_V; key: string; add?: string[] }
 
 /** The line in the list when Creative confirms a review started but has no progress to show. */
-export const TALKED_LINE = "Review started in Creative";
+export const TALKED_LINE = TRAIL_REVIEW_STARTED;
 export const OPEN_TALK_LABEL = "Open the talk";
 export const addTalkLabel = (n: number): string => (n === 1 ? "Add 1 new difference" : `Add ${n} new differences`);
 

@@ -269,6 +269,39 @@ describe("The board knows the session", () => {
     ]);
   });
 
+  it("no answer the next time: a board Canvas named before keeps its row and Open, and says it is not confirmed", async () => {
+    let answer: unknown = { ok: true, boards: [OLDER, COPY] };
+    fakeCanvas(() => answer);
+    await openSession({ trail: [BOARD] });
+    await settle();
+    await press(chip());
+    await settle();
+    // The shared board is the board the session came from: one row, saying both.
+    expect(rows()).toEqual([
+      ["board", "Launch board", "This session started here · Older version on the board", "Update"],
+      ["board", "Copy of the board", "Shows this session", "Open"],
+    ]);
+    await press(chip());
+    // Canvas can no longer tell (its lab off, the board gone from here): no answer.
+    answer = { ok: false };
+    await press(chip());
+    await settle();
+    expect(rows()).toEqual([
+      ["board", "Launch board", "This session started here · Canvas board not confirmed", "Open"],
+      ["board", "Copy of the board", "Canvas board not confirmed", "Open"],
+    ]);
+    await press(document.querySelector<HTMLButtonElement>('[aria-label="Open Launch board in Canvas"]'));
+    expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.canvas", view: "main", params: { go: "f1:2" } });
+    // Canvas answers again: its words are back.
+    answer = { ok: true, boards: [COPY] };
+    await press(chip());
+    await settle();
+    expect(rows()).toEqual([
+      ["board", "Launch board", "This session started here", "Open"],
+      ["board", "Copy of the board", "Shows this session", "Open"],
+    ]);
+  });
+
   it("an older Canvas: today's panel, and nothing is called", async () => {
     const calls = fakeCanvas("older");
     await openSession();

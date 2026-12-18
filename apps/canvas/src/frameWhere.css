@@ -11,3 +11,6 @@
 .frame-where-name { color: var(--ink); font-size: var(--fs-sm); }
 .frame-where-state { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .frame-where-act { flex: none; }
+/* Forced colours (Windows High Contrast): the marks and words take the system's colours. A state Creative did not confirm says so in
+   its words, so nothing here depends on colour. */
+@media (forced-colors: active) { .frame-where-mark, .frame-where-state, .frame-where-head { color: CanvasText; } }

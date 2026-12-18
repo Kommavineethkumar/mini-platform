@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // How the talk is going (Trail, Labs; src/talkGoing.ts, KeptLine.tsx). Opening "Saved sketch and current frame" for a frame talked
 // over from this device asks Creative once, by the talk's key (`work.feedback.creative`, `talk`): a session started there says how
-// its cards are going ("Talked over in Creative · 3 of 5 cards done"); none started shows the list as before the talk ("Talk it
+// its cards are going ("Review started in Creative · 3 of 5 cards done"); none started shows the list as before the talk ("Talk it
 // over", the same key); no answer is unconfirmed and keeps the action. Words first, then the list, then a board.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
@@ -58,8 +58,8 @@ describe("the words", () => {
   });
 
   it("distinguishes a confirmed start from progress or no answer", () => {
-    expect(talkedLine({ state: "started", cards: 5, done: 3 })).toBe("Talked over in Creative · 3 of 5 cards done");
-    expect(talkedLine({ state: "started", cards: 2, done: 2 })).toBe("Talked over in Creative · all 2 cards done");
+    expect(talkedLine({ state: "started", cards: 5, done: 3 })).toBe("Review started in Creative · 3 of 5 cards done");
+    expect(talkedLine({ state: "started", cards: 2, done: 2 })).toBe("Review started in Creative · all 2 cards done");
     expect(talkedLine({ state: "started" })).toBe("Review started in Creative");
     expect(talkedLine({ state: "started", cards: 0, done: 0 })).toBe("Review started in Creative");
     expect(talkedLine({ state: "absent" })).toBe("Creative review not confirmed");
@@ -105,13 +105,13 @@ describe("the list's states", () => {
   it("started: the line says how the cards are going, as plain words in the dialog, and the action stays", async () => {
     const s = await shown([NAME], talk(), async () => ({ state: "started", cards: 5, done: 3 }));
     expect(s.ask).toHaveBeenCalledTimes(1);
-    expect(s.said).toBe("Talked over in Creative · 3 of 5 cards done");
+    expect(s.said).toBe("Review started in Creative · 3 of 5 cards done");
     expect(s.buttons).toEqual([OPEN_TALK_LABEL]);
     const p = must(panel()?.querySelector("p.sketch-kept-talked"), "line");
     expect(p.getAttribute("style")).toBeNull();
     expect(p.closest('[role="dialog"]')).not.toBeNull();
     const all = await shown([NAME, DUE], talk(), async () => ({ state: "started", cards: 5, done: 5 }));
-    expect(all.said).toBe("Talked over in Creative · all 5 cards done");
+    expect(all.said).toBe("Review started in Creative · all 5 cards done");
     expect(all.buttons).toEqual(["Add 1 new difference"]);
   });
 
@@ -278,7 +278,7 @@ describe("how the talk is going, on a board (Labs, Trail)", () => {
     expect(l.calls.filter(([, name]) => name === "talk")).toEqual([]);
     const key = (first.h.talk as { key: string }).key;
     const again = await press();
-    expect(again.said).toBe("Talked over in Creative · 1 of 2 cards done");
+    expect(again.said).toBe("Review started in Creative · 1 of 2 cards done");
     expect(again.label).toEqual([OPEN_TALK_LABEL]);
     expect(again.h.talk).toEqual({ v: 1, key, add: [] });
     expect(l.calls.filter(([, name]) => name === "talk")).toEqual([["work.feedback.creative", "talk", { key }]]);
