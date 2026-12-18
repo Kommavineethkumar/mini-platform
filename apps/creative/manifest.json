@@ -72,6 +72,13 @@
       "default": false
     },
     {
+      "key": "labsFind",
+      "type": "boolean",
+      "title": "Labs: Find on the board",
+      "description": "Mod+F, or More › Find on the board, finds cards in a session by their words, who wrote them, their label or their lane. The cards that match come forward with the words lit, each lane counts its matches, and Enter walks through them; a name shows that person, and whoever runs a live session can put the match on screen for everyone. Cards that come to match while you look land lit. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPour",
       "type": "boolean",
       "title": "Labs: Pour in from the top",
