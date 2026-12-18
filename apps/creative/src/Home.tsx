@@ -12,6 +12,7 @@ import { UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { useRemixLab } from "./RemixLine";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -148,10 +149,12 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, gone, onOpen, onForget }: {
+function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remix, gone, onOpen, onForget }: {
   row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
+  /** Remix (Labs): a remix says which session it came from. */
+  remix: boolean;
   /** The sessions that have just left the list, as Home last rendered it. */
   gone: { current: ReadonlySet<string> };
   onOpen: (row: Listed) => void; onForget: (row: Listed) => void;
@@ -175,6 +178,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, gone, onOpen,
           {/* A session on now says so in a word beside its dot, and how long it has left; its times stay in the tooltip. */}
           {on && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
           <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
+          {remix && row.from && <span class="remix-chip" title={`Remix of ${row.from.title}`}><Icon name="branch" size={12} /><span class="remix-chip-t">{`Remix of ${row.from.title}`}</span></span>}
           {on && row.ends !== undefined && timeLeft(row.ends, now)
             ? <span class="when" title={whenText(row, now)}>{timeLeft(row.ends, now)}</span>
             : <span class="when">{whenText(row, now)}</span>}
@@ -208,6 +212,7 @@ export interface HomeProps {
 export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
+  const remix = useRemixLab();
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
   const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
@@ -494,7 +499,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
-              marks={marks} gone={gone} onOpen={onOpen} onForget={forget} />
+              marks={marks} remix={remix} gone={gone} onOpen={onOpen} onForget={forget} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}
