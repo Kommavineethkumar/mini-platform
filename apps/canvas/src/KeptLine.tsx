@@ -12,6 +12,8 @@
 // How the talk is going (talkGoing.ts): opening the list asks Creative once how that talk is going. Started: the line says so,
 // "Talked over in Creative · 3 of 5 cards done". Never started: the list is as before the talk ("Talk it over", no line). No
 // answer: as above. Nothing extra shows while it waits.
+// Where this frame went (FrameWhereMark.tsx): its Compare row opens this same list, through `openRef`, so it is never drawn twice.
+import type { MutableRef } from "preact/hooks";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Popover } from "@mini/kit";
 import type { WorkTalk } from "@mini/sdk";
@@ -46,7 +48,7 @@ function Rows({ rows, label }: { rows: readonly KeptRow[]; label: string }) {
 }
 
 /** The line beside a made mark, and the panel it opens. */
-export function KeptLine({ kept, onTalk, talked, ask }: { kept: KeptCompare; onTalk?: () => void; talked?: TalkRecord | null; ask?: () => Promise<WorkTalk> }) {
+export function KeptLine({ kept, onTalk, talked, ask, openRef }: { kept: KeptCompare; onTalk?: () => void; talked?: TalkRecord | null; ask?: () => Promise<WorkTalk>; openRef?: MutableRef<(() => void) | null> }) {
   const [at, setAt] = useState<{ x: number; y: number; w: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const talkLimitId = useId();
@@ -67,6 +69,8 @@ export function KeptLine({ kept, onTalk, talked, ask }: { kept: KeptCompare; onT
     if (talked && onTalk && ask) void ask().then((g) => { if (asked.current === n) setGoing(g); }, () => {});
   };
   const close = () => { asked.current++; setAt(null); };
+  // Opened from elsewhere (Where this frame went's Compare): only ever opens, never closes.
+  if (openRef) openRef.current = () => { if (!at) open(); };
   // Creative says no session was started for this talk: the list is as before the talk, and the same key goes with Talk it over.
   const action = onTalk ? talkAction(kept.talk, going?.state === "none" ? null : talked) : null;
   return (

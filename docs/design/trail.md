@@ -1101,6 +1101,55 @@ Code: `sdk/js/src/workScreenCompare.ts` (`hasWorkWords`); `apps/canvas/src/KeptL
 Tests: `sdk/js/test/workScreenCompare.test.ts`, `apps/canvas/test/keptLineEmpty.test.tsx`, `apps/builder/test/sketchDiff.test.ts`,
 `sketchBesideEmpty.test.tsx`, `apps/creative/test/peekCompare.test.tsx`.
 
+## Where this frame went
+
+Part of the same lab (Canvas `labsTrail`, with Creative's for opening a review again), with no switch of its own and no new Labs
+entry. Under one frame made into an app, a person could meet the made mark, the "Keeps 4 of 6 sketched parts" line and its list,
+the talk's progress inside that list, and, nowhere at all, the review the sketch had in Creative before it was built: each reached
+its own way. Now the made mark is the frame's one way in, the board's counterpart of Builder's Where this app is:
+
+- **When.** Only once this device knows the frame went somewhere besides the app: its sketch was sent for review from here, or its
+  differences were talked over from here. Otherwise the mark is exactly as before: it opens the app, or it is words. The saved
+  sketch is listed in the panel but never turns the mark into one by itself, since it is the board's own and the line beside the
+  mark already says it.
+- **The mark.** The same pill in the same place, "Made in Builder · Tally", now a button named "Made in Builder · Tally, see where
+  this frame went" that says whether its panel is open. Nothing new is drawn under the frame.
+- **The panel.** The kit's Popover as a dialog, "Where this frame went": the focus moves to the first row's action and goes back
+  to the mark when it closes; Escape or a press outside closes it. One row per place, always in this order, each the place's app
+  (Builder, Creative, or this board), its name in words, its state in a short phrase and at most one action:
+  - the app: "Tally" · "Made from this frame" · **Open** (Builder, as the mark did); where this device does not know the app, the
+    row is words with no action, as the mark is there;
+  - the review of the sketch: the name it was offered under ("Sign-up idea"; "Review of the sketch" for one sent before names were
+    kept) · "Sketch sent for review" · **Open**;
+  - the talk: "Talk about the differences" · "3 of 5 cards done" once Creative says so (asked once each time the panel opens,
+    as the kept list asks, How the talk is going), else "Talked over" · **Open the talk**, which opens it and adds nothing. A talk
+    Creative says was never started is no place, and its row leaves;
+  - the saved sketch: "The saved sketch" · the kept line's words ("Keeps 4 of 6 sketched parts") · **Compare**, which closes the
+    panel and opens the existing "Saved sketch and current frame" list in its place, so the list is never drawn twice; closing it
+    gives the focus back to the mark.
+  Rows only for places this device knows. States are words, never colour alone. The panel fades in as every kit pop-up does, and
+  not with reduced motion; the rows do not move.
+- **The kept line stays.** "Keeps 4 of 6 sketched parts" beside the mark is the board's own news that the frame no longer shows
+  what was drawn, seen by everyone on the board; taking it away would hide that behind a mark whose words do not change. It still
+  opens its list as before.
+- **Open the review.** Canvas never learns which session Creative started, so Open sends the frame's sketch to Creative again
+  with the sketch key it first went with (The review follows the sketch into the app). Creative, finding that key in its record
+  (`mini.creative.sketchreviews.v1`) for a session still listed in this workspace, opens that session in place of the start sheet
+  and writes nothing (`reviewSessionIn`). A key it does not know, or a session gone, is offered as a new review, as before, and
+  the new session is noted against the same key, so the next Open finds it and an app made later still carries that review.
+- **Kept.** Canvas's record of sketches sent for review (`mini.canvas.sketchreviews.v1`) may keep one more field, `title`: the
+  name the review was offered under, one line of at most 120. Entries without it read as before; a name off the rules drops the
+  entry, as any field does. Nothing else is kept and nothing new travels.
+- **Words only.** The app's name, the review's name as offered, counts. No people, ids or votes.
+- **Lab off.** No mark at all, so no panel; Creative with its lab off reads no key and offers a new session.
+
+Code: `apps/canvas/src/frameWhere.ts` (which rows, their order, states and action; `whereOpens`), `FrameWhereMark.tsx` and
+`frameWhere.css` (the mark as the way in and the panel), `MadeMark.tsx` (reads the record, chooses the mark), `KeptLine.tsx`
+(`openRef`), `sketchReview.ts` (`title`, `reviewTitle`, `sketchReviewEntry`, `readSketchReviewsIn`, `onSketchReviewKept`),
+`talkAgain.ts` (`talkAgainIn` with `open`), `sendSelection` in `App.tsx`; `apps/creative/src/reviewFollows.ts`
+(`reviewSessionIn`) and `App.tsx`. Tests: `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx`;
+`apps/creative/test/reviewOpen.test.tsx`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -1133,7 +1182,9 @@ built); `apps/canvas/src/sketchReview.ts`, `apps/creative/src/reviewFollows.ts`,
 `apps/creative/src/peekCompare.ts` (What the app changed from the sketch); `apps/canvas/src/sketchKept.ts`, `KeptLine.tsx` and
 `sketchKept.css` (The board remembers the sketch); `apps/canvas/src/talkOver.ts` and `apps/creative/src/talkOver.ts` (Talk over the
 differences); `apps/canvas/src/talkAgain.ts` and `apps/creative/src/talkAgain.ts` (Pick the talk up again);
-`apps/canvas/src/talkGoing.ts` with `readTalkStatus` in `apps/creative/src/feedbackLink.ts` (How the talk is going); the Labs
+`apps/canvas/src/talkGoing.ts` with `readTalkStatus` in `apps/creative/src/feedbackLink.ts` (How the talk is going);
+`apps/canvas/src/frameWhere.ts`, `FrameWhereMark.tsx` and `frameWhere.css` with `reviewSessionIn` in `apps/creative/src/reviewFollows.ts` (Where this
+frame went); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -1156,6 +1207,7 @@ a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.t
 into the app `apps/canvas/test/sketchReview.test.tsx`, `apps/creative/test/reviewFollows.test.tsx`,
 `apps/builder/test/reviewMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and `ui/shell/src/state/workFeedbackMixed.test.ts`; for Talk
 over the differences `apps/canvas/test/talkOver.test.tsx` and `apps/creative/test/talkOver.test.tsx`; for How the talk is going
-`apps/canvas/test/talkGoing.test.tsx`, `apps/creative/test/talkGoing.test.tsx` and `sdk/js/test/workFeedback.test.ts`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
+`apps/canvas/test/talkGoing.test.tsx`, `apps/creative/test/talkGoing.test.tsx` and `sdk/js/test/workFeedback.test.ts`; for Where this
+frame went `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx` and `apps/creative/test/reviewOpen.test.tsx`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.
