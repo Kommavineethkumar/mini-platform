@@ -38,6 +38,10 @@
 // hand-off's way back named it, the board only for a copy board, and the app's name, words only). Canvas only (feature `made`):
 // it checks the frame is on that board and is a frame, keeps it on this device as that app's sketch (so Update keeps it in step
 // and its comments come home), and answers `{ ok }` and nothing else. A provider without the feature is never asked.
+// Creative serves `made` too (1.5, "The review follows the sketch into the app"), with its own args, exactly
+// `{ sketchKey, project, name, screen? }`: the frame was first reviewed in a Creative session ("Start a session about this", which
+// carried a random `sketchKey`), and the app made from it now takes that session as its review session. Creative finds the
+// session on its device by the key, keeps the app (its name and screen) in it, and answers `{ ok }`. Only words travel.
 //
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
@@ -458,6 +462,62 @@ export function parseWorkFeedbackMade(args: unknown): WorkMade | null {
   }
 }
 
+// ------------------------------------------------------------------ 1.5 on Creative: the review follows the sketch into the app
+
+/**
+ * What `made` carries on `work.feedback.creative`: the key Canvas gave the sketch when it started a review session about it, the
+ * Builder project made from that sketch, the app's name, and (when it has parts) its screen in page order.
+ */
+export interface WorkReviewMade { sketchKey: string; project: string; name: string; screen?: WorkScreen }
+/** A sketch's key: 16 random letters and digits, made by Canvas for one "Start a session about this". */
+export const WORK_SKETCH_KEY = /^[A-Za-z0-9]{16}$/;
+/** The whole call within the link's call size. */
+export const WORK_REVIEW_MADE_LIMITS = { argsChars: LINK_LIMITS.callArgsChars } as const;
+
+/** A sketch's key as it may travel: exactly 16 letters and digits. Null otherwise; never throws. */
+export const parseWorkSketchKey = (v: unknown): string | null => (typeof v === "string" && WORK_SKETCH_KEY.test(v) ? v : null);
+
+/**
+ * Creative's `made` args, as it reads them: exactly `{ sketchKey, project, name }` or `{ sketchKey, project, name, screen }`, within
+ * the call size: a sketch's key, a Builder project id, the app's name (one line, at most 120, as for Canvas's `made`) and a screen
+ * `parseWorkScreenStrict` takes. Null otherwise (an unknown key, a bad key or id, a bad name or screen); never throws.
+ */
+export function parseWorkFeedbackReviewMade(args: unknown): WorkReviewMade | null {
+  try {
+    const o = rec(args);
+    if (!o || !(exactly(o, ["sketchKey", "project", "name"]) || exactly(o, ["sketchKey", "project", "name", "screen"])) || jsonLen(o) > WORK_REVIEW_MADE_LIMITS.argsChars) return null;
+    const sketchKey = parseWorkSketchKey(o.sketchKey);
+    const { project } = o;
+    if (!sketchKey || typeof project !== "string" || !PROJECT.test(project)) return null;
+    const name = madeName(o.name);
+    if (!name) return null;
+    if (!("screen" in o)) return { sketchKey, project, name };
+    const screen = parseWorkScreenStrict(o.screen);
+    return screen ? { sketchKey, project, name, screen } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a consumer sends in Creative's `made`, cut so the call fits the link: the screen's words cut shorter step by step, down to
+ * 16 characters, and when even that does not fit, no screen rather than half of one. Null when the args do not read.
+ */
+export function fitWorkReviewMade(m: WorkReviewMade): WorkReviewMade | null {
+  const base = parseWorkFeedbackReviewMade({ sketchKey: m.sketchKey, project: m.project, name: m.name });
+  if (!base) return null;
+  const parts = (m.screen ?? []).slice(0, WORK_SCREEN_LIMITS.parts).flatMap((p) => {
+    const t = p && screenKind(p.k) && typeof p.t === "string" ? cut(line(p.t), WORK_SCREEN_LIMITS.text) : "";
+    return t ? [{ k: p.k, t }] : [];
+  });
+  if (!parts.length) return base;
+  for (const max of [WORK_SCREEN_LIMITS.text, 48, 40, 32, 24, 16]) {
+    const out = parseWorkFeedbackReviewMade({ ...base, screen: parts.map((p) => ({ k: p.k, t: cut(p.t, max) })) });
+    if (out) return out;
+  }
+  return base;
+}
+
 /** What came of a `made`: kept by Canvas, refused (no such frame there, not a frame, another board), or no answer. */
 export type WorkMadeResult = "made" | "refused" | "absent";
 
@@ -504,6 +564,13 @@ export interface WorkFeedbackHandlers {
    * `made`. Nothing may change once `until` has passed.
    */
   made?: (m: WorkMade, until: number) => boolean | Promise<boolean>;
+  /**
+   * 1.5 on Creative (The review follows the sketch into the app): take the review session started about sketch `m.sketchKey` as
+   * the review session of the app `m.project`. True when it did (or already had), false when it would not (no session here with
+   * that sketch, view only). Says so with the feature `made`, and `made` is then read with Creative's args. Nothing may change once
+   * `until` has passed.
+   */
+  reviewMade?: (m: WorkReviewMade, until: number) => boolean | Promise<boolean>;
 }
 
 /**
@@ -523,6 +590,7 @@ export function serveWorkFeedback(
   const put = typeof handlers === "function" ? undefined : handlers.ask;
   const screens = typeof handlers === "function" ? false : handlers.screen === true && !!handlers.update;
   const keep = typeof handlers === "function" ? undefined : handlers.made;
+  const follow = typeof handlers === "function" ? undefined : handlers.reviewMade;
   const deadlineMs = o.deadlineMs ?? 2000, freshMs = o.freshMs ?? 5000, now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; value: WorkFeedback | null }>();
   const reading = new Map<string, Promise<WorkFeedback | null>>();
@@ -586,9 +654,20 @@ export function serveWorkFeedback(
     if (ok) kept.delete(m.project);
     return { ok };
   };
+  const followed = async (args: unknown): Promise<{ ok: boolean }> => {
+    const m = parseWorkFeedbackReviewMade(args);
+    if (!m || !follow) return { ok: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), deadlineMs); });
+    const ok = await Promise.race([Promise.resolve().then(() => follow(m, now() + deadlineMs)).then((v) => v === true, () => false), late]);
+    clearTimeout(timer);
+    // The session's cards are this project's notes now.
+    if (ok) kept.delete(m.project);
+    return { ok };
+  };
   const features = [
     ...(mark ? [WORK_FEEDBACK_ANSWER_FEATURE] : []), ...(bring ? [WORK_FEEDBACK_UPDATE_FEATURE] : []), ...(put ? [WORK_FEEDBACK_ASK_FEATURE] : []),
-    ...(screens ? [WORK_FEEDBACK_SCREEN_FEATURE] : []), ...(keep ? [WORK_FEEDBACK_MADE_FEATURE] : []),
+    ...(screens ? [WORK_FEEDBACK_SCREEN_FEATURE] : []), ...(keep || follow ? [WORK_FEEDBACK_MADE_FEATURE] : []),
   ];
   return link.provide(WORK_FEEDBACK_LINKS[app], {
     version: WORK_FEEDBACK_VERSION,
@@ -597,7 +676,8 @@ export function serveWorkFeedback(
       if (name === WORK_FEEDBACK_ANSWER_CALL) return marked(args);
       if (name === WORK_FEEDBACK_UPDATE_CALL) return bring ? updated(args) : null;
       if (name === WORK_FEEDBACK_ASK_CALL) return put ? asked(args) : null;
-      if (name === WORK_FEEDBACK_MADE_CALL) return keep ? adopted(args) : null;
+      // Creative's `made` has its own args (a sketch's key); Canvas's names a frame.
+      if (name === WORK_FEEDBACK_MADE_CALL) return follow ? followed(args) : keep ? adopted(args) : null;
       if (name !== WORK_FEEDBACK_CALL) return null;
       const project = parseWorkFeedbackAsk(args);
       if (!project) return null;
@@ -652,6 +732,12 @@ export interface WorkFeedbackSource {
    * Canvas without the feature `made`, bad args, an error or a timeout; "refused" when Canvas would not; never throws.
    */
   made(m: WorkMade): Promise<WorkMadeResult>;
+  /**
+   * 1.5 on Creative: tell Creative that the app `m.project` was made from the sketch it reviewed under `m.sketchKey` (sent as
+   * `fitWorkReviewMade` makes it). "absent" for no provider, a Creative without the feature `made`, bad args, an error or a
+   * timeout; "refused" when Creative would not; never throws.
+   */
+  reviewMade(m: WorkReviewMade): Promise<WorkMadeResult>;
   /** Close the links, until the next ask opens them again. */
   rest(): void;
 }
@@ -770,6 +856,21 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         await held.known;
         const st = held.c.status;
         // Only a Canvas that says it takes `made` is told: an older one would answer the unknown call with nothing.
+        if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_MADE_FEATURE)) return "absent";
+        return parseWorkFeedbackMadeAnswer(await held.c.call(WORK_FEEDBACK_MADE_CALL, args, timeoutMs));
+      } catch {
+        return "absent";
+      }
+    },
+    async reviewMade(m) {
+      const args = fitWorkReviewMade(m);
+      if (!args) return "absent";
+      try {
+        const held = consumer("creative");
+        if (!held) return "absent";
+        await held.known;
+        const st = held.c.status;
+        // Only a Creative that says it takes `made` is told: an older one would answer the unknown call with nothing.
         if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_MADE_FEATURE)) return "absent";
         return parseWorkFeedbackMadeAnswer(await held.c.call(WORK_FEEDBACK_MADE_CALL, args, timeoutMs));
       } catch {

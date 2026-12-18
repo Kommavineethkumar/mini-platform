@@ -30,6 +30,7 @@ import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type P
 import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
+import { FIND_DIM, FIND_MS, findAmount, findRings, type FindLook } from "./find";
 import { CLICK_SLOP, angleTo, drawnTo, keepAspect, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { applyLinear, invert, turnOf } from "./transform";
 
@@ -102,6 +103,8 @@ export interface DrawLoopHost {
   focusLook?: { current: FocusLook | null };
   /** Dot vote (Labs, vote.ts): the dots to draw on the board, worked out by the app from everyone's presence. */
   votes?: { current: readonly VoteMark[] | null };
+  /** Find on the board (Labs, find.ts): the matches, the one in view, and when finding began or began to end. */
+  findLook?: { current: FindLook | null };
   /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
   sayFlow?: (text: string) => void;
 }
@@ -728,6 +731,12 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     if (fl?.leaving && focusAt <= 0 && host.focusLook) host.focusLook.current = null;
     const focusing = fl && focusAt > 0 ? { keep: focusKeep(layout.tree, fl.id), alpha: focusAlpha(focusAt) } : null;
     const focusEasing = !!fl && t - fl.since < FOCUS_MS && !reduced();
+    // Find on the board (Labs): the shapes that do not match step back, and each match is ringed, the one in view most.
+    const fd = flat ? null : host.findLook?.current ?? null, findAt = fd ? findAmount(fd.since, t, fd.leaving, reduced()) : 0;
+    if (fd?.leaving && findAt <= 0 && host.findLook) host.findLook.current = null;
+    const finding = fd && findAt > 0 ? { keep: fd.matches, alpha: 1 - (1 - FIND_DIM) * findAt } : null;
+    const findEasing = !!fd && !reduced() && t - fd.since < FIND_MS;
+    const ringed = finding && fd ? findRings(haloed.lit, fd, findAt) : haloed.lit;
     const sprouting = flat || !host.sproutRef?.current || m.kind !== "idle" || roomRef.current?.readOnly ? null : sproutFor(layout, selRef.current, shown().zoom);
     const sproutHot = sprouting && host.sproutHot?.current && sprouting.buttons.some((b) => b.dir === host.sproutHot?.current) ? host.sproutHot.current : null;
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
@@ -756,14 +765,14 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(turnHint ? { turnHint } : {}),
       ...(lendBox ? { lender: lendBox } : {}),
       ...(measuring?.guides.length ? { measure: measuring.guides } : {}),
-      ...(focusing ? { focus: focusing } : {}),
+      ...(finding ? { focus: finding } : focusing ? { focus: focusing } : {}),
       ...(!flat && host.votes?.current?.length ? { votes: host.votes.current } : {}),
       ...(sprouting ? { sprout: { buttons: sprouting.buttons, hot: sproutHot, ghost: sproutHot ? sproutGhost(layout, sprouting.from, sproutHot) : null } } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
       ...(gone.length ? { leaving: gone } : {}),
       ...(settling.size ? { arriving: settling } : {}),
-      ...(haloed.lit?.size ? { lit: haloed.lit } : {}),
+      ...(ringed?.size ? { lit: ringed } : {}),
       ...(fadingIn.size ? { selectionAlpha: fadingIn } : {}),
       ...(growingNow.size ? { growing: growingNow } : {}),
       ...(readout ? { readout } : {}),
@@ -773,7 +782,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || lighted?.size || haloed.easing || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing || focusEasing) invalidate();
+    if (settling.size || lighted?.size || haloed.easing || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing || focusEasing || findEasing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);

@@ -3,7 +3,7 @@
 // offline, mentions, the portal's own "not delivered" lines), with a composer that suggests people after @, a members
 // panel, and new conversations: a DM, a channel, or mail, to another portal too when the org exchanges mail outside it.
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
@@ -693,6 +693,9 @@ function Thread({ id, summary, msgs, me, receiptTarget, contextOwner, names, lea
   };
 
   const member = !!conv && canWrite(conv, me);
+  const historyId = useId();
+  const historyScope = status === "ready" && conv?.id === id && conv.org === bare(s.org.id) &&
+    placeReceipt.current?.owner === contextOwner && placeReceipt.current.key === conversationFocusKey(conv);
   const latest = latestSeq(items);
   const readFlight = useRef<ConversationHandle | null>(null);
   const readRefused = useRef<ConversationHandle | null>(null);
@@ -780,14 +783,16 @@ function Thread({ id, summary, msgs, me, receiptTarget, contextOwner, names, lea
         <span class="msg-row-icon" aria-hidden="true"><Icon name={KIND_ICON[kind ?? "channel"]} size={14} /></span>
         <div class="msg-thread-title">
           <h2 class="ell">{kind === "channel" ? `# ${title}` : title || " "}</h2>
-          {conv && <span class="muted ell" title={place}>{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${place ?? conv.scope.kind}` : ""}</span>}
+          {conv && <span class="muted ell" title={place} id={historyScope && place ? `${historyId}-where` : undefined}>{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${place ?? conv.scope.kind}` : ""}</span>}
         </div>
         {conv && kind !== "dm" && (onBack
           ? <IconButton icon="users" label={`Members (${conv.members.length})`} onClick={() => setMembersOpen(true)} haspopup="dialog" />
           : <Button size="sm" icon="users" onClick={() => setMembersOpen(true)} haspopup="dialog">Members</Button>)}
       </header>
       {status === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}
-      <div ref={log} class="msg-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`} aria-busy={status === "loading" || older} onScroll={onScroll} tabIndex={0}>
+      <div ref={log} class="msg-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`}
+        aria-describedby={historyScope ? [place && `${historyId}-where`, !member && `${historyId}-read-only`].filter(Boolean).join(" ") || undefined : undefined}
+        aria-busy={status === "loading" || older} onScroll={onScroll} tabIndex={0}>
         {status === "loading" && <p class="msg-note"><Spinner /> Loading messages</p>}
         {status === "ready" && more && (
           <div class="msg-more">
@@ -817,7 +822,7 @@ function Thread({ id, summary, msgs, me, receiptTarget, contextOwner, names, lea
       {status === "ready" && conv && (member
         ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send}
           receiptScope={JSON.stringify([receiptTarget, conv.org, conv.id, conv.scope.kind, conv.scope.id, conv.scope.kind === "project" ? conv.scope.workspaceId : undefined])} />
-        : <p class="msg-note msg-readonly" role="note">{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
+        : <p class="msg-note msg-readonly" role="note" id={historyScope ? `${historyId}-read-only` : undefined}>{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
       {membersOpen && conv && <MembersPanel conv={conv} msgs={msgs} me={me} names={names} directory={directory}
         onClose={() => setMembersOpen(false)} onChanged={(c) => { learn(c.names); setConv(c); onChanged(); }} onLeft={() => { setMembersOpen(false); onLeft(); }} />}
     </section>
@@ -925,6 +930,16 @@ function Composer({ kind, subject: thread, people, onSend, receiptScope }: {
   const [active, setActive] = useState(0);
   const [busyFor, setBusyFor] = useState<typeof owner | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const pendingCaret = useRef<{ field: HTMLTextAreaElement; owner: typeof owner; draft: typeof draftState; at: number }>();
+  useLayoutEffect(() => {
+    const next = pendingCaret.current;
+    pendingCaret.current = undefined;
+    if (!next || next.owner !== currentOwner.current || next.draft !== draftState || next.draft !== currentDraft.current ||
+        input.current !== next.field || !next.field.isConnected || next.field.value !== draftState.draft || composing.current) return;
+    const doc = next.field.ownerDocument;
+    // Place the caret after this insertion, but never reclaim focus after a newer action.
+    if (doc.hasFocus() && doc.activeElement === next.field) next.field.setSelectionRange(next.at, next.at);
+  }, [draftState, owner]);
   const options = query ? suggest(people, query.query) : [];
   const listId = "msg-people";
 
@@ -943,8 +958,9 @@ function Composer({ kind, subject: thread, people, onSend, receiptScope }: {
     const next = `${draft.slice(0, expected.start)}@${p.name} ${draft.slice(caret)}`;
     edit({ draft: next, picked: picked.some(person => person.address === p.address) ? picked : [...picked, p] });
     setQuery(null);
-    const at = expected.start + p.name.length + 2;
-    setTimeout(() => { el.focus(); el.setSelectionRange(at, at); }, 0);
+    if (el.ownerDocument.hasFocus() && el.ownerDocument.activeElement === el) {
+      pendingCaret.current = { field: el, owner, draft: currentDraft.current, at: expected.start + p.name.length + 2 };
+    }
   };
   const submit = async (submitter?: HTMLElement | null) => {
     const snapshot = currentDraft.current;

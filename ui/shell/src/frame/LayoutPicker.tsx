@@ -205,8 +205,9 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
         {/* How many panes: the choice the top band used to show as three buttons (Mod+1, Mod+2, Mod+3). */}
         <div class="lp-h">Panes</div>
         <div class="lp-panes">
-          {([1, 2, 3] as const).map((m) => <PaneCountButton key={m} m={m} on={n === m} inMenu />)}
+          {([1, 2, 3] as const).map((m) => <PaneCountButton key={m} m={m} on={l.mode === m} inMenu />)}
         </div>
+        {n < l.mode && <div class="lp-note">Your {l.mode}-pane layout is kept. You can choose up to {n} {n === 1 ? "pane" : "panes"} at this width.</div>}
         {/* The layout editor, as the band's Edit layout button does (that button rests quiet until hovered). */}
         <MenuItem icon="edit" shortcut={formatShortcut("Mod+Shift+E")} onClick={run(toggleEditMode)}>{isEditing.value ? "Stop editing the layout" : "Edit layout"}</MenuItem>
         {/* Intent tiling (labs.intenttile): say what you are doing, see the arrangement and why, then Arrange. */}

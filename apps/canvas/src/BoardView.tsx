@@ -9,7 +9,7 @@ import { SpotlightNote } from "./SpotlightNote";
 import { RollCall } from "./RollList";
 import { HopNote } from "./HopNote";
 import { Component, Fragment, type ComponentChildren, type JSX, type RefObject } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
 import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
 import type { BoardBotsView } from "./useBoardBots";
 import type { BoardHistory } from "./useBoardHistory";
@@ -108,6 +108,8 @@ export interface BoardViewProps {
   focusNote?: import("preact").ComponentChild;
   /** Dot vote (Labs): the note at the top while a vote runs. */
   voteNote?: import("preact").ComponentChild;
+  /** Find on the board (Labs): the bar at the top while finding; the board's other top notes sit below it. */
+  findNote?: import("preact").ComponentChild;
   /** Line up (Labs): the note after a line-up, and the Arrange menu's row (null when the switch is off or the board is read only). */
   lineUpNote?: LineUpNoteProps | null;
   lineUp?: (() => void) | null;
@@ -829,6 +831,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {cheer}
           {peek}
           {timer}
+          {p.findNote}
           {focusNote}
           {voteNote}
           {laser && <LaserLayer peers={rs.peers} selfHue={laser.selfHue} vp={vp} boundsOf={(id) => store.current.bounds(id as ShapeId)} handle={laser.handle} />}
@@ -1006,14 +1009,15 @@ export function BoardView(p: BoardViewProps): JSX.Element {
  * said how. Drawn as the kit's toast is, with a second button.
  */
 function ArrivalNotice({ text, sub, icon, back, trail, onUndo, onBack, onDismiss }: { text: string; sub: string; icon: string; back?: string; trail?: ComponentChildren; onUndo?: () => void; onBack?: () => void; onDismiss?: () => void }) {
+  const sourceId = useId();
   return (
     <div role="status" class="mini-toast handoff-notice">
       <span class="ti"><Icon name={icon} size={15} /></span>
       {/* Trail (Labs): the whole path the work took, in place of "From X: title"; its chips are the ways back. */}
-      {trail ? <span class="tt handoff-trail"><span class="sr-only">{text}</span>{trail}<span class="ts">{sub}</span></span> : <span class="tt">{text}<span class="ts">{sub}</span></span>}
+      {trail ? <span class="tt handoff-trail"><span class="sr-only">{text}</span>{trail}<span class="ts">{sub}</span></span> : <span class="tt"><span id={sourceId}>{text}</span><span class="ts">{sub}</span></span>}
       <span class="ta">
         <Button size="sm" onClick={onUndo}>Undo</Button>
-        {back && onBack && <Button size="sm" kind="ghost" onClick={onBack}>{back}</Button>}
+        {back && onBack && <Button size="sm" kind="ghost" describedBy={trail ? undefined : sourceId} onClick={onBack}>{back}</Button>}
       </span>
       {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}
     </div>
@@ -1038,7 +1042,8 @@ function LayersList({
   selectLayer: (id: ShapeId, additive: boolean) => void;
 }) {
   const [query, setQuery] = useState("");
-  useEffect(() => setQuery(""), [boardKey]);
+  const [findFocused, setFindFocused] = useState(false);
+  useEffect(() => { setQuery(""); setFindFocused(false); }, [boardKey]);
   const all = order.length ? [...order].reverse() : order;
   const reversed = filterLayers(all, query, (id) => store.current.doc.get(id));
   const findRef = useRef<HTMLDivElement>(null);
@@ -1076,8 +1081,8 @@ function LayersList({
   }, [selKey, layersRef]);
   return (
     <>
-    {order.length > 1 && (
-      <div ref={findRef} class="layers-find" onKeyDown={(e) => {
+    {(order.length > 1 || query !== "" || findFocused) && (
+      <div ref={findRef} class="layers-find" onFocusIn={() => setFindFocused(true)} onFocusOut={() => setFindFocused(false)} onKeyDown={(e) => {
         // Escape empties the search first; with nothing typed it goes on to the pane (the selection, then closing).
         if (e.key !== "Escape" || !query) return;
         e.preventDefault();

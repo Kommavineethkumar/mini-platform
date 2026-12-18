@@ -465,4 +465,9 @@ describe("the preview never reaches outside the app", () => {
       ["activity.read", "list", { limit: 100 }],
     ]);
   });
+
+  it("ignores things every app has without asking, such as the inbox", () => {
+    const got = parseUses(["inbox", { id: "storage" }, "notify"]);
+    expect(got).toEqual({ uses: [], problems: [] });
+  });
 });

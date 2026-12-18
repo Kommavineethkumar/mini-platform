@@ -14,7 +14,7 @@ import {
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
 } from "@mini/kit";
 import {
-  boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, RULES_ID, rulesOf,
+  appCardSource, boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, RULES_ID, rulesOf,
   spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
@@ -626,7 +626,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       <div class="card-foot">
         {/* Keeping the session in step (Trail, Labs): Builder's own card names its app the way a Trail chip does. */}
         {card.fromApp
-          ? <span class="by from-app"><Icon name={TRAIL_APP_ICON.builder} size={12} /><span class="ell">{card.fromApp.ask ? `Question from ${writerOf(card)}` : `From ${writerOf(card)}`}</span></span>
+          ? <span class="by from-app"><Icon name={TRAIL_APP_ICON.builder} size={12} /><span class="ell">{appCardSource(card)}</span></span>
           : <span class="by">{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
         {stackOver && <span class="stack-here"><Icon name="layers" size={12} />Stack here</span>}
         {onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
@@ -1545,11 +1545,12 @@ const rowIn = (i: number) => ({ "--i": Math.min(i, RECAP_STAGGER_ROWS - 1) } as 
  */
 /** `arrive`: the board was empty on this screen, so the recap row eases in under the board with its first card instead of
  *  pushing the lanes up at once; a board that opens with cards shows it as it is. */
-/** One card in the recap: its words, its label as a chip with the word, its lane (when asked) and its votes. */
+/** One card in the recap: words, app source where applicable, label, lane (when asked) and votes. */
 function RecapLine({ c, lane = false, veiled = false }: { c: RecapCard; lane?: boolean; veiled?: boolean }) {
   return <>
     <span class="recap-text">{c.text}</span>
-    {(c.label || lane || (!veiled && c.votes > 0)) && <span class="recap-meta muted">
+    {(c.origin || c.label || lane || (!veiled && c.votes > 0)) && <span class="recap-meta muted">
+      {c.origin && <span class="recap-origin">{c.origin}</span>}
       {c.label && <span class="label-chip" data-label={c.label}><Icon name={LABEL_ICON[c.label]} size={12} />{LABEL_TEXT[c.label]}</span>}
       {lane && <span>{c.lane}{!veiled && c.votes > 0 ? " · " : ""}</span>}
       {!veiled && c.votes > 0 && <span class="recap-votes"><RecapN n={c.votes} />{c.votes === 1 ? " vote" : " votes"}</span>}
@@ -1563,8 +1564,8 @@ export const SAVE_FAILED = "Could not save a file here. Copy the summary instead
 
 const NO_AWARDS: readonly Award[] = [];
 
-const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES }: {
-  recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; veiled?: boolean;
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES }: {
+  recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; offline?: boolean; veiled?: boolean;
   /** Put on a board (Canvas) and Make an app from this (Builder): the session's cards to another app (handoff.ts). */
   onBoard?: () => void; onApp?: () => void;
   /** Card reactions (Labs): each reaction's clear favourite, as small awards under the votes. None while votes are hidden. */
@@ -1644,6 +1645,7 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
       {open && (
         <div class="recap-body" id="creative-recap" onAnimationEnd={(e) => { if (e.target === e.currentTarget) showRecap(); }}>
           <div class="recap-inner">
+            {offline && <p class="muted" role="note">Offline. This recap may not include teammates’ latest changes.</p>}
             <div class="recap-cols" ref={colsRef}>
               <div class="recap-picks">
                 <h3>Most votes</h3>
@@ -2371,9 +2373,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const draft = drafts[0];
   const showDraft = !!draft && !rs.readOnly && canCopy();
   // Being offline is one calm line at the top, yielding to anything that needs the person's attention more.
-  const offlineLine = !error && rs.status === "offline" && rs.room === room && !showDraft && notice?.tone !== "error";
+  const offline = !error && rs.status === "offline" && rs.room === room;
+  const offlineLine = offline && !showDraft && notice?.tone !== "error";
   // The pill at the top of the board waits the same short moment as the skeleton, so a blip shows nothing.
-  const reconnecting = useLate(!error && rs.status === "offline" && rs.room === room, SKELETON_DELAY_MS);
+  const reconnecting = useLate(offline, SKELETON_DELAY_MS);
 
   // The menu's Copy summary and the recap's Copy as text copy the same outline. Says whether it got to the clipboard,
   // or null when the copy was overtaken (another copy, another room) and should say nothing.
@@ -2593,7 +2596,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => { try { return mini.on("settings", (s) => setCatchUpOn(catchUpLab(s))); } catch { return undefined; } }, []);
   const seenRead = useRef(false);
   const [caught, setCaught] = useState<CatchUp | null>(null);
-  const [walked, setWalked] = useState(0);
+  // Remember which cards were actually reviewed, even if a teammate removes one during the walk.
+  const [walked, setWalked] = useState<ReadonlySet<string>>(() => new Set());
   const [pulse, setPulse] = useState<{ id: string; n: number } | null>(null);
   useEffect(() => {
     if (!catchUpOn || !ready || !room || seenRead.current) return;
@@ -2618,24 +2622,24 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     for (const l of board.lanes) for (const c of l.cards) here.add(c.id);
     return caught.steps.filter((id) => here.has(id) && (caught.cards.has(id) || !veiled));
   }, [caught, board, veiled]);
+  const remaining = useMemo(() => steps.filter((id) => !walked.has(id)), [steps, walked]);
+  const total = walked.size + remaining.length;
   const marks = useMemo(() => {
     if (!caught || !catchUpOn) return undefined;
-    const out = new Map<string, string>();
-    steps.forEach((id, i) => { if (i >= walked) out.set(id, markText(caught.cards.has(id), caught.votes.get(id) ?? 0)); });
-    return out;
-  }, [caught, catchUpOn, steps, walked]);
-  const closeCatchUp = useCallback(() => { setCaught(null); setWalked(0); setPulse(null); }, []);
+    return new Map(remaining.map((id) => [id, markText(caught.cards.has(id), caught.votes.get(id) ?? 0)]));
+  }, [caught, catchUpOn, remaining]);
+  const closeCatchUp = useCallback(() => { setCaught(null); setWalked(new Set()); setPulse(null); }, []);
   // Each press brings the next card into sight (its lane first, on a narrow window), lights it for a moment and says
   // it in the status line; the keyboard stays on the button, so the next press is one key away.
   const stepCatchUp = () => {
-    if (walked >= steps.length) { closeCatchUp(); setSaid(""); return; }
-    const id = steps[walked] as string;
+    const id = remaining[0];
+    if (!id) { closeCatchUp(); setSaid(""); return; }
     const lane = board.lanes.findIndex((l) => l.cards.some((c) => c.id === id));
     if (narrow && lane >= 0) showLane(lane);
-    setWalked(walked + 1);
+    setWalked((previous) => new Set(previous).add(id));
     setPulse((p) => ({ id, n: (p?.n ?? 0) + 1 }));
     const text = cards.get(id)?.card.text;
-    setSaid(`${walked + 1} of ${steps.length}: ${text ? oneLine(text, 60) : ""}`.trim());
+    setSaid(`${walked.size + 1} of ${total}: ${text ? oneLine(text, 60) : ""}`.trim());
     setTimeout(() => {
       const el = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
       el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
@@ -2926,7 +2930,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />
       )}
       {room && !loading && catchUpShown && caught && (
-        <CatchUpLine caught={caught} steps={steps.length} walked={walked} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
+        <CatchUpLine caught={caught} steps={total} walked={walked.size} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
       )}
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
@@ -2978,7 +2982,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} veiled={veiled} awards={awards} themes={themes} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>

@@ -144,6 +144,11 @@ export interface AppStageProps {
    * pointer or has the focus, else null. Absent: nothing in the frame outlines a part.
    */
   pointAt?: { words: string | null };
+  /**
+   * The sketch beside the app (Trail, Labs `labsTrail`; ui/SketchBeside.tsx): a toggle for the bar and, while open, a panel shown
+   * beside the live app. Absent: neither.
+   */
+  beside?: { toggle: ComponentChildren; panel?: ComponentChildren | null };
 }
 
 /** Mini's accent as the theme set it on this document, for the outline Point at the part draws (checked again in pointAt.ts). */
@@ -203,7 +208,7 @@ export interface StagePoint {
  * with a label of its width, and Reload. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes, answer, where, watch, pointAt }: AppStageProps) {
+export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes, answer, where, watch, pointAt, beside }: AppStageProps) {
   // Answered only while the app as it stands uses the model (which the person allowed when that was added), not by what its header remembers.
   const answers = answer && draft.app && deriveCaps(draft.app.html, [], []).caps.includes("model") ? answer : undefined;
   const [comparing, setComparing] = useState(false);
@@ -399,6 +404,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
             Compare
           </Button>
         )}
+        {beside?.toggle}
         <Segmented label="Data" value={data} onChange={onData}
           items={[{ value: "empty", label: "Empty" }, { value: "sample", label: "With sample data" }]} />
         <span class="grow" />
@@ -454,6 +460,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
           <CompareLayer before={before} theme={theme} kv={data === "sample" ? sample : undefined} sandbox={previewSandbox(draft)}
             onClose={() => setComparing(false)} />
         )}
+        {!showCompare && beside?.panel}
       </div>
       {on && <p class="bd-point-hint" role="status">Click a part of your app to talk about it. Shift adds another; Esc stops.</p>}
       {data === "sample" && sample && Object.keys(sample).length === 0 && (

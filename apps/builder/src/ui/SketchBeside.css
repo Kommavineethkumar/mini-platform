@@ -1,0 +1,34 @@
+/* The sketch beside the app (Trail, Labs; SketchBeside.tsx): a narrow quiet panel beside the live app that lists the sketch part
+   for part. Kit tokens only, so it reads in light, dark and any theme pack. Each row is the part's words over a muted meta line
+   (its kind and state); a part not in the app yet has one action, the kit's link button in the accent. Hover and focus are the
+   kit's neutral washes. The panel fades and slides in (opacity and transform only, the kit's layout duration); with reduced motion,
+   or in a hidden frame, it simply appears. */
+.bd-sb-toggle[aria-expanded="true"] { background: var(--sel); }
+.bd-sb {
+  display: flex; flex: 0 0 auto; flex-direction: column; gap: var(--sp-2); align-self: stretch; box-sizing: border-box;
+  width: 15rem; max-width: 45%; min-height: 0; margin-left: var(--sp-3); padding: var(--sp-2);
+  border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); outline: none; overflow: auto;
+}
+.bd-sb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.bd-sb-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); }
+.bd-sb-title { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); font-weight: inherit; }
+.bd-sb-sum { margin: 0; color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.bd-sb-list { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+.bd-sb-list + .bd-sb-list { padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
+.bd-sb-row { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; border-radius: var(--r-sm); }
+.bd-sb-part {
+  display: flex; flex: 1 1 auto; flex-direction: column; align-items: flex-start; min-width: 0; min-height: var(--hit-sm);
+  padding: var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: start;
+}
+button.bd-sb-part { cursor: default; }
+button.bd-sb-part:hover, .bd-sb-row:focus-within > button.bd-sb-part { background: var(--hover); }
+.bd-sb-words { max-width: 100%; overflow: hidden; font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.bd-sb-meta { color: var(--muted); font-size: var(--fs-meta); }
+.bd-sb-row.missing .bd-sb-words { color: var(--muted); }
+.bd-sb-add { flex: none; min-height: var(--hit-sm); }
+.bd-sb:not([data-still]) { animation: bd-sb-in var(--dur-layout) var(--ease) both; }
+@keyframes bd-sb-in { from { opacity: 0; transform: translateX(var(--sp-2)) } to { opacity: 1; transform: none } }
+:root[data-motion="reduced"] .bd-sb, :root[data-frame="hidden"] .bd-sb { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-sb { animation: none; } }
+/* Full width has no padding round the app, so the panel keeps its own distance from the edges. */
+.bd-stage-view:not(.phone):not(.tablet) > .bd-sb { margin: var(--sp-2); }

@@ -4,6 +4,7 @@
 import { Window } from "happy-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  FRESH_SEED,
   MAX_PRESSES,
   PASS_NAMES,
   readSmokePass,
@@ -14,6 +15,9 @@ import {
   SMOKE_SANDBOX,
   type SmokePass,
   smokeDoc,
+  nearlyEmpty,
+  noDataYet,
+  themeOf,
   TIMEOUT_MESSAGE,
 } from "../src/core/app/smoke";
 
@@ -101,7 +105,8 @@ describe("the frame", () => {
     expect(Number.parseFloat(el.style.top)).toBeGreaterThanOrEqual(0);
     expect(el.style.opacity).toBe("0");
     expect(el.style.pointerEvents).toBe("none");
-    expect(Number.parseFloat(el.style.width)).toBeGreaterThan(0);
+    // Desktop size, so the layout lint measures what a person sees in Mini's window.
+    expect(SMOKE_FRAME_STYLE).toContain("width:min(1280px,100vw);height:min(800px,100vh)");
   });
 
   it("skips delete-like buttons, fills text fields with Test and presses Enter", async () => {
@@ -147,7 +152,9 @@ describe("the frame", () => {
     expect(report.pressed).toEqual(["Tiny", "Fine"]);
 
     const { problems, run } = await runSmoke(async () => report, { signal: signal() });
-    expect(problems.filter((p) => p.severity === "warn").map((p) => p.code).sort()).toEqual(["layout.hidden", "layout.small"]);
+    // happy-dom has no layout, so the look lint (overlap, blank and the rest) is left to a real browser.
+    const controls = problems.filter((p) => p.severity === "warn" && (p.code === "layout.hidden" || p.code === "layout.small"));
+    expect(controls.map((p) => p.code).sort()).toEqual(["layout.hidden", "layout.small"]);
     expect(run.passed).toBe(true);
   });
 
@@ -159,7 +166,7 @@ describe("the frame", () => {
 });
 
 describe("runSmoke", () => {
-  it("runs Empty, then With sample data seeded with up to 3 records per app: key from the first save", async () => {
+  it("runs Empty, then With sample data seeded with up to 3 records per app: key from the first save, then Started fresh", async () => {
     const seeds: Array<Record<string, string>> = [];
     const items = JSON.stringify([1, 2, 3, 4, 5].map((n) => ({ id: n })));
     const result = await runSmoke(
@@ -169,22 +176,25 @@ describe("runSmoke", () => {
       },
       { signal: signal() },
     );
-    expect(seeds).toEqual([{}, { "app:items": JSON.stringify([{ id: 1 }, { id: 2 }, { id: 3 }]), "app:name": '"Sam"' }]);
+    expect(seeds).toEqual([{}, { "app:items": JSON.stringify([{ id: 1 }, { id: 2 }, { id: 3 }]), "app:name": '"Sam"' }, { "app:seeded": "1" }]);
+    expect(FRESH_SEED).toEqual({ "app:seeded": "1" });
     expect(result.sample).toEqual(seeds[1]);
     expect(result.run.steps.map((s) => s.action)).toEqual([
       `${PASS_NAMES.empty}: start`,
       `${PASS_NAMES.empty}: press buttons and fill fields`,
       `${PASS_NAMES.sample}: start`,
       `${PASS_NAMES.sample}: press buttons and fill fields`,
+      `${PASS_NAMES.fresh}: start`,
+      `${PASS_NAMES.fresh}: press buttons and fill fields`,
       "Layout",
     ]);
     expect(result.run.passed).toBe(true);
   });
 
-  it("skips the second run when the app saved nothing", async () => {
+  it("skips the sample run when the app saved nothing, and still starts it fresh", async () => {
     const runPass = vi.fn(async () => pass());
     const result = await runSmoke(runPass, { signal: signal() });
-    expect(runPass).toHaveBeenCalledTimes(1);
+    expect(runPass.mock.calls.map((call) => (call as unknown[])[0])).toEqual([{}, { "app:seeded": "1" }]);
     expect(result.run.steps).toContainEqual(expect.objectContaining({ action: `${PASS_NAMES.sample}: skipped`, ok: true }));
   });
 
@@ -199,6 +209,8 @@ describe("runSmoke", () => {
         { action: "Empty: start", ok: true },
         { action: "Empty: press buttons and fill fields", ok: false, error: 'The app hit an error: x is not defined. (after "Add")' },
         { action: "With sample data: skipped", ok: true, output: expect.any(String) },
+        { action: "Started fresh: start", ok: true },
+        { action: "Started fresh: press buttons and fill fields", ok: false, error: 'The app hit an error: x is not defined. (after "Add")' },
         { action: "Layout", ok: true, output: "Every button and field can be seen and pressed." },
       ],
     });
@@ -256,5 +268,83 @@ describe("readSmokePass", () => {
     expect(read?.warnings).toEqual([{ code: "layout.small", label: "Go" }]);
     expect(read?.filled).toBe(2);
     expect(read?.saved).toEqual({ "app:x": "[1,2]" });
+  });
+
+  it("accepts the look lint's codes and turns them into plain repair lines", async () => {
+    const codes = ["layout.overlap", "layout.overflow", "layout.clipped", "layout.contrast", "layout.blank"];
+    const read = readSmokePass({
+      type: "smoke-report",
+      errors: [],
+      warnings: [
+        { code: "layout.overlap", label: '"Total" and "Groceries"' },
+        { code: "layout.overflow", label: "page" },
+        { code: "layout.clipped", label: "A long title" },
+        { code: "layout.contrast", label: '"Due today" (2.1:1)' },
+        { code: "layout.blank", label: "first screen" },
+      ],
+      pressed: [],
+      skipped: [],
+      filled: 0,
+      saved: {},
+    });
+    expect(read?.warnings.map((w) => w.code)).toEqual(codes);
+    const { problems, run } = await runSmoke(async () => read ?? Promise.reject(new Error("unread")), { signal: signal() });
+    expect(run.passed).toBe(true);
+    expect(problems.every((p) => p.severity === "warn")).toBe(true);
+    expect(problems.map((p) => p.message)).toEqual([
+      'Text overlaps other text: "Total" and "Groceries". Give each label its own space (grid or flex with a gap; SVG labels outside the shapes).',
+      "The page scrolls sideways at desktop width. Let wide parts wrap or shrink (min-width:0, flex-wrap, max-width:100%).",
+      'Text is cut off: "A long title". Let it wrap, or end it with an ellipsis.',
+      'Text is hard to read: "Due today" (2.1:1). Use var(--text) or var(--muted) on var(--page) or var(--card), and var(--on-accent) on accent fills.',
+      "The first screen is nearly empty. On first run, save the brief's SAMPLE content so the app opens full.",
+    ]);
+  });
+
+  it("looks for a nearly empty first screen only in the Empty run", () => {
+    const config = (seed: Record<string, string>) => /"blank":(true|false)/.exec(smokeDoc("<p>x</p>", seed, "c"))?.[1];
+    expect(config({})).toBe("true");
+    expect(config({ ...FRESH_SEED })).toBe("false");
+    expect(config({ "app:items": "[1]" })).toBe("false");
+  });
+});
+
+describe("both themes", () => {
+  it("runs Started fresh dark and the other passes light, and says which theme a finding came from", async () => {
+    expect(themeOf({ ...FRESH_SEED })).toBe("dark");
+    expect(themeOf({})).toBe("light");
+    expect(themeOf({ "app:seeded": "1", "app:items": "[]" })).toBe("light");
+    expect(smokeDoc("<p>x</p>", { ...FRESH_SEED }, "c")).toContain('"theme":"dark"');
+    expect(smokeDoc("<p>x</p>", {}, "c")).toContain('"theme":"light"');
+
+    const warning = { code: "layout.contrast" as const, label: '"Total" (2.1:1)' };
+    const runPass = async (seed: Record<string, string>) => pass({ warnings: themeOf(seed) === "dark" ? [warning] : [] });
+    const { problems } = await runSmoke(runPass, { signal: signal() });
+    const contrast = problems.filter((p) => p.code === "layout.contrast");
+    expect(contrast).toHaveLength(1);
+    expect(contrast[0].message).toContain("(dark theme)");
+  });
+});
+
+describe("false alarms the look lint leaves out", () => {
+  it("a chart whose every number is zero has no data yet, so no marks is right; any other number is a chart to draw", () => {
+    for (const empty of [["0", "Dec 5", "Dec 6"], ["$0.00", "0", "Mon"], ["0 kg", "0%"]]) expect(noDataYet(empty)).toBe(true);
+    for (const full of [["0", "50", "100"], ["Dec 5", "Dec 6"], ["$12.40", "$0.00"], []]) expect(noDataYet(full)).toBe(false);
+  });
+
+  it("a timer, a calculator or a small game is not an empty first screen; a page with one line and a button is", () => {
+    const base = { things: 2, chars: 9, controls: 0, drawing: false, big: false };
+    expect(nearlyEmpty(base)).toBe(true);
+    expect(nearlyEmpty({ ...base, controls: 1 })).toBe(true);
+    expect(nearlyEmpty({ ...base, big: true, controls: 1 })).toBe(false); // a timer: 00:00 and Start
+    expect(nearlyEmpty({ ...base, controls: 16 })).toBe(false); // a calculator's keys
+    expect(nearlyEmpty({ ...base, drawing: true })).toBe(false); // a game board
+    expect(nearlyEmpty({ ...base, big: true })).toBe(true); // a big number alone, nothing to do
+    expect(nearlyEmpty({ things: 6, chars: 80, controls: 1, drawing: false, big: false })).toBe(false);
+  });
+
+  it("passes the helpers into the frame by key, so the frame script stands alone", () => {
+    const doc = smokeDoc("<!doctype html><html><head></head><body><p>x</p><script>1</script></body></html>", {}, "c");
+    expect(doc).toContain("noDataYet:(function");
+    expect(doc).toContain("nearlyEmpty:(function");
   });
 });

@@ -131,6 +131,9 @@ export const CARD_APP_NAME: Record<CardApp, string> = { builder: "Builder" };
 export interface FromApp { app: CardApp; at: number; ask?: true }
 /** Who a card says wrote it, in words: a person's name, or the app's ("Builder"). */
 export const writerOf = (c: Pick<Card, "by" | "fromApp">): string => c.by?.name ?? (c.fromApp ? CARD_APP_NAME[c.fromApp.app] : "");
+/** App origin shared on the card; no person or voter identity belongs in this label. */
+export const appCardSource = (c: Pick<Card, "fromApp">): string | undefined =>
+  c.fromApp ? `${c.fromApp.ask ? "Question from" : "From"} ${CARD_APP_NAME[c.fromApp.app]}` : undefined;
 /**
  * Keeping the session in step (Trail, Labs): what a session was last told of a Builder app, kept in the session's own room under
  * `appOutlineId(app)`, text only: the app as Builder last described it (its name and its headings, buttons and fields),
@@ -199,7 +202,11 @@ export const STACK_NAME_MAX = 40;
  * Review a sketch before it's built (Trail, Labs; sketchSession.ts): the screen a person drew on a board, kept in a review
  * session started from it under `SKETCH_ID`, words only: where it came from, the frame's name, its parts in page order, when.
  */
-export interface SketchEntry { t: "sketch"; from: "canvas"; title: string; screen: ScreenWords; at: number }
+export interface SketchEntry {
+  t: "sketch"; from: "canvas"; title: string; screen: ScreenWords; at: number;
+  /** The review follows the sketch into the app (reviewFollows.ts): the random key Canvas sent the sketch with, nothing else. */
+  sketchKey?: string;
+}
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
@@ -310,9 +317,17 @@ export function isAppOutline(x: unknown): x is AppOutline {
 }
 
 const SKETCH_KEYS = ["t", "from", "title", "screen", "at"];
-/** A sketch from a board, read strictly: exactly its own keys, from Canvas, a name on one line, a kept screen, a time. */
+/** A sketch's key, as Canvas makes it: 16 letters and digits (`@mini/sdk` WORK_SKETCH_KEY). */
+const SKETCH_KEY = /^[A-Za-z0-9]{16}$/;
+/**
+ * A sketch from a board, read strictly: exactly its own keys, from Canvas, a name on one line, a kept screen, a time, and
+ * optionally the sketch's key (16 letters and digits). Entries from before the key read as they did.
+ */
 export function isSketchEntry(x: unknown): x is SketchEntry {
-  if (!isRecord(x) || x.t !== "sketch" || Object.keys(x).length !== SKETCH_KEYS.length || !SKETCH_KEYS.every((k) => k in x)) return false;
+  if (!isRecord(x) || x.t !== "sketch") return false;
+  const keyed = "sketchKey" in x;
+  if (Object.keys(x).length !== SKETCH_KEYS.length + (keyed ? 1 : 0) || !SKETCH_KEYS.every((k) => k in x)) return false;
+  if (keyed && (typeof x.sketchKey !== "string" || !SKETCH_KEY.test(x.sketchKey))) return false;
   return x.from === "canvas" && isText(x.title, OUTLINE_LIMITS.title) && !/[\n\r]/.test(x.title) && isScreenWords(x.screen) && isTime(x.at);
 }
 
@@ -666,7 +681,7 @@ export function oneLine(text: string, max = 60): string {
 /** How many cards the recap names as the ones with the most votes. */
 export const RECAP_TOP = 3;
 
-export interface RecapCard { id: string; text: string; lane: string; votes: number; label?: Label }
+export interface RecapCard { id: string; text: string; lane: string; votes: number; label?: Label; origin?: string }
 /** How many cards each lane of the recap names before it says how many more there are. */
 export const RECAP_LANE_CARDS = 5;
 export interface Recap {
@@ -683,9 +698,13 @@ export interface Recap {
 
 /** What a session came to, at a glance: cards per lane, the cards with the most votes, and the total. */
 const byVotesThenWritten = (a: CardView, b: CardView) => b.votes - a.votes || a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-const recapCard = (c: CardView, lane: string): RecapCard => ({
-  id: c.id, text: oneLine(c.card.text), lane, votes: c.votes, ...(isLabel(c.card.label) ? { label: c.card.label } : {}),
-});
+const recapCard = (c: CardView, lane: string): RecapCard => {
+  const origin = appCardSource(c.card);
+  return {
+    id: c.id, text: oneLine(c.card.text), lane, votes: c.votes,
+    ...(isLabel(c.card.label) ? { label: c.card.label } : {}), ...(origin ? { origin } : {}),
+  };
+};
 
 export function recapOf(board: Board, max = RECAP_TOP, perLane = RECAP_LANE_CARDS): Recap {
   const all: (RecapCard & { at: number })[] = [];

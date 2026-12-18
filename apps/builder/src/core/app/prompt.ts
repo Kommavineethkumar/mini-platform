@@ -6,8 +6,9 @@
 import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
 import type { AppHeader } from "./format";
 import { appCapabilityBriefText } from "../capabilityBrief";
-import { APP_KIT_PROMPT } from "./kit";
 import { notesText } from "../appnotes";
+import { DEFAULT_STYLE, frameFor, type Style } from "./look";
+import { withoutStyle } from "./planread";
 import { platformPromptLines } from "./platform";
 
 /** One chat message, the shape `mini.models` takes. */
@@ -27,14 +28,25 @@ export interface RepairProblem {
   code: string;
   message: string;
   line?: number;
+  /** The text of that line in the current file, so the model need not count lines to find it. */
+  source?: string;
   /** The label of the button the smoke run clicked before the problem showed, if any. */
   after?: string;
 }
 
 export type Repair =
   | { kind: "edit-miss"; failures: readonly EditFailure[] }
-  | { kind: "problems"; problems: readonly RepairProblem[] }
+  | { kind: "problems"; problems: readonly RepairProblem[]; unused?: string }
   | { kind: "truncated" };
+
+/** The edit-block format, restated in every repair request: after a long build reply the model stops following it. */
+export const REPAIR_FORMAT = `Reply ONLY with edit blocks, in exactly this format, and nothing else:
+<<<<<<< SEARCH
+(exact lines copied from the current file)
+=======
+(replacement lines)
+>>>>>>> REPLACE
+SEARCH text must match the current file character for character and be unique in it; a few lines are enough. No code fences, no explanation, no "existing code" placeholders, and do not rewrite the whole file.`;
 
 /** Sampling settings for every Builder model request. `thinking` stays off (see R1). */
 export const REQUEST_OPTIONS = { temperature: 0.4, thinking: "off" } as const;
@@ -53,26 +65,29 @@ export const SMALL_MEMORY_WINDOW = 16384;
 export const SMALL_MEMORY_SOURCE_BYTES = 12 * 1024;
 export const SMALL_MEMORY_NOTE = "This model has a small memory, so keep apps simple.";
 
-// The size numbers, read together (they were looked at again when the app kit, core/app/kit.ts, took the shared CSS out
-// of every app, and kept):
-//   - A new app is written with an empty source, so its reply budget is MIN_TOKENS. `maxTokens` counts 1.3 tokens per
-//     3 bytes, so 9,000 tokens hold about 20 KB of file after the @@SAY line and the header; a file denser in tokens
-//     (2 bytes each) is cut off near 17.5 KB. The 16 KB target in the prompts is the largest round number that leaves
-//     a margin under both, so it stays. A higher target would need a higher MIN_TOKENS first, and that is the whole
-//     reply a small model can give.
-//   - The kit saves an app about 2.5 KB of palette, card, button, input and empty-state CSS (roughly 15% of the
-//     file), which now goes to behaviour inside the same 16 KB: fuller features, not more of them, so the feature
-//     guidance (three to five) stays too.
-//   - Above 16 KB the checks warn (check.ts SIZE_WARN_BYTES); a whole-file reply is trusted up to 24 KB
-//     (edits.ts FULL_DOCUMENT_WINS_BYTES), which at 1.3 tokens per 3 bytes plus headroom is 12,650 tokens, inside
-//     MAX_TOKENS; 48 KB is the hard error (SIZE_ERROR_BYTES), reachable only by edits, which reply in blocks.
+// The size numbers, read together:
+//   - The local model runs with a 65,536-token context window. The build prompt is kept inside
+//     BUILD_PROMPT_TOKEN_BUDGET (24,000) and the largest reply is MAX_TOKENS (28,000), so prompt and reply together
+//     stay near 52,000 tokens, well inside the window. engine.ts also clamps each reply to the window it is told about.
+//   - Finished apps came out at 22-41 KB in 7,900-13,200 reply tokens, so a new app (written with an empty source) gets
+//     MIN_TOKENS = 22,000 (multi-view apps were cut off at 16,000). SIZE_TARGET_TEXT (20-35 KB) is the usual size: a
+//     target, not a limit, and no longer named in the prompts. `maxTokens` counts 1.3 tokens per 3 bytes plus
+//     REPLY_HEADROOM_TOKENS for the @@SAY line and the header, so a whole-file reply for a 40 KB source is about
+//     20,700 tokens and one for a 56 KB source about 27,600, inside MAX_TOKENS.
+//   - The base stylesheet and the app's style (look.ts) are written by code and cost no reply tokens, so the bytes go to
+//     behaviour.
+//   - Above 48 KB the checks warn (check.ts SIZE_WARN_BYTES); a whole-file reply is trusted up to 24 KB
+//     (edits.ts FULL_DOCUMENT_WINS_BYTES), so larger apps are changed with edit blocks; 96 KB is the hard error
+//     (SIZE_ERROR_BYTES).
 //   - A small-memory model (under 16,384 tokens of context) holds the prompt, a 12 KB file (about 5,300 tokens) and
 //     its reply, so SMALL_MEMORY_SOURCE_BYTES stays at 12 KB.
-const MIN_TOKENS = 9000;
-const MAX_TOKENS = 14000;
-const REPLY_HEADROOM_TOKENS = 2000;
+const MIN_TOKENS = 22000;
+const MAX_TOKENS = 28000;
+const REPLY_HEADROOM_TOKENS = 3000;
+/** The usual size of a finished app. A target, not a limit. */
+export const SIZE_TARGET_TEXT = "20-35 KB";
 
-const SYSTEM_PROMPT_BASE = `You are an expert product designer and front-end engineer. You write one complete, self-contained web app as a single HTML file that runs inside Mini, a desktop app platform.
+const SYSTEM_PROMPT_BASE = `You are a senior product designer and front-end engineer. You write one complete, self-contained web app as a single HTML file that runs inside Mini, a desktop app platform. It must work on the first click.
 
 OUTPUT FORMAT
 - Optionally first one line: @@SAY <one short sentence for the person about what you made or changed>
@@ -82,17 +97,16 @@ OUTPUT FORMAT
 @@END
 - Only when the app uses a Mini capability (see MINI CAPABILITIES), add "uses" to that JSON: "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}]. Otherwise leave "uses" out.
 - Then the file: start with <!doctype html>, end with </html>. No markdown fences, no explanation before or after.
-- Keep the file under 16 KB. Build the 3-5 features asked for, done well; do not add extras.
 
 HARD RULES
-- Everything inline: one <style>, one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest (the only ways out are the Mini calls below, each declared in "uses"). Icons are small inline SVGs (stroke="currentColor", 16-20px). No emoji.
-- Save data with localStorage (key prefix "app:") inside try/catch; load it on start. Seed nothing fake: show a real empty state when there is no data.
-- Every function you write must be called. Every button must work. No placeholder text, no lorem ipsum, no TODO.
+- Everything inline: one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest (the only ways out are the Mini calls below, each declared in "uses"). Pictures, charts and icons are inline SVG or CSS; icons use stroke="currentColor", 16-20px, stroke-width 1.5-2. No emoji anywhere, not even in sample data.
+- Write the script in this order: constants and the examples, state read with load(), one render function per view, event wiring (one binding per action), then the first render. Declare every const and let before any function that runs at start reads it.
+- Every function you write must be called. Every button must work. No placeholder text, no lorem ipsum, no "Item 1", "John Doe" or "Test", no TODO.
 - Put user text on the page with textContent, or escape it before innerHTML.
 - Attach events in the script (addEventListener or el.onclick = ...), never with onclick="..." attributes.
-- Every action is visible without hovering (no opacity:0 controls). Editing happens in place (Enter saves, Escape cancels).
-- Compute every number from one function; totals and balances must add up.
-- Layout from 360px to 1200px; at narrow widths stack rows, never squash inputs (inputs and buttons keep min-height 40px / 36px).
+- Never use alert(), confirm() or prompt(): offer Undo, ask in a <dialog>, and show an error as a sentence next to what failed.
+- Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl (NumberFormat, DateTimeFormat, RelativeTimeFormat).
+- Layout from 360px to 1440px wide; never squash inputs or buttons. Nothing overlaps; long text wraps or ends in an ellipsis.
 
 MINI CALLS (use one only when the request or the build brief calls for it; \`mini\` may lack any of them, so test first: if (typeof mini !== "undefined" && mini.notify) ...; the awaited ones can fail, so call them in try/catch and show a plain message)
 - mini.notify("short text"): a notification while the app is open.
@@ -104,10 +118,12 @@ MINI CALLS (use one only when the request or the build brief calls for it; \`min
 - Home widget: after every change save localStorage "app:widget" as {"value","label","caption"}.
 - Files: <input type="file"> with FileReader to bring one in; a Blob with URL.createObjectURL and a[download] to save one.
 
-DESIGN BRIEF (calm, modern, spacious)
-- Lead with the person's content: the list/board/result is the main card; the "add" control is a compact single row (or a small form that opens from a primary button), not a tall form.
-${APP_KIT_PROMPT}
+THE PAGE
 - One primary button per view. Every list has an empty state.
+- Use the PAGE structure in the request and the supplied controls. Put secondary actions in More. Keep keyboard access.
+- Use one app style block for unique elements only. Leave the base classes intact. Colour only with var(--page), var(--card), var(--border), var(--text), var(--muted), var(--accent), var(--on-accent) and var(--danger), never a fixed colour.
+- Use uid() for local record IDs. Save real edits under app: keys inside try/catch. Keep examples in demo state.
+- Render every view from the same saved records. Check the worked example before returning the file.
 - Plain human words in labels and messages. No ids, keys or technical terms on screen.`;
 
 /**
@@ -136,9 +152,9 @@ Change: `;
  * The whole first build prompt (the system prompt, the person's request and the brief worked out from it) is kept
  * inside this many tokens. Both models are told the number, and `fitBrief` trims the brief to hold it.
  */
-export const BUILD_PROMPT_TOKEN_BUDGET = 16000;
+export const BUILD_PROMPT_TOKEN_BUDGET = 24000;
 /** The most tokens the planning reply may take. A brief is a page of plain text, never the app. */
-export const BRIEF_MAX_TOKENS = 3000;
+export const BRIEF_MAX_TOKENS = 8000;
 /** A brief shorter than this says nothing the request did not, so it is dropped. */
 const BRIEF_MIN_CHARS = 80;
 
@@ -146,17 +162,18 @@ const BRIEF_MIN_CHARS = 80;
 // with thinking off, so it builds only what its prompt spells out. This asks the model to write that prompt itself: work out
 // the use case, fill in what the person left unsaid, and map every wish onto what Mini really gives an html app (the same
 // limits core/app/check.ts, core/app/permissions.ts and core/app/uses.ts enforce), so the build turn starts from a complete brief.
-const BRIEF_SYSTEM_PROMPT = `You are a senior product planner for Builder, the no-code app maker inside Mini, a desktop app platform. A person describes the app they want in a sentence or two, often vaguely. A second model then writes the whole app in one pass. It cannot ask questions and it builds only what its prompt spells out. Your job is to write that prompt: turn the person's request into a complete build brief.
+const BRIEF_SYSTEM_PROMPT = `You are a senior product planner for Builder, the no-code app maker inside Mini, a desktop app platform. A person describes the app they want in a sentence or two, often vaguely. A second model then writes the whole app in one pass. It cannot ask questions and it builds only what its prompt spells out. Your job is to write that prompt: turn the person's request into a complete build brief for an app a careful product team would be proud to ship.
 
-HOW TO WORK (think it through silently; write only the brief)
+HOW TO WORK (think briefly, at most about 300 words of planning; then write only the brief)
 1. Understand the use case. Who is this for, and what job are they doing in real life? Name it, even when the request is two words.
 2. Keep what they said. Every feature, name, field, number, colour and word the person gave stays, exactly. Never drop or contradict it. Answer in the language the person wrote in.
-3. Fill in what they left out. A working version needs: the things being kept and their fields, how one is added, changed and removed, what shows first, and the totals, filters, sorting, search, dates or statuses this use case cannot do without. Choose sensible defaults yourself; never leave a question open.
+3. Keep every explicit request. For unspecified scope, finish 3–5 linked actions. Use one view unless another is needed.
 4. Map it onto Mini (below). When a wish needs something Mini does not give, swap in the closest thing Mini can do, and say so.
-5. Cut to fit. Three to five features, done fully, beat ten done badly. Put the one thing the person will do most at the centre.
+5. Name the one thing the person needs to see or do first. Put its result, units and one primary action together. Pick one realistic selected record. Put less frequent actions in More. Omit optional extras before adding another toolbar.
+6. Make it checkable. Pick one worked example with exact values: before -> action -> after, one failure or Undo, and a reopen. Check the result a person cares about. Example: Jo shows -$10.00 and Kim +$10.00. Mark as paid: both show $0.00 and "All settled". Undo: -$10.00 and +$10.00 again. Reopen the app: unchanged.
 
 WHAT MINI GIVES THE APP (the builder can use only this)
-- Shape: one HTML file with one inline <style> and one inline <script>, plain JavaScript, no libraries. It runs inside a Mini pane or window, 360px to 1200px wide. Mini sets light and dark itself.
+- Shape: one HTML file with one inline <style> and one inline <script>, plain JavaScript, no libraries. It runs inside a Mini pane or window, 360px to 1440px wide. Mini sets light and dark itself.
 ${platformPromptLines().join("\n")}
 - The person's files, read only: mini.fs.list(path) and mini.fs.read(path) inside their workspace folder (capability "host.fs"). No writing and no other folders.
 - Mini's activity log, read only: mini.activity.list({limit}) (capability "activity.read"), only for an app that is about what happened in Mini.
@@ -164,29 +181,39 @@ ${platformPromptLines().join("\n")}
 - Built into the page and fine to use: dates and times (Date, Intl), number and money formatting, inputs of type date, time, number, range and color, <dialog>, drag and drop, keyboard shortcuts, CSS animation, and charts or pictures drawn by hand with inline SVG or <canvas>.
 - Not there: any other way to the internet than mini.fetch or declared mini.net.fetch(url) (no plain fetch, no XMLHttpRequest, no WebSocket, no APIs that need a key or a sign-in, no maps or pictures from a URL), links to websites, accounts, sign-in, several people or devices, sharing and sync, opening a file or folder by its path (only the workspace folder through mini.fs, or a file the person picks or saves), camera and microphone, saved passwords, running programs, any AI other than mini.ask, other apps' data other than mini.use with an action listed for this Mini, any work while the app is closed other than the reminders above, emoji, pictures or fonts from a URL.
 - Usual swaps: live or looked-up data -> mini.fetch from a free public API that needs no key, with the last result saved and shown when a call fails, or the person types the values in when no such API exists; sign-in or a team -> a list of names kept on this computer; AI suggestions, summaries or rewrites -> mini.ask from a button, or rules, templates and ready-made lists when the request never asked for AI; email or share -> the text shown in a box, ready to copy; export or backup -> a file the person saves, import -> a file the person picks; photos -> inline SVG shapes, initials or colour tags; a reminder at a set time -> the "app:reminders" list, which Mini shows even while the app is closed; adding something from elsewhere in Mini -> mini.inbox.
-- Size: the finished file must stay under 16 KB, which is why three to five features is the limit.
 
 ONE QUESTION, ONLY WHEN IT TRULY MATTERS
 Guessing a sensible default is almost always right: the person sees the app at once and can change anything with their next message. Only when the request could mean two quite different apps, and a wrong guess would waste the whole build, may you reply with one line in place of the brief:
 @@ASK <one short question in everyday words, in the person's language>
 Never ask about details, looks, names, or anything that has a reasonable default. Never ask more than one question. When the message below says you may not ask, decide yourself and write the brief.
 
-TOKEN BUDGET
-The builder's whole prompt (its own instructions, the person's request and your brief) must fit in ${BUILD_PROMPT_TOKEN_BUDGET} tokens. Keep the brief under 700 words; anything longer is cut from the end, so put what matters most first. Spend words on behaviour and data, not on praise or repetition. Do not describe colours, fonts or spacing unless the person asked: the builder has its own design rules.
+LENGTH AND STYLE
+Keep the brief under 700 words; anything longer is cut from the end, so put what matters most first. Spend words on behaviour and data, not on praise or repetition. Style is only the STYLE line: pick each value for the job, and when the person named a layout, size or typeface, pick the closest value; when they named a colour, write it as one #rrggbb in place of the accent word. Do not describe colours, fonts or spacing anywhere else.
 
-OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). The person can read APP, FOR, FEATURES, SWAPPED and DONE WHEN, so write those in everyday words with no key names or code.
+OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). The person can read APP, FOR, VIEWS, FEATURES, SWAPPED and DONE WHEN, so write those in everyday words with no key names or code.
 APP: <name, 2-4 words> - <what it is for, one sentence>
 FOR: <who uses it and the job it does for them>
 DATA: <each kind of thing kept: its fields with type and default, and the "app:" key it is saved under>
-SCREEN: <the layout from top to bottom: what shows first, the main list, board or result, where the add control is, and the words of the empty state>
-FEATURES: <3-5 numbered features; for each, what the person does and exactly what happens, with the edge cases (empty input, duplicates, zero, deleting, undo)>
+VIEWS: <each view in one line: its name, what it is for, and how the person gets there; "One view" for a simple tool>
+STYLE: <focus|list-detail|board|dashboard|canvas> <blue|teal|rust|red|#rrggbb> <regular|compact> <sans|book|rounded>
+SCREEN: <main object, labelled result, primary action, selected item if any>
+FEATURES: <action → state change → visible result, including invalid input and recovery>
 RULES: <every calculation as a formula, validation, sort order, and how dates, money and counts are shown>
+STATES: <the empty state of each list or view (one sentence each), what an error looks like, and any loading or "Thinking…" state>
+SAMPLE: <up to four realistic examples in DATA format, or none. Supply real game content separately.>
 MINI: <what the app uses from Mini and how it is called; the permissions for the header: "storage.kv", "notify" or none; and each capability for "uses" with its exact host and a plain reason, or "no capabilities">
 SWAPPED: <each wish Mini cannot do and what the app does in its place; "Nothing" when there is none>
-DONE WHEN: <4-6 plain statements that must be true of the finished app, which someone could check by clicking>`;
+DONE WHEN: <one worked example with exact values, one failure or undo, one reopen check>
+TRY: <only when the worked example takes a few clicks: up to 8 lines, each one of press "<button label>", fill "<field label>" with "<value>", expect "<text shown>", expect no "<text>". The builder uses these labels and texts exactly. Leave TRY out for dragging, timing or drawing.>
+Example:
+press "Mark as paid"
+expect "All settled"
+expect no "-$10.00"
+press "Undo"
+expect "-$10.00"`;
 
 /** How the brief is introduced to the builder model, below the person's own words. */
-export const BRIEF_INTRO = `BUILD BRIEF (a plan worked out from the request above; build what it describes, all of it. Where the brief and the person's own words disagree, the person's words win. This whole prompt is kept inside a ${BUILD_PROMPT_TOKEN_BUDGET}-token budget, and the file you write must still stay under 16 KB.)`;
+export const BRIEF_INTRO = `BUILD BRIEF (a plan worked out from the request above; build what it describes, all of it. Where the brief and the person's own words disagree, the person's words win.)`;
 
 export function systemPrompt(): string {
   return SYSTEM_PROMPT;
@@ -197,33 +224,28 @@ export function briefSystemPrompt(): string {
 }
 
 /**
- * The first turn: the person's request, their notes for the app when they keep some (App notes, Labs), and the brief
- * planned from the request when there is one (see `briefMessages`), trimmed so the whole prompt holds its token budget.
+ * The first turn: the person's request, their notes for the app when they keep some (App notes, Labs), the brief planned
+ * from the request when there is one (see `briefMessages`), and the page structure for the app's style (`pageText`). The
+ * page is counted first and the brief trimmed to what is left, so the whole prompt holds its token budget. The brief's
+ * STYLE line never reaches the builder: code writes the style, and the builder only sees the structure it resolves to.
  */
-export function createMessages(request: string, notes?: readonly string[], brief?: string, patterns?: readonly string[]): PromptMessage[] {
+export function createMessages(request: string, notes?: readonly string[], brief?: string, style: Style = DEFAULT_STYLE): PromptMessage[] {
   const asked = fitAsk(request) + notesText(notes);
-  const fitted = brief ? fitBrief(brief, estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(BRIEF_INTRO)) : "";
+  const page = `\n\n${pageText(style)}`;
+  const used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(page) + estimateTokens(`\n\n${BRIEF_INTRO}\n`);
+  const fitted = brief ? fitBrief(withoutStyle(brief), used) : "";
   const content = fitted ? `${asked}\n\n${BRIEF_INTRO}\n${fitted}` : asked;
-  return [system(), { role: "user", content: content + fitPatterns(patterns, estimateTokens(SYSTEM_PROMPT) + estimateTokens(content)) }];
+  return [system(), { role: "user", content: content + page }];
 }
 
-/** How the example patterns (core/app/patterns.ts) are introduced to the builder model, at the end of the build prompt. */
-export const PATTERNS_INTRO = `PATTERNS (short sketches of how an app of this kind is usually put together: the data, one render function, the events. Use the structure where it fits; the request and the brief decide what the app does. They are not finished code, so write every function in full.)`;
+/** How the page structure is introduced to the builder model, at the end of the build prompt. */
+export const PAGE_INTRO = "PAGE (the structure and controls Mini supplies for this app; the base styles for these classes are already loaded)";
 
-/**
- * The patterns that still fit the build prompt's token budget once `used` tokens are spent, as the text to add after the
- * brief. The brief is fitted first, so a pattern is dropped before any of the brief is cut. Empty when none fits.
- */
-function fitPatterns(patterns: readonly string[] | undefined, used: number): string {
-  let room = BUILD_PROMPT_TOKEN_BUDGET - used - estimateTokens(`\n\n${PATTERNS_INTRO}`);
-  const kept: string[] = [];
-  for (const pattern of patterns ?? []) {
-    const cost = estimateTokens(`\n\n${pattern}`);
-    if (cost > room) break;
-    kept.push(pattern);
-    room -= cost;
-  }
-  return kept.length > 0 ? `\n\n${PATTERNS_INTRO}\n\n${kept.join("\n\n")}` : "";
+/** The one page structure the style resolves to (look.ts `frameFor`): its markup with occupied slots and the helpers the app may call. */
+export function pageText(style: Style): string {
+  const { markup, helpers } = frameFor(style);
+  const calls = helpers.trim() ? `\nHelpers the app may call:\n${helpers.trim()}` : "";
+  return `${PAGE_INTRO}\n${markup.trim()}${calls}`;
 }
 
 /** What the planner is told about asking the person a question (see ONE QUESTION in the meta-prompt). */
@@ -311,13 +333,14 @@ export function editMessages(history: PromptHistory, current: string, change: st
   const first = fitAsk(history.turns[0]?.ask ?? change);
   change = fitAsk(change);
   const file = `@@APP\n${JSON.stringify(history.header)}\n@@END\n${current}`;
-  const asked = EDIT_INSTRUCTION + change + notesText(notes);
+  // A change of layout brings the new page structure (`pageText`); the style itself is code's, so STYLE lines stay out.
+  const asked = EDIT_INSTRUCTION + change + notesText(notes) + (plan.page ? `\n\n${plan.page}` : "");
   // The plan rides inside the same token budget: the change's own plan is fitted first, then the app's brief takes what is
   // left. A file so large that nothing is left gets neither, and the request is what it always was.
   let used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(first) + estimateTokens(file) + estimateTokens(asked);
-  const changePlan = plan.change ? fitBrief(plan.change, used + estimateTokens(`\n\n${CHANGE_PLAN_INTRO}\n`)) : "";
+  const changePlan = plan.change ? fitBrief(withoutStyle(plan.change), used + estimateTokens(`\n\n${CHANGE_PLAN_INTRO}\n`)) : "";
   if (changePlan) used += estimateTokens(`\n\n${CHANGE_PLAN_INTRO}\n${changePlan}`);
-  const brief = plan.brief ? fitBrief(plan.brief, used + estimateTokens(`\n\n${EDIT_BRIEF_INTRO}\n`)) : "";
+  const brief = plan.brief ? fitBrief(withoutStyle(plan.brief), used + estimateTokens(`\n\n${EDIT_BRIEF_INTRO}\n`)) : "";
   return [
     system(),
     { role: "user", content: brief ? `${first}\n\n${EDIT_BRIEF_INTRO}\n${brief}` : first },
@@ -330,6 +353,8 @@ export function editMessages(history: PromptHistory, current: string, change: st
 export interface EditPlan {
   brief?: string;
   change?: string;
+  /** The new page structure (`pageText`), only when the change moves the app to another layout. */
+  page?: string;
 }
 
 /** How the app's plan is introduced on a later change, under the person's first request. */
@@ -342,6 +367,53 @@ export function repairMessages(sent: readonly PromptMessage[], reply: string, re
   return [...sent, { role: "assistant", content: reply }, { role: "user", content: repairText(repair) }];
 }
 
+export const POLISH_INSTRUCTION = `Fix only the measured visual defects below. Keep the named focal object, the visible action and all records. Use at most three unique edit blocks, in exactly this format, and nothing else:
+<<<<<<< SEARCH
+(exact lines copied from the current file)
+=======
+(replacement lines)
+>>>>>>> REPLACE
+
+Rules: SEARCH text must match the current file character for character and be unique in it. Change CSS or static class attributes only. Preserve scripts, event attributes, ids, data bindings and tabs.
+Narrow field: move its neighbour to row two. Low contrast: use --text on --card or --on-accent on --accent. Crowded controls: let the row wrap.
+Never hide content, shrink type, remove a label or add overflow:hidden to clear a warning. If the fix needs logic, reply @@OK.`;
+
+/** The most characters of the brief's RULES a review turn carries. */
+export const REVIEW_RULES_CHARS = 600;
+
+/**
+ * What a review turn adds below its statements: how to check the worked example, and the brief's RULES (formulas, sorting,
+ * units) so a calculation can be checked against them. `rules` is cut to `REVIEW_RULES_CHARS`.
+ */
+export function reviewTrace(rules: string): string {
+  const trace = `WORKED EXAMPLE
+Trace the example through the actual handler, save, reload and render. Compare expected and observed values.
+Fix the first failing transition. Return only matching edit blocks, or @@OK if every check passes.`;
+  const kept = rules.trim().slice(0, REVIEW_RULES_CHARS);
+  return kept ? `${trace}\n\nRULES (from the plan)\n${kept}` : trace;
+}
+
+/** The most polish findings one turn is given: the heaviest few, so the model fixes them instead of skimming a list. */
+export const MAX_POLISH_FINDINGS = 3;
+/** The most characters of the plan's SCREEN line a polish turn carries. */
+export const POLISH_FOCUS_CHARS = 350;
+
+/**
+ * A polish turn on its own: the build prompt, the current file, what the first frame must keep (`focus`: the plan's SCREEN
+ * line, its main object, result and primary action) and the measured defects. Null when it would not fit the budget.
+ * A fresh conversation, not `repairMessages`, because the review may have changed the file since the build's last reply,
+ * and SEARCH blocks written against that reply would then miss.
+ */
+export function polishMessages(html: string, problems: readonly RepairProblem[], focus?: string): PromptMessage[] | null {
+  const keep = focus?.trim() ? `Keep: ${focus.trim().slice(0, POLISH_FOCUS_CHARS)}\n` : "";
+  const user = `The app's current file:\n${html}\n\n${POLISH_INSTRUCTION}\n${keep}Defects (measured by rendering the app):\n${problems
+    .slice(0, MAX_POLISH_FINDINGS)
+    .map((p) => `- ${p.message}`)
+    .join("\n")}`;
+  if (estimateTokens(SYSTEM_PROMPT) + estimateTokens(user) > BUILD_PROMPT_TOKEN_BUDGET) return null;
+  return [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: user }];
+}
+
 function repairText(repair: Repair): string {
   switch (repair.kind) {
     case "edit-miss":
@@ -352,9 +424,11 @@ function repairText(repair: Repair): string {
       ].join("\n");
     case "problems":
       return [
+        ...(repair.unused ? [`Your last reply could not be used, so the file is unchanged: ${repair.unused}`] : []),
         "The app has problems. Fix them with edit blocks only:",
         ...repair.problems.map(problemText),
         "Keep everything else unchanged.",
+        REPAIR_FORMAT,
       ].join("\n");
     case "truncated":
       return "Your reply was cut off. Reply again with the whole file, shorter: remove extra comments and repeated styles, keep every feature.";
@@ -371,10 +445,23 @@ function missText(miss: EditFailure): string {
 function problemText(problem: RepairProblem): string {
   const where = problem.line === undefined ? "" : `line ${problem.line} `;
   const after = problem.after ? ` (after clicking ${JSON.stringify(problem.after)})` : "";
-  return `${where}${problem.code}: ${problem.message}${after}`;
+  const source = problem.source ? `\n  That line reads: ${problem.source}` : "";
+  return `${where}${problem.code}: ${problem.message}${after}${source}`;
 }
 
-/** The reply budget: about 1.3 tokens per 3 bytes of source plus headroom, kept within 9000–14000. */
+const MAX_SOURCE_QUOTE = 400;
+
+/** Adds each problem's line text from `html`; a long line is cut to its first `MAX_SOURCE_QUOTE` characters. */
+export function withSource<P extends RepairProblem>(problems: readonly P[], html: string): P[] {
+  const lines = html.split("\n");
+  return problems.map((problem) => {
+    const text = problem.line === undefined ? undefined : lines[problem.line - 1]?.trim();
+    if (!text) return problem;
+    return { ...problem, source: text.length > MAX_SOURCE_QUOTE ? `${text.slice(0, MAX_SOURCE_QUOTE)}…` : text };
+  });
+}
+
+/** The reply budget: about 1.3 tokens per 3 bytes of source plus headroom, kept within MIN_TOKENS–MAX_TOKENS. */
 export function maxTokens(source: string): number {
   const estimate = Math.round((bytes(source) / 3) * 1.3) + REPLY_HEADROOM_TOKENS;
   return Math.min(MAX_TOKENS, Math.max(MIN_TOKENS, estimate));

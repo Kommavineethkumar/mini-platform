@@ -58,6 +58,20 @@ it("shows the daily rows first and folds the rest behind More…", async () => {
   expect(document.activeElement?.textContent).toContain("Close tab");
 });
 
+it("does not treat a held Enter after revealing More as a new choice", async () => {
+  await openMore();
+  await unfold();
+  const close = row("Close tab");
+  expect(document.activeElement).toBe(close);
+  const held = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+  close.dispatchEvent(held);
+  expect(held.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(close);
+  const fresh = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  close.dispatchEvent(fresh);
+  expect(fresh.defaultPrevented).toBe(false);
+});
+
 it("starts folded again every time More opens", async () => {
   await openMore();
   await unfold();

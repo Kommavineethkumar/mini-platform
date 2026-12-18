@@ -69,7 +69,9 @@ import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
 import { useSketchBook, useSketchNotes, useTellMade } from "./sketchHome";
+import { useTellReviewMade } from "./reviewHome";
 import { useWhereItIs } from "./WhereItIs";
+import { useSketchBeside } from "./SketchBeside";
 import { wherePlaces, type NotesFrom } from "../core/whereItIs";
 import { sketchFor } from "../core/arrivedSketch";
 import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFront, together } from "../core/lineUp";
@@ -234,12 +236,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [draft, setDraft] = useState<Draft>(initial);
   // A deep link opens its pane; the Workshop only when this copy has one.
   const [pane, setPane] = useState<Pane>(() => (forceOpen && (forceOpen !== "workshop" || host.loadWorkshop) ? forceOpen : "compose"));
-  // Start (plan §2): the html app engine's first screen, inside Mini (where there is a model to ask) for a draft that is
-  // not an app or a visual project yet. A deep link skips it. Outside Mini the studio opens as before.
-  const [atStart, setAtStart] = useState(() => Boolean(host.model) && !forceOpen && !initial.app && !initial.visual);
+  const [noCode, setNoCode] = useState(() => { try { return host.settings?.()?.labsNoCode === true; } catch { return false; } });
+  // No-code opens Start even with a saved draft. Explicit pane links still open the studio.
+  const [atStart, setAtStart] = useState(() => Boolean(host.model) && !forceOpen && (noCode || (!initial.app && !initial.visual)));
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
   // The working screen (plan §2): the chat beside the live app, for an html app inside Mini. A deep link opens the studio instead.
-  const [working, setWorking] = useState(() => Boolean(host.model) && !forceOpen && Boolean(initial.app));
+  const [working, setWorking] = useState(() => Boolean(host.model) && !forceOpen && !atStart && Boolean(initial.app));
   // The turn in flight, the first thing still wrong after the last one, and an ask that came to nothing (with why).
   const [running, setRunning] = useState<ThreadRun | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -279,7 +281,6 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     void host.actionsPromise.then((list) => { if (live) setLoadedActions(list); }, () => {});
     return () => { live = false; };
   }, [host.actions, host.actionsPromise]);
-  const [noCode, setNoCode] = useState(() => { try { return host.settings?.()?.labsNoCode === true; } catch { return false; } });
   const [firstLook, setFirstLook] = useState(() => { try { return host.settings?.()?.labsFirstLook === true; } catch { return false; } });
   const [storage, setStorage] = useState(() => ({
     durable: host.store.durable,
@@ -706,9 +707,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // One question when the request cannot be built sensibly without it; never a second one once it is answered or skipped.
         clarify: !answered,
         ...(answered?.question ? { answered: answered.question } : {}),
-        // The finished app is read once against the plan's "done when" list, and built from the patterns that fit its kind.
+        // The finished app is read once against the plan's "done when" list.
         review: true,
-        patterns: true,
         onPlan: (plan) => { if (live()) setRunning((r) => r && { ...r, plan }); },
         // Steps made for each build (Labs): what the writing reply says of its own steps, as it streams.
         ...(stepsLab ? { steps: (read) => { if (live()) setRunning((r) => r && { ...r, steps: read }); } } : {}),
@@ -1248,6 +1248,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const sketchNotes = useSketchNotes(trailLab && working && !atStart, sketches.book, draft.projectId, parts0);
   // The sketch knows its app (Labs, Trail): once the app is built and named, Canvas hears which frame became it, once.
   useTellMade(trailLab && working && !atStart, sketches.book, draft.projectId, appName0, parts0 !== null && !running, host.feedback?.source, sketches.told);
+  // The review follows the sketch into the app (Labs, Trail; ui/reviewHome.ts): Creative hears once which reviewed sketch became
+  // this app, and its review session then counts as a place the app was sent to, as Get feedback's does.
+  useTellReviewMade(trailLab && working && !atStart, sketches.book, draft.projectId, appName0, screen0, parts0 !== null && !running, host.feedback?.source,
+    sketches.reviewTold, (p) => { if (outline) boardInStep.sent(p, outline, "creative", screen0); });
   const feedbackHome = useFeedbackHome(working && !atStart ? draft.projectId : null, trailLab, host.feedback, sketchNotes);
   // Point at the part (Trail, Labs; core/pointAt.ts): the part a note in the list is about, while it has the pointer or focus.
   const [pointedPart, setPointedPart] = useState<string | null>(null);
@@ -1268,6 +1272,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const whereIs = useWhereItIs({ on: placesOn, name: activeTitle, places: placesNow, busy: boardInStep.busy,
     onUpdate: (to) => boardInStep.update(to).then((r) => r?.[to]), onOpen: (b) => { void openBack(b, setSendNote); },
     onNotes: (kind, name) => setNotesFrom((f) => ({ kind, name, at: (f?.at ?? 0) + 1, project: draft.projectId })) });
+  // The sketch beside the app (Labs, Trail; ui/SketchBeside.tsx): an app made from a sketch shows it, part for part, beside the preview.
+  const sketchBeside = useSketchBeside({ on: placesOn, sketch: sketchFor(sketches.book, draft.projectId)?.screen, parts: parts0, project: draft.projectId,
+    onPoint: setPointedPart, onAdd: (ask) => setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1 })) });
 
   if (atStart) {
     const view = host.openView;
@@ -1285,7 +1292,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
           onSend={(ask) => {
             pendingTrail.current = trailLab ? arrival?.trail ?? null : null;
-            pendingSketch.current = trailLab && arrival?.screen ? { at: Date.now(), title: arrival.title, screen: arrival.screen, ...(arrival.back?.app === "canvas" ? { back: arrival.back.params } : {}) } : null;
+            pendingSketch.current = trailLab && arrival?.screen ? {
+              at: Date.now(), title: arrival.title, screen: arrival.screen, ...(arrival.back?.app === "canvas" ? { back: arrival.back.params } : {}),
+              // The review follows the sketch into the app (core/reviewFollows.ts): the review the sketch had in Creative.
+              ...(arrival.review ? { review: arrival.review } : {}),
+            } : null;
             setArrival(null); void startApp(ask);
           }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
@@ -1413,6 +1424,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       onLeave: (id: string) => { if (running) showWatch(toggleLeft(watchRef.current, id), "running"); },
                     } } : {})}
                     {...(trailLab ? { pointAt: { words: running ? null : pointedPart } } : {})}
+                    {...(sketchBeside ? { beside: sketchBeside } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
                     busy={running && !running.approval && !running.uses ? <StageBusy step={running.step} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)

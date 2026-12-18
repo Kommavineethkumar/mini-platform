@@ -92,10 +92,32 @@ describe("checkApp: each code fires on a minimal sample", () => {
     expect(codes(errors(doc({ script })))).toEqual(["html.storage"]);
   });
 
-  it("html.size warns over 16 KB and errors over 48 KB", () => {
+  it("html.size warns over 48 KB and errors over 96 KB", () => {
     const filler = (kb: number) => `<p>${"x".repeat(kb * 1024)}</p>`;
-    expect(run(doc({ body: filler(20) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "warn" })]);
-    expect(run(doc({ body: filler(50) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "error" })]);
+    expect(run(doc({ body: filler(40) }))).toEqual([]);
+    expect(run(doc({ body: filler(50) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "warn" })]);
+    expect(run(doc({ body: filler(100) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "error" })]);
+  });
+
+  it("js.dialog warns on alert(), confirm() and prompt() in the script, not in comments or look-alikes", () => {
+    const found = run(doc({ script: 'alert("hi");\nif (window.confirm("Sure?")) {}\nconst name = prompt("Name");' }));
+    expect(found.map((p) => `${p.code}:${p.severity}`)).toEqual(["js.dialog:warn", "js.dialog:warn", "js.dialog:warn"]);
+    expect(found[0].message).toBe('The app uses alert(), confirm() or prompt(). Use a .toast or a <dialog class="dialog"> in the page instead.');
+    expect(run(doc({ script: '// alert("hi")\n/* confirm("x") */\nshow.alert("x"); myprompt("y");' }))).toEqual([]);
+  });
+
+  it("html.emoji warns on emoji in markup and script, but not on (c), (r) or tm signs", () => {
+    const found = run(doc({ body: "<h1>Plants \u{1F331}</h1>", script: 'const done = "\u2705";' }));
+    expect(found.map((p) => `${p.code}:${p.severity}`)).toEqual(["html.emoji:warn", "html.emoji:warn"]);
+    expect(found.map((p) => p.message)).toContain('Emoji found ("\u{1F331}"). Use an inline SVG icon or words.');
+    expect(run(doc({ body: "<p>\u00a9 2026 Mini\u00ae Notes\u2122</p>" }))).toEqual([]);
+  });
+
+  it("html.placeholder warns on filler text in markup and script strings", () => {
+    const found = run(doc({ body: "<p>Lorem ipsum dolor</p>\n<input placeholder=\"Your text here\">", script: 'const who = "John Doe";' }));
+    expect(found.map((p) => `${p.code}:${p.severity}`)).toEqual(["html.placeholder:warn", "html.placeholder:warn", "html.placeholder:warn"]);
+    expect(found.map((p) => p.message)).toContain('Placeholder text found ("John Doe"). Use real, specific content.');
+    expect(run(doc({ body: "<p>Items 10</p><p>Itemize</p>", script: "const johnDoes = 1; // lorem ipsum" }))).toEqual([]);
   });
 
   it("styles.color warns on hex and rgb outside variable definitions, with the line", () => {
@@ -240,6 +262,9 @@ render();
 </script>
 </body>
 </html>`;
-    expect(run(sanitize(app).html)).toEqual([]);
+    const found = run(sanitize(app).html);
+    expect(found.filter((p) => p.severity === "error")).toEqual([]);
+    // Its confirm() is a polish finding, not an error.
+    expect(found.map((p) => `${p.code}:${p.severity}`)).toEqual(["js.dialog:warn"]);
   });
 });

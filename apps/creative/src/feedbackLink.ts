@@ -26,7 +26,8 @@ import {
 import { MAX_CHANGED_APP, roomOf, SESSION_ID, validItem, type Card, type Item, type SessionInfo } from "./model";
 import { answersOf, askSession, questionId } from "./askLink";
 import { updateSession } from "./sessionInStep";
-import { checkBack, openRoomEntries, openRoomOf, readBook, roomSettled, TRAIL_BOOK_KEY } from "./trail";
+import { checkBack, openRoomEntries, openRoomOf, roomSettled } from "./trail";
+import { followSketch, readLinkedBook } from "./reviewFollows";
 
 /** At most this many sessions from one app are read for one answer, the newest. */
 export const FEEDBACK_SESSIONS = 3;
@@ -78,7 +79,8 @@ export interface SessionFeedbackPane {
 export async function readSessionFeedback(project: string, pane: SessionFeedbackPane): Promise<WorkFeedback | null> {
   const { collab, kv } = pane;
   if (!collab || !kv) return null;
-  const book = readBook(await kv.get(TRAIL_BOOK_KEY));
+  // The review follows the sketch into the app (reviewFollows.ts): a sketch's session an app was made from counts as from it.
+  const book = await readLinkedBook(kv);
   const sessions = sessionsFrom(book, project).filter((s) => pane.listed(s) !== undefined).slice(-FEEDBACK_SESSIONS);
   const newest = sessions.at(-1);
   const info = newest ? pane.listed(newest) : undefined;
@@ -109,7 +111,7 @@ export async function readSessionFeedback(project: string, pane: SessionFeedback
 /** The sessions a note from `project` may be in: the ones `readSessionFeedback` reads, and nothing else. */
 async function sessionsAsked(project: string, pane: SessionFeedbackPane): Promise<{ session: string; app?: string }[]> {
   if (!pane.kv) return [];
-  const book = readBook(await pane.kv.get(TRAIL_BOOK_KEY));
+  const book = await readLinkedBook(pane.kv);
   const titles = new Map(book.map((e) => [e.key, e.trail.at(-1)?.title ?? ""]));
   return sessionsFrom(book, project).filter((s) => pane.listed(s) !== undefined).slice(-FEEDBACK_SESSIONS).map((session) => {
     const app = (titles.get(session) ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_CHANGED_APP);
@@ -200,6 +202,8 @@ export function useServeSessionFeedback(on: boolean, pane: () => Omit<SessionFee
         screen: true,
         // Ask the session (askLink.ts): one question from Builder, as a card no person wrote, in the newest session from that app.
         ask: (q, until) => askSession(q, until, { ...now.current(), openRoom: openRoomOf }),
+        // The review follows the sketch into the app (reviewFollows.ts): a sketch's review session becomes the app's.
+        reviewMade: (m, until) => followSketch(m, until, { ...now.current(), openRoom: openRoomOf }),
       });
     } catch { return; }
     return () => served?.close();

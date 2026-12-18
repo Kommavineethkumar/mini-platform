@@ -118,7 +118,8 @@ describe("Plan first in the chat", () => {
   });
 
   it("shows no plan control for an app made without a plan", async () => {
-    const { model } = fakeModel(["Sure!"]);
+    // "Sure!" is no plan, and neither is the one retry without thinking.
+    const { model } = fakeModel(["Sure!", "Sure!"]);
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model }) }), root); });
     await type("Describe your app", "A tally counter", "Make it");
     await until(() => srcdoc().includes("<h1>Tally</h1>"), "the app in the preview");
@@ -127,7 +128,8 @@ describe("Plan first in the chat", () => {
 
   it("shows the planner's question in the chat, and sends the answer with the first ask, with no second question", async () => {
     // The planner would ask again; it is told it may not, and a second question is not a plan, so the app is made anyway.
-    const { model, seen } = fakeModel([`@@ASK ${QUESTION}`, `@@ASK ${QUESTION}`]);
+    // The third is the one retry without thinking after a reply that held no plan.
+    const { model, seen } = fakeModel([`@@ASK ${QUESTION}`, `@@ASK ${QUESTION}`, `@@ASK ${QUESTION}`]);
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model }) }), root); });
     await type("Describe your app", "A tally counter", "Make it");
     await until(() => (log()?.textContent ?? "").includes(QUESTION), "the question");
@@ -138,11 +140,16 @@ describe("Plan first in the chat", () => {
 
     await type("Your answer", "Just me", "Send");
     await until(() => srcdoc().includes("<h1>Tally</h1>"), "the app in the preview");
-    expect(seen.plans).toHaveLength(2);
+    expect(seen.plans).toHaveLength(3);
+    expect(seen.plans[2]).toBe(seen.plans[1]);
     expect(seen.plans[1]).toContain("A tally counter\nJust me");
     expect(seen.plans[1]).toContain(`You asked the person: "${QUESTION}"`);
     expect(seen.plans[1]).toContain("You may not ask another question");
-    expect(seen.builds).toEqual(["A tally counter\nJust me"]);
+    // The build gets the person's words and the default page structure, and no plan.
+    expect(seen.builds).toHaveLength(1);
+    expect(seen.builds[0].startsWith("A tally counter\nJust me\n\nPAGE")).toBe(true);
+    expect(seen.builds[0]).not.toContain("BUILD BRIEF");
+    expect(seen.builds[0]).not.toContain("APP:");
     expect(log()?.textContent).not.toContain(QUESTION);
     expect(root.querySelector('textarea[aria-label="Ask for a change"]')).toBeTruthy();
   });

@@ -1096,6 +1096,44 @@ it.each(["exact row", "removed row", "pointer"] as const)(
   },
 );
 
+it.each(["keyboard", "pointer", "unfocused"] as const)(
+  "gives the narrow thread log only the exact focused row's keyboard open: %s", async scenario => {
+    seedTeam();
+    fake.convs = [
+      conv({ id:"first", kind:"channel", title:"same", head:1, lastAt:3000 }),
+      conv({ id:"second", kind:"channel", title:"same", head:1, lastAt:2000 }),
+    ];
+    fake.hist = {
+      first:[msg("first", 1, PRIYA, "The other conversation")],
+      second:[msg("second", 1, PRIYA, "The exact conversation")],
+    };
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    const narrow = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("tb-in") ? new DOMRect(0, 600, 620, 720) : measure.call(this);
+    });
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const get = vi.spyOn(sdk.mini.messages, "get");
+    try {
+      await mount(TEAM);
+      const row = need(rows()[1]);
+      await focus(scenario === "unfocused" ? need(host.querySelector<HTMLInputElement>('input[type="search"]')) : row);
+      await act(() => { row.dispatchEvent(new MouseEvent("click", { detail:scenario === "pointer" ? 1 : 0, bubbles:true, cancelable:true })); });
+      await flush();
+      const log = need(host.querySelector<HTMLElement>('[role="log"]'));
+      expect(log.textContent).toContain("The exact conversation");
+      expect(log.textContent).not.toContain("The other conversation");
+      expect(document.activeElement === log).toBe(scenario === "keyboard");
+      expect(get.mock.calls).toEqual([["second"]]);
+      expect(fake.sent).toEqual([]);
+      expect(fake.created).toEqual([]);
+    } finally {
+      get.mockRestore();
+      foreground.mockRestore();
+      narrow.mockRestore();
+    }
+  },
+);
+
 it("retires old thread drafts before a different account with identical conversation IDs is confirmed", async () => {
   seedTeam();
   const me = vi.spyOn(sdk.mini.messages, "me");
@@ -1566,6 +1604,32 @@ it("keeps the next conversation and its draft when an earlier channel leave sett
   } finally { spy.mockRestore(); }
 });
 
+it.each(["draft", "mention menu"] as const)("keeps Alt+Enter from acting as plain Enter in a Board reply: %s", async scenario => {
+  seedTeam();
+  await mount(TEAM);
+  await click(rows().find(row => row.dataset.conversation === "c2"));
+  const box = need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+  await focus(box);
+  const wording = scenario === "mention menu" ? "For @Pri" : "A private draft";
+  await type(box, wording);
+  expect(box.getAttribute("aria-expanded")).toBe(scenario === "mention menu" ? "true" : "false");
+  const alt = new KeyboardEvent("keydown", { key:"Enter", altKey:true, bubbles:true, cancelable:true });
+  await act(() => { box.dispatchEvent(alt); });
+  await flush();
+  expect.soft(alt.defaultPrevented).toBe(false);
+  expect.soft(box.value).toBe(wording);
+  expect(fake.sent).toEqual([]);
+  if (scenario === "mention menu") {
+    await key(box, "Enter");
+    await flush();
+    expect(box.value).toBe("For @Priya Raman ");
+    expect(fake.sent).toEqual([]);
+  }
+  await key(box, "Enter");
+  await flush();
+  expect(fake.sent).toEqual([{ conversation:"c2", body:scenario === "mention menu" ? "For @{user:usr_priya}" : wording }]);
+});
+
 it.each(["body", "subject"] as const)("waits for composed %s text before sending an existing Inbox reply", async field => {
   seedTeam();
   const send = vi.fn();
@@ -1732,7 +1796,7 @@ it.each(["Escape", "header Close", "backdrop", "explicit Cancel", "clean header 
   },
 );
 
-it("locks new Mail wording until the exact first send settles, then restores editing after refusal", async () => {
+it("locks new Mail wording and To until the exact first send settles, then restores editing after refusal", async () => {
   seedTeam();
   const send = sdk.mini.messages.mail.send;
   let refuse: (reason: Error) => void = () => {};
@@ -1744,7 +1808,10 @@ it("locks new Mail wording until the exact first send settles, then restores edi
     await click(btn("New"));
     const dialog = need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
     await click([...dialog.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
-    await type(need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to")), PRIYA);
+    const to = need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to"));
+    await type(to, PRIYA);
+    await key(to, "Enter");
+    const remove = need(dialog.querySelector<HTMLButtonElement>(".tb-in-chip-x"));
     const subjectLabel = need([...dialog.querySelectorAll("label")].find(el => el.textContent === "Subject"));
     const subj = need(document.getElementById(subjectLabel.htmlFor)) as HTMLInputElement;
     const message = need(dialog.querySelector<HTMLTextAreaElement>("textarea"));
@@ -1754,6 +1821,10 @@ it("locks new Mail wording until the exact first send settles, then restores edi
     const onSend = need(btn("Send mail"));
     await act(() => {
       onSend.click();
+      remove.dispatchEvent(new MouseEvent("click", { bubbles:true }));
+      to.value = "user:usr_other";
+      to.dispatchEvent(new Event("input", { bubbles:true }));
+      to.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true, cancelable:true }));
       // Key/paste input may already be queued before the pending controls repaint.
       subj.value = "Edits from the same turn";
       subj.dispatchEvent(new Event("input", { bubbles:true }));
@@ -1761,6 +1832,9 @@ it("locks new Mail wording until the exact first send settles, then restores edi
       message.dispatchEvent(new Event("input", { bubbles:true }));
     });
     expect(send).toHaveBeenCalledExactlyOnceWith({ to:[PRIYA], subject, body });
+    expect.soft(to.disabled).toBe(true);
+    expect.soft(remove.disabled).toBe(true);
+    expect.soft(dialog.querySelector<HTMLSpanElement>(".tb-in-chip")?.title).toBe(PRIYA);
     expect.soft(subj.disabled).toBe(true);
     expect.soft(message.disabled).toBe(true);
     expect(need(btn("Working…")).disabled).toBe(true);
@@ -1769,8 +1843,15 @@ it("locks new Mail wording until the exact first send settles, then restores edi
     expect(host.textContent).toContain("Fixture could not send the mail");
     expect.soft(subj.value).toBe(subject);
     expect.soft(message.value).toBe(body);
+    expect(to.disabled).toBe(false);
+    expect(remove.disabled).toBe(false);
+    expect(to.value).toBe("");
     expect(subj.disabled).toBe(false);
     expect(message.disabled).toBe(false);
+    await click(remove);
+    await type(to, "user:usr_other");
+    await key(to, "Enter");
+    expect(dialog.querySelector<HTMLSpanElement>(".tb-in-chip")?.title).toBe("user:usr_other");
     await type(message, "A deliberate edit after refusal");
     expect(message.value).toBe("A deliberate edit after refusal");
     expect(send).toHaveBeenCalledTimes(1);

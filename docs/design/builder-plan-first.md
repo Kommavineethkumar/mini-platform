@@ -48,9 +48,13 @@ small-memory model is never asked to plan, so it never asks.
 
 ## Checking the app against the plan
 
-Every plan ends with DONE WHEN statements. Once the app passes the checks and the smoke run, one review turn
-(`review` on the request) gives the model those statements and the file, and it answers with `@@OK` or with edit
-blocks. The edits are kept only when they apply cleanly and the result still passes the checks and the smoke run;
+Every plan ends with DONE WHEN: one worked example with exact values, one failure or undo, and one reopen check. When
+the example takes a few clicks the plan adds TRY lines (press, fill, expect), which the smoke run plays on the first
+launch of a new app. Once the app passes the checks and the smoke run, one review turn (`review` on the request) gives
+the model those statements, the plan's RULES and the file, tells it to trace the example through the handler, save,
+reload and render, and to fix the first step that fails; it answers with `@@OK` or with edit blocks. A polish turn
+for measured layout warnings runs only on an app with no errors, and its result is kept only when a retest is no
+worse. The edits are kept only when they apply cleanly and the result still passes the checks and the smoke run;
 anything else leaves the app as it was. A large change is checked against its own change plan. The review is skipped
 with no plan, for a small-memory model, when the app already has problems, and when the file is too large for the
 prompt to hold the budget. The person sees "Checking the app against the plan…" (the "Try it out" step).
@@ -65,10 +69,8 @@ part of the stored brief from then on. Small changes, and apps with no stored br
 
 ## Examples by use case
 
-`patterns.ts` holds six short, original sketches (tracker or list, board, calculator or converter, timer, form and
-log, dashboard with a hand-drawn chart): the data shape, the render function and the event wiring, not an app.
-`pickPatterns` chooses the one or two that fit the request and the brief, and `createMessages` adds them after the
-brief (`patterns` on the request). They are not sent to a small-memory model or with a change.
+The build request carries one worked page structure for the brief's STYLE layout (`look.ts` `frameFor`) and the kit's
+helpers. The per-use-case logic sketches that used to follow the brief (`patterns.ts`) are gone.
 
 ## Thinking
 
@@ -78,10 +80,9 @@ does not read; reasoning that a model writes into its text between think tags is
 
 ## Budget
 
-The whole first build prompt (system prompt, request, brief, patterns) stays inside `BUILD_PROMPT_TOKEN_BUDGET`,
-16,000 tokens. Every model that takes a turn is told the number. The planning reply is capped at `BRIEF_MAX_TOKENS`,
-and `fitBrief` cuts a brief at a line end when the prompt would go over. Patterns are added only while they fit, so
-they are dropped before any of the brief is cut.
+The whole first build prompt (system prompt, request, brief, page structure) stays inside `BUILD_PROMPT_TOKEN_BUDGET`,
+24,000 tokens. Every model that takes a turn is told the number. The planning reply is capped at `BRIEF_MAX_TOKENS`
+(8,000; when thinking leaves the reply empty, the brief is asked for once more with thinking off), and `fitBrief` cuts a brief at a line end when the prompt would go over.
 
 The same budget holds for what the plan adds elsewhere. On a change, the change plan is fitted first and the stored
 brief takes what room is left after the file; a file that fills the budget gets neither (the edit request itself is
@@ -101,11 +102,10 @@ had. A Stop or a refusal from the host ends the turn as on any request.
 ## Code
 
 - `apps/builder/src/core/app/prompt.ts`: `briefSystemPrompt`, `briefMessages`, `cleanBrief`, `stripThinking`,
-  `fitBrief`, the `brief` and `patterns` arguments of `createMessages`, the `plan` argument of `editMessages`.
+  `fitBrief`, the `brief` argument of `createMessages`, the `plan` argument of `editMessages`.
 - `apps/builder/src/core/app/plan.ts`: `storedBrief`, `isLargeChange`, `changePlanMessages`, `reviewMessages`,
   `planQuestion`. `planread.ts`: `planForPeople`, `doneWhen`, `withAnswer` (no imports, so the chat can load it alone).
-- `apps/builder/src/core/app/patterns.ts`: `PATTERNS`, `pickPatterns`.
-- `apps/builder/src/core/app/engine.ts`: `plan`, `clarify`, `answered`, `review`, `patterns` and `onPlan` on
+- `apps/builder/src/core/app/engine.ts`: `plan`, `clarify`, `answered`, `review` and `onPlan` on
   `TurnRequest`; `question` on `TurnResult`; `planBrief`, `planChange`, `reviewAgainstPlan`.
 - `apps/builder/src/core/app/history.ts`: `plan` on a turn, capped when stored and when revived.
 - `apps/builder/src/ui/App.tsx` turns them on; `ui/Thread.tsx` shows "See the plan" and the question.

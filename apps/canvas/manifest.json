@@ -248,6 +248,20 @@
       "default": false
     },
     {
+      "key": "labsFind",
+      "type": "boolean",
+      "title": "Labs: Find on the board",
+      "description": "Find text anywhere on the board: press Mod+F (or choose Find on the board in the command menu) and type. Every note, label and frame name that holds the words lights up, the rest of the board steps back, and Enter glides the view from one match to the next. Select all turns the matches into a selection. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsListNotes",
+      "type": "boolean",
+      "title": "Labs: Notes from a list",
+      "description": "Paste a plain list onto the board and each line becomes a sticky note: one run of lines makes a grid, runs split by blank lines become columns in their own colours, and a run that starts with a heading becomes a frame of that name. Spreadsheet cells become columns named by their top row. Copy notes as a list writes notes back out. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTurn",
       "type": "boolean",
       "title": "Labs: Turn by a corner",

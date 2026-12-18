@@ -3,7 +3,7 @@
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Button, Dialog, EmptyState, ErrorNote, IconButton, Pill, Spinner, useFlip, type CollabRoomState } from "@mini/kit";
+import { Button, Dialog, EmptyState, ErrorNote, frameHidden, IconButton, Pill, Spinner, useFlip, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
   MAX_COMMENT, isThreadId, newReply, newThread, noteId, resolution, roomHas, textProblem,
@@ -137,6 +137,7 @@ export function FeedbackPanel(p: FeedbackProps) {
     frameDrafts: new Map<ShapeId, { text: string }>(), sendingFrame: new Map<ShapeId, FrameSend>(),
     composingFrame: undefined as { frame: ShapeId; field: HTMLTextAreaElement } | undefined, epoch: 0 }), [room, me.id, draftStorage?.kv, draftStorage?.workspace]);
   const feedbackEpoch = localFeedback.epoch;
+  const readVisit = useMemo(() => ({}), [localFeedback, feedbackEpoch]);
   const [, repaintLocalFeedback] = useState(0);
   const finishFrameSend = (frame: ShapeId, ticket: FrameSend, confirmed: boolean, problem?: string) => {
     if (closed.current || liveRoom.current !== room || liveAuthor.current !== me.id ||
@@ -426,7 +427,7 @@ export function FeedbackPanel(p: FeedbackProps) {
               replyNeedsAttention={replyNeedsAttention} onShow={showComments} />}
           <ol aria-label="Threads" ref={threadList}>
             {ordered.map((v) => (
-              <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} roomFull={roomFull} replying={replying?.thread === v.id}
+              <ThreadItem key={v.id} view={v} readVisit={readVisit} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} roomFull={roomFull} replying={replying?.thread === v.id}
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
                 resolutionPending={resolutionPending(v)}
                 {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id)?.length ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
@@ -663,7 +664,7 @@ function SavedFeedbackComposer(p: {
 }
 
 function ThreadItem(p: {
-  view: ThreadView; overview: boolean; frameName(id: ShapeId): string; me: Author; readOnly: boolean; roomFull: boolean; replying: boolean;
+  view: ThreadView; readVisit: object; overview: boolean; frameName(id: ShapeId): string; me: Author; readOnly: boolean; roomFull: boolean; replying: boolean;
   localReply?: { room: FeedbackRoom; storage: { kv: Kv; workspace: string } };
   resolutionPending: boolean; resolutionReady: boolean;
   tags?: readonly BoardBot[]; tagStatus?: readonly TagStatus[]; pinned?: string | null;
@@ -715,6 +716,19 @@ function ThreadItem(p: {
     if (!doc.activeElement || doc.activeElement === doc.body || doc.activeElement === retiredReply) {
       previousRow.focus({ preventScroll: true });
     }
+  });
+
+  // A frame can go away without its already-shared thread going away. Keep the keyboard with that thread.
+  const frameVisit = useRef({ visit: p.readVisit, frame: v.value.frame });
+  const doc = previousRow?.ownerDocument;
+  const retiredFrameLink = v.orphan && !v.pending && frameVisit.current.visit === p.readVisit &&
+    frameVisit.current.frame === v.value.frame && doc?.hasFocus() &&
+    previousFocus?.matches(".fb-frame button") && previousRow?.contains(previousFocus) ? previousFocus : null;
+  useLayoutEffect(() => {
+    frameVisit.current = { visit: p.readVisit, frame: v.value.frame };
+    if (!retiredFrameLink || retiredFrameLink.isConnected || !previousRow?.isConnected || row.current !== previousRow ||
+        !doc?.hasFocus() || frameHidden(doc) || previousRow.closest("[inert]")) return;
+    if (doc.activeElement === doc.body || doc.activeElement === retiredFrameLink) previousRow.focus({ preventScroll: true });
   });
 
   const localKey = p.localReply && feedbackDraftKey(p.localReply.room, p.me.id, v.id, "reply");

@@ -13,9 +13,14 @@ import {
   createMessages,
   estimateTokens,
   fitBrief,
+  pageText,
   type PromptMessage,
+  SIZE_TARGET_TEXT,
   systemPrompt,
 } from "../src/core/app/prompt";
+import { storedBrief } from "../src/core/app/plan";
+import { ACCENTS, DEFAULT_STYLE, DENSITIES, DISPLAYS, LAYOUTS, parseStyle, readStyle } from "../src/core/app/look";
+import { tryLines } from "../src/core/app/planread";
 
 const BRIEF = `APP: Tally - Count things as they happen.
 FOR: Anyone counting visitors at a door.
@@ -63,12 +68,51 @@ function turn(model: TurnRequest["model"], extra: Partial<TurnRequest> = {}) {
 }
 
 describe("the meta-prompt", () => {
-  it("tells the planner what Mini offers, how to call it, and the token budget", () => {
+  it("tells the planner what Mini offers and how to call it, and leaves sizes and budgets to code", () => {
     const text = briefSystemPrompt();
-    for (const part of ["localStorage", '"app:"', "mini.notify", '"storage.kv"', '"notify"', "no plain fetch", "mini.net.fetch(url)", "16 KB", `${BUILD_PROMPT_TOKEN_BUDGET} tokens`]) expect(text).toContain(part);
+    for (const part of ["localStorage", '"app:"', "mini.notify", '"storage.kv"', '"notify"', "no plain fetch", "mini.net.fetch(url)"]) expect(text).toContain(part);
+    expect(text).not.toContain(SIZE_TARGET_TEXT);
+    expect(text).not.toContain(`${BUILD_PROMPT_TOKEN_BUDGET}`);
     for (const heading of ["APP:", "FOR:", "DATA:", "SCREEN:", "FEATURES:", "RULES:", "MINI:", "SWAPPED:", "DONE WHEN:"]) expect(text).toContain(`\n${heading}`);
-    expect(BUILD_PROMPT_TOKEN_BUDGET).toBe(16000);
+    // The output format lists every heading once, in this order.
+    const order = ["APP", "FOR", "DATA", "VIEWS", "STYLE", "SCREEN", "FEATURES", "RULES", "STATES", "SAMPLE", "MINI", "SWAPPED", "DONE WHEN"];
+    const at = order.map((heading) => text.indexOf(`\n${heading}: <`));
+    expect(at.every((n) => n > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(BUILD_PROMPT_TOKEN_BUDGET).toBe(24000);
     expect(estimateTokens(text) + BRIEF_MAX_TOKENS).toBeLessThan(BUILD_PROMPT_TOKEN_BUDGET);
+  });
+
+  it("asks for one focal result, one primary action and the rest in More, in a short SCREEN line", () => {
+    const text = briefSystemPrompt();
+    expect(text).toContain("5. Name the one thing the person needs to see or do first.");
+    expect(text).toContain("Omit optional extras before adding another toolbar.");
+    expect(text).toContain("For unspecified scope, finish 3–5 linked actions. Use one view unless another is needed.");
+    expect(text).toContain("SCREEN: <main object, labelled result, primary action, selected item if any>");
+    expect(text).toContain("FEATURES: <action → state change → visible result, including invalid input and recovery>");
+    expect(text).not.toContain("search, dates, statuses, history and summaries");
+  });
+
+  it("asks for a worked example with exact values, its inverse, and optional TRY steps in the smoke run's grammar", () => {
+    const text = briefSystemPrompt();
+    expect(text).toContain("before -> action -> after, one failure or Undo, and a reopen");
+    expect(text).toContain("DONE WHEN: <one worked example with exact values, one failure or undo, one reopen check>");
+    expect(text).toContain("SAMPLE: <up to four realistic examples in DATA format, or none. Supply real game content separately.>");
+    expect(text).toMatch(/TRY: <only when the worked example takes a few clicks/);
+    // The example TRY block in the prompt is one the smoke run can read.
+    const example = text.slice(text.lastIndexOf("Example:\npress"));
+    expect(tryLines(`TRY:\n${example.replace("Example:\n", "")}`)).toHaveLength(5);
+  });
+
+  it("asks the planner for one STYLE line of four table values, and nothing else about looks", () => {
+    const text = briefSystemPrompt();
+    expect(text).toContain(`STYLE: <${LAYOUTS.join("|")}> <${ACCENTS.join("|")}|#rrggbb> <${DENSITIES.join("|")}> <${DISPLAYS.join("|")}>`);
+    expect(text).toContain("when the person named a layout, size or typeface, pick the closest value");
+    // The person's own colour wins over the four accents, as planner rule 2 says ("every ... colour ... stays, exactly").
+    expect(text).toContain("when they named a colour, write it as one #rrggbb in place of the accent word");
+    expect(text).not.toContain("layout, colour, size or typeface, pick the closest value");
+    expect(text).not.toContain("RECIPE");
+    expect(text).not.toContain("art director");
   });
 
   it("sends the request and the person's notes to the planner", () => {
@@ -78,14 +122,13 @@ describe("the meta-prompt", () => {
     expect(user.content).toContain("Never use red");
   });
 
-  it("puts the brief below the person's own words and tells the builder the budget", () => {
-    const [system, user] = createMessages("A tally counter", undefined, BRIEF);
+  it("puts the brief below the person's own words, then the page structure, and never the STYLE line", () => {
+    const [system, user] = createMessages("A tally counter", undefined, `${BRIEF}\nSTYLE: board teal compact book`, parseStyle("board teal compact book"));
     expect(system.content).toBe(systemPrompt());
-    expect(user.content.startsWith("A tally counter\n\n")).toBe(true);
-    expect(user.content).toContain(BRIEF_INTRO);
-    expect(BRIEF_INTRO).toContain(`${BUILD_PROMPT_TOKEN_BUDGET}-token budget`);
-    expect(user.content.endsWith(BRIEF)).toBe(true);
-    expect(createMessages("A tally counter")[1].content).toBe("A tally counter");
+    expect(user.content.startsWith(`A tally counter\n\n${BRIEF_INTRO}\n${BRIEF}`)).toBe(true);
+    expect(user.content).not.toContain("STYLE");
+    expect(user.content.endsWith(`\n\n${pageText(parseStyle("board"))}`)).toBe(true);
+    expect(createMessages("A tally counter")[1].content).toBe(`A tally counter\n\n${pageText(DEFAULT_STYLE)}`);
   });
 
   it("keeps the whole build prompt inside the budget by cutting the brief at a line end", () => {
@@ -94,7 +137,7 @@ describe("the meta-prompt", () => {
     const total = messages.reduce((n, m) => n + estimateTokens(m.content), 0);
     expect(total).toBeLessThanOrEqual(BUILD_PROMPT_TOKEN_BUDGET);
     expect(messages[1].content).toContain("Line 0 of a brief");
-    expect(messages[1].content).toMatch(/far too long\.$/);
+    expect(messages[1].content).toMatch(/far too long\.\n\nPAGE/);
     expect(fitBrief(BRIEF, BUILD_PROMPT_TOKEN_BUDGET)).toBe("");
     expect(fitBrief(BRIEF, 0)).toBe(BRIEF);
   });
@@ -109,7 +152,8 @@ describe("the meta-prompt", () => {
 
 describe("runTurn with plan", () => {
   it("plans first, then writes the app from the brief", async () => {
-    const { model, calls } = fakeModel([BRIEF, APP]);
+    // The plan, then the build: no separate style turn. The STYLE line is read by code and never sent to the builder.
+    const { model, calls } = fakeModel([`${BRIEF}\nSTYLE: board teal compact book`, APP]);
     const { req, lines } = turn(model);
     const result = await runTurn(req);
 
@@ -119,18 +163,38 @@ describe("runTurn with plan", () => {
     expect(calls[0].options.maxTokens).toBe(BRIEF_MAX_TOKENS);
     expect(calls[1].messages[0].content).toBe(systemPrompt());
     expect(calls[1].messages[1].content).toContain(BRIEF);
+    expect(calls[1].messages[1].content).not.toContain("STYLE");
+    expect(calls[1].messages[1].content).toContain(pageText(parseStyle("board")));
+    expect(readStyle(result.draft.app?.html ?? "")).toEqual(parseStyle("board teal compact book"));
     expect(lines.slice(0, 3)).toEqual([PROGRESS.reading, PROGRESS.planning, PROGRESS.writing]);
     // The person's own words are what the turn keeps, not the brief.
     expect(result.draft.app?.turns[0].ask).toBe("A tally counter");
   });
 
-  it("writes the app from the request alone when the plan fails or says nothing", async () => {
-    for (const first of [new Error("The model is busy."), "Sure!", [{ type: "error", message: "No answer." } as ModelChunk]]) {
-      const { model, calls } = fakeModel([first, APP]);
+  it("writes the app from the request alone, in the default style, when the plan fails or says nothing", async () => {
+    const failed = [new Error("The model is busy."), [{ type: "error", message: "No answer." } as ModelChunk]];
+    // A plan that says nothing is asked for once more (see below); one that fails is not.
+    const scripts = [...failed.map((first) => [first, APP]), ["Sure!", "Sure!", APP]];
+    for (const script of scripts) {
+      const { model, calls } = fakeModel(script);
       const result = await runTurn(turn(model).req);
       expect(result).toMatchObject({ status: "done", committed: true });
-      expect(calls[1].messages[1].content).toBe("A tally counter");
+      expect(calls).toHaveLength(script.length);
+      const build = calls.at(-1)?.messages[1].content ?? "";
+      expect(build).toBe(`A tally counter\n\n${pageText(DEFAULT_STYLE)}`);
+      expect(readStyle(result.draft.app?.html ?? "")).toEqual(DEFAULT_STYLE);
     }
+  });
+
+  it("asks for the plan once more, without thinking, when thinking used up the first reply", async () => {
+    const thoughtOnly = [{ type: "thinking", text: "Who is it for? ".repeat(50) } as unknown as ModelChunk, { type: "done" } as ModelChunk];
+    const { model, calls } = fakeModel([thoughtOnly, BRIEF, APP]);
+    const result = await runTurn(turn(model).req);
+    expect(result).toMatchObject({ status: "done", committed: true });
+    expect(calls).toHaveLength(3);
+    expect(calls[1].messages).toEqual(calls[0].messages);
+    expect(calls[1].options).toMatchObject({ thinking: "off", maxTokens: 4000 });
+    expect(storedBrief(result.draft.app)?.endsWith(BRIEF)).toBe(true);
   });
 
   it("does not plan for a change to an app, for a small-memory model, or when plan is off", async () => {

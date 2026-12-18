@@ -12,7 +12,7 @@ import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
 import { type AppHeader, parseReply } from "./format";
 import { commit, MAX_PLAN_CHARS, withApp } from "./history";
-import { patternText, pickPatterns } from "./patterns";
+import { applyStyle, DEFAULT_STYLE, readStyle, type Style } from "./look";
 import { appSites, deriveCaps } from "./permissions";
 import {
   CHANGE_PLAN_MAX_TOKENS,
@@ -27,6 +27,8 @@ import {
   reviewMessages,
   storedBrief,
 } from "./plan";
+import { hasStyle, planFocus, rulesOf, styleOf, type TryStep, tryLines } from "./planread";
+import { armTries } from "./tries";
 import { splitPointed } from "../point";
 import { type AskedUse, type CatalogAction, addedUses as addedCrossApp, catalogText, useProblems } from "./crossApp";
 import {
@@ -34,18 +36,25 @@ import {
   briefMessages,
   cleanBrief,
   createMessages,
+  pageText,
   editMessages,
+  BUILD_PROMPT_TOKEN_BUDGET,
+  estimateTokens,
   isSmallMemory,
+  MAX_POLISH_FINDINGS,
   maxTokens,
   PLANNING_THINKING,
+  polishMessages,
   type PromptMessage,
   REQUEST_OPTIONS,
   type Repair,
   type RepairProblem,
   repairMessages,
+  reviewTrace,
   SMALL_MEMORY_NOTE,
   SMALL_MEMORY_SOURCE_BYTES,
   type Thinking,
+  withSource,
 } from "./prompt";
 import { STEPS_ASK_CHANGE, STEPS_ASK_NEW, type StepsRead, stepReader, stripSteps } from "../planSteps";
 import { approvalAsks } from "./reach";
@@ -113,8 +122,6 @@ export interface TurnRequest {
    * to send inside the token budget.
    */
   review?: boolean;
-  /** Examples by use case: add the one or two structural patterns that fit the request (patterns.ts) to a new app's prompt. */
-  patterns?: boolean;
   /** Called once with the plan this turn was made from (the brief, or a large change's plan), as soon as it is known. */
   onPlan?: (plan: string) => void;
   /**
@@ -184,6 +191,7 @@ export const PROGRESS = {
   reviewing: "Checking the app against the plan…",
   reviewFix: "Fixing what the plan asked for…",
   writing: "Writing the app…",
+  polishing: "Tidying the layout…",
   editMiss: "Fixing an edit that didn't fit…",
   done: "Done",
 } as const;
@@ -192,6 +200,47 @@ export const PROGRESS = {
 export const MAX_PROBLEM_REPAIRS = 2;
 /** Steps made for each build: the press hears about more ink each time this many more characters arrive. */
 const STEPS_INK_EVERY = 400;
+/** Most polish turns for warnings (layout, dialogs, placeholders) on a new app that already works. */
+export const MAX_POLISH_ROUNDS = 1;
+/** A polish turn is only worth its time when the weighted warnings add up to at least this. */
+export const POLISH_MIN_SCORE = 2;
+/**
+ * How much each kind of warning counts towards a polish turn. Codes not listed never start one. Polish may change CSS and
+ * static markup only (`sameCore`), so a warning only a script change can clear (a chart's geometry, an empty first screen,
+ * `alert()`) is never listed here: it goes to the review turn (`REVIEW_CODES`) or stays a warning.
+ */
+const POLISH_WEIGHTS: Readonly<Record<string, number>> = {
+  "layout.overlap": 3,
+  "layout.overflow": 3,
+  "layout.clipped": 2,
+  "layout.contrast": 2,
+  "html.placeholder": 2,
+  "html.emoji": 1,
+  "layout.small": 1,
+  "styles.color": 1,
+  "layout.narrow": 2,
+};
+const weight = (p: RepairProblem): number => POLISH_WEIGHTS[p.code] ?? 0;
+const polishScore = (ps: readonly RepairProblem[]): number => ps.reduce((n, p) => n + weight(p), 0);
+/**
+ * Smoke-run warnings that need logic, not CSS: chart geometry computed in the script, a worked example that came out wrong,
+ * sample records that reached reminders or the widget, a first screen left nearly empty, and `alert()` or `confirm()` from the
+ * static checks. They go to the review turn as
+ * statements, and while any is left no polish turn runs: polish is for an app that already does what the brief says.
+ */
+const REVIEW_CODES: ReadonlySet<string> = new Set(["layout.plot", "layout.nomarks", "layout.blank", "try.failed", "data.sample", "js.dialog"]);
+/** The heaviest findings first, one per message, at most `MAX_POLISH_FINDINGS`. */
+function polishFindings(ps: readonly RepairProblem[]): RepairProblem[] {
+  const seen = new Set<string>();
+  return [...ps]
+    .sort((a, b) => weight(b) - weight(a))
+    .filter((p) => !seen.has(p.message) && seen.add(p.message))
+    .slice(0, MAX_POLISH_FINDINGS);
+}
+/** The smallest reply limit the context-window clamp leaves. */
+const MIN_REPLY_TOKENS = 1024;
+/** Room kept free in the context window beyond the prompt and the reply. */
+const WINDOW_SLACK_TOKENS = 512;
 /** A "Writing the app… (N lines)" line is emitted each time this many more characters arrive. */
 const PROGRESS_EVERY_CHARS = 2048;
 
@@ -269,15 +318,23 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       brief = storedBrief(app);
       if (planning && brief && isLargeChange(splitPointed(ask).said)) changePlan = await planChange(request, brief);
     }
+    // The style: a new app takes its brief's STYLE line (the default without one). An edit keeps the style its app was
+    // made with, unless a large change's plan picks another; an app made before styles keeps none. Code writes it.
+    const previous = app ? readStyle(app.html) : null;
+    const style: Style | undefined = !app ? styleOf(brief) : previous && changePlan && hasStyle(changePlan) ? styleOf(changePlan) : (previous ?? undefined);
+    const newPage = Boolean(app && previous && style && style.layout !== previous.layout);
     /** What this turn keeps as its plan: the brief of a new app, or the plan of a large change. */
     const plan = app ? changePlan : brief;
+    // The brief's worked example is run on the first launch of each candidate of a new app.
+    if (!app && brief) triesOf.set(request, tryLines(brief));
     if (plan) request.onPlan?.(plan);
     let sent = app
       ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes, {
           ...(brief ? { brief } : {}),
           ...(changePlan ? { change: changePlan } : {}),
+          ...(newPage && style ? { page: pageText(style) } : {}),
         })
-      : createMessages(ask, request.appNotes, brief, request.patterns && !small ? pickPatterns(ask, brief).map(patternText) : undefined);
+      : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE);
     // Steps made for each build: the writing reply plans its own steps. Its lines are stripped from every reply of this turn.
     const strip = Boolean(request.steps);
     if (request.steps && !small) sent = withAsk(sent, app ? STEPS_ASK_CHANGE : STEPS_ASK_NEW);
@@ -298,25 +355,62 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     if (!read.ok) return unchanged("failed", read.problems);
 
     // Sanitise, check and smoke-run; errors get up to two repair turns.
-    let candidate = clean(read.candidate, notes);
+    let candidate = clean(read.candidate, notes, style);
     let problems = await findProblems(request, candidate);
+    let unused: string | undefined;
     for (let round = 0; problems.length > 0 && round < MAX_PROBLEM_REPAIRS; round += 1) {
       request.emit(fixingProblem(problems[0].message));
-      sent = repairMessages(sent, reply, { kind: "problems", problems });
+      // The line numbers are the checked file's, which is not the reply the model wrote, so each problem quotes its line.
+      sent = repairMessages(sent, reply, { kind: "problems", problems: withSource(problems, candidate.html), ...(unused ? { unused } : {}) });
       reply = await stream(request, sent, candidate.html, false, undefined, undefined, watched());
       fixes += 1;
       const next = interpret(reply, { header: candidate.header, html: candidate.html }, leave(), leftOut, strip);
-      if (!next.ok) continue; // The repair did not fit; the last good candidate stands.
-      candidate = clean({ ...next.candidate, say: candidate.say ?? next.candidate.say }, notes);
+      if (!next.ok) {
+        // The repair did not fit; the last good candidate stands, and the next round is told why.
+        unused = next.problems.map((p) => p.message).join(" ");
+        continue;
+      }
+      unused = undefined;
+      candidate = clean({ ...next.candidate, say: candidate.say ?? next.candidate.say }, notes, style);
       problems = await findProblems(request, candidate);
     }
 
     // Check against the plan: one bounded turn, only for an app that already works. What it changes is kept only when it
     // applies cleanly and the app still passes.
     if (request.review && plan && !small && problems.length === 0) {
-      const better = await reviewAgainstPlan(request, candidate, plan, notes);
+      // What the smoke run measured that needs logic (chart geometry, the worked example) is checked here, before polish.
+      const measured = (await inspect(request, candidate)).review;
+      const better = await reviewAgainstPlan(request, candidate, plan, notes, style, measured);
       if (better) {
         candidate = better;
+        fixes += 1;
+      }
+    }
+
+    // Polish: one bounded turn on warnings (layout, dialogs, placeholders), only for a new app that already works. On an
+    // edit the findings may predate the change, and a small edit must not become a restyle. The better of the two is kept.
+    if (!app && request.smoke && !small) {
+      let state = await inspect(request, candidate);
+      const ready = (s: Inspection) => s.errors.length === 0 && s.review.length === 0 && polishScore(s.polish) >= POLISH_MIN_SCORE;
+      for (let round = 0; round < MAX_POLISH_ROUNDS && ready(state); round += 1) {
+        const messages = polishMessages(candidate.html, polishFindings(state.polish), plan ? planFocus(plan) : undefined);
+        if (!messages) break;
+        request.emit(PROGRESS.polishing);
+        const out = await stream(request, messages, candidate.html, false);
+        const next = interpret(out, { header: candidate.header, html: candidate.html });
+        if (!next.ok) break;
+        const tried = clean({ ...next.candidate, say: candidate.say ?? next.candidate.say }, notes, style);
+        const after = await inspect(request, tried);
+        // A polish turn must not clear a warning by deleting the crowded part: a reply that drops a lot of the app is refused.
+        const shrunk = tried.html.length < candidate.html.length * 0.85;
+        // Polish changes CSS and static classes only: scripts, the style element, the header and ids stay, and nothing new and heavy
+        // (a severe layout warning, a worked example that now fails) may appear.
+        const kept = sameCore(candidate, tried);
+        // Polish starts only with no review finding left, so any review finding after it is new.
+        const worse = after.review.length > 0 || after.polish.some((p) => weight(p) >= 3 && !state.polish.some((q) => q.code === p.code));
+        if (shrunk || !kept || worse || after.errors.length > 0 || polishScore(after.polish) >= polishScore(state.polish)) break;
+        candidate = tried;
+        state = after;
         fixes += 1;
       }
     }
@@ -388,7 +482,8 @@ async function planBrief(request: TurnRequest): Promise<{ brief?: string; questi
     const reply = await stream(request, messages, "", false, BRIEF_MAX_TOKENS, PLANNING_THINKING);
     const question = mayAsk ? planQuestion(reply) : null;
     if (question) return { question };
-    const brief = cleanBrief(reply);
+    // Thinking can use up the whole reply limit and leave no plan; one retry without thinking, with room for the plan.
+    const brief = cleanBrief(reply) || cleanBrief(await stream(request, messages, "", false, 4000, "off"));
     return brief ? { brief: clip(brief, MAX_PLAN_CHARS) } : {};
   } catch (e) {
     if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
@@ -417,9 +512,19 @@ async function planChange(request: TurnRequest, brief: string): Promise<string |
  * else (nothing to check, a file too large for the budget, a failed request, edits that miss, a fix that breaks the app)
  * gives undefined and the app stays as it was.
  */
-async function reviewAgainstPlan(request: TurnRequest, candidate: Candidate, plan: string, notes: string[]): Promise<Candidate | undefined> {
-  const messages = reviewMessages(doneWhen(plan), candidate.html);
-  if (!messages) return undefined;
+async function reviewAgainstPlan(
+  request: TurnRequest,
+  candidate: Candidate,
+  plan: string,
+  notes: string[],
+  style: Style | undefined,
+  measured: readonly RepairProblem[] = [],
+): Promise<Candidate | undefined> {
+  // Measured defects are statements too: the reviewer reads the code that computes them.
+  const statements = [...doneWhen(plan), ...measured.slice(0, 3).map((p) => `This measured defect is fixed: ${p.message}`)];
+  const plain = reviewMessages(statements, candidate.html);
+  if (!plain) return undefined;
+  const messages = withTrace(plain, rulesOf(plan));
   request.emit(PROGRESS.reviewing);
   try {
     const reply = await stream(request, messages, candidate.html, false, REVIEW_MAX_TOKENS);
@@ -430,14 +535,28 @@ async function reviewAgainstPlan(request: TurnRequest, candidate: Candidate, pla
     if (!edited.ok) return undefined;
     request.emit(PROGRESS.reviewFix);
     const found: string[] = [];
-    const fixed = clean({ ...candidate, html: edited.html }, found);
-    if (fixed.html === candidate.html || (await findProblems(request, fixed)).length > 0) return undefined;
+    const fixed = clean({ ...candidate, html: edited.html }, found, style);
+    if (fixed.html === candidate.html) return undefined;
+    // A fix that breaks the app, or makes the worked example fail where it passed, is not kept.
+    const after = await inspect(request, fixed);
+    if (after.errors.length > 0 || (after.review.some((p) => p.code === "try.failed") && !measured.some((p) => p.code === "try.failed"))) return undefined;
     for (const note of found) if (!notes.includes(note)) notes.push(note);
     return fixed;
   } catch (e) {
     if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
     return undefined;
   }
+}
+
+/**
+ * The review prompt with the worked-example trace and the brief's RULES below it, when that still fits the budget; the
+ * plain review prompt otherwise.
+ */
+function withTrace(messages: PromptMessage[], rules: string): PromptMessage[] {
+  const last = messages[messages.length - 1];
+  if (last?.role !== "user") return messages;
+  const traced = [...messages.slice(0, -1), { ...last, content: `${last.content}\n\n${reviewTrace(rules)}` }];
+  return traced.reduce((n, m) => n + estimateTokens(m.content), 0) <= BUILD_PROMPT_TOKEN_BUDGET ? traced : messages;
 }
 
 /** Stream one reply, emitting progress on the person's own turn. Model errors are thrown. */
@@ -449,9 +568,16 @@ async function stream(
   limit = maxTokens(source),
   thinking: Thinking = REQUEST_OPTIONS.thinking,
   onText?: (text: string) => void,
+  temperature: number = REQUEST_OPTIONS.temperature,
 ): Promise<string> {
   const { signal } = request;
   check(signal);
+  // Keep the prompt and the reply inside the context window: an overflowing prompt is cut from its start, where the
+  // system prompt sits. The estimate overestimates, so this errs on the safe side.
+  if (request.contextWindow) {
+    const prompt = estimateTokens(messages.map((m) => m.content).join("\n"));
+    limit = Math.max(MIN_REPLY_TOKENS, Math.min(limit, request.contextWindow - prompt - WINDOW_SLACK_TOKENS));
+  }
   let text = "";
   let shown = 0;
   // Steps made for each build: the person's own writing reply is read for its steps as it streams.
@@ -464,7 +590,7 @@ async function stream(
     steps(now);
   };
   try {
-    for await (const chunk of request.model(messages, { ...REQUEST_OPTIONS, thinking, maxTokens: limit, signal })) {
+    for await (const chunk of request.model(messages, { ...REQUEST_OPTIONS, thinking, temperature, maxTokens: limit, signal })) {
       check(signal);
       if (chunk.type === "error") throw modelError(chunk.error?.code, chunk.error?.message ?? chunk.message);
       if (chunk.type !== "text") continue;
@@ -559,25 +685,86 @@ function withUses(header: AppHeader, uses: readonly AppUse[]): AppHeader {
   return uses.length > 0 ? { ...rest, uses: [...uses] } : rest;
 }
 
-/** Sanitise a candidate (§1.5) and keep the notes for the person. */
-function clean(candidate: Candidate, notes: string[]): Candidate {
-  const result = sanitize(candidate.html);
+/**
+ * Put the code-written style element in place, then sanitise (§1.5) and keep the notes for the person. Any style element
+ * the model wrote is replaced, so its four values are always code's. A turn without a style (an app made before styles)
+ * writes none.
+ */
+function clean(candidate: Candidate, notes: string[], style?: Style): Candidate {
+  const result = sanitize(style ? applyStyle(candidate.html, style) : candidate.html);
   for (const note of result.notes) if (!notes.includes(note)) notes.push(note);
   return { ...candidate, html: result.html };
 }
 
-/** Errors from the checks (§1.6) and the smoke run (§1.10). Warnings never start a repair. */
+/** What the checks and the smoke run found: errors start a repair, polish findings (warnings) may start a polish turn. */
+interface Inspection {
+  errors: RepairProblem[];
+  polish: RepairProblem[];
+  /** Warnings for the review turn (`REVIEW_CODES`). */
+  review: RepairProblem[];
+}
+
+/** The brief's worked example of each new app's turn, run by the smoke run on every candidate's first launch. */
+const triesOf = new WeakMap<TurnRequest, readonly TryStep[]>();
+
+/**
+ * What each candidate was found to have. A candidate is never changed once made, so the polish step reuses the inspection
+ * the repair loop or the review already made of it instead of running the smoke run (up to three passes) again.
+ */
+const inspected = new WeakMap<Candidate, Inspection>();
+
+/** The checks (§1.6) and, when they pass, the smoke run (§1.10). */
+async function inspect(request: TurnRequest, candidate: Candidate): Promise<Inspection> {
+  const known = inspected.get(candidate);
+  if (known) return known;
+  const found = await inspectOnce(request, candidate);
+  inspected.set(candidate, found);
+  return found;
+}
+
+async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<Inspection> {
+  const checked = checkApp(candidate.html, candidate.header, candidate.fixes);
+  const errors: RepairProblem[] = checked.filter((problem) => problem.severity === "error").map(({ severity: _severity, ...problem }) => problem);
+  errors.push(...useProblems(candidate.html, request.actions, request.draft.app?.html));
+  errors.push(...checkUses(candidate.html, candidate.header.uses, candidate.useProblems));
+  const warnings = (keep: (code: string) => boolean) =>
+    checked.filter((problem) => problem.severity === "warn" && keep(problem.code)).map(({ severity: _severity, ...problem }) => problem);
+  const polish = warnings((code) => code in POLISH_WEIGHTS);
+  const review = warnings((code) => REVIEW_CODES.has(code));
+  if (errors.length > 0 || !request.smoke) return { errors, polish, review };
+  check(request.signal);
+  const disarm = armTries(candidate.html, triesOf.get(request) ?? []);
+  let smoked: readonly SmokeProblem[];
+  try {
+    smoked = await request.smoke(candidate.html, request.signal);
+  } finally {
+    disarm();
+  }
+  check(request.signal);
+  const warned = (keep: (code: string) => boolean) =>
+    smoked.filter((problem) => problem.severity === "warn" && keep(problem.code)).map(({ severity: _severity, ...problem }) => problem);
+  return {
+    errors: smoked.filter((problem) => problem.severity !== "warn").map(({ severity: _severity, ...problem }) => problem),
+    polish: [...polish, ...warned((code) => code in POLISH_WEIGHTS)],
+    review: [...review, ...warned((code) => REVIEW_CODES.has(code))],
+  };
+}
+
+/** The parts of an app a polish turn may not change: its scripts, its style element, its header and its ids. */
+function sameCore(before: Candidate, after: Candidate): boolean {
+  const scripts = (html: string) => [...html.matchAll(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi)].map((m) => m[0]).join("\n");
+  const ids = (html: string) => [...html.matchAll(/\sid\s*=\s*["']([^"']*)["']/gi)].map((m) => m[1]).sort().join(" ");
+  return (
+    scripts(before.html) === scripts(after.html) &&
+    JSON.stringify(readStyle(before.html)) === JSON.stringify(readStyle(after.html)) &&
+    ids(before.html) === ids(after.html) &&
+    JSON.stringify(before.header) === JSON.stringify(after.header)
+  );
+}
+
+/** Errors from the checks and the smoke run. Warnings never start a repair. */
 async function findProblems(request: TurnRequest, candidate: Candidate): Promise<RepairProblem[]> {
-  const found: RepairProblem[] = checkApp(candidate.html, candidate.header, candidate.fixes)
-    .filter((problem) => problem.severity === "error")
-    .map(({ severity: _severity, ...problem }) => problem);
-  found.push(...useProblems(candidate.html, request.actions, request.draft.app?.html));
-  found.push(...checkUses(candidate.html, candidate.header.uses, candidate.useProblems));
-  if (found.length > 0 || !request.smoke) return found;
-  check(request.signal);
-  const smoked = await request.smoke(candidate.html, request.signal);
-  check(request.signal);
-  return smoked.filter((problem) => problem.severity !== "warn").map(({ severity: _severity, ...problem }) => problem);
+  return (await inspect(request, candidate)).errors;
 }
 
 const bytes = (text: string): number => new TextEncoder().encode(text).length;

@@ -47,7 +47,7 @@ import { useOverview } from "./Overview";
 import type { Effect, Mode, Tool, Viewport } from "./tools";
 import { alignOps, distributeOps, tidyTargets } from "./align";
 import { createSnapper } from "./snap";
-import { useBoardKeys, useLineUpKey, useSnapKeys, useTidyKeys, type ZoomKey } from "./keymap";
+import { useBoardKeys, useFindKey, useLineUpKey, useSnapKeys, useTidyKeys, type ZoomKey } from "./keymap";
 import type { TidyAction } from "./Tidy";
 import { annotateLab, queueKey, target } from "./annotate";
 import { dropletLab } from "./SelectionDroplet";
@@ -116,7 +116,12 @@ import { READER_APP, keepStudyLinks, linksFor, readStudyArrival, readStudyLinks,
 import { treeToBoard } from "./graphBoard";
 import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, putBackOps, LINE_UP_MAX, type LineUpPlan, type LineUpWay } from "./lineup";
 import type { LineUpNoteProps } from "./LineUpNote";
+import { listNotesLab } from "./listNotes";
+import { useListNotes } from "./useListNotes";
+import { findLab, findMatches, matchFrame, sameIds, matchWords, selectWords, startIndex, stepIndex, viewFor, type FindLook, type FindMatch } from "./find";
+import { FindBar } from "./FindBar";
 import { heldSketch } from "./sketchMade";
+import { keepSketchReviewIn, newSketchKey, sketchReviewIn } from "./sketchReview";
 import { madeInOf, madeInOps, markInRoom } from "./madeIn";
 import {
   arrivalCardIds, bringInPlan, broughtText, broughtWhere, keepSessionCards, litOnArrival, newCards, newsText, readSessionCards, restoreSessionCards, SESSION_CARDS_KEY,
@@ -361,6 +366,16 @@ export function App() {
   const linedRef = useRef(lined);
   linedRef.current = lined;
   const lineUpAct = useRef({ run: (_way: LineUpWay) => {}, can: (_way: LineUpWay): boolean => false });
+  // Find on the board (Labs, find.ts): what is typed, the match in view, and how often the bar was asked for.
+  const [findOn, setFindOn] = useState(() => { try { return findLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const [listNotesOn, setListNotesOn] = useState(() => { try { return listNotesLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const findOnRef = useRef(findOn);
+  findOnRef.current = findOn;
+  const [finding, setFinding] = useState<{ query: string; at: ShapeId | null; ask: number } | null>(null);
+  const findingRef = useRef(finding);
+  findingRef.current = finding;
+  const findLook = useRef<FindLook | null>(null);
+  const findAct = useRef({ open: () => {} });
   const [myTimer, setMyTimer] = useState<LiveTimer | null>(null);
   const myTimerRef = useRef(myTimer);
   myTimerRef.current = myTimer;
@@ -568,7 +583,7 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
-    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn,
+    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
@@ -586,6 +601,8 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => setPeekOn(peekLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setVoteOn(voteLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setLineUpOn(lineUpLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => setFindOn(findLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => setListNotesOn(listNotesLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = focusLab(s); setFocusOn(on); if (!on && focusedRef.current) focusAct.current.leave(); }), []);
   useEffect(() => mini.on("settings", (s) => setTimerOn(timerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setFacesOn(facesLab(s))), []);
@@ -780,6 +797,7 @@ export function App() {
       commands.register({ id: "vote.end", label: "End the vote", keywords: ["vote", "stop", "finish"], enabled: () => voteOnRef.current && voteAct.current.mine(), run: () => voteAct.current.end() }),
       commands.register({ id: "vote.clear", label: "Take back my dots", keywords: ["vote", "clear", "undo dots"], enabled: () => voteOnRef.current && voteAct.current.running() && !voteAct.current.shown() && !!myPicksRef.current?.picks.length, run: () => voteAct.current.clear() }),
       // Line up (Labs): the grid from the selection; the other ways when they apply.
+      commands.register({ id: "find.open", label: "Find on the board", shortcut: "Mod+F", keywords: ["find", "search", "look for", "text", "where is"], enabled: (ctx) => findOnRef.current && !ctx.presenting, run: () => findAct.current.open() }),
       commands.register({ id: "lineup.grid", label: "Line up in a grid", shortcut: "Alt+G", keywords: ["line up", "tidy up", "grid", "arrange", "neat", "sort"], enabled: (ctx) => lineUpOnRef.current && !ctx.presenting && lineUpAct.current.can("grid"), run: () => lineUpAct.current.run("grid") }),
       commands.register({ id: "lineup.colour", label: "Line up by colour", keywords: ["line up", "group by colour", "group by color", "affinity", "cluster", "sort"], enabled: (ctx) => lineUpOnRef.current && !ctx.presenting && lineUpAct.current.can("colour"), run: () => lineUpAct.current.run("colour") }),
       commands.register({ id: "lineup.votes", label: "Line up by votes", keywords: ["line up", "rank", "most votes", "dot vote", "sort"], enabled: (ctx) => lineUpOnRef.current && !ctx.presenting && lineUpAct.current.can("votes"), run: () => lineUpAct.current.run("votes") }),
@@ -1219,6 +1237,79 @@ export function App() {
     words: lineUpNoteWords(lined.plan, lined.way), way: lined.way, ways: lineUpWays(lined.plan),
     onWay: (w) => lineUp(w), onBack: () => lineUp("back"), onDismiss: () => setLined(null),
   } : null;
+  // Find on the board (Labs): the matches for what is typed, worked out afresh each render so a teammate's edit counts.
+  const findHits: FindMatch[] = finding && findOn ? findMatches(store.current, finding.query) : [];
+  const findIndex = finding?.at ? findHits.findIndex((m) => m.id === finding.at) : -1;
+  const findView = () => {
+    const st = stageRef.current, v = vpRef.current;
+    return { x: v.x, y: v.y, w: (st?.clientWidth ?? 0) / v.zoom, h: (st?.clientHeight ?? 0) / v.zoom };
+  };
+  const findLand = (hits: readonly FindMatch[], i: number, query: string) => {
+    const m = hits[i];
+    if (!m) return;
+    const st = stageRef.current;
+    if (st?.clientWidth && st.clientHeight) {
+      const to = viewFor(vpRef.current, m.box, { w: st.clientWidth, h: st.clientHeight, zoomMin: ZOOM_MIN, zoomMax: ZOOM_MAX });
+      if (to) easeTo(to);
+    }
+    const f = matchFrame(store.current, m.id);
+    say(matchWords(i, hits.length, textOf(store.current.doc.get(m.id)) ?? "", query, f ? hopName(f) : null));
+  };
+  const findQuery = (query: string) => {
+    const was = findingRef.current;
+    if (!was) return;
+    const hits = findMatches(store.current, query);
+    // Typing on keeps the match in view while it still matches, so the view only moves when it has to.
+    const kept = was.at ? hits.findIndex((m) => m.id === was.at) : -1;
+    const i = kept >= 0 ? kept : startIndex(hits, findView());
+    setFinding({ ...was, query, at: hits[i]?.id ?? null });
+    if (hits[i] && hits[i].id !== was.at) findLand(hits, i, query);
+  };
+  const findStep = (dir: 1 | -1) => {
+    const was = findingRef.current;
+    if (!was || !findHits.length) return;
+    const i = stepIndex(findIndex, findHits.length, dir), m = findHits[i];
+    if (!m) return;
+    setFinding({ ...was, at: m.id });
+    findLand(findHits, i, was.query);
+  };
+  const findClose = (how: "select" | "keep") => {
+    const at = findingRef.current?.at;
+    setFinding(null);
+    if (how === "select" && at && store.current.doc.has(at)) setSelection([at]);
+    canvasRef.current?.focus();
+  };
+  const findSelectAll = () => {
+    if (!findHits.length) return;
+    setSelection(findHits.map((m) => m.id));
+    say(selectWords(findHits.length));
+    setFinding(null);
+    canvasRef.current?.focus();
+  };
+  findAct.current.open = () => {
+    if (!findOnRef.current) return;
+    setFinding((was) => (was ? { ...was, ask: was.ask + 1 } : { query: "", at: null, ask: 0 }));
+  };
+  useFindKey(() => findAct.current.open(), (t) => findOnRef.current && (!t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t) || !!t.closest?.(".find-bar")));
+  // What the board draws while finding: the matches lit, the rest stepped back, easing in and (once closed) back out.
+  useEffect(() => {
+    const was = findLook.current;
+    if (finding && findOn && finding.query.trim()) {
+      const ids = new Set(findHits.map((m) => m.id));
+      if (was && !was.leaving && was.current === finding.at && sameIds(was.matches, ids)) return;
+      findLook.current = { matches: ids, current: finding.at, since: was && !was.leaving ? was.since : performance.now(), leaving: false };
+    } else if (was && !was.leaving) findLook.current = { ...was, since: performance.now(), leaving: true };
+    else return;
+    invalidate();
+  });
+  useEffect(() => { if (!findOn) setFinding(null); }, [findOn]);
+  const findWhere = (() => { const id = findHits[findIndex]?.id, f = id ? matchFrame(store.current, id) : null; return f ? hopName(f) : null; })();
+  const findNote = finding && findOn ? (
+    <FindBar
+      query={finding.query} index={findIndex} count={findHits.length} ask={finding.ask} where={findWhere}
+      onQuery={findQuery} onStep={findStep} onSelectAll={findSelectAll} onClose={findClose}
+    />
+  ) : null;
   /** Mod+Enter in my bubble: the words become a sticky note where my pointer is, on a board I can change. */
   const keepSay = (text: string, at: { x: number; y: number }): boolean => {
     if (readOnly || mode.current.kind !== "idle") return false;
@@ -1350,6 +1441,12 @@ export function App() {
     viewport: () => vpRef.current, nextId, commit: (ops) => commit(ops), setSelection,
     commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null, say: sayDone,
+  });
+  // Notes from a list (useListNotes.ts, Labs): a plain list pasted on the board becomes sticky notes, and notes copy out as a list.
+  useListNotes({
+    on: listNotesOn, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection: () => selRef.current,
+    layout: () => store.current, stage: () => stageRef.current, viewport: () => vpRef.current, nextId, fits,
+    commit: (ops) => commit(ops), setSelection, copyTarget: readableCopyTarget, pasteTarget, say: sayDone,
   });
   // Describe a diagram (diagram.tsx, Labs): ask the person's model for a diagram, preview it, insert or refine in place.
   const diagram = useDiagram({
@@ -1877,7 +1974,11 @@ export function App() {
     // Make an app from a sketch (Trail, Labs; sketchToApp.ts): one frame drawn as a screen also sends its parts in page order,
     // to Builder to make, or to Creative to review before it is built.
     const screen = trailRef.current ? selectionScreen({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id) }, sel) : null;
-    const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen) : toCreative(outline, handoffId(), Date.now(), back, screen);
+    // The review follows the sketch into the app (Labs, sketchReview.ts): a sketch reviewed in Creative carries a key there, and
+    // the same frame made into an app carries that key on, so Creative's review becomes the app's.
+    const reviewed = screen?.length && onlyFrame && one !== undefined ? { board: boardKey(roomRef.current), frame: one } : null;
+    const sketchKey = !reviewed ? null : to === "creative" ? newSketchKey() : await sketchReviewIn(kvApi(), reviewed.board, reviewed.frame);
+    const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen, sketchKey) : toCreative(outline, handoffId(), Date.now(), back, screen, sketchKey);
     const params = trailRef.current ? withTrail(made, await trailOfSelection(sel)) : made;
     if (!current()) return;
     const sent = await sendTo(to, params, {
@@ -1886,6 +1987,7 @@ export function App() {
       openView: o => { if (current()) mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]); },
     });
     if (current() && !sent.ok) setToast(sent.message);
+    if (sent.ok && to === "creative" && reviewed?.board && sketchKey) void keepSketchReviewIn(kvApi(), { board: reviewed.board, frame: reviewed.frame, sketchKey, at: Date.now() });
   };
   /** Trail (Labs): the path the selected shapes came by, when they (or a frame they sit in) arrived from another app. */
   const trailOfSelection = async (sel: readonly ShapeId[]): Promise<TrailStop[]> => {
@@ -2172,6 +2274,7 @@ export function App() {
       cheer={cheerOn && room && room.scope.kind !== "personal" ? <><CheerBursts peers={rs.peers} vp={vp} handle={burstHandle} /><CheerPicker handle={cheerHandle} canvasRef={canvasRef} send={cheerSend} /></> : null}
       focusNote={focusOn && focused ? <FocusPill name={frameName(focused.id)} people={(() => { const b = store.current.bounds(focused.id); return b && room && room.scope.kind !== "personal" ? peopleIn(rs.peers, b) : []; })()} onDone={finishFocus} /> : null}
       lineUpNote={lineUpNote}
+      findNote={nav.presenting ? null : findNote}
       lineUp={lineUpOn && !readOnly ? () => lineUp("grid") : null}
       voteNote={running ? <VotePill run={running} mine={myDots.length} voted={votedCount(votedBy)} onShow={() => voteAct.current.show()} onEnd={() => voteAct.current.end()} onClear={() => voteAct.current.clear()} /> : null}
       timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}

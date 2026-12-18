@@ -325,8 +325,14 @@ export function Main() {
     focusMoreRevealed.current = false;
     let el = moreRevealed.current?.nextElementSibling;
     while (el && el.getAttribute("role") !== "menuitem") el = el.nextElementSibling;
-    (el as HTMLElement | null)?.focus();
-  }, [moreAll]);
+    if (!(el instanceof HTMLElement)) return;
+    // The held Enter that revealed these actions is not a second choice.
+    const ignoreHeldEnter = (e: KeyboardEvent) => { if (e.key === "Enter" && e.repeat) e.preventDefault(); };
+    const owner = el.closest<HTMLElement>("[role=menu]");
+    owner?.addEventListener("keydown", ignoreHeldEnter);
+    el.focus();
+    return () => owner?.removeEventListener("keydown", ignoreHeldEnter);
+  }, [moreAll, menu?.kind]);
   const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string; private?: boolean; scope: string; visit: number;
     edit?: { bookmark: Bookmark };
   } | null>(null);

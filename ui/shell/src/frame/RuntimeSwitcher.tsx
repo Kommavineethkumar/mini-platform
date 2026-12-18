@@ -3,7 +3,7 @@
 // into this window, or open the Layout & Runtime Lab. Up/Down moves between rows, Enter focuses, A attaches,
 // Escape closes. Mounted by `Frame` and `RuntimeWindow`; opened with `openRuntimeSwitcher()`.
 import { signal } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Dialog, Icon } from "@mini/kit";
 import { api } from "../api/client";
 import { CORE } from "../state/layout";
@@ -47,16 +47,18 @@ export function Thumb({ views }: { views: readonly PeerView[] }) {
 export function RuntimeSwitcher() {
   const open = runtimeSwitcherOpen.value;
   const peers = peerWindows.value;
-  const [sel, setSel] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (open) { setSel(0); setNote(""); queueMicrotask(() => list.current?.focus()); } }, [open]);
+  const row = selected === null ? 0 : peers.findIndex((p) => p.windowId === selected) + 1;
+  useEffect(() => { if (open) { setSelected(null); setNote(""); queueMicrotask(() => list.current?.focus()); } }, [open]);
+  // A peer update can move a row. Losing the selected window returns to this window, not the row that took its place.
+  useLayoutEffect(() => { if (open && selected !== null && row === 0) setSelected(null); }, [open, selected, row]);
   if (!open) return null;
 
   const mine = layout.value.items.filter((i) => i.slot !== "sidebar-panel");
   const f = focused.value;
   const selfTitle = isRuntimeWindow ? (f ? itemTitle(f).app : "Window") : "Main";
-  const row = Math.min(sel, peers.length); // 0 is this window
   const peerAt = (i: number): RuntimePeer | undefined => peers[i - 1];
 
   const focus = (p: RuntimePeer) => {
@@ -92,13 +94,15 @@ export function RuntimeSwitcher() {
         }
       }
       e.preventDefault();
-      setSel(Math.max(0, Math.min(peers.length, from + (e.key === "ArrowDown" ? 1 : -1))));
+      const next = Math.max(0, Math.min(peers.length, from + (e.key === "ArrowDown" ? 1 : -1)));
+      setSelected(peerAt(next)?.windowId ?? null);
       // An arrow from a row's button returns to list navigation, not a hidden button activation on the next Enter.
       if (action) list.current?.focus({ preventScroll: true });
       return;
     }
     if (action) return;
-    const p = peerAt(row);
+    // Recheck this window by ID, even if a peer left before the list could repaint.
+    const p = row === 0 ? undefined : peerWindows.peek().find((peer) => peer.windowId === selected);
     if (e.key === "Enter" && p) { e.preventDefault(); focus(p); }
     else if ((e.key === "a" || e.key === "A") && p && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (p.views.length) attach(p); }
   };
@@ -109,14 +113,14 @@ export function RuntimeSwitcher() {
     <Dialog title="Windows" label="Windows" width={520} onClose={() => closeRuntimeSwitcher()}>
       <div class="rsw">
         <div class="rsw-list" ref={list} role="listbox" tabIndex={0} aria-label="Open windows" aria-activedescendant={`rsw-row-${row}`} onKeyDown={onKey}>
-          <div class="rsw-row" id="rsw-row-0" role="option" aria-selected={row === 0} data-window={runtimeBus().self} onClick={() => setSel(0)}>
+          <div class="rsw-row" id="rsw-row-0" role="option" aria-selected={row === 0} data-window={runtimeBus().self} onClick={() => setSelected(null)}>
             <Thumb views={mine} />
             <span class="who"><b>{selfTitle}</b><small>{[shortId(runtime.value.id), panes(mine.length)].filter(Boolean).join(" · ")}</small></span>
             <span class="here">● here</span>
             <Button size="sm" kind="ghost" icon="x" onClick={closeSelf}>Close window</Button>
           </div>
           {peers.map((p, i) => (
-            <div class="rsw-row" key={p.windowId} id={`rsw-row-${i + 1}`} role="option" aria-selected={row === i + 1} data-window={p.windowId} onClick={() => setSel(i + 1)}>
+            <div class="rsw-row" key={p.windowId} id={`rsw-row-${i + 1}`} role="option" aria-selected={row === i + 1} data-window={p.windowId} onClick={() => setSelected(p.windowId)}>
               <Thumb views={p.views} />
               <span class="who"><b>{p.title}{p.hidden ? " (hidden)" : ""}</b><small>{[shortId(p.runtimeId), panes(p.views.length)].filter(Boolean).join(" · ")}</small></span>
               <Button size="sm" onClick={() => focus(p)}>{p.hidden ? "Show" : "Focus"}</Button>

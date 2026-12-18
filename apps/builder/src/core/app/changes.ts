@@ -84,7 +84,7 @@ const WORD: Record<PartKind, string> = { heading: "heading", button: "button", f
 export function changeLines(s: ChangeSummary, max = 8): string[] {
   if (s.kind === "first") return ["Made the first version of the app."];
   if (s.kind === "same") return ["The app did not change."];
-  if (s.kind === "unknown") return ["The version before this change is no longer kept, so the changes can't be shown."];
+  if (s.kind === "unknown") return ["Builder doesn't have both versions to compare, so it can't show what changed."];
   const lines = [
     ...s.added.map((p) => `Added the ${WORD[p.kind]} "${p.text}"`),
     ...s.removed.map((p) => `Removed the ${WORD[p.kind]} "${p.text}"`),

@@ -64,7 +64,11 @@ function WelcomeTourCard({ at }: { at: number }) {
     <>
       {ring && <div class="welcome-tour-ring" aria-hidden="true" data-testid="welcome-tour-ring"
         style={{ left: `${ring.left}px`, top: `${ring.top}px`, width: `${ring.width}px`, height: `${ring.height}px` }} />}
-      <dialog open class="welcome-tour" aria-labelledby="welcome-tour-title" aria-describedby="welcome-tour-line" data-step={step.id}>
+      <dialog open class="welcome-tour" aria-labelledby="welcome-tour-title" aria-describedby="welcome-tour-line" data-step={step.id}
+        onKeyDown={(e) => {
+          // Next receives focus on every card. A held Enter must not activate the next card too.
+          if (e.key === "Enter" && e.repeat && e.target === primary.current?.querySelector(".btn.primary")) e.preventDefault();
+        }}>
         <div class="welcome-tour-head">
           <span class="welcome-tour-eye">{tourCount(at)}</span>
           <IconButton icon="x" label="Close tour" size={12} onClick={() => stepTour("close")} />

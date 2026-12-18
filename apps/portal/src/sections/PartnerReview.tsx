@@ -2,7 +2,7 @@
 // preview of who receives a project snapshot and exactly what leaves, the sharing record and revoke; on the
 // recipient's portal, opening a reference read-only. The origin checks every open; nothing is kept here.
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Section, TextArea, Toggle, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, ErrorState, Note, confirmDialog, toast, useBusy, useResource } from "../kitx";
@@ -289,13 +289,15 @@ function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRev
   // The partner answers in the direct message the share sent; only its sender is in that conversation, so only they see replies.
   const canRead = !!r.conversationId && r.createdBy.id === s.me.user.id;
   const [showReplies, setShowReplies] = useState(false);
+  const rowId = useId();
+  const replyContext = `${rowId}-title ${rowId}-recipient ${rowId}-time`;
   return (
     <li class="portal-row" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-25) 0" }}>
     <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontWeight: "var(--fw-semibold)" }}>{r.title}</div>
+        <div id={`${rowId}-title`} style={{ fontWeight: "var(--fw-semibold)" }}>{r.title}</div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
-          To <span class="mono">{r.recipient}</span> · by {r.createdBy.name ?? "Someone"} · {fmtTime(r.createdAt)}
+          To <span id={`${rowId}-recipient`} class="mono">{r.recipient}</span> · by {r.createdBy.name ?? "Someone"} · <span id={`${rowId}-time`}>{fmtTime(r.createdAt)}</span>
           {" · "}{r.openCount === 1 ? "opened once" : `opened ${r.openCount} times`}{r.lastOpenedAt ? `, last ${ago(r.lastOpenedAt)}` : ""}
           {r.revokedAt ? ` · revoked ${fmtTime(r.revokedAt)}` : ""}
         </div>
@@ -303,16 +305,16 @@ function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRev
       </div>
       <Pill kind={dl.kind}>{dl.label}</Pill>
       <Pill kind={st.kind}>{st.label}</Pill>
-      {canRead && <Button size="sm" expanded={showReplies} onClick={() => setShowReplies((v) => !v)}>{showReplies ? "Hide replies" : "Replies"}</Button>}
+      {canRead && <Button size="sm" expanded={showReplies} describedBy={replyContext} onClick={() => setShowReplies((v) => !v)}>{showReplies ? "Hide replies" : "Replies"}</Button>}
       {r.state !== "revoked" && <Button kind="danger" disabled={busy} onClick={onRevoke}>Revoke</Button>}
     </div>
-    {canRead && showReplies && r.conversationId && <PartnerReplies conversationId={r.conversationId} recipient={r.recipient} since={r.createdAt} />}
+    {canRead && showReplies && r.conversationId && <PartnerReplies conversationId={r.conversationId} recipient={r.recipient} since={r.createdAt} describedBy={replyContext} />}
     </li>
   );
 }
 
 /** The partner's comments on a share (PTL-22): their messages in the share's direct message, read from Team messages. */
-function PartnerReplies({ conversationId, recipient, since }: { conversationId: string; recipient: string; since: number }) {
+function PartnerReplies({ conversationId, recipient, since, describedBy }: { conversationId: string; recipient: string; since: number; describedBy: string }) {
   const s = useSession();
   const res = useResource(async (): Promise<{ replies: PartnerReply[]; partial: boolean }> => {
     const m = mini.messages;
@@ -342,7 +344,7 @@ function PartnerReplies({ conversationId, recipient, since }: { conversationId: 
           {partial && <p class="muted" style={{ fontSize: "var(--fs-sm)" }}>Earlier replies may be in the conversation.</p>}
         </>)}
       </Async>
-      <div><Button size="sm" kind="ghost" icon="mail" onClick={() => s.go("messages", { conversation: conversationId })}>Open the conversation</Button></div>
+      <div><Button size="sm" kind="ghost" icon="mail" describedBy={describedBy} onClick={() => s.go("messages", { conversation: conversationId })}>Open the conversation</Button></div>
     </div>
   );
 }

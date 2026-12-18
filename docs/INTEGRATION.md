@@ -193,7 +193,8 @@ not offered; the consumer still keeps `^1.0.0`.
 1.4 (feature `screen`, Canvas and Creative) lets `update` carry `screen` beside the outline: exactly `{ project, outline, screen }`, the
 screen being the app's parts in page order, at most 40, each exactly `{ k, t }` with `k` one of `heading`, `button`, `field` and
 `t` cut to 60 characters (`parseWorkScreenStrict`; any other key, kind or empty list refuses the call; `readWorkScreen` reads the
-same shape gently from a hand-off). Canvas keeps a board drawn as a sketch of the screen in step part by part ("A sketch of the
+same shape gently from a hand-off; `compareWorkScreens` compares two screens part for part, as Builder's Sketch panel and Creative's
+peek do). Canvas keeps a board drawn as a sketch of the screen in step part by part ("A sketch of the
 screen" in [design/trail.md](design/trail.md)). `fitWorkUpdate` cuts the words of both to fit the link, and leaves the screen out
 rather than send half of one. Builder sends it only to a place that says `screen`; a provider that does not serve it refuses
 an update that carries it. Creative serves 1.4 too (its manifest and the catalog say `1.4.0` with `answered`, `update`, `ask`,
@@ -209,6 +210,16 @@ Canvas checks the frame is one shape on that board and a frame, keeps it as that
 frame answer `{ ok: false }`. Builder sends it once, only to a Canvas that lists `made` (`made(m)` on the consumer source answers
 `made`, `refused` or `absent`), and the consumer still keeps `^1.0.0` ("The sketch knows its app" in
 [design/trail.md](design/trail.md)).
+Creative serves 1.5 too (its manifest and the catalog say `1.5.0` with `answered`, `update`, `ask`, `screen`, `made`), with its
+own `made`: exactly `{ sketchKey, project, name }` or `{ sketchKey, project, name, screen }` (`parseWorkFeedbackReviewMade`;
+`sketchKey` 16 letters and digits, the name as for Canvas's `made`, `screen` as strict as `update`'s; any other key or args over
+4 KB refuse it; `fitWorkReviewMade` cuts the screen's words to fit, else leaves it out). A sketch reviewed in a Creative session
+carried a random key from Canvas; the app made from it carries the same key to Builder, and once the app is built Builder tells
+Creative, which finds the session started with that key on this device and keeps the app there as a review session from Builder
+keeps it, so `notes`, `update` and `ask` reach it as one of that app's sessions. The answer is `{ ok }`; no such session here, a
+view-only one or another key answers `{ ok: false }`. Builder sends it once, only to a Creative that lists `made`
+(`reviewMade(m)` on the consumer source answers `made`, `refused` or `absent`), and the consumer still keeps `^1.0.0` ("The review
+follows the sketch into the app" in [design/trail.md](design/trail.md)).
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
 ## `work.cards`: a frame link for the cards a session has now

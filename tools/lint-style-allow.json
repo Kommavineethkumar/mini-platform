@@ -12,6 +12,10 @@
     {
       "path": "apps/builder/src/core/app/kit.ts",
       "reason": "The stylesheet Mini supplies to generated html apps: it is CSS for those apps' own pages, with the palette names and sizes their prompt has always taught, not styles Builder itself uses."
+    },
+    {
+      "path": "apps/builder/src/core/app/look.ts",
+      "reason": "The look block Mini writes into each generated html app: its fallback palettes, shadows and font stacks are values for those apps' own pages, checked for contrast by code, not styles Builder itself uses."
     }
   ]
 }

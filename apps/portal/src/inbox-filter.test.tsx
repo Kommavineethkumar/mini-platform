@@ -159,6 +159,34 @@ describe("the inbox", () => {
     expect(buttons().find((b) => b.textContent === "Show fewer")?.getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("continues keyboard reading at the exact first revealed message without opening it", async () => {
+    const need = <T extends Element,>(element: T | null | undefined, label: string): T => {
+      if (!element) throw new Error(`Missing ${label}`);
+      return element;
+    };
+    world.request.mockResolvedValue({ notifications: [...Array.from({ length: 7 }, (_, i) =>
+      mention(`n${i}`, "#same-title", { readAt: 1, body: `Exact fixture mention ${i}`, createdAt: 10 - i })),
+    { ...handoff("other-kind"), readAt: 1 }] });
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await mount();
+      const filter = need(buttons().find(b => b.textContent === "Mentions"), "Mentions filter");
+      act(() => filter.click());
+      const expand = need(buttons().find(b => b.textContent === "Show all (7)"), "Show all");
+      expand.focus();
+      act(() => expand.click());
+      const firstNew = need([...root.querySelectorAll(".pt-need")].at(5), "sixth visible row");
+      expect(firstNew.textContent).toContain("Exact fixture mention 5");
+      expect(document.activeElement).toBe(firstNew);
+      expect(go).not.toHaveBeenCalled();
+      expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+      const open = need(firstNew.querySelector("button"), "existing Open action");
+      act(() => open.click());
+      expect(go).toHaveBeenCalledExactlyOnceWith("messages", { conversation: "c1", message: "m-n5" });
+      expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+    } finally { foreground.mockRestore(); }
+  });
+
   it("announces a mention that arrives while open, and Open goes to its message", async () => {
     world.request.mockResolvedValue({ notifications: [mention("a", "#platform")] });
     await mount();

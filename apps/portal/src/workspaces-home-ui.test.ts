@@ -1071,3 +1071,38 @@ it("opens the matching project home from a workspace without confusing same-name
   }
   expect(state.requests.every(r => r.startsWith("GET "))).toBe(true);
 });
+
+it("keeps the exact visible workspace name after opening and switching between same-name workspaces", async () => {
+  const need = <T,>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`Missing ${what}`); return v; };
+  state.workspaces = [
+    ws("internal-eng", "General", "viewer", { slug: "engineering", description: "Engineering handbook" }),
+    ws("internal-design", "General", "viewer", { slug: "design-team", description: "Design handbook" }),
+    ws("private-opaque-id", "Mixed", "viewer", { slug: "private-opaque-id", description: "No confirmed short name" }),
+    ws("internal-other", "Mixed", "viewer", { slug: "other-team" }),
+  ];
+  state.meWorkspaces = state.workspaces;
+  mount();
+  const opener = await vi.waitFor(() => need(root.querySelector<HTMLButtonElement>('button[aria-label="Open General (engineering)"]'), "exact member workspace"));
+  await act(() => opener.click());
+  await findText("Engineering handbook");
+  const more = () => root.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+  expect(more()?.getAttribute("aria-label")).toBe("More for General (engineering)");
+  expect(root.textContent).toContain("General (engineering)");
+  expect(root.textContent).not.toContain("General (design-team)");
+  await act(() => need(more(), "More control").click());
+  expect(document.body.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("More for General (engineering)");
+  const design = [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Workspaces"] button')].find(b => b.textContent?.includes("design-team"));
+  await act(() => need(design, "exact design row").click());
+  await findText("Design handbook");
+  expect(root.textContent).not.toContain("Engineering handbook");
+  expect(more()?.getAttribute("aria-label")).toBe("More for General (design-team)");
+  expect(root.textContent).toContain("General (design-team)");
+  expect(document.body.querySelector('[role="menu"]')).toBeNull();
+  const mixed = [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Workspaces"] button')].find(b => b.textContent?.includes("private-opaque-id"));
+  await act(() => need(mixed, "unambiguous selected row").click());
+  await findText("No confirmed short name");
+  expect(more()?.getAttribute("aria-label")).toBe("More for Mixed");
+  expect(root.textContent).not.toContain("Mixed (private-opaque-id)");
+  expect(root.textContent).not.toContain("Mixed (other-team)");
+  expect(state.requests.every((r) => r.startsWith("GET "))).toBe(true);
+});

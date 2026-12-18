@@ -8,10 +8,11 @@
 // this device (the same Done book as every note), and it goes by itself once the app has every sketched part.
 //
 // Pure: the book of sketches, the matching, and the words of the note and of its request.
-import { feedbackNoteId, readWorkScreen, type WorkScreen, type WorkScreenKind, type WorkScreenPart } from "@mini/sdk";
+import { compareWorkScreens, feedbackNoteId, readWorkScreen, workWordsKey, type WorkScreen, type WorkScreenKind, type WorkScreenPart } from "@mini/sdk";
 import type { Part } from "./app/changes";
 import { readBack, TAKE_LIMITS, type Back } from "./handoff";
 import type { HomeNote } from "./feedback";
+import { readSketchReview, type SketchReviewRef } from "./reviewFollows";
 
 /** Where this device keeps the sketch each app was made from, per app (project). */
 export const SKETCHES_KEY = "mini.builder.sketches.v1";
@@ -22,7 +23,14 @@ export const SKETCHES_LIMITS = { projects: 20 } as const;
  * The sketch an app was made from: when it arrived, the board's name for it, its parts in page order, and the way back. `told`:
  * Canvas has been told which app the sketch's frame became (The sketch knows its app, `made`), so it is not told again.
  */
-export interface SketchRecord { project: string; at: number; title: string; screen: WorkScreen; back?: Extract<Back, { app: "canvas" }>["params"]; told?: true }
+export interface SketchRecord {
+  project: string; at: number; title: string; screen: WorkScreen; back?: Extract<Back, { app: "canvas" }>["params"]; told?: true;
+  /**
+   * The review follows the sketch into the app (core/reviewFollows.ts): the key of the Creative review the sketch had before it was
+   * made, and `reviewTold` once Creative was told that this app was made from it.
+   */
+  review?: SketchReviewRef; reviewTold?: true;
+}
 export type SketchBook = SketchRecord[];
 
 const PROJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
@@ -39,7 +47,12 @@ function readRecord(v: unknown): SketchRecord | null {
   if (!title || !screen) return null;
   const back = o.back === undefined ? undefined : readBack("canvas", o.back);
   // `told` is exactly true or left off: anything else reads as not told, and Canvas, which keeps a frame once, is told again.
-  return { project: o.project, at: Math.round(o.at), title, screen, ...(back?.app === "canvas" ? { back: back.params } : {}), ...(o.told === true ? { told: true as const } : {}) };
+  // A review that does not read is left off (never the whole record); `reviewTold` is exactly true or left off, as `told`.
+  const review = o.review === undefined ? null : readSketchReview(o.review);
+  return {
+    project: o.project, at: Math.round(o.at), title, screen, ...(back?.app === "canvas" ? { back: back.params } : {}), ...(o.told === true ? { told: true as const } : {}),
+    ...(review ? { review } : {}), ...(review && o.reviewTold === true ? { reviewTold: true as const } : {}),
+  };
 }
 
 /** The book as stored (`{ v: 1, projects }`): well-formed records only, each app once (the last kept), the newest last. */
@@ -68,24 +81,18 @@ export const sketchFor = (book: SketchBook, project: string | null | undefined):
 // ------------------------------------------------------------------ the sketch against the app
 
 /** Words as compared: case folded, inner space as one, and the punctuation around them left off ("Name:", "“Save”", "Add…"). */
-export function partWordsKey(s: string): string {
-  return line(s).toLocaleLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-}
-const keyOf = (k: WorkScreenKind, t: string) => `${k}\u0000${partWordsKey(t)}`;
+export const partWordsKey = (s: string): string => workWordsKey(s);
 
 /**
- * The sketched parts the app does not have, in the sketch's order: matched by kind and words (`partWordsKey`), counting repeats
- * (a sketch with two "Add" buttons and an app with one misses one). A part whose words read as nothing is never missing.
+ * The sketched parts the app does not have yet, in the sketch's order: the same answer as the Sketch panel beside the preview
+ * (core/sketchDiff.ts, its rows "not in the app yet"; the matching is the SDK's `compareWorkScreens`). A part is in the app when
+ * the app has it with the same kind and words (`partWordsKey`, repeats counted) or, renamed, with the same kind in its place
+ * between the parts both have; so a part the app gave other words is not missing. A part whose words read as nothing is never
+ * missing. Both lists are read strictly: a sketch or an app that does not read has nothing missing.
  */
 export function missingParts(screen: readonly WorkScreenPart[], parts: readonly Part[]): WorkScreenPart[] {
-  const have = new Map<string, number>();
-  for (const p of parts) { const k = keyOf(p.kind, p.text); have.set(k, (have.get(k) ?? 0) + 1); }
-  return screen.filter((p) => {
-    if (!partWordsKey(p.t)) return false;
-    const k = keyOf(p.k, p.t), n = have.get(k) ?? 0;
-    if (n > 0) { have.set(k, n - 1); return false; }
-    return true;
-  });
+  const d = compareWorkScreens(screen, parts.map((p) => ({ k: p.kind, t: p.text })));
+  return d ? d.rows.flatMap((r) => { const p = r.state === "missing" ? d.sketch[r.at] : undefined; return p && partWordsKey(p.t) ? [p] : []; }) : [];
 }
 
 /** A part's kind, as the note names it. */

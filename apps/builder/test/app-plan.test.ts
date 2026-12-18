@@ -1,12 +1,11 @@
 // Plan first, past the first plan: the brief kept with the app and sent with every change, the plan in plain words, one
-// question when it truly matters, the check against the plan, plans for large changes, patterns, and thinking for planning.
+// question when it truly matters, the check against the plan, plans for large changes, the page structure and style, and thinking for planning.
 import type { ModelChunk } from "@mini/sdk";
 import { describe, expect, it } from "vitest";
 import { draftOf } from "../src/core/blueprints";
 import { type ModelOptions, PROGRESS, runTurn, type TurnRequest } from "../src/core/app/engine";
 import { MAX_CHANGE_PLAN_CHARS, MAX_PLAN_CHARS, redo, reviveApp, undo } from "../src/core/app/history";
 import { hostModel, type SdkModel } from "../src/core/app/model";
-import { MAX_PATTERNS, PATTERNS, patternText, pickPatterns } from "../src/core/app/patterns";
 import {
   CHANGE_PLAN_MAX_TOKENS,
   changePlanMessages,
@@ -27,7 +26,6 @@ import {
   withAnswer,
 } from "../src/core/app/plan";
 import {
-  BRIEF_INTRO,
   BRIEF_MAX_TOKENS,
   BUILD_PROMPT_TOKEN_BUDGET,
   briefMessages,
@@ -38,12 +36,12 @@ import {
   EDIT_BRIEF_INTRO,
   editMessages,
   estimateTokens,
-  PATTERNS_INTRO,
+  pageText,
   type PromptMessage,
   stripThinking,
-  systemPrompt,
 } from "../src/core/app/prompt";
 import { stepOf } from "../src/ui/BuildProgress";
+import { DEFAULT_STYLE, parseStyle, readStyle, STYLE_ATTR } from "../src/core/app/look";
 
 const BRIEF = `APP: Tally - Count things as they happen.
 FOR: Anyone counting visitors at a door.
@@ -81,10 +79,11 @@ interface Call {
   options: ModelOptions;
 }
 
+/** A fake model: each call yields the next scripted reply, and `calls` keeps what each was sent. */
 function fakeModel(replies: readonly (string | ModelChunk[] | Error)[]) {
   const calls: Call[] = [];
   const model = async function* (messages: PromptMessage[], options: ModelOptions): AsyncIterable<ModelChunk> {
-    const reply = replies[calls.length];
+  const reply = replies[calls.length];
     calls.push({ messages, options });
     if (reply === undefined) throw new Error(`No reply scripted for call ${calls.length}`);
     if (reply instanceof Error) throw reply;
@@ -163,7 +162,7 @@ describe("the brief is kept with the app", () => {
     expect(cut[3].content.endsWith(`${CHANGE_PLAN_INTRO}\n${CHANGE_PLAN}`)).toBe(true);
 
     // A file that fills the budget by itself gets neither plan: the request is what it always was.
-    const huge = `<!doctype html><html>${"x".repeat(48 * 1024)}</html>`;
+    const huge = `<!doctype html><html>${"x".repeat(72 * 1024)}</html>`;
     expect(editMessages(history, huge, "Rename it", undefined, { brief: BRIEF, change: CHANGE_PLAN })).toEqual(editMessages(history, huge, "Rename it"));
   });
 
@@ -203,6 +202,17 @@ describe("the plan in plain words", () => {
     const text = JSON.stringify(parts);
     for (const hidden of ["app:", "storage.kv", "localStorage", "DATA", "MINI", "RULES"]) expect(text).not.toContain(hidden);
     expect(planForPeople('FEATURES: 1. Add a name (saved under "app:names").')[0].lines).toEqual(["Add a name."]);
+  });
+
+  it("keeps the builder's own parts (the look, views, states and sample data) behind the scenes, without running on", () => {
+    const full = `${BRIEF}\nVIEWS: Count - the number and Add.\nSTATES: Empty count - "Nothing counted yet".\nSAMPLE: count 12`;
+    const reordered = full.replace("FEATURES:", "VIEWS: History - every reset.\nFEATURES:");
+    for (const plan of [full, reordered]) {
+      const parts = planForPeople(plan);
+      expect(parts.map((p) => p.label)).toEqual(["The app", "Who it is for", "What you can do", "How to tell it works"]);
+      const text = JSON.stringify(parts);
+      for (const hidden of ["LOOK", "layout:", "VIEWS", "History - every reset", "Nothing counted yet", "count 12"]) expect(text).not.toContain(hidden);
+    }
   });
 
   it("shows what was swapped only when something was, a change plan too, and nothing for text that is not a plan", () => {
@@ -251,16 +261,19 @@ describe("one question, when it truly matters", () => {
   });
 
   it("never asks twice: with an answer, or without clarify, a question is no plan and the app is written anyway", async () => {
-    const answered = fakeModel([ASK, APP]);
+    // A question gives no plan, so the planner is asked once more without thinking; then the app is written from the request
+    // and the default page.
+    const answered = fakeModel([ASK, ASK, APP]);
     const ask = withAnswer("A tally counter", "Just me");
     const result = await runTurn(turn(answered.model, { ask, clarify: true, answered: "Is this for one person or a team?" }).req);
     expect(result).toMatchObject({ status: "done", committed: true });
     expect(result.question).toBeUndefined();
     expect(answered.calls[0].messages[1].content).toContain("You may not ask another question");
-    expect(answered.calls[1].messages[1].content).toBe(ask);
+    expect(answered.calls[1].options).toMatchObject({ thinking: "off", maxTokens: 4000 });
+    expect(answered.calls[2].messages[1].content).toBe(`${ask}\n\n${pageText(DEFAULT_STYLE)}`);
     expect(result.draft.app?.turns[0].ask).toBe(ask);
 
-    const off = fakeModel([ASK, APP]);
+    const off = fakeModel([ASK, ASK, APP]);
     expect(await runTurn(turn(off.model).req)).toMatchObject({ status: "done", committed: true });
   });
 
@@ -289,7 +302,7 @@ describe("checking the app against the plan", () => {
     expect(messages[1].content).toContain("1. Pressing Add raises the count by one.");
     expect(tokens(messages)).toBeLessThanOrEqual(BUILD_PROMPT_TOKEN_BUDGET);
     expect(reviewMessages([], "<!doctype html>")).toBeNull();
-    expect(reviewMessages(doneWhen(BRIEF), "x".repeat(48 * 1024))).toBeNull();
+    expect(reviewMessages(doneWhen(BRIEF), "x".repeat(96 * 1024))).toBeNull();
     expect(reviewHolds(REVIEW_OK)).toBe(true);
     expect(reviewHolds(`${REVIEW_OK}\n${EDIT}`)).toBe(false);
     expect(reviewHolds("Looks fine to me")).toBe(false);
@@ -322,6 +335,20 @@ describe("checking the app against the plan", () => {
     expect(lines).toContain(PROGRESS.reviewFix);
   });
 
+  it("hands the smoke run's measured defects that need the script to the review turn as statements to make true", async () => {
+    for (const code of ["try.failed", "layout.blank", "js.dialog"]) {
+      const { model, calls } = fakeModel([BRIEF, APP, EDIT, APP, APP, APP]);
+      const found = [{ code, message: `Measured ${code}.`, severity: "warn" as const }];
+      await runTurn(turn(model, { review: true, smoke: async () => found }).req);
+      const review = calls[2]?.messages.map((m) => m.content).join("\n") ?? "";
+      expect(review, code).toContain(`This measured defect is fixed: Measured ${code}.`);
+    }
+    const { model, calls } = fakeModel([BRIEF, APP, EDIT, APP, APP, APP]);
+    const overlap = [{ code: "layout.overlap", message: "Text overlaps.", severity: "warn" as const }];
+    await runTurn(turn(model, { review: true, smoke: async () => overlap }).req);
+    expect(calls[2]?.messages.map((m) => m.content).join("\n") ?? "").not.toContain("This measured defect is fixed");
+  });
+
   it("keeps the app as it was when the fix misses, breaks the app, fails the smoke run, or the request fails", async () => {
     const miss = '<<<<<<< SEARCH\n<button id="nope">\n=======\n<button>\n>>>>>>> REPLACE';
     const breaks = '<<<<<<< SEARCH\n<button id="add">Add</button>\n=======\n<button id="add" onclick="go()">Add</button><script src="https://example.com/x.js"></script>\n>>>>>>> REPLACE';
@@ -339,10 +366,21 @@ describe("checking the app against the plan", () => {
     expect(result.draft.app?.html).toContain('<button id="add">Add</button>');
   });
 
+  it("keeps the app as it was when the fix makes the worked example fail where it passed", async () => {
+    const { model } = fakeModel([BRIEF, APP, EDIT]);
+    const failed = { code: "try.failed", message: 'The worked example did not show "1".', severity: "warn" as const };
+    const smoke = async (html: string) => (html.includes("Add one") ? [failed] : []);
+    const result = await runTurn(turn(model, { review: true, smoke }).req);
+    expect(result).toMatchObject({ status: "done", committed: true });
+    expect(result.draft.app?.html).toContain('<button id="add">Add</button>');
+    expect(result.draft.app?.turns[0].fixes).toBe(0);
+  });
+
   it("is skipped with no plan, on a small-memory model, without review, and when the app already has problems", async () => {
-    const noPlan = fakeModel(["Sure!", APP]);
+    // No plan, even when asked again without thinking: the app keeps only its look, which has nothing to check.
+    const noPlan = fakeModel(["Sure!", "Sure!", APP]);
     await runTurn(turn(noPlan.model, { review: true }).req);
-    expect(noPlan.calls).toHaveLength(2);
+    expect(noPlan.calls).toHaveLength(3);
 
     const small = fakeModel([APP]);
     await runTurn(turn(small.model, { review: true, contextWindow: 8192 }).req);
@@ -465,66 +503,70 @@ describe("planning a large change", () => {
   });
 });
 
-describe("examples by use case", () => {
-  it("has six short patterns, each a sketch and not an app", () => {
-    expect(PATTERNS.map((p) => p.id)).toEqual(["list", "board", "calculator", "timer", "log", "dashboard"]);
-    for (const p of PATTERNS) {
-      expect(new TextEncoder().encode(p.sketch).length, p.id).toBeLessThan(1400);
-      expect(p.sketch).not.toMatch(/<!doctype|<html|<style|fetch\(|https?:\/\/(?!www\.w3\.org)/i);
-    }
+describe("the page structure", () => {
+  it("ends a new app's build prompt with the page for its STYLE line, and never sends the STYLE line itself", async () => {
+    const styled = `${BRIEF}\nSTYLE: list-detail rust compact rounded`;
+    const { model, calls } = fakeModel([styled, APP]);
+    const made = await runTurn(turn(model).req);
+    expect(made.status).toBe("done");
+    const user = calls[1].messages[1].content;
+    expect(user.endsWith(`\n\n${pageText(parseStyle("list-detail"))}`)).toBe(true);
+    expect(user).not.toContain("STYLE");
+    expect(readStyle(made.draft.app?.html ?? "")).toEqual(parseStyle("list-detail rust compact rounded"));
   });
 
-  it("picks the one or two that match the request and the brief", () => {
-    const ids = (request: string, brief?: string) => pickPatterns(request, brief).map((p) => p.id);
-    expect(ids("A habit tracker")).toEqual(["list"]);
-    expect(ids("A kanban board for my projects")).toEqual(["board"]);
-    expect(ids("Tip calculator")).toEqual(["calculator"]);
-    expect(ids("A pomodoro timer")).toEqual(["timer"]);
-    expect(ids("Expense log with a monthly chart")).toEqual(["log", "dashboard"]);
-    expect(ids("Something for my garden")).toEqual([]);
-    // The brief can name the kind when the request does not; the request's own words win.
-    expect(ids("Something for my garden", "APP: Garden - A list of plants to track watering.")).toEqual(["list"]);
-    expect(ids("A stopwatch", "DATA: a list of laps. FEATURES: a history log of sessions, a chart, a summary")[0]).toBe("timer");
-    expect(pickPatterns("tracker list board kanban calculator timer log chart").length).toBe(MAX_PATTERNS);
-  });
-
-  it("adds the patterns after the brief, inside the budget, and drops them before the brief is cut", () => {
-    const texts = pickPatterns("Expense log with a monthly chart").map(patternText);
-    const [, user] = createMessages("An expense log", undefined, BRIEF, texts);
-    expect(user.content).toBe(`An expense log\n\n${BRIEF_INTRO}\n${BRIEF}\n\n${PATTERNS_INTRO}\n\n${texts.join("\n\n")}`);
-    expect(createMessages("An expense log", undefined, undefined, texts)[1].content.startsWith(`An expense log\n\n${PATTERNS_INTRO}`)).toBe(true);
-    expect(createMessages("An expense log", undefined, BRIEF, [])[1].content.endsWith(BRIEF)).toBe(true);
-
-    // A brief that takes the whole budget leaves no room: every pattern goes, and the brief is only cut by its own rule.
+  it("keeps the brief inside the budget with the page counted first", () => {
     const long = Array.from({ length: 4000 }, (_, i) => `Line ${i} of a brief that goes on far too long.`).join("\n");
-    const full = createMessages("An expense log", undefined, long, texts);
-    expect(full).toEqual(createMessages("An expense log", undefined, long));
-    expect(tokens(full)).toBeLessThanOrEqual(BUILD_PROMPT_TOKEN_BUDGET);
-    // Room for one but not two: the first is kept.
-    const room = BUILD_PROMPT_TOKEN_BUDGET - estimateTokens(systemPrompt()) - estimateTokens(BRIEF_INTRO) - estimateTokens(`\n\n${PATTERNS_INTRO}`) - estimateTokens(texts[0]) - 40;
-    const one = createMessages("An expense log", undefined, "z".repeat(room * 3 - 200), texts);
-    expect(one[1].content).toContain(texts[0]);
-    expect(one[1].content).not.toContain(texts[1]);
-    expect(tokens(one)).toBeLessThanOrEqual(BUILD_PROMPT_TOKEN_BUDGET);
+    const messages = createMessages("An expense log", undefined, long, parseStyle("dashboard"));
+    expect(tokens(messages)).toBeLessThanOrEqual(BUILD_PROMPT_TOKEN_BUDGET);
+    expect(messages[1].content.endsWith(pageText(parseStyle("dashboard")))).toBe(true);
   });
 
-  it("goes into a new app's prompt only when asked for, and never for a small-memory model or a change", async () => {
-    const on = fakeModel([BRIEF, APP]);
-    await runTurn(turn(on.model, { ask: "A habit tracker", patterns: true }).req);
-    expect(on.calls[1].messages[1].content).toContain(PATTERNS_INTRO);
-    expect(on.calls[1].messages[1].content).toContain("PATTERN: Tracker or list");
-
-    const off = fakeModel([BRIEF, APP]);
-    const made = await runTurn(turn(off.model).req);
-    expect(off.calls[1].messages[1].content).not.toContain(PATTERNS_INTRO);
-
+  it("gives a small-memory model and an app made without a plan the default page and style, with no model call for it", async () => {
     const small = fakeModel([APP]);
-    await runTurn(turn(small.model, { ask: "A habit tracker", patterns: true, contextWindow: 8192 }).req);
-    expect(small.calls[0].messages[1].content).toBe("A habit tracker");
+    const made = await runTurn(turn(small.model, { ask: "A habit tracker", contextWindow: 8192 }).req);
+    expect(small.calls).toHaveLength(1);
+    expect(small.calls[0].messages[1].content).toBe(`A habit tracker\n\n${pageText(DEFAULT_STYLE)}`);
+    expect(readStyle(made.draft.app?.html ?? "")).toEqual(DEFAULT_STYLE);
 
-    const edit = fakeModel([EDIT]);
-    await runTurn(turn(edit.model, { draft: made.draft, ask: "Rename the button", patterns: true }).req);
-    expect(JSON.stringify(edit.calls[0].messages)).not.toContain("PATTERN:");
+    const off = fakeModel([APP]);
+    const plain = await runTurn(turn(off.model, { plan: false }).req);
+    expect(readStyle(plain.draft.app?.html ?? "")).toEqual(DEFAULT_STYLE);
+  });
+
+  it("sends no page on an edit, and keeps the app's style whatever the reply does to its element", async () => {
+    const made = await runTurn(turn(fakeModel([`${BRIEF}\nSTYLE: board teal`, APP]).model).req);
+    const style = readStyle(made.draft.app?.html ?? "");
+    expect(style).toEqual(parseStyle("board teal"));
+    // A whole-file reply that writes its own style element: the words and the CSS are code's again.
+    const forged = APP.replace("<head>", '<head><style data-mini-style="canvas red">body{--accent:#ff00ff}</style>');
+    const edit = fakeModel([forged]);
+    const edited = await runTurn(turn(edit.model, { draft: made.draft, ask: "Rename the button" }).req);
+    expect(JSON.stringify(edit.calls[0].messages)).not.toContain("PAGE (");
+    const html = edited.draft.app?.html ?? "";
+    expect(readStyle(html)).toEqual(style);
+    expect(html).not.toContain("#ff00ff");
+    expect(html.match(new RegExp(`<style ${STYLE_ATTR}=`, "g"))).toHaveLength(1);
+  });
+
+  it("moves an app to another layout only when a large change's plan picks one, and then sends the new page", async () => {
+    const made = await runTurn(turn(fakeModel([BRIEF, APP]).model).req);
+    expect(readStyle(made.draft.app?.html ?? "")).toEqual(DEFAULT_STYLE);
+    const edit = fakeModel([`${CHANGE_PLAN}\nSTYLE: board`, EDIT]);
+    const changed = await runTurn(turn(edit.model, { draft: made.draft, ask: BIG_CHANGE }).req);
+    expect(changed.status).toBe("done");
+    const user = edit.calls[1].messages.at(-1)?.content ?? "";
+    expect(user).toContain(pageText(parseStyle("board")));
+    expect(user).not.toContain("STYLE:");
+    expect(readStyle(changed.draft.app?.html ?? "")?.layout).toBe("board");
+  });
+
+  it("gives an app made before styles none, before or after an edit", async () => {
+    const made = await runTurn(turn(fakeModel([APP]).model, { plan: false }).req);
+    const old = { ...made.draft, app: { ...made.draft.app!, html: (made.draft.app?.html ?? "").replace(/<style data-mini-style[\s\S]*?<\/style>/, "") } };
+    expect(readStyle(old.app.html)).toBeNull();
+    const edited = await runTurn(turn(fakeModel([EDIT]).model, { draft: old, ask: "Rename the button" }).req);
+    expect(readStyle(edited.draft.app?.html ?? "")).toBeNull();
   });
 });
 

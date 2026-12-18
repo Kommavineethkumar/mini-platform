@@ -25,7 +25,8 @@
 import { feedbackNoteId, type MiniCollab, type WorkQuestion } from "@mini/sdk";
 import { CARD_APP_NAME, LANES, oneLine, roomOf, validItem, type Card, type Item, type Kind } from "./model";
 import { IN_STEP_APP, isTellRoom, newestSessionFrom, sayTold, sessionEnded, takenUp, type InStepPane, type TellRoom } from "./sessionInStep";
-import { readBook, roomSettled, TRAIL_BOOK_KEY } from "./trail";
+import { roomSettled } from "./trail";
+import { readLinkedBook } from "./reviewFollows";
 
 /** At most this many questions from Builder may wait for an answer in one session. */
 export const OPEN_QUESTIONS_MAX = 3;
@@ -159,7 +160,7 @@ export async function askRoom(
 export async function askSession(q: WorkQuestion, until: number, pane: InStepPane, clock: () => number = Date.now): Promise<string | null> {
   const { collab, kv } = pane;
   if (!collab || !kv) return null;
-  const session = newestSessionFrom(readBook(await kv.get(TRAIL_BOOK_KEY)), q.project, pane.listed);
+  const session = newestSessionFrom(await readLinkedBook(kv), q.project, pane.listed);
   const info = session ? pane.listed(session) : undefined;
   if (!session || !info) return null;
   const open = pane.openRoom?.(session);

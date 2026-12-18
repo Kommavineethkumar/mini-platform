@@ -440,6 +440,28 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     setKind("all");
     setAttention("all");
   };
+  const forwardFocus = useRef<{ id: string; revision: number; origin: HTMLButtonElement; root: HTMLElement }>();
+  const openFromRow = (cid: string, event: MouseEvent) => {
+    const origin = event.currentTarget;
+    const root = origin instanceof HTMLButtonElement ? origin.closest<HTMLElement>(".tb-in") : null;
+    forwardFocus.current = narrow && event.detail === 0 && origin instanceof HTMLButtonElement && root
+      && origin.ownerDocument.hasFocus() && origin.ownerDocument.activeElement === origin
+      ? { id: cid, revision: navigation.revision + 1, origin, root }
+      : undefined;
+    chooseConversation(cid);
+  };
+  useLayoutEffect(() => {
+    const request = forwardFocus.current;
+    forwardFocus.current = undefined;
+    if (!request || !narrow || request.id !== openId || creating || !navigation.open
+      || request.revision !== navigation.revision || request.origin.isConnected || !request.root.isConnected) return;
+    // The narrow list disappeared. Hand focus to the exact new thread, not its composer.
+    const doc = request.root.ownerDocument;
+    if (doc.hasFocus() && doc.activeElement === doc.body) {
+      request.root.querySelector<HTMLElement>(".tb-in-thread > .tb-in-log")?.focus({ preventScroll: true });
+    }
+  }, [navigation, narrow, openId, creating]);
+
   const backFocus = useRef<{ id: string; revision: number }>();
   const backToList = (cid: string, keyboard: boolean) => {
     if (!navigation.open || openIdRef.current !== cid) return;
@@ -517,7 +539,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             const remote = c.members.some((a) => addressParts(a)?.host);
             return (
               <li key={c.id}>
-                <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => chooseConversation(c.id)}
+                <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={event => openFromRow(c.id, event)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${localDraft ? ". Local draft" : ""}${line ? `. ${line}` : ""}`}>
                   <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
                   <span class="tb-in-main">
@@ -905,6 +927,8 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
   };
   const onKey = (e: KeyboardEvent) => {
     if (composing.current.size || e.isComposing || e.keyCode === 229) return;
+    // Alt/Option+Enter is not the composer's plain Enter action.
+    if (e.key === "Enter" && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) return;
     if (options.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
       const chosen = options[active];
@@ -967,15 +991,18 @@ function useRecipients(people: Person[], o: { outside: boolean; remote: boolean;
 }
 type Recipients = ReturnType<typeof useRecipients>;
 
-function RecipientPicker({ r, label, id, hint }: { r: Recipients; label: string; id: string; hint?: ComponentChildren }) {
+function RecipientPicker({ r, label, id, hint, locked }: { r: Recipients; label: string; id: string; hint?: ComponentChildren; locked?: () => boolean }) {
+  const canEdit = () => !locked?.();
+  const disabled = !canEdit();
   const [active, setActive] = useState(0);
   const [focused, setFocused] = useState(false);
-  const options = focused && r.text.trim() ? suggest(r.people.filter((p) => !r.chips.some((c) => c.address === p.address)), r.text) : [];
+  const options = !disabled && focused && r.text.trim() ? suggest(r.people.filter((p) => !r.chips.some((c) => c.address === p.address)), r.text) : [];
   const listId = `${id}-list`;
   const labelCounts = new Map<string, number>();
   for (const chip of r.chips) labelCounts.set(chip.label, (labelCounts.get(chip.label) ?? 0) + 1);
   useEffect(() => () => { r.composing.current = false; }, [r.composing]);
   const onKey = (e: KeyboardEvent) => {
+    if (!canEdit()) return;
     if (r.composing.current || e.isComposing || e.keyCode === 229) {
       if (e.key === "Escape" || e.key === "Enter") e.stopPropagation();
       return;
@@ -1006,22 +1033,22 @@ function RecipientPicker({ r, label, id, hint }: { r: Recipients; label: string;
             <span key={c.address} class="tb-in-chip" title={c.address}>
               {c.label}{identity ? <span class="muted ell">· {identity}</span> : host ? <span class="muted">@{host}</span> : null}
               <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`}
-                onClick={() => r.remove(c.address)}><Icon name="x" size={11} /></button>
+                disabled={disabled} onClick={() => { if (canEdit()) r.remove(c.address); }}><Icon name="x" size={11} /></button>
             </span>
           );
         })}
-        <input id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
+        <input id={id} value={r.text} disabled={disabled} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
           aria-activedescendant={options.length ? `${listId}-${active}` : undefined} aria-invalid={r.error ? true : undefined} aria-describedby={`${id}-hint`}
           placeholder={r.chips.length && r.o.single ? "" : "Name, email or address"}
-          onInput={(e) => { r.setText((e.target as HTMLInputElement).value); setActive(0); }} onKeyDown={onKey}
-          onCompositionStart={() => { r.composing.current = true; }}
-          onCompositionEnd={(e) => { r.composing.current = false; r.setText(e.currentTarget.value); setActive(0); }}
-          onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); r.commit(); }} />
+          onInput={(e) => { if (canEdit()) { r.setText(e.currentTarget.value); setActive(0); } }} onKeyDown={onKey}
+          onCompositionStart={() => { if (canEdit()) r.composing.current = true; }}
+          onCompositionEnd={(e) => { if (canEdit()) { r.composing.current = false; r.setText(e.currentTarget.value); setActive(0); } }}
+          onFocus={() => { if (canEdit()) setFocused(true); }} onBlur={() => { setFocused(false); if (canEdit()) r.commit(); }} />
       </div>
       {options.length > 0 && (
         <div id={listId} class="tb-in-people tb-in-people-below" role="listbox" aria-label={`${label}: people`}>
           {options.map((p, i) => (
-            <div key={p.address} id={`${listId}-${i}`} class="tb-in-person" role="option" tabIndex={-1} aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); r.add({ address: p.address, label: p.name }); }}>
+            <div key={p.address} id={`${listId}-${i}`} class="tb-in-person" role="option" tabIndex={-1} aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); if (canEdit()) r.add({ address: p.address, label: p.name }); }}>
               {p.name}{p.email && <span class="muted"> {p.email}</span>}
             </div>
           ))}
@@ -1229,7 +1256,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         )}
         {kind === "mail" && (
           <>
-            <RecipientPicker r={mailTo} id="tb-in-new-to" label="To" hint={outsideHint} />
+            <RecipientPicker r={mailTo} id="tb-in-new-to" label="To" hint={outsideHint} locked={() => submitting.current} />
             <Field label="Subject" value={mailText.subject} disabled={busy} onInput={value => editMail("subject", value)}
               onCompositionStart={() => beginMailComposition("subject")} onCompositionEnd={value => finishMailComposition("subject", value)} />
             <div onCompositionStart={() => beginMailComposition("body")} onCompositionEnd={event => {

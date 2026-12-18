@@ -5,6 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { normList, partnerReplies } from "./partnerShare";
+import { fmtTime } from "./util";
 
 const fx = vi.hoisted(() => ({ list: vi.fn(), history: vi.fn(), go: vi.fn(), target: null as unknown, closed: 0, viewer: "owner" }));
 vi.mock("./session", () => ({ useSession: () => ({ account: "acct", me: { user: { id: fx.viewer } }, org: { id: "acct/org" }, go: fx.go }) }));
@@ -50,6 +51,37 @@ const button = (label: string) => {
 };
 
 describe("the sharing record", () => {
+  it("describes both read-only reply controls with their exact visible sharing record", async () => {
+    const newest = Date.UTC(2025, 3, 1, 12);
+    const older = Date.UTC(2025, 0, 1, 12);
+    const data = normList({ pilot: { enabled: true, canEdit: false },
+      shares: [share({ createdAt: older }), share({ id: "psh_repeat", createdAt: newest }),
+        share({ id: "psh_other_owner", createdBy: { id: "other", name: "Other" }, conversationId: "other-dm" })] });
+    fx.list.mockResolvedValue(data);
+    fx.history.mockResolvedValue([{ id: "m1", seq: 1, from: MARA, at: newest + 1_000, body: "Shared reply fixture" }]);
+    document.body.append(root);
+    await act(() => render(h(PartnerShares, null), root));
+    await settle();
+    const rows = [...root.querySelectorAll('ul[aria-label="Partner shares"] > li')];
+    const description = (control: Element | undefined) => (control?.getAttribute("aria-describedby") ?? "").split(" ")
+      .map(id => document.getElementById(id)?.textContent).join(" ");
+    expect(rows).toHaveLength(3);
+    expect(rows[2]?.querySelector("button[aria-expanded]")).toBeNull();
+    const replies = rows.slice(0, 2).map(row => row.querySelector<HTMLButtonElement>("button[aria-expanded]"));
+    expect(replies.map(reply => description(reply ?? undefined))).toEqual([
+      `Atlas retro ${MARA} ${fmtTime(older)}`, `Atlas retro ${MARA} ${fmtTime(newest)}`,
+    ]);
+    expect(fx.history).not.toHaveBeenCalled();
+    await act(() => { replies[1]?.click(); });
+    await settle();
+    const open = button("Open the conversation");
+    expect(description(open)).toBe(`Atlas retro ${MARA} ${fmtTime(newest)}`);
+    expect(fx.history).toHaveBeenCalledExactlyOnceWith("dm_1");
+    expect(fx.go).not.toHaveBeenCalled();
+    await act(() => open.click());
+    expect(fx.go).toHaveBeenCalledExactlyOnceWith("messages", { conversation: "dm_1" });
+  });
+
   it("shows the partner's comments to the person who shared it, and opens the conversation", async () => {
     fx.list.mockResolvedValue(normList({ pilot: { enabled: true, canEdit: true }, shares: [share()], cannotRecall: "Copies cannot be recalled." }));
     fx.history.mockResolvedValue([{ id: "m1", from: "user:owner", at: 1_100, body: "Snapshot sent" }, { id: "m2", from: MARA, at: 5_000, body: "Looks good. One question on page 2." }]);

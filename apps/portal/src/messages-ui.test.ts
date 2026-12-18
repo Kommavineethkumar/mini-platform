@@ -503,6 +503,39 @@ describe("the list", () => {
 });
 
 describe("a thread", () => {
+  it("describes exact ready history with the visible scope and read-only state of the current thread", async () => {
+    const template = must(world.convs[2]);
+    world.convs = [
+      { ...template, id: "studio-mail", scope: { kind: "workspace", id: "ws1" }, head: 1, mine: [{ address: me, readSeq: 1, unread: 0 }] },
+      { ...template, id: "field-mail", scope: { kind: "workspace", id: "ws2" }, head: 1, members: ["user:bea", "bot:amy/review"],
+        mine: [{ address: "bot:amy/review", readSeq: 1, unread: 0 }] },
+    ];
+    world.messages = {
+      "studio-mail": [stored("studio-mail", 1, { body: "Same confirmed text" })],
+      "field-mail": [stored("field-mail", 1, { body: "Same confirmed text" })],
+    };
+    const s = session();
+    await mount({ ...s, org: { ...s.org, workspaces: [...s.org.workspaces, { id: "acct/ws2", name: "Field", role: "member", projects: [] }] } });
+    const select = async (id: string) => {
+      const button = must(root.querySelector<HTMLButtonElement>(`[data-conversation="${id}"]`));
+      await act(() => button.click());
+      await settle();
+      const log = must(root.querySelector('[role="log"]'));
+      expect(log.getAttribute("aria-label")).toBe("Messages in Launch notes");
+      expect(log.querySelector("[data-id]")?.getAttribute("data-id")).toBe(`${id}-m1`);
+      return (log.getAttribute("aria-describedby") ?? "").split(" ").map(key => document.getElementById(key)?.textContent).join(" ");
+    };
+    expect(await select("studio-mail")).toContain("Studio");
+    const field = await select("field-mail");
+    expect(field).toContain("Field");
+    expect(field).toContain("so you cannot write here");
+    expect(field).not.toContain("Studio");
+    const studio = await select("studio-mail");
+    expect(studio).toContain("Studio");
+    expect(studio).not.toContain("so you cannot write here");
+    expect(world.calls.some(([kind]) => kind === "markRead" || kind === "send" || kind === "mail.send")).toBe(false);
+  });
+
   it("shows the latest page with a bot's via, mentions, a send that waits, and marks it read", async () => {
     await mount();
     await open(/^Channel: design/);
@@ -881,6 +914,37 @@ it.each(["keyboard row", "keyboard fallback", "pointer", "unfocused activation",
 );
 
 describe("the composer", () => {
+  it.each(["keep caret", "newer focus", "newer edit"] as const)("restores only the current mention selection: %s", async scenario => {
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await mount();
+      await open(/^Direct message: Bea Lund/);
+      const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+      const log = must(root.querySelector<HTMLElement>('[role="log"]'));
+      box.focus();
+      await act(() => {
+        box.value = "Before @c tail";
+        box.setSelectionRange(9, 9);
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(box.getAttribute("aria-expanded")).toBe("true");
+      await act(() => {
+        box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        if (scenario === "newer focus") log.focus();
+        if (scenario === "newer edit") {
+          box.value = "Newer unsent draft";
+          box.setSelectionRange(1, 1);
+          box.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      });
+      await settle();
+      expect(document.activeElement).toBe(scenario === "newer focus" ? log : box);
+      expect(box.value).toBe(scenario === "newer edit" ? "Newer unsent draft" : "Before @Cal  tail");
+      if (scenario !== "newer focus") expect(box.selectionStart).toBe(scenario === "newer edit" ? 1 : 12);
+      expect(world.calls.filter(([kind]) => kind === "send" || kind === "mail.send" || kind === "create")).toEqual([]);
+    } finally { foreground.mockRestore(); }
+  });
+
   it("preserves native Shift editing and backwards focus while a mention is still open", async () => {
     await mount();
     await open(/^Direct message: Bea Lund/);

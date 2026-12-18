@@ -1,12 +1,12 @@
 # The app kit (Builder)
 
-A generated html app is one file with a 16 KB target. A good part of every file used to be the same CSS: the colour
-variables for light and dark, the page, a card, buttons, inputs, the empty state. The model re-wrote it in every app,
-and it left less room for what the app does.
+A generated html app is one file, usually 20-35 KB (`SIZE_TARGET_TEXT` in `core/app/prompt.ts`). A good part of every
+file used to be the same CSS: the colour variables for light and dark, the page, a card, buttons, inputs, the empty
+state. The model re-wrote it in every app, and it left less room for what the app does.
 
 ## What it does
 
-Mini now supplies that CSS. `apps/builder/src/core/app/kit.ts` holds one small stylesheet (under 5 KB), and both the
+Mini now supplies that CSS. `apps/builder/src/core/app/kit.ts` holds one stylesheet (under 14 KB; it is put in the page by Mini and never written by the model), and both the
 preview (`buildAppDoc`) and the installed page (`appPackage`) put it in the page as `<style data-mini-app-kit>`, after
 Mini's own tokens and before the app's own `<style>`. The two documents get the same text, so an app looks the same in
 Builder and in Mini.
@@ -19,13 +19,54 @@ The kit gives an app:
   are mapped onto Mini's surfaces by the theme bridge (`sanitize.ts`); the kit declares the same names with the old
   palette, light and dark, for a page the bridge has not reached.
 - **The page:** border-box sizing, body font, size and colours, `h1` and `h2` sizes, no stray margins.
+- **More variables:** `--surface-2`, `--border-strong`, `--faint`, `--accent-ink`, `--good`, `--warn`, the type
+  variables (`--font-body`, `--font-display`, `--font-num`, `--size-base`, `--size-display`, `--display-weight`,
+  `--display-track`), shape and motion (`--radius`, `--radius-lg`, `--shadow-1`, `--shadow-2`, `--ease`, `--dur`) and
+  layout (`--page-max`, `--gap`). The kit's defaults reproduce the earlier layout and colours.
 - **Classes:** `.page` (`.wide`), `.panel`, `.toolbar`, `.grow`, `.button` (`.primary`, `.danger`, `.icon`), `.label`,
-  `.field`, `.list`, `.item`, `.sub`, `.tag`, `.empty`, `.dialog`. None is a class of Mini's own kit, so no rule of
-  tokens.css reaches a generated app through them (a test checks).
+  `.field`, `.list`, `.item`, `.sub`, `.tag`, `.empty`, `.dialog`, and for layout and type `.shell`, `.side`, `.main`,
+  `.split`, `.grid`, `.stack`, `.cluster`, `.topbar`, `.display`, `.eyebrow`, `.lead`, `.digits`, `.stat`, `.tabs`,
+  `.seg`, `.choice`, `.badge`, `.meter`, `.avatar`, `.keycap`, `.toast`, `.tile`, `.table`, `.switch`, `.search`,
+  `.enter`, `.divider`. None is a class of Mini's own kit, so no rule of tokens.css reaches a generated app through them
+  (a test checks). That is why the names are `.cluster`, `.topbar`, `.digits` and `.keycap`: tokens.css already styles
+  `.row`, `.kbd`, `.num` and `.mini-tabs .bar`.
+- **Two small rules for every app:** a `:focus-visible` ring and `[hidden]{display:none!important}`.
 
-The DESIGN BRIEF of the system prompt now says: these variables and classes exist, use them, never redefine the
-variables, write CSS only for what is particular to this app. Its kit lines are built from the same tables as the
-stylesheet (`APP_KIT_PROMPT`), and tests hold the prompt to exactly the kit's classes and variables.
+## The style
+
+The model's whole say in how an app looks is one line of its plan: `STYLE: <layout> <accent> <density> <display>`,
+for example `STYLE: list-detail teal regular sans`. Each word is checked against a fixed table in
+`core/app/look.ts`; a missing or unknown word falls back to the default for its place (`focus blue regular sans`).
+When the person named a layout, size or typeface, the planner picks the closest value. When they named a colour, it
+writes that colour in the accent's place as one `#rrggbb`: the person's colour wins, as the planner's "keep what they
+said" rule says, and code still writes every value.
+
+- **layout** `focus | list-detail | board | dashboard | canvas`: the page column (760px for focus, 1040px for the
+  others) and one page structure with every slot filled, which the build prompt shows under PAGE (`frameFor`).
+- **accent** `blue | teal | rust | red`: the accent and the text on it, light and dark, each pair held to 4.5:1. Or
+  the person's own `#rrggbb` (exactly six hex digits, nothing else is read): used as given in light and dark, with the
+  text on it picked for contrast (`onAccent`). Quick style (Labs) on a new app writes its colour here too, since the
+  element's text is rewritten on every sanitiser run.
+- **density** `regular | compact`: spacing and control sizes. `regular` is the kit's own values.
+- **display** `sans | book | rounded`: the heading face, from installed system fonts only.
+
+Code writes the CSS from those tables (`styleCss`) into one `<style data-mini-style="...">` (`applyStyle`). The
+sanitiser never trusts that element: it reads only the four words back (`readStyle`) and writes the element again, so
+no model text reaches it. Every reader finds style elements and their attributes the same way, as a browser does
+(`styleElements`, `attrsOf`), and the sanitiser skips only the element that is byte for byte the one code just wrote, so
+no other spelling of the marker can keep model CSS out of its clean-up. A `<style data-mini-look>` block from the retired per-app look, if a model still writes one,
+is removed, so the model never supplies a second set of colours. An edit keeps the app's style unless a large change's
+plan picks another; an app made before styles has none and looks as it did: it gets the kit as it was before
+styles (`LEGACY_*` in kit.ts), without the newer classes or the `[hidden]` rule.
+
+A new app also gets small tested helpers its script may call instead of writing its own: `uid`, `load`, `save`,
+`demo`, `real`, `days`, `ticks` (kit.ts `APP_HELPERS`). The sanitiser adds the ones the script calls and does not
+declare, at the end of the script, so the app stays one file.
+
+The model is not given a list of the kit's classes. The build prompt says to use the PAGE structure and supplied
+controls, to keep one style block for what is particular to this app, and to leave the base classes and colours as
+they are; the classes it needs arrive in the PAGE markup for its layout. Tests hold the system prompt and every page
+structure to classes and variables the kit has.
 
 ## Apps made before the kit
 
@@ -38,14 +79,16 @@ They carry their own full CSS and must look as they did. Three things keep that 
 3. The page rules (box-sizing, body, headings) are left out for an app that declares `--page` itself, which every app
    made before the kit does.
 
-The prompt tells the model the same rule: a rule of its own for a kit class replaces Mini's.
+These two rules are only for apps made before styles. A new app (one with the style element) always gets the whole
+kit: base rules first, the app's own rules after them, extending them. The prompt tells the model to use one style
+block for what is particular to the app and to leave the base classes and colours as they are.
 
 ## Sizes
 
-The numbers were looked at together and kept; the comment above `MIN_TOKENS` in `core/app/prompt.ts` has the sums. In
-short: a new app's reply budget is 9,000 tokens, which holds about 20 KB at the engine's own estimate and about 17.5 KB
-for a token-dense file, so 16 KB stays the target. The kit frees about 2.5 KB of each file for behaviour. Raising the
-target needs a larger reply budget first.
+The numbers were changed together; the comment above `MIN_TOKENS` in `core/app/prompt.ts` has the sums. In short: a
+new app's reply budget is 16,000 tokens (at most 22,000 for a large file being rewritten), the whole build prompt is
+kept inside 24,000 tokens, and the prompts name 20-35 KB as the usual size. The checks warn over 48 KB and treat over
+96 KB as an error. The kit and the style element are put in by Mini, so none of those bytes count against the app.
 
 ## Not done
 
@@ -58,6 +101,7 @@ target needs a larger reply budget first.
 ## Code
 
 - `apps/builder/src/core/app/kit.ts`: the stylesheet, the class and variable tables, `appKitCss`, `appKitStyle`.
+- `apps/builder/src/core/app/look.ts`: the STYLE line, its four tables, the page structures and the style element.
 - `apps/builder/src/core/preview.ts`, `core/package.ts`: where it is put in the page.
 - `apps/builder/src/core/app/prompt.ts`: the DESIGN BRIEF and the size sums.
-- `apps/builder/test/app-kit.test.ts`.
+- `apps/builder/test/app-kit.test.ts`, `app-look.test.ts`.
