@@ -560,6 +560,15 @@
     }
   ],
   "provides": [{ "id": "kept.items", "version": "1.0.0", "features": ["list", "about"] }],
+  "settings": [
+    {
+      "key": "labsStudy",
+      "type": "boolean",
+      "title": "Labs: Study",
+      "description": "Select words on a PDF's page and keep them as an excerpt: it stays softly lit on the page and becomes a card beside it, under its chapter, where you can add your own words and hang one card under another. Map it in Canvas opens the same tree as a mind map whose cards go back to their passage. Kept on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    }
+  ],
   "capabilities": [
     {
       "id": "host.fs",

@@ -18,6 +18,7 @@ import { boxStyle, PageView, type PageFind } from "./PageView";
 import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
 import type { ViewState } from "./viewState";
 import { rectOnPage, type PageRect } from "../placeLight";
+import { lineBoxes, type Box, type Hue } from "../study/model";
 
 export interface PageScrollerHandle {
   /** Bring `page` into view. `pos` is a point on the page as fractions of its box (0..1 from the left and from the top);
@@ -36,7 +37,16 @@ export interface PageScrollerHandle {
   selected?(): PageRect | null;
   /** Light a kept place's rectangle (or, null, end it): Pins as places' light on going back (placeLight.ts). It only shows. */
   light?(lit: (PageRect & { out?: boolean }) | null): void;
+  /** Study (Labs): the line boxes round the words the person selected, on the page they start on, as fractions of its box as
+   *  drawn now (study/model.ts `lineBoxes`), with the selection's words. Null with no selection on a page. Read on a press. */
+  excerpt?(): { page: number; rects: Box[]; quote: string } | null;
+  /** Study: where on screen the selection's last line ends, to place the Excerpt button there. Null with none. */
+  selectionEnd?(): { x: number; y: number; top: number } | null;
 }
+
+/** Study (Labs): a kept excerpt's boxes on its page, already turned as the pages are drawn now. */
+export interface StudyMark { id: string; page: number; rects: Box[]; hue: Hue; focused: boolean; label: string }
+export interface ScrollerStudy { marks: StudyMark[]; onPick(id: string): void }
 
 /** What find marks on the pages: the query and options, and the current hit, marked apart on its page. */
 export interface ScrollerFind { query: string; opts: FindOptions; hit: { page: number; ordinal: number } | null }
@@ -60,6 +70,8 @@ export interface PageScrollerProps {
   onLink(t: LinkTarget): void;
   /** Find's marks, or null for none. */
   find?: ScrollerFind | null;
+  /** Study's marks and their margin dots, or null for none. They never take a press meant for the page's words. */
+  study?: ScrollerStudy | null;
   handle(h: PageScrollerHandle | null): void;
 }
 
@@ -116,7 +128,7 @@ function nearestPages(centre: number, pages: number, count: number): Set<number>
  *  row, and only while that page is still the one reported (`spotFor`). */
 interface Reading extends Spot { axis: "x" | "y"; alt?: AltSpot }
 
-export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, handle }: PageScrollerProps) {
+export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, study, handle }: PageScrollerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [pane, setPane] = useState<Pane | null>(null);
   const [sizes, setSizes] = useState<ReadonlyMap<number, Size>>(() => new Map());
@@ -662,11 +674,36 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     return rectOnPage(Array.from(r.getClientRects(), box), box(at.getBoundingClientRect()), page, viewRef.current.rotation, box(el.getBoundingClientRect()));
   }, []);
   const light = useCallback((next: (PageRect & { out?: boolean }) | null) => { setLit(next ? { ...next, gen: genRef.current } : null); }, []);
+  // The live selection on a page, as a Range: the last one picked, if the page still holds it.
+  const pickedOnPage = useCallback((): { r: Range; at: HTMLElement; page: number } | null => {
+    const r = picked.current, host = hostRef.current;
+    if (!r || !host || r.collapsed) return null;
+    const start = r.startContainer, at = (start instanceof Element ? start : start.parentElement)?.closest<HTMLElement>(".page[data-page]");
+    const page = Number(at?.dataset.page);
+    if (!at || !host.contains(at) || !Number.isInteger(page) || page < 1) return null;
+    return { r, at, page };
+  }, []);
+  const excerpt = useCallback((): { page: number; rects: Box[]; quote: string } | null => {
+    const on = pickedOnPage();
+    if (!on) return null;
+    const box = (b: DOMRect) => ({ left: b.left, top: b.top, width: b.width, height: b.height });
+    // Only the boxes on the page the words start on: a selection running on keeps its words, and is lit where it starts.
+    const rects = lineBoxes(Array.from(on.r.getClientRects(), box), box(on.at.getBoundingClientRect()));
+    const quote = on.r.toString();
+    return quote.trim() ? { page: on.page, rects, quote } : null;
+  }, [pickedOnPage]);
+  const selectionEnd = useCallback((): { x: number; y: number; top: number } | null => {
+    const on = pickedOnPage();
+    if (!on) return null;
+    const rects = Array.from(on.r.getClientRects()).filter((b) => b.width > 0 && b.height > 0);
+    const last = rects.at(-1), first = rects[0];
+    return last && first ? { x: last.right, y: last.bottom, top: first.top } : null;
+  }, [pickedOnPage]);
 
   useLayoutEffect(() => {
-    handle({ scrollToPage: (page, pos) => jump(page, pos), showMark, where, selected, light });
+    handle({ scrollToPage: (page, pos) => jump(page, pos), showMark, where, selected, light, excerpt, selectionEnd });
     return () => handle(null);
-  }, [handle, jump, showMark, where, selected, light]);
+  }, [handle, jump, showMark, where, selected, light, excerpt, selectionEnd]);
 
   // Every page gets the same find object, so a step re-marks only the pages whose current hit changes.
   const fq = find?.query ?? "", fOpts = find?.opts, hitPage = find?.hit?.page ?? 0, hitOrdinal = find?.hit?.ordinal ?? -1;
@@ -697,10 +734,40 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
             queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} onLink={follow}
             find={b.page === hitPage ? hitFind : pageFind} />
         : empty(b))}
+      {study && study.marks.length > 0 && <StudyLayer layout={layout} near={near} study={study} />}
       {lit && litBox && (
         <div class="placeLit" aria-hidden="true" data-place-lit={lit.out ? "out" : "on"}
           style={{ left: `${litBox.x + lit.x * litBox.w}px`, top: `${litBox.y + lit.y * litBox.h}px`, width: `${lit.w * litBox.w}px`, height: `${lit.h * litBox.h}px` }} />
       )}
     </div>
+  );
+}
+
+/**
+ * Study (Labs): each kept excerpt's lines, softly tinted over its page (they take no press, so the words stay selectable),
+ * and a dot in the page's left margin beside its first line that opens its card. Drawn from the layout's own boxes, so they
+ * follow zoom; only on pages near the view.
+ */
+function StudyLayer({ layout, near, study }: { layout: Layout; near: ReadonlySet<number>; study: ScrollerStudy }) {
+  const boxes = new Map(layout.boxes.map((b) => [b.page, b]));
+  return (
+    <>
+      {study.marks.map((m) => {
+        const b = boxes.get(m.page);
+        if (!b || !near.has(m.page) || !m.rects.length) return null;
+        const first = m.rects[0]!;
+        return (
+          <div key={m.id} class="studyMarks" data-hue={m.hue} data-focused={m.focused ? "" : undefined}>
+            {m.rects.map((r, i) => (
+              <div key={i} class="studyMark" aria-hidden="true"
+                style={{ left: `${b.x + r.x * b.w}px`, top: `${b.y + r.y * b.h}px`, width: `${r.w * b.w}px`, height: `${r.h * b.h}px` }} />
+            ))}
+            <button type="button" class="studyDot" aria-label={m.label} title={m.label}
+              style={{ left: `${b.x + Math.max(0, first.x * b.w - 14)}px`, top: `${b.y + (first.y + first.h / 2) * b.h}px` }}
+              onClick={(e) => { e.stopPropagation(); study.onPick(m.id); }} />
+          </div>
+        );
+      })}
+    </>
   );
 }

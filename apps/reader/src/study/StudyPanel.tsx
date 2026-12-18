@@ -1,0 +1,194 @@
+// Study (Labs): the panel beside the pages. The PDF's chapters, and under each the cards excerpted from it in reading order,
+// hung under one another as the person likes; each card keeps its passage, the person's own words and the way back to the
+// page. "Map it in Canvas" opens the same tree beside the PDF as a mind map. The rules are in model.ts, the storage in useStudy.
+import type { JSX } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Icon, Kbd } from "@mini/kit";
+import { HUES, STUDY_LIMITS, depthOf, mapOrder, moveUnder, removeExcerpt, restoreExcerpt, setHue, setNote, siblingAbove, type Excerpt, type Hue, type MapCard } from "./model";
+import type { StudyApi } from "./useStudy";
+
+const HUE_NAME: Record<Hue, string> = { amber: "Amber", green: "Green", blue: "Blue", violet: "Violet", rose: "Rose" };
+/** How long typing waits before the note is kept. */
+const NOTE_SAVE_MS = 500;
+/** How long "Removed · Undo" stays. */
+const UNDO_MS = 8000;
+
+export function StudyPanel({ api, title, onClose, onGoChapter }: { api: StudyApi; title: string; onClose(): void; onGoChapter(page: number): void }) {
+  const count = api.study.excerpts.length;
+  const listRef = useRef<HTMLDivElement>(null);
+  // The focused card comes into view, without moving keyboard focus unless the focus is already in the panel.
+  useEffect(() => {
+    if (!api.focus) return;
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-excerpt="${api.focus}"]`);
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, [api.focus]);
+
+  const order = mapOrder(api.map);
+  const step = (id: string, by: number) => {
+    const at = order.findIndex((e) => e.id === id), next = order[at + by];
+    if (!next) return;
+    api.setFocus(next.id);
+    listRef.current?.querySelector<HTMLElement>(`[data-excerpt="${next.id}"]`)?.focus();
+  };
+  const hangUnder = (id: string) => {
+    const above = siblingAbove(api.study, api.map, id);
+    if (above) api.change((s) => moveUnder(s, id, above));
+  };
+  const backOut = (e: Excerpt) => {
+    if (!e.parent) return;
+    const parent = api.study.excerpts.find((x) => x.id === e.parent);
+    api.change((s) => moveUnder(s, e.id, parent?.parent ?? null));
+  };
+  // A removed card can be put back for a few seconds, with the cards that moved up from under it.
+  const [gone, setGone] = useState<{ e: Excerpt; kids: string[] } | null>(null);
+  useEffect(() => {
+    if (!gone) return;
+    const t = setTimeout(() => setGone(null), UNDO_MS);
+    return () => clearTimeout(t);
+  }, [gone]);
+  const remove = (e: Excerpt) => {
+    const at = order.findIndex((x) => x.id === e.id);
+    const kids = api.study.excerpts.filter((x) => x.parent === e.id).map((x) => x.id);
+    api.change((s) => removeExcerpt(s, e.id));
+    setGone({ e, kids });
+    const next = order[at + 1] ?? order[at - 1];
+    api.setFocus(next && next.id !== e.id ? next.id : null);
+  };
+  const undo = () => {
+    if (!gone) return;
+    const { e, kids } = gone;
+    api.change((s) => restoreExcerpt(s, e, kids));
+    setGone(null);
+    api.setFocus(e.id);
+  };
+
+  const card = (c: MapCard): JSX.Element => {
+    const e = c.excerpt;
+    const depth = depthOf(api.study, e.id);
+    return (
+      <li key={e.id} class="study-node" role="treeitem" aria-level={depth + 2} aria-selected={api.focus === e.id} aria-expanded={c.children.length ? true : undefined}>
+        <StudyCard e={e} focused={api.focus === e.id} fresh={api.fresh === e.id} canHang={!!siblingAbove(api.study, api.map, e.id)}
+          onFocus={() => api.setFocus(e.id)} onGo={() => api.go(e.id)} onNote={(t) => api.change((s) => setNote(s, e.id, t))}
+          onHue={(h) => api.change((s) => setHue(s, e.id, h))} onHang={() => hangUnder(e.id)} onBack={() => backOut(e)} onRemove={() => remove(e)}
+          onStep={(by) => step(e.id, by)} />
+        {c.children.length > 0 && <ul class="study-kids" role="group">{c.children.map(card)}</ul>}
+      </li>
+    );
+  };
+
+  return (
+    <aside class="side study" aria-label="Study" data-mini-region="study" data-mini-region-label="Study panel"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }}>
+      <div class="side-head">
+        <h2 class="study-title">Study</h2>
+        <span class="study-count" aria-live="polite">{count ? `${count} ${count === 1 ? "excerpt" : "excerpts"}` : ""}</span>
+        <button type="button" class="tool plain" aria-label="Close study" title="Close study (Esc)" onClick={onClose}><Icon name="x" size={14} /></button>
+      </div>
+      <div class="side-body study-body" ref={listRef}>
+        {!api.keeps ? (
+          <p class="study-empty">Study keeps excerpts of PDFs in your workspace. Save this PDF there to study it.</p>
+        ) : !count ? (
+          <div class="study-empty">
+            <p class="study-empty-lead">Select words on a page, then press <b>Excerpt</b> or <Kbd>E</Kbd>.</p>
+            <p>Each excerpt becomes a card here, under its chapter, and stays softly lit on its page. Add your own words to a card, hang one card under another, and map the whole PDF in Canvas.</p>
+          </div>
+        ) : (
+          <ul class="study-tree" role="tree" aria-label={`Excerpts from ${title}`}>
+            {api.map.map((b) => (
+              <li key={`${b.page}:${b.title}`} class="study-branch" role="treeitem" aria-level={1} aria-expanded={true}>
+                {b.title
+                  ? <button type="button" class="study-chapter" disabled={!b.page} onClick={() => b.page && onGoChapter(b.page)} title={b.page ? `Go to page ${b.page}` : undefined}>{b.title}</button>
+                  : api.map.length > 1 ? <span class="study-chapter quiet">Before the first chapter</span> : null}
+                <ul class="study-kids" role="group">{b.cards.map(card)}</ul>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {gone && (
+        <div class="study-undo" role="status">
+          <span>Card removed</span>
+          <button type="button" class="study-undo-btn" onClick={undo}>Undo</button>
+        </div>
+      )}
+      {api.keeps && count > 0 && (
+        <div class="study-foot">
+          <Button size="sm" icon="map" onClick={api.mapInCanvas} title="Open Canvas beside the PDF with this study as a mind map">Map it in Canvas</Button>
+          {count >= STUDY_LIMITS.excerpts * 0.9 && <span class="study-room">{STUDY_LIMITS.excerpts - count} left</span>}
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function StudyCard(p: {
+  e: Excerpt; focused: boolean; fresh: boolean; canHang: boolean;
+  onFocus(): void; onGo(): void; onNote(text: string): void; onHue(h: Hue): void; onHang(): void; onBack(): void; onRemove(): void; onStep(by: number): void;
+}) {
+  const { e } = p;
+  const [note, setNoteText] = useState(e.note);
+  const [writing, setWriting] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const pending = useRef<string | null>(null);
+  // Another pane's change to the note shows here while this one is not being typed in.
+  useEffect(() => { if (!writing) setNoteText(e.note); }, [e.note, writing]);
+  const flush = () => {
+    clearTimeout(timer.current);
+    if (pending.current !== null) { p.onNote(pending.current); pending.current = null; }
+  };
+  useEffect(() => () => flush(), []);
+  const nextHue = HUES[(HUES.indexOf(e.hue) + 1) % HUES.length]!;
+
+  return (
+    <article class="study-card" data-excerpt={e.id} data-hue={e.hue} data-focused={p.focused ? "" : undefined} data-fresh={p.fresh ? "" : undefined}
+      tabIndex={0} aria-label={`Excerpt from page ${e.page}`}
+      onFocus={(ev) => { if (ev.target === ev.currentTarget) p.onFocus(); }}
+      onClick={() => p.onFocus()}
+      onKeyDown={(ev) => {
+        if (ev.target !== ev.currentTarget || ev.isComposing) return;
+        const k = ev.key;
+        if (k === "Enter") { ev.preventDefault(); p.onGo(); }
+        else if (k === "ArrowDown" || k === "ArrowUp") { ev.preventDefault(); p.onStep(k === "ArrowDown" ? 1 : -1); }
+        else if (k === "ArrowRight" && ev.altKey) { ev.preventDefault(); if (p.canHang) p.onHang(); }
+        else if (k === "ArrowLeft" && ev.altKey) { ev.preventDefault(); p.onBack(); }
+        else if (k === "Delete" || k === "Backspace") { ev.preventDefault(); p.onRemove(); }
+      }}>
+      <blockquote class="study-quote">{e.quote}</blockquote>
+      {(writing || note || p.focused) && (
+        <textarea class="study-note" rows={1} value={note} maxLength={STUDY_LIMITS.note} placeholder="Add your own words…" aria-label="Your words on this excerpt"
+          onFocus={() => { setWriting(true); p.onFocus(); }}
+          onBlur={() => { flush(); setWriting(false); }}
+          onInput={(ev) => {
+            const t = ev.currentTarget;
+            t.style.height = "auto";
+            t.style.height = `${t.scrollHeight}px`;
+            setNoteText(t.value);
+            pending.current = t.value;
+            clearTimeout(timer.current);
+            timer.current = setTimeout(flush, NOTE_SAVE_MS);
+          }}
+          onKeyDown={(ev) => { if (ev.key === "Escape") { ev.stopPropagation(); (ev.currentTarget.closest(".study-card") as HTMLElement | null)?.focus(); } }} />
+      )}
+      <div class="study-card-foot">
+        <button type="button" class="study-page" onClick={(ev) => { ev.stopPropagation(); p.onGo(); }} title="Go to the passage (Enter)">
+          <Icon name="doc" size={12} />p. {e.page}
+        </button>
+        <span class="study-acts">
+          <button type="button" class="study-hue" data-hue={nextHue} aria-label={`Colour: ${HUE_NAME[e.hue]}. Change to ${HUE_NAME[nextHue]}`} title="Change colour"
+            onClick={(ev) => { ev.stopPropagation(); p.onHue(nextHue); }}><span aria-hidden="true" class="study-swatch" data-hue={e.hue} /></button>
+          {p.canHang && <button type="button" class="tool plain" aria-label="Hang under the card above" title="Hang under the card above (Alt+→)"
+            onClick={(ev) => { ev.stopPropagation(); p.onHang(); }}><Icon name="right" size={12} /></button>}
+          {e.parent && <button type="button" class="tool plain" aria-label="Move out one level" title="Move out one level (Alt+←)"
+            onClick={(ev) => { ev.stopPropagation(); p.onBack(); }}><Icon name="left" size={12} /></button>}
+          <button type="button" class="tool plain" aria-label="Remove excerpt" title="Remove excerpt (Delete)"
+            onClick={(ev) => { ev.stopPropagation(); p.onRemove(); }}><Icon name="trash" size={12} /></button>
+        </span>
+      </div>
+    </article>
+  );
+}
