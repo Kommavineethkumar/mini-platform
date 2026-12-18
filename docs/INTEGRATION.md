@@ -261,9 +261,10 @@ the real broker with the real provider helper and parser.
 
 ## `work.together`: a frame link for building an app together
 
-Status: v1.0, 2026-12, part of "Build an app together" (Labs, off by default). The full rules are in
-[design/creative-build-together.md](design/creative-build-together.md); the shapes and parsers are `@mini/sdk` `workTogether.ts`.
-Builder provides `work.together.builder` (features `build`, `stop`) only while its `labsTogether` switch is on; Creative consumes
+Status: v1.1, 2026-12 (1.1 added the `credit` feature), part of "Build an app together" (Labs, off by default). The full rules
+are in [design/creative-build-together.md](design/creative-build-together.md); the shapes and parsers are `@mini/sdk`
+`workTogether.ts`. Builder provides `work.together.builder` 1.1.0 (features `build`, `stop`, `credit`) only while its
+`labsTogether` switch is on; Creative consumes
 it, `optional`, only on the device of the person whose Builder builds for a session. `build` takes exactly `{ turn, ask, session,
 by, fresh }` (`parseTogetherBuild`: a 8–24 letter turn word, the ask at most 1200 characters, the session's title 120 and the
 steerer's first name 60, words only) and answers `{ ok: true }` or `{ ok: false, reason }` (`busy`, `off`, `refused`); Creative
@@ -273,6 +274,11 @@ throw): only about the turns a session sent, and only `{ v: 1, phase: "idle", at
 only (step names, one line of what it is changing, the app's parts as work.feedback's `WorkScreen`), never code, files, keys or
 other apps. No provider or `down` reads as "Open Builder beside". Creative copies the state into the session's room for everyone
 else (at most once a second).
+`credit` (1.1) takes exactly `{ turn, names }` (`parseTogetherCredit`: the session's last built turn, and one to 24 first names,
+each at most 60 characters, words only, none twice; refused whole otherwise, never cut) and answers like `build`. Creative sends it
+only from the bench person's device, on that person's own press of Finish, and only when the provider's features (the link's
+`peer.features`) include `credit`: Creative's range stays `^1.0.0`, and a 1.0 Builder simply gets no credit. Builder keeps the
+names with the app the session built there last (on that device), and says them in one line on the app's working screen.
 
 ## Adding an integration
 

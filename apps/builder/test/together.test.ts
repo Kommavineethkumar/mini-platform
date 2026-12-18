@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { fitTogetherState, parseTogetherState } from "@mini/sdk";
 import {
-  claimLine, claimsLine, PUBLISH_GAP_MS, publishGate, readTogetherProject, togetherAsk, togetherOn, togetherPhase, togetherRecord,
-  togetherState, type TogetherRun,
+  claimLine, claimsLine, creditFor, CREDITS_KEPT, PUBLISH_GAP_MS, publishGate, readTogetherCredits, readTogetherProject, togetherAsk, togetherOn, togetherPhase,
+  togetherRecord, togetherState, withCredit, type TogetherRun,
 } from "../src/core/together";
 import { readSteps } from "../src/core/planSteps";
 import type { Tracked } from "../src/core/watchWork";
@@ -182,5 +182,34 @@ describe("the app the session builds", () => {
     expect(readTogetherProject({ v: 1, project: 3 })).toBeNull();
     expect(readTogetherProject(null)).toBeNull();
     expect(readTogetherProject(["p"])).toBeNull();
+  });
+});
+
+describe("made together: the kept credits", () => {
+  const credit = { turn: TURN, names: ["Ana", "Kenji", "Jun"] };
+  it("keeps each app's credit, a later one replacing the earlier, and reads it back", () => {
+    let kept = withCredit(null, "p_one", credit, 10);
+    expect(kept).toEqual({ v: 1, apps: { p_one: { turn: TURN, names: ["Ana", "Kenji", "Jun"], at: 10 } } });
+    kept = withCredit(kept, "p_two", { turn: TURN, names: ["Mia"] }, 20);
+    kept = withCredit(kept, "p_one", { turn: TURN, names: ["Ana", "Leo"] }, 30);
+    expect(creditFor(kept, "p_one")).toEqual(["Ana", "Leo"]);
+    expect(creditFor(kept, "p_two")).toEqual(["Mia"]);
+    expect(creditFor(kept, "p_three")).toBeNull();
+    expect(creditFor(kept, null)).toBeNull();
+  });
+  it("leaves out what cannot be trusted, and keeps at most 40 apps, the newest", () => {
+    const stored = { v: 1, apps: {
+      p_ok: { ...credit, at: 1 }, "../x": { ...credit, at: 1 }, p_extra: { ...credit, at: 1, code: "<b>" }, p_names: { turn: TURN, names: ["x".repeat(61)], at: 1 },
+      p_at: { ...credit, at: -1 }, p_turn: { turn: "no", names: ["Ana"], at: 1 },
+    } };
+    expect(Object.keys(readTogetherCredits(stored))).toEqual(["p_ok"]);
+    expect(readTogetherCredits({ v: 2, apps: { p_ok: { ...credit, at: 1 } } })).toEqual({});
+    expect(readTogetherCredits("x")).toEqual({});
+    let kept: unknown = null;
+    for (let i = 0; i < 45; i++) kept = withCredit(kept, `p_${i}`, credit, i);
+    const apps = readTogetherCredits(kept);
+    expect(Object.keys(apps)).toHaveLength(CREDITS_KEPT);
+    expect(apps.p_0).toBeUndefined();
+    expect(apps.p_44).toBeDefined();
   });
 });

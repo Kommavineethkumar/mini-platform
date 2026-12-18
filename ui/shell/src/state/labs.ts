@@ -896,7 +896,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "together",
     name: "Build an app together",
-    sentence: "In a Creative build session, one person's Builder builds one app for everyone. One person at a time steers, sending the most-voted card (or their own words) to be built, and the turn passes on after each build. Nothing builds until the person whose Builder it is presses Build it. Everyone watches the planned steps, the part being changed and the app's screen grow. Builder's own Build together from Creative switch has to be on too.",
+    sentence: "In a Creative build session, one person's Builder builds one app for everyone. One person at a time steers, sending the most-voted card (or their own words) to be built, and the turn passes on after each build. Nothing builds until the person whose Builder it is presses Build it. Everyone watches the planned steps, the part being changed and the app's screen grow, and Finish shows who made it together. Builder's own Build together from Creative switch has to be on too.",
     where: "Creative build sessions, above the lanes (More › Build an app together)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsTogether" },
   },
@@ -1827,7 +1827,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "togetherbuilder",
     name: "Build together from Creative",
-    sentence: "A Creative build session on this device can ask Builder to make what the group chose, after you press Build it there. The session sees Builder's planned steps, the part it is changing and a sketch of the app's screen: words only, never the app's code or your other apps.",
+    sentence: "A Creative build session on this device can ask Builder to make what the group chose, after you press Build it there. The session sees Builder's planned steps, the part it is changing and a sketch of the app's screen, and when you finish the app it keeps who made it: words only, never the app's code or your other apps.",
     where: "Builder, when a Creative session sends a build",
     switch: { kind: "app", app: BUILDER_APP, key: "labsTogether" },
   },

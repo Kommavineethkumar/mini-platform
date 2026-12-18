@@ -48,8 +48,29 @@ A build session in Creative (the To build, Building and Done lanes) can make one
    - **Built.** The log keeps the part of each built turn; once the stage says that turn is built, the part it was about rings
      once, in the colour the stage rings Built in. Creative's Trail lab need not be on for any of this: in a build
      session, Build an app together alone keeps the part and shows its chips.
-6. **Made together** (milestone 3). The stage keeps a short log of the turns (what was asked, who steered, when). Finishing
-   shows the app's name with everyone who wrote, voted or steered a built turn: "Made together by Ana, Kenji and Jun".
+6. **Made together.** The app remembers who shaped it, and says so.
+   - **Credits.** From the built turns (`tg:log`), the session works out everyone who wrote a built card, voted on one or
+     steered a built turn, and the bench person, whose Builder built it (together.ts `creditsOf`). Each person once, in the
+     order of their first contribution (the earliest time the session holds for anything they did; ties by id, so every
+     screen agrees), at most 24. Only the session's own people: a card an app wrote credits nobody. Each is said by first name,
+     or by whole name where two people credited share a first name. Once a turn is built, a quiet line under the app's name on
+     the stage says it: "Made together by Ana, Kenji and Jun", past five names "Ana, Kenji, Jun, Mia, Leo and 2 more", with
+     every name in its title and label.
+   - **Finish.** The bench person or the steerer (where they can write) sees a quiet **Finish** on the stage once a turn is
+     built and nothing is building. It writes `tg:done` (the log's last built turn and who pressed it) and nothing else: no
+     card moves or changes, and Done cards keep their "Built together" mark. Everyone with the session open then sees the
+     finish moment: the stage unfolds, "Finished" fades in, the app's name lands large with a small spring, the sketch of its
+     last screen settles in part by part, the faces of everyone credited pop into a row one beat apart over one soft bloom of
+     accent light, then "Made together by …" and "Built on Ana's Builder". No confetti: the people are the celebration. After a
+     moment it settles to a small **Finished** mark beside the app's name, the credits line, and **Keep building** for the
+     bench person or the steerer, which takes `tg:done` away. While finished there is no Up next, no steering line and no Pass.
+     A session that was already finished when it opened simply shows Finished. View only sees it all and presses nothing.
+   - **The credit goes into the app.** Only on the bench person's own press of Finish, on their own device, and only when their
+     Builder offers it (work.together 1.1's `credit` feature), Creative sends `credit` with `{ turn, names }`: the credits'
+     names, words only. Builder (its switch on) keeps them with the app the session built there last, on that device, and says
+     them in one quiet line under the app's name on its working screen: "Made together by Ana, Kenji and Jun". When the steerer
+     presses Finish, or Builder is not open, or it is a 1.0 Builder, the app simply gets no credit this time; the bench person's
+     next Finish sends it.
 
 Stop: the bench person, and only they, can press **Stop** on the stage while Builder builds; Builder stops that turn and the
 stage says "Stopped. Nothing changed", like Watch it work.
@@ -60,13 +81,17 @@ stage says "Stopped. Nothing changed", like Watch it work.
   `workTogether.ts`). Builder serves it while its switch is on; Creative asks `build` with `{ turn, ask, session, by, fresh }`
   after that person's press, and `stop` with `{ turn }`. Builder publishes what the session should see: the phase, the app's
   name, the planned steps and the one in progress, one line of what it is changing, and the app's parts (words only). Nothing
-  about the person's other apps, files, code or keys is ever published. If Builder is not open, Creative offers **Open Builder
+  about the person's other apps, files, code or keys is ever published. Link 1.1 adds `credit` with exactly `{ turn, names }`
+  after that person's own press of Finish; Creative's range stays `^1.0.0` and it calls `credit` only when Builder's features
+  include it. If Builder is not open, Creative offers **Open Builder
   beside** (a pane) and waits for the link.
 - **Bench → everyone:** the bench person's Creative copies that state into the session's room (entry `tg:live`), at most once
   a second and at once on a change of phase. Everyone else draws the stage from the room: no one else needs Builder.
 - **The session's own entries** (Creative's model, strict like every other item): `tg:bench` (who builds), `tg:wheel` (who
-  steers), `tg:ask` (the ask on the stage, its card and turn), `tg:live` (the mirrored stage) and `tg:log` (built turns, at
-  most 24). An ask and a built turn from a card about a part keep that part (`about`: its kind and words only). Names are the session's own people; only the steerer's first name and the ask's words go to Builder.
+  steers), `tg:ask` (the ask on the stage, its card and turn), `tg:live` (the mirrored stage), `tg:log` (built turns, at
+  most 24) and `tg:done` (finished, at the log's last built turn). `tg:done` is an entry of its own rather than a field on the
+  log, so a press of Finish never races the bench's write of a built turn (each writes a whole entry); it counts only while its
+  turn is still the log's last, so a turn built after it reopens the app by itself. An ask and a built turn from a card about a part keep that part (`about`: its kind and words only). Names are the session's own people; only the steerer's first name and the ask's words go to Builder.
 
 ## References, and how it goes further
 
@@ -86,5 +111,7 @@ one canvas at once. Mini goes further in three ways:
   what it does when that person types an ask.
 - What leaves Builder is words: step names, part words, the app's name, one line of what it is changing. What goes to Builder
   of a card about a part is that part's words, never who wrote the card.
-- With reduced motion, the ring jumps, parts appear without glowing in and the pointer does not glide; pins simply appear, the
+- What goes to Builder for the credit is first names only, and only from the bench person's press: never ids, never who
+  voted for which card.
+- With reduced motion, the finish moment is simply there, still, and settles the same way; the ring jumps, parts appear without glowing in and the pointer does not glide; pins simply appear, the
   part being changed keeps a still ring, and a built part's ring stays still instead of spreading out.
