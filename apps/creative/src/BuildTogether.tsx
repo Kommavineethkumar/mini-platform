@@ -1,4 +1,4 @@
-// Build an app together (Labs: Creative `labsTogether`; together.ts, docs/design/creative-build-together.md, milestones 1 and 2). One
+// Build an app together (Labs: Creative `labsTogether`; together.ts, docs/design/creative-build-together.md). One
 // band above the lanes of a build session, mounted once:
 //
 // - The bench row: who builds ("Builds on Ana's Builder", the app's name once Builder gave one), the faces of the people here
@@ -19,21 +19,26 @@
 //   card is being written. A numbered pin on a part says how many cards still to build are about it, popping in when it
 //   appears or changes. The part Builder is changing now breathes a soft ring of its own, the pin beside it, never on it. An ask
 //   from a card about a part shows that part's chip, goes to Builder as "On “Save”: …", and once built, rings that part once.
+// - Made together: once a turn is built, a quiet line under the app's name says who made it ("Made together by Ana, Kenji and
+//   Jun", creditsOf). The bench person or the steerer can press Finish (`tg:done`); everyone then sees the finish moment, the
+//   app's name, the sketch of its last screen and the faces of everyone credited arriving one by one, then the credits, and the
+//   stage settles to a small "Finished" with Keep building. Only on the bench person's own press of Finish, and only when their
+//   Builder offers it (work.together 1.1's "credit"), the names go to Builder to keep with the app.
 //
 // Motion is CSS only (together.css), from the kit's tokens; with reduced motion the ring jumps and parts simply appear.
 import type { JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Icon, MenuItem, Popover } from "@mini/kit";
-import { mini, togetherBusy, togetherTurn, workTogetherSource, type TogetherState, type WorkTogetherSource } from "@mini/sdk";
+import { madeTogetherText, mini, togetherBusy, togetherTurn, WORK_TOGETHER_CREDIT, workTogetherSource, type TogetherState, type WorkTogetherSource } from "@mini/sdk";
 import type { Board, CardAbout, Entry, Item, Kind, Person } from "./model";
 import { AboutChip, AboutLab } from "./AboutChip";
 import { aboutCountText, aboutKey, aboutOf, PART_WORD, writeAboutLabel } from "./aboutPart";
 import type { Room } from "./rooms";
 import { sendTo } from "./handoff";
 import {
-  askOpen, askWords, benchHere, benchText, BUILDING_LANE, builtKey, DONE_LANE, doingKey, firstName, joinOrder, liveOf, logWith, newAsk,
-  nextSteerer, NOTE_TEXT, phaseText, pinCounts, stageDiff, steeringText, TG, TO_BUILD, togetherLab, togetherOf, TOGETHER_LIMITS, upNextOf,
-  type Ask, type Bench, type Log, type Together,
+  askOpen, askWords, benchHere, benchText, BUILDING_LANE, builtKey, canFinish, CREDIT_NAMES, creditNames, creditsOf, DONE_LANE, doingKey, doneOf, firstName,
+  joinOrder, liveOf, logWith, newAsk, nextSteerer, NOTE_TEXT, phaseText, pinCounts, stageDiff, steeringText, TG, TO_BUILD, togetherLab, togetherOf,
+  TOGETHER_LIMITS, upNextOf, type Ask, type Bench, type Credits, type Live, type Log, type Together,
 } from "./together";
 import "./together.css";
 
@@ -45,6 +50,13 @@ export const MIRROR_MS = 1000;
 const LEFT_WAIT_MS = 4000;
 /** How many faces the bench row shows; the rest are said in words. */
 const FACES = 6;
+/** How many faces the finish moment brings in, one by one; the rest are said as "+3". */
+const FINISH_FACES = 8;
+/** The finish moment: how long it holds once the last face is in and the credits are said, before it settles. */
+export const FINISH_HOLD_MS = 2600;
+/** The beat between two faces arriving (together.css `--tg-beat`), and when the first one comes. */
+const FACE_BEAT_MS = 110;
+const FACES_AT_MS = 420;
 
 /** Creative's `labsTogether` setting, followed live; off when Creative is not hosted. */
 export function useTogetherLab(): boolean {
@@ -125,6 +137,10 @@ function Band({ room, entries, board, me, peers, session, title, readOnly, onPar
   const live = tg.live;
   const busy = live !== null && togetherBusy(live.phase) && tg.ask?.turn === live.turn;
   const up = useMemo(() => (tg.bench ? upNextOf(board.lanes) : null), [tg.bench, board]);
+  const finished = tg.done !== null;
+  const built = (tg.log?.turns.length ?? 0) > 0;
+  const credits = useMemo(() => creditsOf(entries, tg.log, tg.bench), [entries, tg.log, tg.bench]);
+  const mayFinish = canFinish(tg, me.id, readOnly);
   const todo = useMemo(() => board.lanes.find((l) => l.lane.id === TO_BUILD)?.cards ?? [], [board]);
 
   const [hidden, setHidden] = useState(() => readHidden(session));
@@ -166,6 +182,35 @@ function Band({ room, entries, board, me, peers, session, title, readOnly, onPar
     setNote("");
   };
   const leaveBench = () => { drop(TG.bench); setNote(""); };
+
+  // ---------------------------------------------------------------- finishing
+
+  // The finish moment plays on every screen that sees the app finished while it is open (not for a session already finished
+  // when it opened, which simply shows Finished). The stage unfolds for it.
+  const doneKey = tg.done ? `${tg.done.turn}:${tg.done.at}` : "";
+  const seenDone = useRef(doneKey);
+  const [moment, setMoment] = useState<string | null>(null);
+  useEffect(() => {
+    if (doneKey && doneKey !== seenDone.current) { setMoment(doneKey); setFolded(false); }
+    if (!doneKey) setMoment(null);
+    seenDone.current = doneKey;
+  }, [doneKey]);
+
+  const finish = async () => {
+    const done = doneOf(now.current.tg.log, me, Date.now());
+    if (!done || !mayFinish || askOpen(now.current.tg.ask)) return;
+    put(TG.done, done);
+    setNote("");
+    // The credit goes into the app only from the bench person's own device, on their own press, and only to a Builder that
+    // offers it (work.together 1.1). A 1.0 Builder, or none open, simply gets no credit.
+    if (!isBench) return;
+    const s = source.current;
+    const names = creditNames(credits);
+    if (!s?.up || !s.has(WORK_TOGETHER_CREDIT) || !names.length) return;
+    const r = await s.credit({ turn: done.turn, names });
+    if (r.ok) setNote("The app in your Builder now says who made it.");
+  };
+  const keepBuilding = () => { if (mayFinish) { drop(TG.done); setMoment(null); setNote(""); } };
 
   const send = (text: string, card?: string, about?: CardAbout) => {
     if (!tg.bench || askOpen(tg.ask) || !text.trim()) return;
@@ -308,16 +353,17 @@ function Band({ room, entries, board, me, peers, session, title, readOnly, onPar
     for (const turn of tg.log?.turns ?? []) if (turn.card) m.set(turn.card, { text: "Built together", kind: "built" });
     const quiet = tg.ask?.card ? NOTE_TEXT[tg.ask.state] : undefined;
     if (quiet && tg.ask?.card) m.set(tg.ask.card, { text: quiet, kind: "note" });
-    if (up && !askOpen(tg.ask)) m.set(up.id, { text: "Up next", kind: "next" });
+    if (up && !askOpen(tg.ask) && !finished) m.set(up.id, { text: "Up next", kind: "next" });
     return m;
-  }, [tg.bench, tg.log, tg.ask, up]);
+  }, [tg.bench, tg.log, tg.ask, up, finished]);
   useCardMarks(root, marks);
 
   // ---------------------------------------------------------------- drawing
 
   if (hidden && !tg.bench) return null;
   const turnNo = live?.turn ? (tg.log?.turns.findIndex((x) => x.turn === live.turn) ?? -1) + 1 || (tg.log?.turns.length ?? 0) : 0;
-  const showStage = live !== null || askOpen(tg.ask);
+  const showStage = live !== null || askOpen(tg.ask) || finished;
+  const appName = live?.app ?? tg.bench?.app;
   const otherBench = tg.bench !== null && !isBench;
   const pins = pinCounts(board.lanes, live?.screen);
   return (
@@ -331,16 +377,23 @@ function Band({ room, entries, board, me, peers, session, title, readOnly, onPar
           {tg.bench && tg.wheel && <span class="tg-steer muted"> · {steeringText(tg.wheel.who, me.id)}</span>}
         </p>
         <span class="grow" />
-        {canWrite && steering && tg.bench && here.length > 1 && !askOpen(tg.ask) && <PassButton here={here} me={me.id} onPass={(p) => passTo(p, false)} />}
+        {canWrite && steering && tg.bench && here.length > 1 && !askOpen(tg.ask) && !finished && <PassButton here={here} me={me.id} onPass={(p) => passTo(p, false)} />}
         {canWrite && (!tg.bench || (otherBench && !benchIn)) && <Button size="sm" kind={tg.bench ? "" : "primary"} icon="code" onClick={takeBench}>Build on my Builder</Button>}
         {canWrite && isBench && !askOpen(tg.ask) && <Button size="sm" kind="ghost" onClick={leaveBench} title="Stop building this session's app on your Builder">Leave</Button>}
         {!tg.bench && <Button size="sm" kind="ghost" onClick={() => { setHidden(true); keepHidden(session, true); }}>Not now</Button>}
         {showStage && <Button size="sm" kind="ghost" icon={folded ? "down" : "up"} expanded={!folded} onClick={() => setFolded(!folded)}>{folded ? "Show stage" : "Hide stage"}</Button>}
       </div>
-      {canWrite && steering && tg.bench && benchIn && !askOpen(tg.ask) && <SteerLine up={up} todo={todo} onSend={send} />}
-      {!folded && showStage && (
+      {canWrite && steering && tg.bench && benchIn && !askOpen(tg.ask) && !finished && <SteerLine up={up} todo={todo} onSend={send} />}
+      {!folded && showStage && moment !== null && finished && (
+        <FinishMoment key={moment} app={appName} screen={live?.screen} credits={credits} meId={me.id} onSettle={() => setMoment(null)} />
+      )}
+      {!folded && showStage && moment === null && finished && (
+        <Finished app={appName} credits={credits} canReopen={mayFinish} onReopen={keepBuilding} />
+      )}
+      {!folded && showStage && !finished && (
         <Stage live={live} ask={tg.ask} log={tg.log} turnNo={turnNo} meId={me.id} canStop={isBench && busy} onStop={() => { void stop(); }} benchName={tg.bench ? firstName(tg.bench.by.name) : ""}
-          pins={pins} onPart={canWrite ? onPart : undefined} pointing={canWrite ? pointing : undefined} />
+          pins={pins} onPart={canWrite ? onPart : undefined} pointing={canWrite ? pointing : undefined}
+          credits={built ? credits : null} canFinish={mayFinish && built && !busy && !askOpen(tg.ask)} onFinish={() => { void finish(); }} />
       )}
       {note && <p class="tg-note muted" role="status">{note}</p>}
       {asked && sheetFor && (
@@ -429,8 +482,13 @@ function SteerLine({ up, todo, onSend }: {
 }
 
 /** What everyone sees: the steps, what Builder is changing, the screen as it grows, and the phase in words. */
-function Stage({ live, ask, log, turnNo, meId, canStop, onStop, benchName, pins, onPart, pointing }: {
+function Stage({ live, ask, log, turnNo, meId, canStop, onStop, benchName, pins, onPart, pointing, credits, canFinish: finishable, onFinish }: {
   live: Together["live"]; ask: Ask | null; log: Log | null; turnNo: number; meId: string; canStop: boolean; onStop: () => void; benchName: string;
+  /** Who made the app so far, once a turn is built; null before. */
+  credits: Credits | null;
+  /** The bench person or the steerer, with a turn built and nothing building: Finish shows. */
+  canFinish: boolean;
+  onFinish: () => void;
   /** How many cards still to build are about each part (`pinCounts`). */
   pins: ReadonlyMap<string, number>;
   onPart?: (about: CardAbout) => void;
@@ -465,7 +523,9 @@ function Stage({ live, ask, log, turnNo, meId, canStop, onStop, benchName, pins,
         {words && <span key={`${phase}:${current?.turn ?? ""}`} class={`tg-phase${phase === "done" ? " rung" : ""}`} role="status">{words}</span>}
         <span class="grow" />
         {canStop && <Button size="sm" icon="stop" onClick={onStop}>Stop</Button>}
+        {finishable && !canStop && <Button size="sm" kind="ghost" icon="check" title="Finish the app and show who made it" onClick={onFinish}>Finish</Button>}
       </div>
+      {credits && <CreditLine credits={credits} />}
       {steps.length > 0 && (
         <ol class="tg-steps" aria-label="Steps">
           {steps.map((s, i) => {
@@ -508,6 +568,79 @@ function Stage({ live, ask, log, turnNo, meId, canStop, onStop, benchName, pins,
           })}
         </ol>
       )}
+    </div>
+  );
+}
+
+/** "Made together by Ana, Kenji and Jun", a quiet line; every name in its title and label when it says "and 3 more". */
+function CreditLine({ credits }: { credits: Credits }) {
+  const names = credits.people.map((p) => p.short);
+  if (!names.length) return null;
+  const all = madeTogetherText(names, names.length);
+  const shown = madeTogetherText(names, CREDIT_NAMES);
+  // When the line says "and 3 more", a screen reader hears every name instead.
+  return <p class="tg-credit muted" title={all}>{shown === all ? all : <><span aria-hidden="true">{shown}</span><span class="sr-only">{all}</span></>}</p>;
+}
+
+/** "Built on Ana's Builder", or on yours. */
+const builtOnText = (c: Credits, me: string): string => (c.bench ? (c.bench.id === me ? "Built on your Builder" : `Built on ${c.bench.short}'s Builder`) : "");
+
+/**
+ * The finish moment, the same on every screen: the app's name, large; the sketch of its last screen; the faces of everyone
+ * credited arriving one by one into a row; then "Made together by …". It holds a moment and settles into Finished. Motion is
+ * CSS only (together.css): springs on transform and opacity, one soft bloom behind the faces. With reduced motion it is simply
+ * there, still, and settles the same way.
+ */
+function FinishMoment({ app, screen, credits, meId, onSettle }: {
+  app: string | undefined; screen: Live["screen"]; credits: Credits; meId: string; onSettle: () => void;
+}) {
+  const faces = credits.people.slice(0, FINISH_FACES);
+  const more = credits.people.length - faces.length;
+  const names = credits.people.map((p) => p.short);
+  const said = names.length ? madeTogetherText(names, names.length) : "";
+  const builtOn = builtOnText(credits, meId);
+  const settle = useRef(onSettle);
+  settle.current = onSettle;
+  useEffect(() => {
+    const t = setTimeout(() => settle.current(), FACES_AT_MS + faces.length * FACE_BEAT_MS + FINISH_HOLD_MS);
+    return () => clearTimeout(t);
+  }, [faces.length]);
+  const parts = (screen ?? []).slice(0, 8);
+  return (
+    <div class="tg-finish" style={{ "--n": faces.length } as JSX.CSSProperties}>
+      <p class="sr-only" role="status">{[`Finished: ${app ?? "the app"}.`, said && `${said}.`, builtOn && `${builtOn}.`].filter(Boolean).join(" ")}</p>
+      <div class="tg-finish-show" aria-hidden="true">
+        <p class="tg-finish-kicker"><Icon name="check" size={12} />Finished</p>
+        <p class="tg-finish-app">{app ?? "Your app"}</p>
+        {parts.length > 0 && (
+          <ol class="tg-finish-sketch">
+            {parts.map((p, i) => <li key={`${i}:${p.k}:${p.t}`} class={`tg-finish-part ${p.k}`} style={{ "--i": i } as JSX.CSSProperties}>{p.t}</li>)}
+          </ol>
+        )}
+        {faces.length > 0 && (
+          <ul class="tg-finish-faces">
+            {faces.map((p, i) => <li key={p.id} class="tg-finish-face" style={{ "--i": i } as JSX.CSSProperties} title={p.name}><Avatar name={p.name} size={32} /></li>)}
+            {more > 0 && <li class="tg-finish-face tg-finish-more" style={{ "--i": faces.length } as JSX.CSSProperties}>+{more}</li>}
+          </ul>
+        )}
+        {said && <p class="tg-finish-credit" title={said}>{madeTogetherText(names, CREDIT_NAMES)}</p>}
+        {builtOn && <p class="tg-finish-bench muted">{builtOn}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** After the moment: a small Finished on the stage, who made it, and Keep building for the bench person or the steerer. */
+function Finished({ app, credits, canReopen, onReopen }: { app: string | undefined; credits: Credits; canReopen: boolean; onReopen: () => void }) {
+  return (
+    <div class="tg-stage tg-finished" data-phase="finished">
+      <div class="tg-stage-head">
+        {app && <strong class="tg-stage-app">{app}</strong>}
+        <span class="tg-finished-mark"><Icon name="check" size={10} />Finished</span>
+        <span class="grow" />
+        {canReopen && <Button size="sm" kind="ghost" icon="edit" title="Open the app again for more turns" onClick={onReopen}>Keep building</Button>}
+      </div>
+      <CreditLine credits={credits} />
     </div>
   );
 }

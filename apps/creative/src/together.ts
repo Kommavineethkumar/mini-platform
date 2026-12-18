@@ -12,7 +12,11 @@
 //   - `tg:live`  the stage, as the bench's Creative mirrors Builder's `work.together` state (the SDK's TogetherState without
 //                `v`, read through the SDK's own reader), and who wrote it;
 //   - `tg:log`   the built turns, at most 24: what was asked (cut to 140), who steered, the card, the part it was about, when.
-//                Milestone 3 ("Made together") reads its credits from here.
+//                The credits ("Made together by Ana, Kenji and Jun") are read from here;
+//   - `tg:done`  the app is finished: the last built turn it was finished at, and who pressed Finish. Its own entry, not a field
+//                on the log, so a press of Finish never races the bench's write of a built turn (both write a whole entry, and
+//                the last one would win). It counts only while its turn is still the log's last: a later built turn reopens the
+//                app by itself, and Keep building takes the entry away.
 //
 // Point at a part to change it: a press on a part of the stage sketch starts a card about that part in To build, the same card
 // about a part Trail's sketch makes (aboutPart.ts, the card's `about`). An ask from such a card keeps the part (`about` on
@@ -23,7 +27,7 @@
 // the bench person included: the bench already says yes to each build, and leaving them out would make the person who lends
 // their Builder the only one who never chooses. Someone who left is skipped until they are back.
 import { isTogetherTurn, parseTogetherState, togetherAskWords, TOGETHER_PHASES, type TogetherPhase, type TogetherState, WORK_SCREEN_KINDS, WORK_SCREEN_LIMITS, WORK_TOGETHER_LIMITS } from "@mini/sdk";
-import type { CardAbout, Entry, Item, LaneView, Person, ScreenWords } from "./model";
+import type { Card, CardAbout, Entry, Item, LaneView, Person, ScreenWords, Vote } from "./model";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const TOGETHER_SETTING = "labsTogether";
@@ -33,7 +37,7 @@ export function togetherLab(settings: Readonly<Record<string, unknown>> | null |
 }
 
 /** The places in a session's room that hold the build-together items; each id holds only the item of its own kind. */
-export const TG = { bench: "tg:bench", wheel: "tg:wheel", ask: "tg:ask", live: "tg:live", log: "tg:log" } as const;
+export const TG = { bench: "tg:bench", wheel: "tg:wheel", ask: "tg:ask", live: "tg:live", log: "tg:log", done: "tg:done" } as const;
 export type TogetherKind = (typeof TG)[keyof typeof TG];
 const KINDS: readonly string[] = Object.values(TG);
 export const isTogetherKind = (t: unknown): t is TogetherKind => typeof t === "string" && KINDS.includes(t);
@@ -53,7 +57,9 @@ export interface Ask { t: "tg:ask"; turn: string; card?: string; about?: CardAbo
 export type Live = Omit<TogetherState, "v" | "at"> & { t: "tg:live"; by: Person; at: number };
 export interface LogTurn { turn: string; text: string; who: Person; card?: string; about?: CardAbout; at: number }
 export interface Log { t: "tg:log"; turns: LogTurn[]; by: Person; at: number }
-export type TogetherItem = Bench | Wheel | Ask | Live | Log;
+/** The app is finished, at the log's last built turn `turn`; `by` pressed Finish. */
+export interface Done { t: "tg:done"; turn: string; by: Person; at: number }
+export type TogetherItem = Bench | Wheel | Ask | Live | Log | Done;
 
 // ---------------------------------------------------------------- reading strictly
 
@@ -105,6 +111,8 @@ export function togetherProblem(x: Record<string, unknown>): string | null {
       if (!onlyKeys(x, ["t", "turns", "by", "at"]) || !Array.isArray(x.turns) || x.turns.length > TOGETHER_LIMITS.log) return "The built turns cannot be read.";
       return x.turns.every(isLogTurn) ? null : "The built turns cannot be read.";
     }
+    case TG.done:
+      return onlyKeys(x, ["t", "turn", "by", "at"]) && isTogetherTurn(x.turn) ? null : "Whether the app is finished cannot be read.";
     default:
       return "This is not part of building together.";
   }
@@ -126,11 +134,11 @@ export function togetherIdProblem(id: string, value: unknown): string | null {
 
 // ---------------------------------------------------------------- reading a session
 
-export interface Together { bench: Bench | null; wheel: Wheel | null; ask: Ask | null; live: Live | null; log: Log | null }
+export interface Together { bench: Bench | null; wheel: Wheel | null; ask: Ask | null; live: Live | null; log: Log | null; done: Done | null }
 
 /** What the session keeps of building together. The stage counts only when the bench person wrote it. */
 export function togetherOf(entries: Iterable<Entry<Item>>): Together {
-  const out: Together = { bench: null, wheel: null, ask: null, live: null, log: null };
+  const out: Together = { bench: null, wheel: null, ask: null, live: null, log: null, done: null };
   for (const e of entries) {
     const v = e.value as { t?: unknown };
     if (!isTogetherKind(v.t) || e.id !== v.t) continue;
@@ -139,9 +147,12 @@ export function togetherOf(entries: Iterable<Entry<Item>>): Together {
     else if (it.t === TG.wheel) out.wheel = it;
     else if (it.t === TG.ask) out.ask = it;
     else if (it.t === TG.live) out.live = it;
-    else out.log = it;
+    else if (it.t === TG.log) out.log = it;
+    else out.done = it;
   }
   if (out.live && out.live.by.id !== out.bench?.by.id) out.live = null;
+  // Finished counts only at the last built turn: a turn built after it reopened the app.
+  if (out.done && out.done.turn !== out.log?.turns.at(-1)?.turn) out.done = null;
   return out;
 }
 
@@ -326,3 +337,63 @@ export const steeringText = (who: Person, me: string): string => (who.id === me 
 export const benchText = (b: Bench, me: string): string => (b.by.id === me ? "Builds on your Builder" : `Builds on ${firstName(b.by.name)}'s Builder`);
 /** The quiet note a card gets back in To build. */
 export const NOTE_TEXT: Partial<Record<AskState, string>> = { declined: "Not built this time", stopped: "Stopped. Nothing changed", failed: "Not built this time" };
+
+// ---------------------------------------------------------------- made together
+
+/** One person the app credits: their id, the name the session knows them by, and the words the credits say ("Ana"). */
+export interface Credit { id: string; name: string; short: string }
+/** Who made the app: everyone who wrote, voted on or steered a built turn, and the bench person; and whose Builder built it. */
+export interface Credits { people: Credit[]; bench: Credit | null }
+/** How many names the credits say before "and 3 more"; all of them are in the title and the label. */
+export const CREDIT_NAMES = 5;
+export const CREDIT_LIMITS = { names: WORK_TOGETHER_LIMITS.names, name: WORK_TOGETHER_LIMITS.name } as const;
+
+/**
+ * Who made the app together, from the built turns (`tg:log`): for each built turn, whoever wrote its card, whoever voted on that
+ * card and whoever steered the turn, and the bench person, each once, in the order of their first contribution (the earliest
+ * time the session holds for anything they did; ties by id, so every screen agrees). Only the session's own people: a card an
+ * app wrote names no person and credits nobody. Each is said by first name, or by their whole name where two people credited
+ * share a first name. Nobody when nothing has been built.
+ */
+export function creditsOf(entries: Iterable<Entry<Item>>, log: Log | null, bench: Bench | null): Credits {
+  const turns = log?.turns ?? [];
+  if (!turns.length) return { people: [], bench: null };
+  const built = new Set(turns.flatMap((x) => (x.card ? [x.card] : [])));
+  const first = new Map<string, { p: Person; at: number }>();
+  const saw = (p: Person | undefined, at: number) => {
+    if (!p) return;
+    const was = first.get(p.id);
+    if (!was || at < was.at) first.set(p.id, { p: was?.p ?? p, at });
+  };
+  for (const e of entries) {
+    const v = e.value as { t?: unknown };
+    if (v.t === "card" && built.has(e.id)) { const c = e.value as Card; saw(c.by, c.at); }
+    else if (v.t === "vote") { const vt = e.value as Vote; if (built.has(vt.card)) saw(vt.by, vt.at); }
+  }
+  for (const x of turns) saw(x.who, x.at);
+  if (bench) saw(bench.by, bench.at);
+  const order = [...first.values()].sort((a, b) => a.at - b.at || (a.p.id < b.p.id ? -1 : a.p.id > b.p.id ? 1 : 0));
+  const firstOf = (p: Person) => firstName(p.name).slice(0, CREDIT_LIMITS.name);
+  const counts = new Map<string, number>();
+  for (const { p } of order) counts.set(firstOf(p), (counts.get(firstOf(p)) ?? 0) + 1);
+  const credit = (p: Person): Credit => {
+    const f = firstOf(p);
+    const whole = p.name.replace(/\s+/g, " ").trim();
+    return { id: p.id, name: p.name, short: (counts.get(f) ?? 0) > 1 ? whole.slice(0, CREDIT_LIMITS.name).trimEnd() : f };
+  };
+  const people = order.slice(0, CREDIT_LIMITS.names).map(({ p }) => credit(p));
+  return { people, bench: bench ? credit(bench.by) : null };
+}
+
+/** The names the credits say, and the link's `credit` sends: words only, each once. */
+export const creditNames = (c: Credits): string[] => [...new Set(c.people.map((p) => p.short).filter(Boolean))];
+
+/** The finish entry, written by the bench person or the steerer at the log's last built turn. Null when nothing is built. */
+export function doneOf(log: Log | null, by: Person, at: number): Done | null {
+  const turn = log?.turns.at(-1)?.turn;
+  return turn ? { t: TG.done, turn, by, at } : null;
+}
+
+/** Whether `me` may press Finish or Keep building: the bench person or the one who steers, where they can write. */
+export const canFinish = (t: Pick<Together, "bench" | "wheel">, me: string, readOnly: boolean): boolean =>
+  !readOnly && (t.bench?.by.id === me || t.wheel?.who.id === me);

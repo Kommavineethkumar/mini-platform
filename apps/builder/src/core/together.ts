@@ -4,9 +4,14 @@
 // and publishes what the session should see: the phase, the app's name, the planned steps and the one in progress, one line of
 // what it is changing, and the app's parts. Words only: never code, a file name, a key or another app of the person's.
 //
+// Made together (work.together 1.1, `credit`): when the person whose Builder built the session's app presses Finish in Creative,
+// the first names of everyone who made it come here, and Builder keeps them with that app (on this device, `TOGETHER_CREDITS_KEY`)
+// and says them in one quiet line on the app's working screen: "Made together by Ana, Kenji and Jun". Names only, read again
+// through the SDK's strict parser on the way back in.
+//
 // Pure: no Preact, no host. The UI (ui/App.tsx) keeps one `TogetherRun` for the turn the session sent and turns it into the
 // state with `togetherState`; `publishGate` keeps the link to a few messages a second.
-import type { TogetherBuild, TogetherPhase, TogetherState, WorkScreen } from "@mini/sdk";
+import { parseTogetherCredit, type TogetherBuild, type TogetherCredit, type TogetherPhase, type TogetherState, type WorkScreen } from "@mini/sdk";
 import { type BuildStep, type StepsRead, pressRows } from "./planSteps";
 import type { Tracked } from "./watchWork";
 
@@ -190,3 +195,42 @@ export function readTogetherProject(stored: unknown): string | null {
 }
 
 export const togetherRecord = (project: string): { v: 1; project: string } => ({ v: 1, project });
+
+// ---------------------------------------------------------------- made together
+
+/** Where Builder keeps, on this device, who made each app a session built together. */
+export const TOGETHER_CREDITS_KEY = "mini.builder.together.credits.v1";
+/** At most this many apps keep a credit; the oldest go first. */
+export const CREDITS_KEPT = 40;
+export interface KeptCredit { turn: string; names: string[]; at: number }
+export interface KeptCredits { v: 1; apps: Record<string, KeptCredit> }
+
+/** The kept credits, each read again as the link reads a credit; what cannot be trusted is left out. Never throws. */
+export function readTogetherCredits(stored: unknown): Record<string, KeptCredit> {
+  const out: Record<string, KeptCredit> = {};
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return out;
+  const o = stored as Record<string, unknown>;
+  if (o.v !== 1 || !o.apps || typeof o.apps !== "object" || Array.isArray(o.apps)) return out;
+  for (const [project, v] of Object.entries(o.apps as Record<string, unknown>)) {
+    if (!PROJECT.test(project) || !v || typeof v !== "object" || Array.isArray(v)) continue;
+    const { at, ...rest } = v as Record<string, unknown>;
+    const c = parseTogetherCredit(rest);
+    if (!c || typeof at !== "number" || !Number.isSafeInteger(at) || at < 0) continue;
+    out[project] = { turn: c.turn, names: c.names, at };
+  }
+  return out;
+}
+
+/** The names kept for an app, or null when it has none. */
+export function creditFor(stored: unknown, project: string | null | undefined): string[] | null {
+  if (!project) return null;
+  return readTogetherCredits(stored)[project]?.names ?? null;
+}
+
+/** The kept credits with this app's credit (a later Finish replaces an earlier one), the oldest dropped past `CREDITS_KEPT`. */
+export function withCredit(stored: unknown, project: string, c: TogetherCredit, at: number): KeptCredits {
+  const apps = readTogetherCredits(stored);
+  if (PROJECT.test(project)) apps[project] = { turn: c.turn, names: [...c.names], at };
+  const keep = Object.entries(apps).sort((a, b) => b[1].at - a[1].at).slice(0, CREDITS_KEPT);
+  return { v: 1, apps: Object.fromEntries(keep) };
+}

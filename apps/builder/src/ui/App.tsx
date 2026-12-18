@@ -78,8 +78,10 @@ import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFron
 import { claimsAfter, forFrame, leftSearches, toggleLeft, type Tracked, type WatchPhase, watchOn } from "../core/watchWork";
 import { type Toured, whereOn, whereWords } from "../core/whereChanged";
 import { NO_STEPS, planStepsOn } from "../core/planSteps";
-import { type MiniLink, serveWorkTogether, type TogetherAnswer, type TogetherBuild } from "@mini/sdk";
-import { type PublishGate, type TogetherEnd, type TogetherRun, publishGate, readTogetherProject, togetherAsk, togetherOn, togetherRecord, togetherState } from "../core/together";
+import { madeTogetherText, type MiniLink, serveWorkTogether, type TogetherAnswer, type TogetherBuild, type TogetherCredit } from "@mini/sdk";
+import {
+  creditFor, type PublishGate, type TogetherEnd, type TogetherRun, publishGate, readTogetherProject, togetherAsk, togetherOn, togetherRecord, togetherState, withCredit,
+} from "../core/together";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
@@ -232,10 +234,15 @@ export interface Host {
   /** Ask Mini (`mini.request`): which apps are installed, before a hand-off opens one. Absent outside Mini. */
   request?: (method: string, path: string) => Promise<unknown>;
   /**
-   * Build an app together (Labs, core/together.ts): the frame link a Creative session on this device asks Builder over, and
-   * which app that link last built, kept on this device. Absent outside Mini.
+   * Build an app together (Labs, core/together.ts): the frame link a Creative session on this device asks Builder over,
+   * which app that link last built, and who made each such app (`credits`, work.together 1.1), kept on this device. Absent
+   * outside Mini.
    */
-  together?: { link: () => Pick<MiniLink, "provide"> | null; last: { get(): Promise<unknown>; set(v: unknown): Promise<void> } };
+  together?: {
+    link: () => Pick<MiniLink, "provide"> | null;
+    last: { get(): Promise<unknown>; set(v: unknown): Promise<void> };
+    credits?: { get(): Promise<unknown>; set(v: unknown): Promise<void> };
+  };
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -383,6 +390,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const tg = useRef<(TogetherRun & { ctl: AbortController; project?: string }) | null>(null);
   const tgGate = useRef<PublishGate | null>(null);
   const tgProject = useRef<string | null | undefined>(undefined);
+  // Made together (work.together 1.1): who made the app on screen, when a session finished it here. Only with the lab on.
+  const [madeBy, setMadeBy] = useState<{ project: string; names: string[] } | null>(null);
   // How the last turn ended, read once when it is over: a kept change lets the line move on, anything else holds it.
   const outcome = useRef<"ok" | LineHold | null>(null);
   const declined = useRef(false);
@@ -1220,6 +1229,34 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     })();
     return { ok: true };
   };
+  // Made together (work.together 1.1): the bench person pressed Finish in Creative. The names are kept with the app the session
+  // built here last, which must still be here; never while a build runs, and never with the lab off.
+  const togetherCredit = useRef<(c: TogetherCredit) => Promise<TogetherAnswer>>(async () => ({ ok: false, reason: "off" }));
+  togetherCredit.current = async (c) => {
+    const kept = host.together?.credits;
+    if (!togetherLabNow.current) return { ok: false, reason: "off" };
+    if (!kept) return { ok: false, reason: "refused" };
+    if (runCtl.current) return { ok: false, reason: "busy" };
+    let project = tgProject.current;
+    if (project === undefined) {
+      try { project = readTogetherProject(await host.together?.last.get()); } catch { project = null; }
+      tgProject.current = project;
+    }
+    if (!project) return { ok: false, reason: "refused" };
+    try { if (!(await host.store.projects()).some((a) => a.id === project)) return { ok: false, reason: "refused" }; } catch { return { ok: false, reason: "refused" }; }
+    try { await kept.set(withCredit(await kept.get(), project, c, Date.now())); } catch { return { ok: false, reason: "refused" }; }
+    if (togetherLabNow.current) setMadeBy({ project, names: [...c.names] });
+    return { ok: true };
+  };
+  // The app on screen's credit, read again whenever another app opens or the lab turns on.
+  useEffect(() => {
+    const kept = host.together?.credits;
+    const project = draft.projectId;
+    if (!togetherLab || !kept || !project) { setMadeBy(null); return; }
+    let live = true;
+    kept.get().then((v) => { if (live) { const names = creditFor(v, project); setMadeBy(names ? { project, names } : null); } }, () => { if (live) setMadeBy(null); });
+    return () => { live = false; };
+  }, [togetherLab, draft.projectId, host.together]);
   // Stop, from the stage: only the session's own turn, while it runs, the same way Builder's Stop does.
   const togetherStop = useRef<(turn: string) => boolean>(() => false);
   togetherStop.current = (turn) => {
@@ -1234,7 +1271,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     try {
       const link = host.together.link();
       if (!link) return;
-      served = serveWorkTogether(link, { build: (b) => togetherBuild.current(b), stop: (turn) => togetherStop.current(turn) });
+      served = serveWorkTogether(link, {
+        build: (b) => togetherBuild.current(b), stop: (turn) => togetherStop.current(turn),
+        ...(host.together.credits ? { credit: (c: TogetherCredit) => togetherCredit.current(c) } : {}),
+      });
     } catch { return; /* a host without links: no session can reach this Builder */ }
     const gate = publishGate((s) => served.publish(s));
     tgGate.current = gate;
@@ -1473,6 +1513,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { update(d); save(); }}
             install={host.install} installed={host.installed} share={host.share} onFix={send}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
+        {/* Build together (Labs, work.together 1.1): who made this app, when a Creative session finished it here. */}
+        {togetherLab && madeBy && madeBy.project === draft.projectId && <MadeTogether names={madeBy.names} />}
         {/* Trail (Labs): one calm strip under the app's name: where its work has been, and at most one thing to do about it
             (an older version on the board or in the review session, else notes that came back). ui/AroundThisApp.tsx. */}
         {trailLab && <AroundThisApp narrow={narrow} path={keptTrail.length > 0 || whereIs.chip ? trailView(keptTrail, activeTitle, shownHere, whereIs.chip) : null}
@@ -1803,5 +1845,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         </div>
       </div>
     </div>
+  );
+}
+
+/** "Made together by Ana, Kenji and Jun": one quiet line under the app's name; every name in its title when it says "and 3 more". */
+function MadeTogether({ names }: { names: readonly string[] }) {
+  const all = madeTogetherText(names, names.length);
+  const shown = madeTogetherText(names);
+  return (
+    <p class="bd-made-together muted small" title={all}>
+      <Icon name="users" size={12} />
+      {shown === all ? <span class="bd-made-together-words">{all}</span> : <><span class="bd-made-together-words" aria-hidden="true">{shown}</span><span class="sr-only">{all}</span></>}
+    </p>
   );
 }

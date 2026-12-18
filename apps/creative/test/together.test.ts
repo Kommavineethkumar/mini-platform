@@ -3,8 +3,9 @@
 import { describe, expect, it } from "vitest";
 import { boardOf, itemProblem, validEntry, type Entry, type Item } from "../src/model";
 import {
-  askOpen, askWords, benchHere, benchText, builtKey, doingKey, firstName, joinOrder, liveOf, logWith, newAsk, nextSteerer, phaseText, pinCounts,
-  stageDiff, steeringText, TG, togetherLab, togetherOf, TOGETHER_LIMITS, upNextOf, type Ask, type Bench, type Live, type Log, type Wheel,
+  askOpen, askWords, benchHere, benchText, builtKey, canFinish, CREDIT_NAMES, creditNames, creditsOf, doingKey, doneOf, firstName, joinOrder, liveOf, logWith,
+  newAsk, nextSteerer, phaseText, pinCounts, stageDiff, steeringText, TG, togetherLab, togetherOf, TOGETHER_LIMITS, upNextOf, type Ask, type Bench, type Done,
+  type Live, type Log, type Wheel,
 } from "../src/together";
 
 const ana = { id: "ana", name: "Ana Ruiz" };
@@ -249,5 +250,82 @@ describe("build together: point at a part to change it", () => {
   it("carries Up next's part along", () => {
     expect(upNextOf(boardOf([card("a", "todo", save)], "build", "ana").lanes)).toMatchObject({ id: "a", about: save });
     expect(upNextOf(boardOf([card("a", "todo")], "build", "ana").lanes)).not.toHaveProperty("about");
+  });
+});
+
+describe("build together: made together", () => {
+  const TURN2 = "zyxWVU98765432ab";
+  const mia = { id: "mia", name: "Mia Chen" };
+  const ana2 = { id: "ana2", name: "Ana Lopez" };
+  const done: Done = { t: "tg:done", turn: TURN, by: kenji, at: 50 };
+  const card = (id: string, by: { id: string; name: string } | undefined, at: number, lane = "done"): Entry<Item> =>
+    ({ id, value: by ? { t: "card", text: id, lane, by, at } : { t: "card", text: id, lane, at, fromApp: { app: "builder", at } } });
+  const vote = (card: string, by: { id: string; name: string }, at: number): Entry<Item> => ({ id: `v:${card}:${by.id}`, value: { t: "vote", card, by, at } });
+
+  it("keeps the finish strictly, at its own id", () => {
+    expect(itemProblem(done)).toBeNull();
+    expect(validEntry(TG.done, done)).toBeNull();
+    expect(validEntry("c9", done)).not.toBeNull();
+    expect(validEntry(TG.done, { ...log })).not.toBeNull();
+    expect(itemProblem({ ...done, turn: "short" })).not.toBeNull();
+    expect(itemProblem({ ...done, names: ["Ana"] })).not.toBeNull();
+    expect(itemProblem({ ...done, by: "Kenji" })).not.toBeNull();
+    const { turn: _t, ...noTurn } = done;
+    expect(itemProblem(noTurn)).not.toBeNull();
+  });
+
+  it("counts the finish only at the log's last built turn", () => {
+    const rows = (d: Done, l: Log): Entry<Item>[] => [bench, wheel, l, d].map((v) => ({ id: v.t, value: v }));
+    expect(togetherOf(rows(done, log)).done).toEqual(done);
+    const later: Log = { ...log, turns: [...log.turns, { turn: TURN2, text: "More", who: jun, at: 60 }] };
+    expect(togetherOf(rows(done, later)).done).toBeNull();
+    expect(doneOf(later, kenji, 70)).toEqual({ t: "tg:done", turn: TURN2, by: kenji, at: 70 });
+    expect(doneOf(null, kenji, 70)).toBeNull();
+    expect(doneOf({ ...log, turns: [] }, kenji, 70)).toBeNull();
+  });
+
+  it("lets the bench person or the steerer finish, where they can write", () => {
+    expect(canFinish({ bench, wheel }, "ana", false)).toBe(true);
+    expect(canFinish({ bench, wheel }, "kenji", false)).toBe(true);
+    expect(canFinish({ bench, wheel }, "jun", false)).toBe(false);
+    expect(canFinish({ bench, wheel }, "ana", true)).toBe(false);
+    expect(canFinish({ bench: null, wheel: null }, "ana", false)).toBe(false);
+  });
+
+  it("credits everyone who wrote, voted on or steered a built turn, and the bench person, once each, in order of first contribution", () => {
+    const l: Log = { t: "tg:log", by: ana, at: 90, turns: [
+      { turn: TURN, text: "One", who: kenji, card: "c1", at: 60 },
+      { turn: TURN2, text: "Two", who: jun, card: "c2", at: 80 },
+    ] };
+    const entries: Entry<Item>[] = [
+      card("c1", mia, 20), card("c2", kenji, 30), card("c3", { id: "leo", name: "Leo" }, 5, "todo"),
+      vote("c1", jun, 25), vote("c1", kenji, 26), vote("c2", mia, 40), vote("c3", { id: "sam", name: "Sam" }, 1),
+      { id: TG.log, value: l },
+    ];
+    const b: Bench = { ...bench, at: 50 };
+    const c = creditsOf(entries, l, b);
+    // Mia wrote c1 at 20, Jun voted at 25, Kenji voted at 26, Ana took the bench at 50. Leo and Sam did nothing that was built.
+    expect(c.people.map((p) => p.id)).toEqual(["mia", "jun", "kenji", "ana"]);
+    expect(creditNames(c)).toEqual(["Mia", "Jun", "Kenji", "Ana"]);
+    expect(c.bench).toMatchObject({ id: "ana", short: "Ana" });
+    // The same entries in another order give the same credits.
+    expect(creditsOf([...entries].reverse(), l, b)).toEqual(c);
+  });
+
+  it("credits no app, says a shared first name in full, and nobody before a build", () => {
+    const l: Log = { t: "tg:log", by: ana, at: 90, turns: [{ turn: TURN, text: "One", who: ana2, card: "c1", at: 60 }] };
+    const c = creditsOf([card("c1", undefined, 10)], l, bench);
+    expect(c.people.map((p) => p.short)).toEqual(["Ana Ruiz", "Ana Lopez"]);
+    expect(creditsOf([], null, bench)).toEqual({ people: [], bench: null });
+    expect(creditsOf([], { ...l, turns: [] }, bench)).toEqual({ people: [], bench: null });
+  });
+
+  it("credits at most 24 people", () => {
+    const turns = Array.from({ length: 24 }, (_, i) => ({ turn: `turn${String(i).padStart(6, "0")}`, text: "x", who: { id: `p${i}`, name: `P${i}` }, at: i + 1 }));
+    const l: Log = { t: "tg:log", by: ana, at: 90, turns };
+    const c = creditsOf([], l, { ...bench, at: 100 });
+    expect(c.people).toHaveLength(24);
+    expect(c.people[0]?.short).toBe("P0");
+    expect(CREDIT_NAMES).toBe(5);
   });
 });

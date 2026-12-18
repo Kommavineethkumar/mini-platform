@@ -9,7 +9,7 @@ import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
 import { ASKS_KEY } from "./core/ask";
 import { TRAIL_BOOK_KEY } from "./core/trail";
-import { TOGETHER_KEY } from "./core/together";
+import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
 import { connect } from "./core/connect";
 import { Store, type KvLike } from "./core/persist";
 import { App, paneFrom, type Host } from "./ui/App";
@@ -174,6 +174,7 @@ async function boot() {
       together: {
         link: () => (mini as { link?: MiniLink }).link ?? null,
         last: { get: () => mini.kv.get(TOGETHER_KEY), set: (v: unknown) => mini.kv.set(TOGETHER_KEY, v) },
+        credits: { get: () => mini.kv.get(TOGETHER_CREDITS_KEY), set: (v: unknown) => mini.kv.set(TOGETHER_CREDITS_KEY, v) },
       },
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
       install: (name: string, base64: string) => { parent.postMessage({ type: "mini.builder.install", name, base64 }, "*"); },

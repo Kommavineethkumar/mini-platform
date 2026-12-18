@@ -80,14 +80,19 @@ let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
 afterEach(() => { render(null, root); root.remove(); });
 
-function host(link: ReturnType<typeof fakeLink>, over: Partial<Host> = {}): Host & { kept: unknown[] } {
+function host(link: ReturnType<typeof fakeLink>, over: Partial<Host> = {}): Host & { kept: unknown[]; credits: () => unknown } {
   let kept: unknown = null;
+  let credits: unknown = null;
   const keptAll: unknown[] = [];
   return {
     store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
     smoke: async () => smokePassed(), settings: () => ({ labsTogether: true }),
-    together: { link: () => link, last: { get: async () => kept, set: async (v) => { kept = v; keptAll.push(v); } } },
+    together: {
+      link: () => link, last: { get: async () => kept, set: async (v) => { kept = v; keptAll.push(v); } },
+      credits: { get: async () => credits, set: async (v) => { credits = v; } },
+    },
     kept: keptAll,
+    credits: () => credits,
     ...over,
   };
 }
@@ -175,5 +180,57 @@ describe("Build together from Creative (Labs)", () => {
     expect(link.provided).toEqual(["work.together.builder"]);
     await act(async () => { on?.({ labsTogether: false }); });
     expect(link.closed).toBe(1);
+  });
+
+  it("keeps who made the app when the session finishes it, says so on the working screen, and only with the lab on", async () => {
+    const link = fakeLink();
+    const model = gatedModel([reply("Packing list"), reply("Packing list for two")]);
+    let on: ((s: Record<string, unknown>) => void) | null = null;
+    const hst = host(link, { model, onSettings: (f) => { on = f; } });
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: hst }), root); });
+    expect(link.opts?.version).toBe("1.1.0");
+    expect(link.opts?.features).toEqual(["build", "stop", "credit"]);
+    const credit = { turn: TURN1, names: ["Ana", "Kenji", "Jun"] };
+    // Nothing built here yet: there is no app to keep it with.
+    let answer: unknown;
+    await act(async () => { answer = await link.call("credit", credit); });
+    expect(answer).toEqual({ ok: false, reason: "refused" });
+
+    await act(async () => { await link.call("build", build(TURN1, "A packing list", true)); });
+    await until(() => link.last()?.phase === "writing", "the writing phase");
+    // Never while a build runs.
+    await act(async () => { answer = await link.call("credit", credit); });
+    expect(answer).toEqual({ ok: false, reason: "busy" });
+    model.release();
+    await until(() => link.last()?.phase === "done", "the turn to be built");
+    expect(root.querySelector(".bd-made-together")).toBeNull();
+
+    // Strict: a credit that is not exactly { turn, names } is refused before Builder sees it.
+    await act(async () => { answer = await link.call("credit", { ...credit, extra: 1 }); });
+    expect(answer).toEqual({ ok: false, reason: "refused" });
+    await act(async () => { answer = await link.call("credit", credit); });
+    expect(answer).toEqual({ ok: true });
+    const project = (hst.kept.at(-1) as { project: string }).project;
+    expect(hst.credits()).toMatchObject({ v: 1, apps: { [project]: { turn: TURN1, names: ["Ana", "Kenji", "Jun"] } } });
+    await until(() => root.querySelector(".bd-made-together") !== null, "the credit line");
+    expect(root.querySelector(".bd-made-together")?.textContent).toBe("Made together by Ana, Kenji and Jun");
+
+    // The lab off: the line goes, and a late credit is not kept.
+    await act(async () => { on?.({ labsTogether: false }); });
+    expect(root.querySelector(".bd-made-together")).toBeNull();
+    await act(async () => { answer = await link.call("credit", { turn: TURN1, names: ["Someone"] }); });
+    expect(answer).toEqual({ ok: false, reason: "off" });
+    expect(hst.credits()).toMatchObject({ apps: { [project]: { names: ["Ana", "Kenji", "Jun"] } } });
+    // On again: the kept credit is said again.
+    await act(async () => { on?.({ labsTogether: true }); });
+    await until(() => root.querySelector(".bd-made-together") !== null, "the credit line again");
+  });
+
+  it("serves 1.0's features when the host keeps no credits", async () => {
+    const link = fakeLink();
+    const hst = host(link, { model: gatedModel([]) });
+    const { credits: _c, ...rest } = hst.together ?? { link: () => null, last: { get: async () => null, set: async () => {} } };
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: { ...hst, together: rest } }), root); });
+    expect(link.opts?.features).toEqual(["build", "stop"]);
   });
 });

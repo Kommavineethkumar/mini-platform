@@ -1,14 +1,19 @@
-// `work.together` v1 (docs/design/creative-build-together.md, "Build an app together"): a Creative session builds one app
+// `work.together` v1.1 (docs/design/creative-build-together.md, "Build an app together"): a Creative session builds one app
 // together, and the Builder of the one person who runs it (the bench) does the building. A frame link (docs/INTEGRATION.md),
 // relayed by the shell on that person's own device: Builder serves `work.together.builder`, Creative only asks.
 //
-// Two calls, both from the session's Creative on the bench person's device, and only after that person pressed "Build it":
+// Calls, all from the session's Creative on the bench person's device, each only after that person's own press:
 //   - `build` with exactly `{ turn, ask, session, by, fresh }`: build `ask` (the words the group chose, at most 1200 characters)
 //     now, in a new app (`fresh`) or the app the session is building. `turn` names this build (a random word the session made),
 //     `session` is the session's title and `by` the first name of the person who steered it, both words only, for Builder's
 //     thread ("From Spring launch · Ana"). The answer is `{ ok: true }`, or `{ ok: false, reason }` with `busy` (Builder is
 //     already building), `off` (its lab is off) or `refused` (the args were not right).
 //   - `stop` with exactly `{ turn }`: stop that build if it is still running. `{ ok }`.
+//   - `credit` (1.1, feature "credit") with exactly `{ turn, names }`, after that person pressed Finish: the first names of
+//     everyone who made the app together (at most 24, each at most 60 characters, words only), so the app Builder built for the
+//     session remembers them ("Made together by Ana, Kenji and Jun"). `turn` is the session's last built turn. The answer is
+//     `{ ok: true }` or `{ ok: false, reason }` like `build`'s. A consumer checks the provider's features before it calls: a 1.0
+//     Builder has no "credit", and simply gets none.
 //
 // What Builder publishes as the link's state, for the session to show everyone, is only about the turns the session sent:
 //   { v: 1, phase, turn?, app?, steps?, step?, doing?, screen?, at }
@@ -30,14 +35,16 @@ import type { LinkConsumer, LinkProvider, LinkStatus, MiniLink } from "./link";
 import { LINK_LIMITS } from "./link";
 import { readWorkScreen, type WorkScreen, WORK_SCREEN_LIMITS } from "./workFeedback";
 
-export const WORK_TOGETHER_VERSION = "1.0.0";
+export const WORK_TOGETHER_VERSION = "1.1.0";
 export const WORK_TOGETHER_RANGE = "^1.0.0";
 export const WORK_TOGETHER_LINK = "work.together.builder";
 export const WORK_TOGETHER_BUILD = "build";
 export const WORK_TOGETHER_STOP = "stop";
+/** 1.1: the names of everyone who made the app together, kept with the app. */
+export const WORK_TOGETHER_CREDIT = "credit";
 /** How long one call may take (the shell's own limit is 2.5 s). */
 export const WORK_TOGETHER_TIMEOUT_MS = 2500;
-export const WORK_TOGETHER_LIMITS = { ask: 1200, session: 120, by: 60, app: 60, steps: 5, step: 48, doing: 80, stateChars: LINK_LIMITS.stateChars } as const;
+export const WORK_TOGETHER_LIMITS = { ask: 1200, session: 120, by: 60, app: 60, steps: 5, step: 48, doing: 80, names: 24, name: 60, stateChars: LINK_LIMITS.stateChars } as const;
 
 export const TOGETHER_PHASES = ["idle", "writing", "checking", "done", "stopped", "failed"] as const;
 export type TogetherPhase = (typeof TOGETHER_PHASES)[number];
@@ -45,6 +52,8 @@ export type TogetherPhase = (typeof TOGETHER_PHASES)[number];
 export const togetherBusy = (p: TogetherPhase): boolean => p === "writing" || p === "checking";
 
 export interface TogetherBuild { turn: string; ask: string; session: string; by: string; fresh: boolean }
+/** 1.1: who made the app together, in the order the session credits them. */
+export interface TogetherCredit { turn: string; names: string[] }
 export type TogetherAnswer = { ok: true } | { ok: false; reason: "busy" | "off" | "refused" | "unavailable" };
 export interface TogetherState {
   v: 1;
@@ -89,6 +98,40 @@ export function parseTogetherBuild(v: unknown): TogetherBuild | null {
   if (!ask) return null;
   return { turn: o.turn, ask, session, by, fresh: o.fresh };
 }
+
+/**
+ * `credit`'s args, as Builder reads them: exactly `{ turn, names }`, one to 24 names, each a string of at most 60 characters
+ * that is still words once folded to one line, and no name twice. Null otherwise: nothing is cut or dropped quietly, so what
+ * Builder keeps is exactly what the session sent.
+ */
+export function parseTogetherCredit(v: unknown): TogetherCredit | null {
+  const o = rec(v);
+  if (!o || Object.keys(o).length !== 2 || jsonLen(o) > LINK_LIMITS.callArgsChars) return null;
+  if (!isTogetherTurn(o.turn) || !Array.isArray(o.names) || o.names.length < 1 || o.names.length > WORK_TOGETHER_LIMITS.names) return null;
+  const names: string[] = [];
+  for (const n of o.names) {
+    if (typeof n !== "string" || n.length > WORK_TOGETHER_LIMITS.name) return null;
+    const w = line(n);
+    if (!w || names.includes(w)) return null;
+    names.push(w);
+  }
+  return { turn: o.turn, names };
+}
+
+/**
+ * Names in a sentence, as both apps say them: "Ana", "Ana and Kenji", "Ana, Kenji and Jun", and past `shown` names, "Ana, Kenji,
+ * Jun, Mia, Leo and 2 more". The whole list belongs in a title or label beside it.
+ */
+export function togetherNamesText(names: readonly string[], shown = 5): string {
+  const list = names.map((n) => line(n)).filter(Boolean);
+  if (list.length <= 1) return list[0] ?? "";
+  const max = Math.max(1, Math.floor(shown));
+  if (list.length > max) return `${list.slice(0, max).join(", ")} and ${list.length - max} more`;
+  return `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+}
+
+/** "Made together by Ana, Kenji and Jun". */
+export const madeTogetherText = (names: readonly string[], shown = 5): string => `Made together by ${togetherNamesText(names, shown)}`;
 
 /** `stop`'s args: exactly `{ turn }`. */
 export function parseTogetherStop(v: unknown): string | null {
@@ -157,6 +200,8 @@ export interface ServeTogether {
   build(b: TogetherBuild): TogetherAnswer | Promise<TogetherAnswer>;
   /** Stop that turn's build, if it is the one running. */
   stop(turn: string): boolean | Promise<boolean>;
+  /** 1.1: keep who made the app together with the session's app. Leave it out to serve 1.0's features only. */
+  credit?(c: TogetherCredit): TogetherAnswer | Promise<TogetherAnswer>;
 }
 export interface TogetherProvider {
   /** Send what the session should see (fitted to the limits). Calls within one frame are merged into the last. */
@@ -169,7 +214,7 @@ export function serveWorkTogether(link: Pick<MiniLink, "provide">, serve: ServeT
   let last: TogetherState = { v: 1, phase: "idle", at: 0 };
   const p: LinkProvider = link.provide(WORK_TOGETHER_LINK, {
     version: WORK_TOGETHER_VERSION,
-    features: [WORK_TOGETHER_BUILD, WORK_TOGETHER_STOP],
+    features: serve.credit ? [WORK_TOGETHER_BUILD, WORK_TOGETHER_STOP, WORK_TOGETHER_CREDIT] : [WORK_TOGETHER_BUILD, WORK_TOGETHER_STOP],
     onOpen: () => { queueMicrotask(() => { try { p.publish(last); } catch { /* gone */ } }); },
     onCall: async (name, args) => {
       try {
@@ -181,6 +226,11 @@ export function serveWorkTogether(link: Pick<MiniLink, "provide">, serve: ServeT
         if (name === WORK_TOGETHER_STOP) {
           const turn = parseTogetherStop(args);
           return { ok: turn ? (await serve.stop(turn)) === true : false };
+        }
+        if (name === WORK_TOGETHER_CREDIT && serve.credit) {
+          const c = parseTogetherCredit(args);
+          if (!c) return { ok: false, reason: "refused" };
+          return parseTogetherAnswer(await serve.credit(c));
         }
       } catch {
         return { ok: false, reason: "refused" };
@@ -200,11 +250,15 @@ export function serveWorkTogether(link: Pick<MiniLink, "provide">, serve: ServeT
 export interface WorkTogetherSource {
   /** Whether Builder is there to build (its lab on, open on this device). */
   readonly up: boolean;
+  /** Whether the Builder that is there offers a feature (1.1's "credit"); false while the link is down. */
+  has(feature: string): boolean;
   onStatus(fn: (up: boolean) => void): () => void;
   /** What Builder publishes about the session's turns, or null when it cannot be trusted or the link went down. */
   onState(fn: (s: TogetherState | null) => void): () => void;
   build(b: TogetherBuild): Promise<TogetherAnswer>;
   stop(turn: string): Promise<boolean>;
+  /** 1.1: send who made the app. `unavailable` when Builder is not there or does not offer "credit" (a 1.0 Builder). */
+  credit(c: TogetherCredit): Promise<TogetherAnswer>;
   close(): void;
 }
 
@@ -232,18 +286,29 @@ export function workTogetherSource(link: Pick<MiniLink, "consume"> | null | unde
       c = null;
     }
   }
+  const has = (feature: string): boolean => {
+    if (!c || !up) return false;
+    try { return c.status.peer?.features.includes(feature) === true; } catch { return false; }
+  };
   const call = async (name: string, args: unknown): Promise<unknown> => {
     if (!c || !up) throw new Error("unavailable");
     return c.call(name, args, timeoutMs);
   };
   return {
     get up() { return up; },
+    has,
     onStatus(fn) { statusFns.add(fn); return () => statusFns.delete(fn); },
     onState(fn) { stateFns.add(fn); return () => stateFns.delete(fn); },
     async build(b) {
       const args = { turn: b.turn, ask: togetherAskWords(b.ask), session: cut(line(b.session), WORK_TOGETHER_LIMITS.session), by: cut(line(b.by), WORK_TOGETHER_LIMITS.by), fresh: b.fresh === true };
       if (!parseTogetherBuild(args)) return { ok: false, reason: "refused" };
       try { return parseTogetherAnswer(await call(WORK_TOGETHER_BUILD, args)); } catch { return { ok: false, reason: "unavailable" }; }
+    },
+    async credit(k) {
+      const args = { turn: k.turn, names: [...k.names] };
+      if (!parseTogetherCredit(args)) return { ok: false, reason: "refused" };
+      if (!has(WORK_TOGETHER_CREDIT)) return { ok: false, reason: "unavailable" };
+      try { return parseTogetherAnswer(await call(WORK_TOGETHER_CREDIT, args)); } catch { return { ok: false, reason: "unavailable" }; }
     },
     async stop(turn) {
       if (!isTogetherTurn(turn)) return false;

@@ -181,6 +181,16 @@ button.bd-work-name:hover { background: var(--hover); }
 .bd-last > summary:hover { color: var(--ink); }
 .bd-last > pre { max-height: 240px; overflow: auto; margin: 0; }
 .bd-working > .mini-banner { margin: var(--sp-2) var(--sp-3) 0; }
+/* Build together (Labs, work.together 1.1): who made this app, one quiet line under its name; it fades in, and simply is there
+   with reduced motion. */
+.bd-working > .bd-made-together {
+  flex: none; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; margin: 0; padding: var(--sp-1) var(--sp-3) 0;
+  color: var(--muted); font-size: var(--fs-meta);
+  animation: mini-fade var(--dur-slow) var(--ease) both;
+}
+.bd-made-together-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-working > .bd-made-together { animation: none; } }
+:root[data-motion="reduced"] .bd-working > .bd-made-together { animation: none; }
 /* Trail (Labs; ui/AroundThisApp.tsx): one calm strip under the app's name. The path (the kit's Trail chips) on the left; on the
    right what a press said, then at most one action, with a quiet dot between items. One size and colour for its words (the
    chips' meta words), the kit's spacing, the accent only on the one action. On a narrow window: two lines, the path first. */

@@ -4,8 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { LinkConsumer, LinkStatus, MiniLink, ProvideOptions } from "../src/link";
 import { LINK_LIMITS } from "../src/link";
 import {
-  fitTogetherState, isTogetherTurn, parseTogetherAnswer, parseTogetherBuild, parseTogetherState, parseTogetherStop, serveWorkTogether,
-  togetherAskWords, togetherBusy, togetherTurn, WORK_TOGETHER_LIMITS, WORK_TOGETHER_LINK, workTogetherSource,
+  fitTogetherState, isTogetherTurn, madeTogetherText, parseTogetherAnswer, parseTogetherBuild, parseTogetherCredit, parseTogetherState, parseTogetherStop,
+  serveWorkTogether, togetherAskWords, togetherBusy, togetherNamesText, togetherTurn, WORK_TOGETHER_LIMITS, WORK_TOGETHER_LINK, WORK_TOGETHER_VERSION,
+  workTogetherSource,
 } from "../src/workTogether";
 
 const TURN = "abcDEF234ghjkmnp";
@@ -91,7 +92,11 @@ function fakeLink() {
     consume: () => consumer,
     provide: (_id, o) => { opts = o; return { publish: (d) => { published.push(d); for (const f of subs.state) f(d); }, signal: () => {}, close: vi.fn() }; },
   };
-  const goUp = () => { status.state = "up"; status.reason = undefined; for (const f of subs.status) f(status); };
+  const goUp = (features?: string[]) => {
+    status.state = "up"; status.reason = undefined;
+    if (features) status.peer = { appId: "dev.mini.builder", version: "1.1.0", features }; else delete status.peer;
+    for (const f of subs.status) f(status);
+  };
   const goDown = () => { status.state = "down"; for (const f of subs.status) f(status); };
   return { link, published, goUp, goDown, opts: () => opts };
 }
@@ -135,5 +140,58 @@ describe("serve and ask", () => {
     expect(src.up).toBe(false);
     expect(await src.build(BUILD)).toEqual({ ok: false, reason: "unavailable" });
     src.close();
+  });
+});
+
+describe("credit (1.1): who made the app", () => {
+  const CREDIT = { turn: TURN, names: ["Ana", "Kenji", "Jun"] };
+  it("takes exactly the two keys, names as words, refused whole otherwise", () => {
+    expect(parseTogetherCredit(CREDIT)).toEqual(CREDIT);
+    expect(parseTogetherCredit({ turn: TURN, names: ["  Ana\n Ruiz "] })).toEqual({ turn: TURN, names: ["Ana Ruiz"] });
+    const bad: unknown[] = [
+      null, [], "x", { names: ["Ana"] }, { turn: TURN }, { ...CREDIT, extra: 1 }, { turn: "bad", names: ["Ana"] },
+      { turn: TURN, names: [] }, { turn: TURN, names: "Ana" }, { turn: TURN, names: [1] }, { turn: TURN, names: ["  "] },
+      { turn: TURN, names: ["Ana", "Ana"] }, { turn: TURN, names: ["x".repeat(61)] },
+      { turn: TURN, names: Array.from({ length: 25 }, (_, i) => `P${i}`) },
+    ];
+    for (const b of bad) expect(parseTogetherCredit(b)).toBeNull();
+    expect(parseTogetherCredit({ turn: TURN, names: Array.from({ length: 24 }, (_, i) => `P${i}`) })?.names).toHaveLength(24);
+    expect(parseTogetherCredit({ turn: TURN, names: ["x".repeat(60)] })).not.toBeNull();
+  });
+  it("says names as a sentence, and the rest as a count", () => {
+    expect(togetherNamesText([])).toBe("");
+    expect(togetherNamesText(["Ana"])).toBe("Ana");
+    expect(togetherNamesText(["Ana", "Kenji"])).toBe("Ana and Kenji");
+    expect(madeTogetherText(["Ana", "Kenji", "Jun"])).toBe("Made together by Ana, Kenji and Jun");
+    expect(togetherNamesText(["A", "B", "C", "D", "E", "F", "G"])).toBe("A, B, C, D, E and 2 more");
+    expect(togetherNamesText(["A", "B", "C", "D", "E", "F", "G"], 7)).toBe("A, B, C, D, E, F and G");
+  });
+  it("offers credit only when the provider serves it, and a 1.0 Builder simply gets none", async () => {
+    const f = fakeLink();
+    const credit = vi.fn(() => ({ ok: true as const }));
+    serveWorkTogether(f.link, { build: () => ({ ok: true }), stop: () => false, credit });
+    expect(f.opts()?.features).toEqual(["build", "stop", "credit"]);
+    expect(WORK_TOGETHER_VERSION).toBe("1.1.0");
+    const src = workTogetherSource(f.link);
+    expect(src.has("credit")).toBe(false);
+    expect(await src.credit(CREDIT)).toEqual({ ok: false, reason: "unavailable" });
+    f.goUp(["build", "stop"]);
+    expect(src.has("credit")).toBe(false);
+    expect(await src.credit(CREDIT)).toEqual({ ok: false, reason: "unavailable" });
+    expect(credit).not.toHaveBeenCalled();
+    f.goUp(["build", "stop", "credit"]);
+    expect(src.has("credit")).toBe(true);
+    expect(await src.credit(CREDIT)).toEqual({ ok: true });
+    expect(credit).toHaveBeenCalledWith(CREDIT);
+    expect(await src.credit({ turn: TURN, names: [] })).toEqual({ ok: false, reason: "refused" });
+    expect(credit).toHaveBeenCalledTimes(1);
+    expect(await f.opts()?.onCall?.("credit", { turn: TURN, names: ["Ana"], by: "x" }, { appId: "x" })).toEqual({ ok: false, reason: "refused" });
+    f.goDown();
+    expect(src.has("credit")).toBe(false);
+  });
+  it("a provider without credit does not answer it", async () => {
+    const f = fakeLink();
+    serveWorkTogether(f.link, { build: () => ({ ok: true }), stop: () => false });
+    expect(await f.opts()?.onCall?.("credit", CREDIT, { appId: "x" })).toBeNull();
   });
 });
