@@ -118,6 +118,27 @@ export function Dock(p: DockProps) {
   } : {};
   const onPill = () => { if (holdOn) pp.onClick(); else setOpen((o) => !o); };
   const card = cardRows(all, showAll);
+  const revealFocus = useRef<{ from: HTMLButtonElement; key: string; shown: number } | null>(null);
+  const revealed = useRef<HTMLButtonElement>(null);
+  const reveal = (event: MouseEvent) => {
+    const from = event.currentTarget;
+    const target = all[card.rows.length];
+    revealFocus.current = target && event.detail === 0 && from instanceof HTMLButtonElement && from.isConnected &&
+      from.ownerDocument.hasFocus() && from.ownerDocument.activeElement === from
+      ? { from, key: target.key, shown: card.rows.length } : null;
+    setShowAll(true);
+  };
+  useLayoutEffect(() => {
+    const request = revealFocus.current;
+    revealFocus.current = null;
+    const button = revealed.current;
+    if (!open || !showAll || !request || request.from.isConnected || !button?.isConnected) return;
+    const doc = request.from.ownerDocument;
+    // The disclosure is gone; continue with the exact row it exposed, not a newly reordered earlier row.
+    if (button.ownerDocument === doc && doc.hasFocus() && (doc.activeElement === doc.body || doc.activeElement === request.from)) {
+      button.focus({ preventScroll: true });
+    }
+  }, [open, showAll]);
 
   return (
     <div class="dock" data-open={open ? "1" : undefined} data-empty={empty ? "1" : undefined}>
@@ -155,7 +176,7 @@ export function Dock(p: DockProps) {
               const detail = i === 0 || openDetail.has(a.key);
               return (
                 <div class="row" key={a.key} data-stale={a.stale ? "1" : undefined} data-ended={a.endedAt ? "1" : undefined}>
-                  <button type="button" class="row-main" onClick={() => act("open", a)} aria-label={describe(a, now)} title={a.subtitle ? `${a.title}\n${a.subtitle}` : a.title}>
+                  <button type="button" class="row-main" ref={a.key === revealFocus.current?.key && i >= revealFocus.current.shown ? revealed : undefined} onClick={() => act("open", a)} aria-label={describe(a, now)} title={a.subtitle ? `${a.title}\n${a.subtitle}` : a.title}>
                     <span class="d-ic" style={{ color: tintVar(pl.tint) }}><Icon name={iconFor(a)} size={14} /></span>
                     <span class="row-text"><span class="row-app">{a.appName}</span><span class="row-title">{a.title}</span>{a.subtitle && <span class="row-sub">{a.subtitle}</span>}</span>
                     <span class="row-end">{rowEnd(pl)}</span>
@@ -171,7 +192,7 @@ export function Dock(p: DockProps) {
                 </div>
               );
             })}
-            {card.hidden > 0 && <button type="button" class="row-rest" onClick={() => setShowAll(true)}>Show {card.hidden} more</button>}
+            {card.hidden > 0 && <button type="button" class="row-rest" onClick={reveal}>Show {card.hidden} more</button>}
           </div>
         )}
       </div>

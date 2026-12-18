@@ -1,0 +1,63 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { PresentedActivity } from "@mini/sdk/island";
+import { Dock, type DockProps } from "../src/ui/Dock";
+
+const sdk = vi.hoisted(() => ({ dock: vi.fn(), act: vi.fn(), hold: vi.fn() }));
+vi.mock("@mini/sdk", () => ({ mini: { island: sdk, activeInterval: () => () => {} } }));
+
+let root: HTMLDivElement;
+let other: HTMLButtonElement;
+beforeEach(() => {
+  sdk.dock.mockClear();
+  sdk.act.mockClear();
+  sdk.hold.mockClear();
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  root = document.createElement("div");
+  other = document.createElement("button");
+  document.body.append(root, other);
+});
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  other.remove();
+  vi.unstubAllGlobals();
+});
+
+const need = <T,>(value: T | null): T => {
+  if (!value) throw new Error("Missing activity button");
+  return value;
+};
+const rows = () => [...root.querySelectorAll<HTMLButtonElement>("button.row-main")];
+const entries = (): PresentedActivity[] => Array.from({ length: 8 }, (_, i) => ({
+  key: `fixture/run-${i + 1}`, appId: "fixture", appName: "Fixture", id: `run-${i + 1}`, kind: "progress",
+  title: `Run ${i + 1}`, priority: "normal", stale: false, seq: 1,
+}));
+
+it.each(["keyboard", "pointer", "removed row"] as const)("reveals Activity rows without accidental activation for %s", async (method) => {
+  const items = entries();
+  const props: DockProps = { items, max: 3, voiceUp: false, voiceButton: false, collapse: { current: null }, onStartVoice: vi.fn() };
+  await act(() => render(<Dock {...props} />, root));
+  await act(() => need(root.querySelector<HTMLButtonElement>("button.pill")).click());
+  expect(rows().map(row => row.getAttribute("aria-label"))).toEqual(items.slice(0, 6).map(item => `Fixture, ${item.title}`));
+  const more = need(root.querySelector<HTMLButtonElement>("button.row-rest"));
+  expect(more.textContent).toBe("Show 2 more");
+  const focused = method === "pointer" ? other : more;
+  focused.focus();
+  expect(document.activeElement).toBe(focused);
+  expect(document.hasFocus()).toBe(true);
+  await act(() => {
+    more.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: method === "pointer" ? 1 : 0 }));
+    if (method === "removed row") render(<Dock {...props} items={items.filter(item => item.id !== "run-7")} />, root);
+  });
+  expect(more.isConnected).toBe(false);
+  expect(rows()).toHaveLength(method === "removed row" ? 7 : 8);
+  if (method === "keyboard") expect(document.activeElement).toBe(rows()[6]);
+  else if (method === "pointer") expect(document.activeElement).toBe(other);
+  else expect(rows()).not.toContain(document.activeElement);
+  expect(sdk.act).not.toHaveBeenCalled();
+  expect(sdk.hold).not.toHaveBeenCalled();
+  expect(props.onStartVoice).not.toHaveBeenCalled();
+});
