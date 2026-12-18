@@ -3,8 +3,11 @@
 // It lists the entries in order, leaves out the ones a frame names in `omit`, presses the same actions the palette does,
 // and opens the workspace switcher and the layout picker in place of the menu.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Signal } from "@preact/signals";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import type { ShellLayout } from "../../state/layout";
+import { layout, maxPanes } from "../../state/store";
 
 const s = vi.hoisted(() => ({
   setMode: vi.fn(), openCore: vi.fn(), tearOff: vi.fn(), toggleAgentPanel: vi.fn(), toggleEditMode: vi.fn(),
@@ -82,6 +85,34 @@ it("leaves out what the frame already shows, and then keeps the pane rows in the
   expect(items()[0]).toMatch(/^Switch workspace/);
   expect(items()[1]).toMatch(/^1 pane/);
   expect(items()).not.toContain("More…");
+});
+
+it.each([1, 2, 3] as const)("marks the retained three-pane layout when the frame can choose up to %s", (limit) => {
+  // The mocked capacity is writable here, whereas the live capacity is derived from the shell.
+  const capacity = maxPanes as Signal<1 | 2 | 3>;
+  const originalLayout = layout.peek();
+  const originalCapacity = capacity.peek();
+  const retained: ShellLayout = {
+    mode: 3,
+    items: ["research", "notes", "board"].map((id) => ({ id, appId: id, viewId: "main", slot: "pane" })),
+  };
+  try {
+    act(() => { layout.value = retained; capacity.value = limit; });
+    open(mount());
+    act(() => item(/^More…/).click());
+    const choices = [/^1 pane/, /^2 panes/, /^3 panes/].map((name) => item(name) as HTMLButtonElement);
+    expect(choices.filter((row) => row.getAttribute("aria-current") === "true")).toEqual([choices[2]]);
+    expect(choices.map((row) => row.disabled)).toEqual([false, limit < 2, limit < 3]);
+    expect(document.activeElement).toBe(choices[0]);
+    expect(layout.peek()).toBe(retained);
+    expect(s.setMode).not.toHaveBeenCalled();
+    if (limit === 2) {
+      act(() => choices[1]!.click());
+      expect(s.setMode).toHaveBeenCalledExactlyOnceWith(2);
+    }
+  } finally {
+    act(() => { layout.value = originalLayout; capacity.value = originalCapacity; });
+  }
 });
 
 it("presses the same actions as the palette", () => {

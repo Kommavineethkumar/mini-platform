@@ -33,6 +33,8 @@
 .msg-thread-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
 .msg-thread-title h2 { margin: 0; font-size: var(--fs-title); font-weight: 650; min-width: 0; }
 .msg-thread-title .muted { font-size: var(--fs-meta); }
+/* Keep the exact confirmed place readable when two conversations have the same title. */
+.msg-thread-title > .muted.ell[title] { white-space: normal; overflow-wrap: anywhere; }
 .msg-log { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2) 0 var(--sp-3); }
 .msg-log:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .msg-more { display: flex; justify-content: center; padding: var(--sp-15) 0 var(--sp-05); }

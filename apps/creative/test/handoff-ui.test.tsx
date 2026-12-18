@@ -162,8 +162,10 @@ describe("into Creative", () => {
   const arrival = (o: Record<string, unknown> = {}) => ({
     handoff: { v: 1, id: "abc12345def", at: Date.now(), from: "canvas", title: "Trip planner", kind: "brainstorm", cards: ["Pick dates", "Budget", "Share the plan"], back: { go: "f1:2" }, ...o },
   });
-  const mount = async () => {
+  const mount = async (readOnly = false) => {
     const sessions = fakeRoom([]);
+    sessions.readOnly = readOnly;
+    sessions.capabilities.canWrite = !readOnly;
     const session = fakeRoom([]);
     fx.rooms.set("sessions", sessions);
     fx.rooms.set("*", session);
@@ -200,6 +202,25 @@ describe("into Creative", () => {
     await act(async () => { button("Open in Canvas", root.querySelector("header.bar"))?.click(); });
     await flush();
     expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.canvas", view: "main", params: { go: "f1:2" } });
+  });
+
+  it("describes the review's view-only limits before asking a teammate to review the draft", async () => {
+    const { sessions, session } = await mount(true);
+    await send(arrival());
+    const sheet = dialog();
+    const describedBy = sheet?.getAttribute("aria-describedby");
+    const description = describedBy ? document.getElementById(describedBy) : null;
+    const title = sheet?.querySelector<HTMLInputElement>('input[type="text"]');
+    expect(description?.querySelector('[role="status"]')?.textContent).toContain("You can only view the sessions here");
+    expect(description?.closest(".dh")).not.toBeNull();
+    expect(sheet?.querySelectorAll('[role="status"]')).toHaveLength(1);
+    expect(title?.value).toBe("Trip planner");
+    expect(button("Start session", sheet)?.disabled).toBe(true);
+    await act(() => { title?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(sessions.update).not.toHaveBeenCalled();
+    expect(session.update).not.toHaveBeenCalled();
+    await act(() => { button("Cancel", sheet)?.click(); });
+    expect(dialog()).toBeNull();
   });
 
   it.each(["Origin", "Trail", "Reopened", "Same visit", "View only", "Newer Trail stop"] as const)(

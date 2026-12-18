@@ -13,6 +13,7 @@ import {
   parseWorkFeedbackMade, parseWorkFeedbackMadeAnswer, WORK_FEEDBACK_MADE_CALL, WORK_FEEDBACK_MADE_FEATURE, WORK_MADE_LIMITS,
   fitWorkReviewMade, parseWorkFeedbackReviewMade, parseWorkSketchKey, WORK_REVIEW_MADE_LIMITS, type WorkReviewMade,
   parseWorkFeedbackTalk, parseWorkFeedbackTalkAsk, WORK_FEEDBACK_TALK_CALL, WORK_FEEDBACK_TALK_FEATURE, WORK_TALK_LIMITS,
+  parseWorkFeedbackBoards, parseWorkFeedbackBoardsAsk, WORK_BOARDS_LIMITS, WORK_FEEDBACK_BOARDS_CALL, WORK_FEEDBACK_BOARDS_FEATURE,
 } from "../src/workFeedback";
 
 const PLACE = { title: "Launch tracker", back: { go: "a:1,a:2" } };
@@ -483,14 +484,14 @@ describe("1.3, ask the board: `ask` on work.feedback.canvas", () => {
     expect(await workFeedbackSource(none.link).question("p1", Q, "agent" as never)).toEqual({ state: "absent" });
     expect(none.opened).toEqual([]);
   });
-  it("Canvas's manifest and the catalog announce 1.5.0 with answered, update, ask, screen and made", async () => {
+  it("Canvas's manifest and the catalog announce 1.7.0 with answered, update, ask, screen, made and boards", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/canvas/manifest.json", import.meta.url), "utf8"));
     const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
     const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
     for (const m of [manifest, entry]) {
       const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas);
-      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.5.0", features: ["answered", "update", "ask", "screen", "made"] });
+      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.7.0", features: ["answered", "update", "ask", "screen", "made", "boards"] });
     }
   });
 });
@@ -761,8 +762,8 @@ describe("1.6 on Creative, how the talk is going: the `talk` call", () => {
   const KEY = "a1b2c3d4e5f6g7h8";
   const SESSION = { appId: "dev.mini.creative", version: "1.6.0", features: ["answered", "update", "ask", "screen", "made", "talk"] };
 
-  it("is 1.6, a minor version a 1.0 consumer still takes", () => {
-    expect(WORK_FEEDBACK_VERSION).toBe("1.6.0");
+  it("is 1.6 or later, a minor version a 1.0 consumer still takes", () => {
+    expect(satisfies(WORK_FEEDBACK_VERSION, "^1.6.0")).toBe(true);
     expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
     expect([WORK_FEEDBACK_TALK_CALL, WORK_FEEDBACK_TALK_FEATURE]).toEqual(["talk", "talk"]);
   });
@@ -856,6 +857,117 @@ describe("1.6 on Creative, how the talk is going: the `talk` call", () => {
     const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
     for (const m of [manifest, entry]) {
       expect(m.consumes.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.creative)).toEqual({ id: WORK_FEEDBACK_LINKS.creative, range: WORK_FEEDBACK_RANGE, optional: true });
+    }
+  });
+});
+
+describe("1.7 on Canvas, the board knows the session: the `boards` call", () => {
+  const BOARD = { appId: "dev.mini.canvas", version: "1.7.0", features: ["answered", "update", "ask", "screen", "made", "boards"] };
+  const ONE = { name: "Design team", older: true, back: { go: "f:1,f:2" } };
+  const TWO = { name: "Copy of the board", back: { go: "f:9", board: "canvas.copy.abc" } };
+
+  it("is 1.7, a minor version a 1.0 consumer still takes", () => {
+    expect(WORK_FEEDBACK_VERSION).toBe("1.7.0");
+    expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
+    expect([WORK_FEEDBACK_BOARDS_CALL, WORK_FEEDBACK_BOARDS_FEATURE]).toEqual(["boards", "boards"]);
+  });
+  it("a provider reads exactly { session }, a session's id; anything else is nothing, and nothing throws", () => {
+    expect(parseWorkFeedbackBoardsAsk({ session: "s1" })).toBe("s1");
+    expect(parseWorkFeedbackBoardsAsk({ session: "spring-launch.2" })).toBe("spring-launch.2");
+    const bad: unknown[] = [
+      null, undefined, [], "s1", {}, { session: "" }, { session: "S1" }, { session: "../s1" }, { session: "s".repeat(62) }, { session: 7 },
+      { session: "s1", title: "Spring launch" }, { session: "s1", kind: "review" }, { back: { session: "s1" } }, { project: "p1" },
+    ];
+    for (const b of bad) expect(parseWorkFeedbackBoardsAsk(b)).toBeNull();
+    const hostile = { get session() { throw new Error("x"); } };
+    expect(() => parseWorkFeedbackBoardsAsk(hostile)).not.toThrow();
+    expect(parseWorkFeedbackBoardsAsk(hostile)).toBeNull();
+  });
+  it("a consumer reads the boards exactly: a name, older when known, a way back in words; anything else is no answer", () => {
+    expect(parseWorkFeedbackBoards({ ok: true, boards: [ONE, TWO] })).toEqual({ state: "known", boards: [ONE, TWO] });
+    expect(parseWorkFeedbackBoards({ ok: true, boards: [] })).toEqual({ state: "known", boards: [] });
+    expect(parseWorkFeedbackBoards({ ok: true, boards: [{ ...ONE, older: false }] })).toEqual({ state: "known", boards: [{ ...ONE, older: false }] });
+    const nine = Array.from({ length: WORK_BOARDS_LIMITS.boards + 1 }, () => TWO);
+    const bad: unknown[] = [
+      null, undefined, true, [], {}, { ok: false }, { ok: true }, { ok: "true", boards: [] }, { ok: true, boards: {} }, { ok: true, boards: nine },
+      { ok: true, boards: [ONE], session: "s1" }, { ok: true, boards: [{ ...ONE, people: ["Asha"] }] }, { ok: true, boards: [{ ...ONE, cards: ["Idea"] }] },
+      { ok: true, boards: [{ ...ONE, votes: 3 }] }, { ok: true, boards: [{ ...ONE, older: "yes" }] }, { ok: true, boards: [{ ...ONE, name: "" }] },
+      { ok: true, boards: [{ ...ONE, name: "Two\nlines" }] }, { ok: true, boards: [{ ...ONE, name: " Padded " }] },
+      { ok: true, boards: [{ ...ONE, name: "x".repeat(WORK_BOARDS_LIMITS.name + 1) }] }, { ok: true, boards: [{ name: "Design team" }] },
+      { ok: true, boards: [{ ...ONE, back: {} }] }, { ok: true, boards: [{ ...ONE, back: { go: 7 } }] }, { ok: true, boards: [{ ...ONE, back: "f:1" }] },
+      { ok: true, boards: [{ ...ONE, back: { go: "x".repeat(WORK_BOARDS_LIMITS.backChars) } }] }, { ok: true, boards: [ONE, null] },
+    ];
+    for (const b of bad) expect(parseWorkFeedbackBoards(b)).toEqual({ state: "absent" });
+    const hostile = { ok: true, get boards() { throw new Error("x"); } };
+    expect(parseWorkFeedbackBoards(hostile)).toEqual({ state: "absent" });
+  });
+  it("a provider with a boards handler says `boards` and answers names, older and ways back only, from a session read strictly", async () => {
+    const { link, served } = fakeProvide();
+    const seen: [string, number][] = [];
+    serveWorkFeedback(link, "canvas", {
+      notes: () => null,
+      boards: (session, until) => {
+        seen.push([session, until]);
+        return session === "s1"
+          ? [{ ...ONE, cards: ["Idea"], people: ["Asha"] } as never, { name: "  Copy  of\nthe board ", older: "yes" as never, back: TWO.back }, { name: "", back: TWO.back }, { name: "No way back", back: {} }]
+          : [];
+      },
+    }, { now: () => 1000 });
+    expect(served[0]?.opts.features).toEqual([WORK_FEEDBACK_BOARDS_FEATURE]);
+    const call = (args: unknown) => served[0]?.opts.onCall?.(WORK_FEEDBACK_BOARDS_CALL, args, { appId: "dev.mini.creative" });
+    expect(await call({ session: "s1" })).toEqual({ ok: true, boards: [ONE, TWO] });
+    expect(await call({ session: "s2" })).toEqual({ ok: true, boards: [] });
+    expect(await call({ session: "s1", title: "Spring launch" })).toEqual({ ok: false });
+    expect(seen).toEqual([["s1", 3000], ["s2", 3000]]);
+  });
+  it("at most 8 boards go; a handler that cannot tell, throws or is late answers { ok: false }; one without the handler, nothing", async () => {
+    const many = fakeProvide();
+    serveWorkFeedback(many.link, "canvas", { notes: () => null, boards: () => Array.from({ length: 12 }, (_, i) => ({ name: `Board ${i}`, back: { go: "f:1" } })) });
+    const out = await many.served[0]?.opts.onCall?.(WORK_FEEDBACK_BOARDS_CALL, { session: "s1" }, { appId: "a" }) as { boards: unknown[] };
+    expect(out.boards).toHaveLength(WORK_BOARDS_LIMITS.boards);
+    for (const h of [() => null, () => { throw new Error("x"); }, () => "leak" as never]) {
+      const p = fakeProvide();
+      serveWorkFeedback(p.link, "canvas", { notes: () => null, boards: h });
+      expect(await p.served[0]?.opts.onCall?.(WORK_FEEDBACK_BOARDS_CALL, { session: "s1" }, { appId: "a" })).toEqual({ ok: false });
+    }
+    const slow = fakeProvide();
+    serveWorkFeedback(slow.link, "canvas", { notes: () => null, boards: () => new Promise(() => {}) }, { deadlineMs: 5 });
+    expect(await slow.served[0]?.opts.onCall?.(WORK_FEEDBACK_BOARDS_CALL, { session: "s1" }, { appId: "a" })).toEqual({ ok: false });
+    const older = fakeProvide();
+    serveWorkFeedback(older.link, "canvas", { notes: () => null, made: () => true });
+    expect(older.served[0]?.opts.features).toEqual(["made"]);
+    expect(await older.served[0]?.opts.onCall?.(WORK_FEEDBACK_BOARDS_CALL, { session: "s1" }, { appId: "a" })).toBeNull();
+  });
+  it("the consumer asks only a Canvas that lists `boards`, on Canvas's link alone, with the session id and nothing else", async () => {
+    const f = fakeConsume({ peer: BOARD, answer: () => ({ ok: true, boards: [ONE] }) });
+    expect(await workFeedbackSource(f.link).boards("s1")).toEqual({ state: "known", boards: [ONE] });
+    expect(f.calls).toEqual([[`${WORK_FEEDBACK_LINKS.canvas} boards`, { session: "s1" }]]);
+    expect(f.opened).toEqual([`${WORK_FEEDBACK_LINKS.canvas} ${WORK_FEEDBACK_RANGE}`]);
+    const none = fakeConsume({ peer: BOARD, answer: () => ({ ok: true, boards: [] }) });
+    expect(await workFeedbackSource(none.link).boards("s1")).toEqual({ state: "known", boards: [] });
+    const no = fakeConsume({ peer: BOARD, answer: () => ({ ok: false }) });
+    expect(await workFeedbackSource(no.link).boards("s1")).toEqual({ state: "absent" });
+  });
+  it("an older Canvas, no provider, an error, a timeout, a bad session id or no link: no answer, quietly, and nothing called", async () => {
+    const absent = { state: "absent" };
+    const old = fakeConsume({ peer: { ...BOARD, version: "1.5.0", features: ["answered", "update", "ask", "screen", "made"] }, answer: () => ({ ok: true, boards: [ONE] }) });
+    expect(await workFeedbackSource(old.link).boards("s1")).toEqual(absent);
+    expect(old.calls).toEqual([]);
+    const bad = fakeConsume({ peer: BOARD, answer: () => ({ ok: true, boards: [] }) });
+    expect(await workFeedbackSource(bad.link).boards("../s1")).toEqual(absent);
+    expect(bad.opened).toEqual([]);
+    expect(await workFeedbackSource(fakeConsume({ status: "down" }).link).boards("s1")).toEqual(absent);
+    expect(await workFeedbackSource(fakeConsume({ peer: BOARD, answer: () => { throw new Error("gone"); } }).link).boards("s1")).toEqual(absent);
+    expect(await workFeedbackSource(fakeConsume({ silent: true }).link, { timeoutMs: 5 }).boards("s1")).toEqual(absent);
+    expect(await workFeedbackSource(null).boards("s1")).toEqual(absent);
+  });
+  it("Creative's manifest and the catalog say Creative asks Canvas's link, optionally, within ^1.0.0", async () => {
+    const { readFileSync } = await import("node:fs");
+    const manifest = JSON.parse(readFileSync(new URL("../../../apps/creative/manifest.json", import.meta.url), "utf8"));
+    const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
+    const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
+    for (const m of [manifest, entry]) {
+      expect(m.consumes.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas)).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, range: WORK_FEEDBACK_RANGE, optional: true });
     }
   });
 });

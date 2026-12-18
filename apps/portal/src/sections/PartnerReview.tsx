@@ -282,6 +282,15 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
   );
 }
 
+const shareRecordDate = new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit",
+});
+function shareRecordedAt(at: number): string {
+  const date = new Date(at);
+  // Records can remain open across years. Keep the year but don't format a missing/invalid date.
+  return at >= Date.UTC(2000, 0, 1) && Number.isFinite(date.getTime()) ? shareRecordDate.format(date) : "";
+}
+
 function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRevoke: () => void }) {
   const s = useSession();
   // A live record says what Portal kept, not whether its message arrived or the recipient can open it now.
@@ -300,7 +309,7 @@ function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRev
       <div style={{ flex: "1 1 180px", minWidth: 0, overflowWrap: "anywhere" }}>
         <div id={`${rowId}-title`} style={{ fontWeight: "var(--fw-semibold)" }}>{r.title}</div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
-          To <span id={`${rowId}-recipient`} class="mono">{r.recipient}</span> · by {r.createdBy.name ?? "Someone"} · <span id={`${rowId}-time`}>{fmtTime(r.createdAt)}</span>
+          To <span id={`${rowId}-recipient`} class="mono">{r.recipient}</span> · by {r.createdBy.name ?? "Someone"} · <span id={`${rowId}-time`}>{shareRecordedAt(r.createdAt)}</span>
           {" · "}{r.openCount === 1 ? "opened once" : `opened ${r.openCount} times`}{r.lastOpenedAt ? `, last ${ago(r.lastOpenedAt)}` : ""}
           {r.revokedAt ? ` · revoked ${fmtTime(r.revokedAt)}` : ""}
         </div>

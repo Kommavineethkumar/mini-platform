@@ -46,7 +46,7 @@ vi.mock("@mini/sdk", async orig => ({
 }));
 const root = document.createElement("div");
 document.body.append(root);
-afterEach(() => { render(null, root); setAccount(""); fx.request.mockReset(); fx.freshSummary.mockReset(); Object.assign(fx.context, { workspace: "fixture-host", account: undefined, org: undefined }); fx.device = {}; fx.contextListeners.clear(); fx.saved.clear(); fx.failSave = false; });
+afterEach(() => { render(null, root); clearPortalGetCache(); setAccount(""); fx.request.mockReset(); fx.freshSummary.mockReset(); Object.assign(fx.context, { workspace: "fixture-host", account: undefined, org: undefined }); fx.device = {}; fx.contextListeners.clear(); fx.saved.clear(); fx.failSave = false; });
 const show = async (account = "fixture", workspace = "eng", person?: string) => {
   setAccount(account);
   await act(async () => { render(h(WorkOrderHistory, { key: [account, workspace, person].join("/"), account, workspace,
@@ -257,6 +257,47 @@ it("returns focus to the exact timeline launcher after reviewing same-name work 
       "/workspaces/eng/work-orders", "/work-orders/focus-received/timeline", "/work-orders/focus-sent/timeline",
     ]);
   } finally { finish(timeline("focus-received", "received-fixture")); }
+});
+
+it("keeps the already visible team tied to the exact confirmed same-objective timeline after retry", async () => {
+  const sent = { ...row("sent-twin", "Same objective"), to: { id: "support", name: "Release Support" } };
+  const received = { ...row("received-twin", "Same objective"), from: { id: "readiness", name: "Product Readiness" },
+    to: { id: "eng", name: "Engineering" } };
+  let receive!: (data: WorkOrderTimeline) => void;
+  let fail!: (e: PortalError) => void;
+  let attempts = 0;
+  const before = new Promise<WorkOrderTimeline>((resolve, reject) => { receive = resolve; fail = reject; });
+  fx.request.mockImplementation(async (account, method, path) => {
+    expect(account).toBe("read-team-fixture");
+    expect(method).toBe("GET");
+    if (path === "/workspaces/eng/work-orders") return { sent: [sent], received: [received] };
+    if (path === "/work-orders/sent-twin/timeline") return timeline(sent.id, "confirmed-sent");
+    expect(path).toBe("/work-orders/received-twin/timeline");
+    return ++attempts === 1 ? before : timeline(received.id, "confirmed-received");
+  });
+  const detail = () => need(root.querySelector('section[aria-label="Work order timeline"]'), "exact timeline").textContent;
+  try {
+    await show("read-team-fixture");
+    await click("View timeline for Same objective (received-twin)");
+    expect(detail()).toContain("Loading timeline…");
+    expect(detail()).not.toContain("From Product Readiness");
+    await act(() => fail(new PortalError("upstream_error", "Temporary read failure", 503)));
+    await vi.waitFor(() => expect(detail()).toContain("Temporary read failure"));
+    expect(detail()).not.toContain("From Product Readiness");
+    await click("Retry timeline");
+    await vi.waitFor(() => expect(detail()).toContain("confirmed-received"));
+    expect(detail()).toContain("From Product Readiness");
+    expect(detail()).not.toContain("To Release Support");
+    await click("Back to work orders");
+    await click("View timeline for Same objective (sent-twin)");
+    await vi.waitFor(() => expect(detail()).toContain("confirmed-sent"));
+    expect(detail()).toContain("To Release Support");
+    expect(detail()).not.toContain("From Product Readiness");
+    expect(fx.request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+      ["GET", "/workspaces/eng/work-orders"], ["GET", "/work-orders/received-twin/timeline"],
+      ["GET", "/work-orders/received-twin/timeline"], ["GET", "/work-orders/sent-twin/timeline"],
+    ]);
+  } finally { receive(timeline(received.id, "closed")); }
 });
 
 it("returns focus to the work-order heading if the launcher is not in the current list", async () => {

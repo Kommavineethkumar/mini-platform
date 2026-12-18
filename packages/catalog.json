@@ -9762,13 +9762,14 @@
         },
         {
           "id": "work.feedback.canvas",
-          "version": "1.5.0",
+          "version": "1.7.0",
           "features": [
             "answered",
             "update",
             "ask",
             "screen",
-            "made"
+            "made",
+            "boards"
           ]
         }
       ],
@@ -11098,6 +11099,20 @@
           "default": false
         },
         {
+          "key": "labsPlay",
+          "type": "boolean",
+          "title": "Labs: Playful sessions",
+          "description": "Playful sessions in a live Creative session: reactions rise from the card each person is looking at, each kind with its own motion (a nod, a clap, a slow float for love, a wobble for a laugh, a hesitant tilt for not sure), and quick repeats from one person count up on one mark (×3). When several people send the same reaction within a couple of seconds it becomes a chorus, one larger mark ringed with their colours. More › Wave at everyone waves at the room; a small note at the foot of the screen says who waved (Wave back) or who just arrived (Wave hello), and goes by itself. Under reduced motion nothing moves and the same words are said once. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsHelper",
+          "type": "boolean",
+          "title": "Labs: Session helper",
+          "description": "The session helper in a Creative session: anyone who can write invites it from More, and it keeps a line above the board, marked as a bot. Ask it to find cards that say the same thing and name the theme (with a press to stack them when Card stacks is on), sum up where the session stands, argue the other side of a card with a few questions, or give the room a prompt. Riding along, it offers a prompt when the room goes quiet and sums up when the writing round ends, the votes are shown or the session ends. It works from the cards on each device with no model and nothing sent anywhere, never says hidden vote counts, and reads no cards during a writing round. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",
@@ -11140,6 +11155,11 @@
         },
         {
           "id": "work.here.creative",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "work.feedback.canvas",
           "range": "^1.0.0",
           "optional": true
         }

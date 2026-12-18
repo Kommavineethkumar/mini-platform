@@ -1,3 +1,4 @@
+import type { Ref } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Section } from "@mini/kit";
 import { ErrorState, LoadingRows, useResource } from "../kitx";
@@ -20,12 +21,22 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
   const page = res.data?.before === before ? res.data?.page : undefined;
   const next = page?.nextBefore;
   const heading = useRef<HTMLSpanElement>(null);
-  const compareOpener = useRef<{ revision: PacketRevision; button: HTMLButtonElement }>();
+  const comparisonHeading = useRef<HTMLHeadingElement>(null);
+  const compareOpener = useRef<{ revision: PacketRevision; button: HTMLButtonElement; keyboard: boolean }>();
   useLayoutEffect(() => { compareOpener.current = undefined; }, [account, project, lineage.packetId, lineage.revision, opened, before]);
+  useLayoutEffect(() => {
+    const opener = compareOpener.current;
+    const target = comparisonHeading.current;
+    const doc = target?.ownerDocument;
+    // Enter the comparison at open, not when data arrives or refreshes.
+    if (opener?.keyboard && opener.revision === compare && target?.isConnected &&
+      opener.button.isConnected && doc?.hasFocus() && doc.activeElement === opener.button) target.focus();
+  }, [compare]);
   const openComparison = (revision: PacketRevision, event: MouseEvent) => {
     const button = event.currentTarget;
     compareOpener.current = button instanceof HTMLButtonElement && button.ownerDocument.hasFocus()
-      && button.ownerDocument.activeElement === button ? { revision, button } : undefined;
+      && button.ownerDocument.activeElement === button ? { revision, button, keyboard: event.detail === 0 } : undefined;
+    if (revision === compare && compareOpener.current?.keyboard) comparisonHeading.current?.focus();
     setCompare(revision);
   };
   const closeComparison = (event: MouseEvent, confirmed: boolean) => {
@@ -69,7 +80,7 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
         ) : <p class="muted">No more revisions.</p>}
       {compare && <PacketComparison key={JSON.stringify([account, project, lineage.packetId, lineage.revision, opened, compare.snapshotId])}
         account={account} project={project} packetId={lineage.packetId}
-        first={{ snapshotId: opened, revision: lineage.revision }} second={compare} onClose={closeComparison} />}
+        first={{ snapshotId: opened, revision: lineage.revision }} second={compare} heading={comparisonHeading} onClose={closeComparison} />}
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         {onRevise && before === undefined && !res.loading && !res.error
           && page?.revisions[0]?.snapshotId === opened && page.revisions[0].readable
@@ -97,8 +108,8 @@ async function loadExact(account: string, project: string, packetId: string, exa
   return { packet, expiresAt };
 }
 
-function PacketComparison({ account, project, packetId, first, second, onClose }: {
-  account: string; project: string; packetId: string; first: Exact; second: Exact; onClose: (event: MouseEvent, confirmed: boolean) => void;
+function PacketComparison({ account, project, packetId, first, second, heading, onClose }: {
+  account: string; project: string; packetId: string; first: Exact; second: Exact; heading: Ref<HTMLHeadingElement>; onClose: (event: MouseEvent, confirmed: boolean) => void;
 }) {
   const before = first.revision < second.revision ? first : second;
   const after = before === first ? second : first;
@@ -157,7 +168,7 @@ function PacketComparison({ account, project, packetId, first, second, onClose }
   const expired = expiry && expiry.at <= Date.now() ? expiry.revision : undefined;
   const result = res.loading || res.error || expired !== undefined ? undefined : res.data;
   return <section aria-label="Packet revision comparison" style={{ padding: "var(--sp-2) 0" }}>
-    <h3>Revision {before.revision} compared with revision {after.revision}</h3>
+    <h3 ref={heading} tabIndex={-1}>Revision {before.revision} compared with revision {after.revision}</h3>
     <Button size="sm" kind="ghost" onClick={event => onClose(event, result !== undefined)}>Close comparison</Button>
     <Button size="sm" kind="ghost" disabled={res.loading} onClick={() => void res.reload()}>Recheck access</Button>
     {res.error ? <ErrorState error={res.error} onRetry={res.reload} />

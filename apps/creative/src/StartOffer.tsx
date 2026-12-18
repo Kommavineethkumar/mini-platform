@@ -63,7 +63,7 @@ export function StartOffer({ offer, blocked, failed, returnProblem, busy = false
   const start = () => { if (named && !blocked && !busy) onStart({ title: named, kind, cards: chosen, ...(seeds.length ? { seeds: seeds.filter((_, i) => seedPicked[i]) } : {}) }); };
   const from = APP_NAME[offer.from];
   return (
-    <Dialog title={OFFER_TITLE} class="creative-offer" width={520} onClose={onCancel}
+    <Dialog title={OFFER_TITLE} sub={blocked ? <span role="status">{blocked}</span> : undefined} class="creative-offer" width={520} onClose={onCancel}
       footer={<>
         <span class="grow" />
         <Button onClick={onCancel}>Cancel</Button>
@@ -90,7 +90,6 @@ export function StartOffer({ offer, blocked, failed, returnProblem, busy = false
         {offer.cards.length > 0 ? (
           <Picks legend={`Starting cards, in ${lane}`} cards={offer.cards} picked={picked} onPick={(i, v) => setPicked((p) => p.map((x, j) => (j === i ? v : x)))} />
         ) : seeds.length > 0 ? null : <p class="muted offer-count">{sketched ? "The session starts with no cards. Creative tries to add the sketch from Canvas separately." : "The session starts with no cards. People add what they think once it is open."}</p>}
-        {blocked && <p class="offer-why" role="status">{blocked}</p>}
         {failed && <p class="offer-why" role="alert">{failed}</p>}
       </div>
     </Dialog>

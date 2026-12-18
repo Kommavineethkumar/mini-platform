@@ -89,6 +89,17 @@ describe("the list's states", () => {
     return { ask, onTalk, ...read() };
   };
 
+  it("keeps Tab inside the comparison so the talk action is reachable without a pointer", async () => {
+    const state = await shown([NAME], null, async () => ({ state: "absent" }));
+    const scroll = must(panel()?.querySelector<HTMLElement>(".sketch-kept-pop"), "comparison");
+    scroll.focus();
+    await act(async () => { scroll.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(panel()?.contains(document.activeElement)).toBe(true);
+    expect(read().buttons).toEqual([TALK_LABEL]);
+    expect(state.onTalk).not.toHaveBeenCalled();
+  });
+
   it("started: the line says how the cards are going, as plain words in the dialog, and the action stays", async () => {
     const s = await shown([NAME], talk(), async () => ({ state: "started", cards: 5, done: 3 }));
     expect(s.ask).toHaveBeenCalledTimes(1);

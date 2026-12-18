@@ -13,8 +13,12 @@
 //   Builder", how the talk's cards are going) only gives those rows their words; it never makes a row by itself.
 // - A talk session (Talk over the differences) is about one frame on the board it came from, so that stop is the talk's row
 //   rather than a board row: the same place is never listed twice.
-// - Creative cannot know whether a board shows an older version of a session (Canvas never says which board a session was put
-//   on), so no row offers Update: every action only opens.
+// - The boards the session was put on ("Put on a board") are Canvas's to know: Canvas keeps which of its boards show which
+//   session. With the lab on, Creative asks Canvas once (`boards`, `work.feedback.canvas` 1.7, SessionWhereChip.tsx) and each
+//   board in the answer is a row in the board position: its name, "Shows this session" or "Older version on the board", and
+//   Open, through the way back Canvas gave, read again by Creative's rule. A board that is also the board the session came from
+//   is that one row, its state saying both. No row offers Update: Creative has no way to bring a board in step (Put on a board
+//   would draw the session a second time); on the board, Canvas itself offers the new cards ("Bring them in").
 //
 // Words only: the names the places had, counts of cards. No people, ids or votes.
 import type { TrailApp, TrailStop } from "@mini/kit";
@@ -31,6 +35,8 @@ export const WAS_HERE = "The work was here before";
 export const REVIEWING = "Reviewing this app";
 export const MADE_FROM_SKETCH = "Made from the reviewed sketch";
 export const TALK_FRAME = "The frame this talk is about";
+export const SHOWS_SESSION = "Shows this session";
+export const OLDER_ON_BOARD = "Older version on the board";
 
 export type SessionPlaceKind = "board" | "app" | "talk";
 
@@ -63,7 +69,21 @@ export interface SessionWhereInput extends Partial<SessionFacts> {
   made?: { project: string; name: string } | null;
   /** This device started the session as a talk over a frame's differences (Pick the talk up again's record). */
   talk?: boolean;
+  /**
+   * The boards Canvas says show this session (`boards`), newest first, each way back already read by Creative's rule; `older`
+   * only when Canvas could tell.
+   */
+  boards?: readonly SessionBoard[] | null;
 }
+
+/** One board Canvas says shows the session: its name, whether it shows an older version (when known), and how to open it. */
+export interface SessionBoard { name: string; older?: boolean; back: Record<string, unknown> }
+
+/** "Shows this session" or "Older version on the board". */
+export const boardWords = (b: Pick<SessionBoard, "older">): string => (b.older ? OLDER_ON_BOARD : SHOWS_SESSION);
+
+/** The board a Canvas way back opens: a copy's name, or "" for the shared board. */
+const boardOfBack = (back: Record<string, unknown> | undefined): string => (typeof back?.board === "string" ? back.board : "");
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
@@ -108,10 +128,15 @@ export function sessionWhere(i: SessionWhereInput): SessionPlace[] {
   const rows: SessionPlace[] = [];
   // A talk is about a frame on the board that sent it: that stop is the talk's row, not a board row.
   const talkStop = i.talk && board && board === sender ? board : null;
+  // The boards the session was put on: the board it came from is the same row, so it is never listed twice.
+  const shown = [...(i.boards ?? [])];
   if (board && !talkStop) {
     const state = board !== sender ? WAS_HERE : i.sketched ? BOARD_SKETCH : STARTED_HERE;
-    rows.push({ kind: "board", app: "canvas", name: board.title, state, open: openOf("canvas", board.title, board.back) });
+    const same = shown.findIndex((b) => boardOfBack(b.back) === boardOfBack(board.back));
+    const also = same >= 0 ? shown.splice(same, 1)[0] : undefined;
+    rows.push({ kind: "board", app: "canvas", name: board.title, state: also ? joined(state, boardWords(also)) : state, open: openOf("canvas", board.title, board.back) });
   }
+  for (const b of shown) rows.push({ kind: "board", app: "canvas", name: b.name, state: boardWords(b), open: openOf("canvas", b.name, b.back) });
   const changed = changedWords(i.changed ?? 0);
   if (i.made) {
     const name = i.appName || i.made.name;

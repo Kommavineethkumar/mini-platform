@@ -29371,3 +29371,35 @@ These were synthetic renderer checks. The addenda do not add prompt IDs or imply
 **Task:** While the Keyboard shortcuts dialog owns focus, prevent Builder’s `/` shortcut from focusing the background composer. Use the existing dialog ownership and escape behavior rather than changing shared Kit shortcuts or global focus handling. Leave keyboard routing outside this dialog, typing into input fields, saved drafts and app output untouched.
 
 **Acceptance:** In mounted Builder at narrow and wide widths, open Keyboard shortcuts through both `?` and More with an unsent composer draft. Press `/` and verify focus remains inside; verify Tab and Shift+Tab, then Escape returns to the proper opener. Confirm `/` still reaches the same composer before opening and after closing, including on reopening the dialog, and that the existing draft is unchanged. No model run, write, package, install, publish or remote request occurs. Confirm the usual Builder compatibility gate before any product release.
+
+## Prompt 3487: Move keyboard focus when Builder finishes switching saved blueprints
+
+**Status:** Proposed. In mounted Builder’s saved Blueprint picker at 554 and 1250 px, ArrowRight selects and asynchronously loads the next exact blueprint. When it finishes, the checked radio and description change, but focus can remain on the old unchecked radio. Deliberate outside focus and pointer selection already behave normally.
+
+**Task:** After the exact saved blueprint selected by the keyboard becomes current, align its checked radio and keyboard focus if that same open picker still owns the original focus. A superseded request, closing the picker, or deliberate outside focus must not move the keyboard. Preserve pointer behavior, current selection and save/load timing, and the persisted content of both blueprints. Do not change Builder serialization, app output or permissions.
+
+**Acceptance:** Begin in saved blueprint A with distinct B, hold B’s existing load, press ArrowRight, and release the load. At narrow and wide sizes check that the exact B description and checked/focused radio agree. Repeat with focus moved outside, rapid supersession and a closed picker; no late focus or repaint into a different draft. Compare the existing request and persistence ledger and saved A/B content against current controls; no new storage, provider, package, install or publish operation. Keep Builder’s regular compatibility gate before product release.
+
+## Prompt 3488: Recheck the Builder Workshop draft when First look changes
+
+**Status:** Proposed under the Workshop review flow. In the mounted author flow, turning First look off hid the text field but left the previous note-bearing draft eligible for submission. The same happened when the earlier test returned after the toggle. The fixture stopped at a denying submit stub; nothing was sent, packaged, or published.
+
+**Task:** When toggling First look changes whether the note is included, invalidate the earlier test and pending submit intent, including a late result for the old inclusion. Keep the typed note for deliberate re-enable. Require a fresh explicit Run for the visible revision, never a new run or submit on toggle. Preserve previously submitted revisions and ordinary role checks; do not change package format or permissions.
+
+**Acceptance:** Test as a seeded author with a note when the prior run is complete and separately while it is still pending. Turn First look off; Submit stays unavailable even after a late old result. A deliberate fresh Run uses the visible note-free draft. Re-enable and confirm the note returns and the next deliberately tested revision matches what Submit would use. Include the case where no note is included in either state, a separate maintainer and viewer, and an already submitted revision. Use synthetic terminal fixtures with no real sharing, packaging, provider or approval. Keep the normal Builder packaging compatibility gate before release.
+
+## Prompt 3489: Configure Rank tickets with typed rows in Builder
+
+**Status:** Proposed. The shipped Support triage template’s read-only Rank tickets action expects a list of ticket objects with title, impact, and effort. Builder’s Visual Inspector shows valid saved rows as text like `[object Object]` and turns edited rows into strings the existing capability schema rejects. The ordinary string-list control works.
+
+**Task:** Give authors a bounded no-code row editor for this supported list shape. Keep title and the two integer fields typed, preview invalid input clearly, and Apply only after the existing capability schema accepts the complete rows. Do not silently flatten objects, mutate saved valid rows on opening or canceling, guess unsupported shapes, run the action, or grant access.
+
+**Acceptance:** Open a fresh Rank tickets configuration and an old saved configuration containing valid object rows. At narrow and wide sizes verify that valid rows round-trip losslessly, incomplete and out-of-range values stay local with a useful field error, cancel leaves the stored draft unchanged, and deliberate Apply preserves the exact validated object array. Verify ordinary text lists remain unchanged and unsupported object schemas are labeled without data loss. Use local fixtures only, no action run, model, grants, publication, or package changes; keep Builder’s normal compatibility gate before release.
+
+## Prompt 3490: Label Builder Trail with what this device last sent
+
+**Status:** Proposed. Builder’s Trail can say “Shows this version” or “Shows an older version” about Canvas and Creative, even when neither can be reached. Those labels compare against a local record of the last send. The existing feedback read does not confirm the revision currently shown at the destination.
+
+**Task:** Describe the comparison using what this device last sent. Distinguish matching parts from parts changed since that send. Preserve unrecorded locations, available note counts, exact Open targets and the existing deliberate Update action. Do not add a live badge, new reads, storage, sends, or broader permissions.
+
+**Acceptance:** In the actual Trail panel with same-title destinations, check both available, Canvas unavailable, Creative unavailable, and both unavailable. Compare unchanged versus changed local parts against the exact retained send. Neither label claims a destination currently displays any revision; the existing explicit Open and Update identities, empty-state text and note counts remain correct. Use local fixtures without real work or writes, and keep Builder’s normal compatibility gate before release.

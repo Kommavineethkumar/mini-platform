@@ -5,7 +5,6 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { normList, partnerReplies } from "./partnerShare";
-import { fmtTime } from "./util";
 
 const fx = vi.hoisted(() => ({ list: vi.fn(), history: vi.fn(), go: vi.fn(), target: null as unknown, closed: 0, viewer: "owner" }));
 vi.mock("./session", () => ({ useSession: () => ({ account: "acct", me: { user: { id: fx.viewer } }, org: { id: "acct/org" }, go: fx.go }) }));
@@ -20,6 +19,9 @@ vi.mock("./host", async (orig) => {
 import { PartnerShares } from "./sections/PartnerReview";
 
 const MARA = "user:mara@riverbend.example";
+const dateInRecord = (ms: number) => new Date(ms).toLocaleString(undefined, {
+  year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+});
 const share = (over: Record<string, unknown> = {}) => ({
   id: "psh_1", snapshotId: "snap", title: "Atlas retro", recipient: MARA, conversationId: "dm_1", createdBy: { id: "owner", name: "Owner" },
   createdAt: 1_000, state: "live", revokedAt: null, revokedBy: null, openCount: 1, lastOpenedAt: 2_000, delivery: { state: "delivered" }, ...over,
@@ -99,17 +101,47 @@ describe("the sharing record", () => {
     expect(rows[2]?.querySelector("button[aria-expanded]")).toBeNull();
     const replies = rows.slice(0, 2).map(row => row.querySelector<HTMLButtonElement>("button[aria-expanded]"));
     expect(replies.map(reply => description(reply ?? undefined))).toEqual([
-      `Atlas retro ${MARA} ${fmtTime(older)}`, `Atlas retro ${MARA} ${fmtTime(newest)}`,
+      `Atlas retro ${MARA} ${dateInRecord(older)}`, `Atlas retro ${MARA} ${dateInRecord(newest)}`,
     ]);
     expect(fx.history).not.toHaveBeenCalled();
     await act(() => { replies[1]?.click(); });
     await settle();
     const open = button("Open the conversation");
-    expect(description(open)).toBe(`Atlas retro ${MARA} ${fmtTime(newest)}`);
+    expect(description(open)).toBe(`Atlas retro ${MARA} ${dateInRecord(newest)}`);
     expect(fx.history).toHaveBeenCalledExactlyOnceWith("dm_1");
     expect(fx.go).not.toHaveBeenCalled();
     await act(() => open.click());
     expect(fx.go).toHaveBeenCalledExactlyOnceWith("messages", { conversation: "dm_1" });
+  });
+
+  it("distinguishes sharing records at the same month, day and time in different years", async () => {
+    const prior = Date.UTC(2025, 11, 4, 14, 30), current = Date.UTC(2026, 11, 4, 14, 30);
+    fx.list.mockResolvedValue(normList({ pilot: { enabled: true, canEdit: false }, shares: [
+      share({ id: "psh_current", createdAt: current }), share({ id: "psh_prior", createdAt: prior }),
+      share({ id: "psh_missing", createdAt: 0 }),
+    ] }));
+    fx.history.mockResolvedValue([{ id: "m1", seq: 1, from: MARA, at: prior + 60_000, body: "Earlier reply" },
+      { id: "m2", seq: 2, from: MARA, at: current + 60_000, body: "Later reply" }]);
+    document.body.append(root);
+    await act(() => render(h(PartnerShares, null), root));
+    await settle();
+    const rows = [...root.querySelectorAll('ul[aria-label="Partner shares"] > li')];
+    const description = (control: Element | null | undefined) => (control?.getAttribute("aria-describedby") ?? "").split(" ")
+      .map(id => document.getElementById(id)?.textContent).filter(Boolean).join(" ");
+    const dates = rows.map(row => row.querySelector('span[id$="-time"]')?.textContent);
+    expect(dates).toEqual([dateInRecord(current), dateInRecord(prior), ""]);
+    const toggles = rows.map(row => row.querySelector<HTMLButtonElement>("button[aria-expanded]"));
+    expect(toggles.map(description)).toEqual([
+      `Atlas retro ${MARA} ${dateInRecord(current)}`, `Atlas retro ${MARA} ${dateInRecord(prior)}`, `Atlas retro ${MARA}`,
+    ]);
+    expect(fx.history).not.toHaveBeenCalled();
+    await act(() => { toggles[0]?.click(); });
+    await settle();
+    expect(rows[0]?.textContent).toContain("Later reply");
+    expect(rows[0]?.textContent).not.toContain("Earlier reply");
+    expect(description(button("Open the conversation"))).toBe(`Atlas retro ${MARA} ${dateInRecord(current)}`);
+    expect(fx.history).toHaveBeenCalledExactlyOnceWith("dm_1");
+    expect(fx.go).not.toHaveBeenCalled();
   });
 
   it("shows the partner's comments to the person who shared it, and opens the conversation", async () => {
