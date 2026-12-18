@@ -46,6 +46,8 @@ import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, R
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
+import { LookField, LookPicker, LookShift, lookIdOf, useLooksLab, useSessionLook, type Origin } from "./SessionLook";
+import { DARK_LOOKS, LOOK_ID, LOOK_NAME, lookOf, newLook, type LookId } from "./looks";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CatchMeUp } from "./CatchMeUpPanel";
@@ -80,6 +82,7 @@ const DELETE_FAILED = "The card was not deleted";
 const LABEL_FAILED = "The label was not changed";
 const RULES_FAILED = "The voting rules were not changed";
 const ROUND_FAILED = "The writing round was not changed";
+const LOOK_FAILED = "The session's look was not changed";
 /** Writing round (Labs): no card turning over. */
 const NO_TURN: ReadonlyMap<string, number> = new Map();
 /** The line near the cards while the votes are hidden; whoever runs the session also gets Show votes beside it. */
@@ -1933,6 +1936,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Who is here for the board's group moments (PlayMore.tsx): everyone's id, me included, and their colours (mine null).
   const hereIds = useMemo(() => [...new Set([me.id, ...peers.map((p) => p.id)])], [peers, me.id]);
   const hereHues = useMemo(() => hereIds.map((id) => (id === me.id ? null : peers.find((p) => p.id === id)?.hue ?? null)), [hereIds, peers, me.id]);
+  // Session looks (Labs, looks.ts): the look the session was given, or plain with the lab off.
+  const looksOn = useLooksLab();
+  const lookEntry = useMemo(() => (looksOn ? lookOf(rs.entries) : null), [looksOn, rs.entries]);
+  const lookWant = lookIdOf(looksOn, lookEntry);
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
@@ -2182,6 +2189,21 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // A vote pressed with V is read out once the board shows it: the card keeps focus, so its button's label is not.
   const sayVote = useRef<{ id: string; mine: boolean } | null>(null);
   const [said, setSaid] = useState("");
+  // A new look is said once, then swept across the board from the tile that was pressed, or from More for everyone else.
+  // Turning the lab on or off is this screen's own setting, so the board just takes the look, with nothing said.
+  const lookFrom = useRef<Origin | null>(null);
+  const [lookOpen, setLookOpen] = useState(false);
+  const sayLook = useCallback((text: string) => { setSaid(""); setTimeout(() => setSaid(text), 0); }, []);
+  const lookOrigin = useCallback((): Origin | null => {
+    const picked = lookFrom.current;
+    lookFrom.current = null;
+    if (picked) return picked;
+    const r = screen.current?.querySelector('.bar button[aria-label="More"]')?.getBoundingClientRect();
+    return r && r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+  }, []);
+  const { shown: lookShown, shift: lookShift, settle: settleLook } = useSessionLook({
+    want: lookWant, by: lookEntry?.by ?? null, ready: ready && looksOn, me: me.id, say: sayLook, origin: lookOrigin,
+  });
   useEffect(() => {
     const w = sayVote.current;
     if (!w) return;
@@ -2840,6 +2862,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!r) return;
     track(r.update(ROUND_ID, next)).then(() => retried(ROUND_ID, ROUND_FAILED), failed(ROUND_FAILED, ROUND_ID));
   }, [failed, retried, track]);
+  const setLook = useCallback((look: LookId) => {
+    const { room: r } = ctxRef.current;
+    if (!r) return;
+    track(r.update(LOOK_ID, newLook(look, ctxRef.current.me, Date.now()))).then(() => retried(LOOK_ID, LOOK_FAILED), failed(LOOK_FAILED, LOOK_ID));
+  }, [failed, retried, track]);
   const startRound = (minutes: number) => setRound(newRound(minutes, ctxRef.current.me, Date.now()));
   // Session helper (Labs, helper.ts): invited from More, it then keeps its own line above the board.
   const helperOn = useHelperLab();
@@ -2958,7 +2985,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [cards]);
 
   return (
-    <main ref={screen} class={`creative-app session ${kind}${enter ? " slide-in" : ""}${roundLive ? " round-on" : ""}`}>
+    <main ref={screen} class={`creative-app session ${kind}${enter ? " slide-in" : ""}${roundLive ? " round-on" : ""}${DARK_LOOKS.has(lookShown) ? " dark" : ""}`} data-session-look={lookShown === "plain" ? undefined : lookShown}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         {marksOn && <SessionMark session={opening.session} kind={kind} cards={rs.status === "loading" ? 0 : board.cards} when={markWhen(opening, Date.now(), onNow(opening, Date.now()))} size="head" />}
@@ -3026,6 +3053,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             ? <MenuItem icon="check" onClick={() => { setMenu(null); finishRound(); }}>Finish the writing round</MenuItem>
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
+          {canRun && looksOn && <MenuItem icon="sunmoon" sub={LOOK_NAME[lookWant]} onClick={() => { setMenu(null); setLookOpen(true); }}>Session look</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -3036,6 +3064,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             <MenuItem check={dim} onClick={() => { setMenu(null); setDim(!dim); setSaid(dim ? DIM_OFF_SAID : DIM_ON_SAID); }}>{DIM_LABEL}</MenuItem>
           )}
         </Popover>
+      )}
+      {lookOpen && canRun && looksOn && (
+        <LookPicker current={lookWant} kind={kind} onClose={() => setLookOpen(false)}
+          onPick={(look, from) => { setLookOpen(false); if (look === lookWant) return; lookFrom.current = from; setLook(look); }} />
       )}
       {keysOpen && <KeyboardSheet groups={SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
 
@@ -3105,6 +3137,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
+          {/* The Aurora look's field of glyphs, behind the lanes (Labs, SessionLook.tsx). */}
+          {room && !loading && lookShown === "aurora" && <LookField seed={opening.session} cards={board.cards} />}
           {room && <ReconnectingM reconnecting={reconnecting} />}
           {pourOn && room && !loading && !rs.readOnly && (
             <SessionPour lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
@@ -3165,6 +3199,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && playOn && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room} />}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
+      {lookShift && <LookShift shift={lookShift} me={me.id} kind={kind} onSettle={settleLook} />}
     </main>
   );
 }
