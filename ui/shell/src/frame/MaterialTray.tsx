@@ -115,11 +115,12 @@ export function MaterialTray({ place }: { place: TrayPlace }) {
     requestAnimationFrame(() => ref.current?.querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus());
   };
 
-  // Undo takes its own row away. Focus goes to the tray first: left on a removed button it falls to the page, which
-  // the Look panel reads as the person leaving and closes (and Settings would lose the person's place).
-  const putBack = () => {
-    ref.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')?.focus({ preventScroll: true });
-    undoMaterial();
+  // Undo removes this button. Keep its focus on the restored swatch, not the one just undone.
+  const putBack = (from: HTMLButtonElement) => {
+    const doc = from.ownerDocument;
+    if (!undoMaterial() || !doc.hasFocus() || doc.activeElement !== from) return;
+    const choice = materialState.peek().choice;
+    ref.current?.querySelector<HTMLButtonElement>(`[data-material="${choice}"]`)?.focus({ preventScroll: true });
   };
 
   const settings = place === "settings";
@@ -151,7 +152,7 @@ export function MaterialTray({ place }: { place: TrayPlace }) {
       {undo && (
         <div class="mt-undo" role="status">
           <span class="mt-undo-t">{undo.label}</span>
-          <button type="button" class="qs-btn mt-btn" onClick={putBack}>Undo</button>
+          <button type="button" class="qs-btn mt-btn" onClick={(e) => putBack(e.currentTarget)}>Undo</button>
         </div>
       )}
       <button type="button" class="qs-btn mt-btn mt-photo-b" aria-expanded={photoOpen} aria-controls={ids.photo} onClick={() => setPhotoOpen(!photoOpen)}>Theme from a photo…</button>

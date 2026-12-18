@@ -9,7 +9,7 @@ import { labMaterials } from "../state/labSignals";
 import { lookPref, setGlassSupported } from "../state/glass";
 import { materialState, resetMaterialsForTests, wireMaterials } from "../state/materialsStore";
 import { setTheme } from "../state/store";
-import { MATERIAL_MIME, MaterialSection } from "./MaterialTray";
+import { MATERIAL_MIME, MaterialSection, MaterialTray } from "./MaterialTray";
 
 const read = vi.hoisted(() => ({ next: null as null | { ok: true; pixels: Uint8ClampedArray } | { ok: false; reason: string } }));
 vi.mock("./readPhoto", () => ({ readPhoto: vi.fn(async () => read.next) }));
@@ -79,13 +79,24 @@ describe("the tray", () => {
     expect(host.querySelector(".mt-undo")).toBeNull();
   });
 
-  it("Undo leaves focus in the tray, so the panel does not read it as the person leaving", () => {
+  it.each(["quickstyle", "settings"] as const)("Undo focuses the restored selection in %s", (place) => {
+    if (place === "settings") act(() => render(h(MaterialTray, { place }), host));
     act(() => radio("Paper").click());
     const button = must($(".mt-undo").querySelector<HTMLButtonElement>("button"));
     act(() => { button.focus(); button.click(); });
     expect(host.querySelector(".mt-undo")).toBeNull();
-    expect(document.activeElement?.getAttribute("role")).toBe("radio");
-    expect(host.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(radio("Plain"));
+    expect(radio("Plain").getAttribute("aria-checked")).toBe("true");
+    expect(radio("Plain").tabIndex).toBe(0);
+  });
+
+  it("leaves focus alone when Undo does not own it", () => {
+    act(() => radio("Paper").click());
+    const button = must($(".mt-undo").querySelector<HTMLButtonElement>("button"));
+    const photo = $(".mt-photo-b");
+    act(() => { photo.focus(); button.click(); });
+    expect(materialState.value.choice).toBe("none");
+    expect(document.activeElement).toBe(photo);
   });
 
   it("arrow keys move and choose", async () => {
