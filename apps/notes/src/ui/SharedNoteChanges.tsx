@@ -1,6 +1,6 @@
 // A view-only comparison of the two received texts in this note visit, never stored as history.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog } from "@mini/kit";
+import { Button, Dialog, frameHidden } from "@mini/kit";
 
 type NoteReadingVersion = { seq: number; text: string };
 export type NoteReadingPair = { before: NoteReadingVersion; after: NoteReadingVersion };
@@ -10,6 +10,8 @@ export function SharedNoteChanges({ pair, readPair }: { pair: NoteReadingPair; r
   const active = useRef<NoteReadingPair>();
   const mounted = useRef(false);
   const closeLabel = useRef<HTMLSpanElement>(null);
+  const openLabel = useRef<HTMLSpanElement>(null);
+  const focusOpen = useRef<{ before: NoteReadingVersion; from: Element }>();
   const focusClose = useRef<{ pair: NoteReadingPair; from: EventTarget }>();
   useLayoutEffect(() => {
     mounted.current = true;
@@ -25,6 +27,17 @@ export function SharedNoteChanges({ pair, readPair }: { pair: NoteReadingPair; r
     const doc = target?.ownerDocument;
     if (doc && (doc.activeElement === request.from || doc.activeElement === doc.body)) target.focus();
   });
+  useLayoutEffect(() => {
+    const request = focusOpen.current;
+    focusOpen.current = undefined;
+    if (!request || shown || request.before !== pair.before || request.from.isConnected) return;
+    const target = openLabel.current?.closest("button");
+    const doc = target?.ownerDocument;
+    if (doc && doc === request.from.ownerDocument && doc.activeElement === doc.body && doc.hasFocus() &&
+        !frameHidden(doc) && readPair()?.before === request.before) {
+      target.focus({ preventScroll: true });
+    }
+  });
   const inspect = (previous?: NoteReadingPair, from?: EventTarget | null) => {
     if (!mounted.current || active.current !== previous) return;
     const current = readPair();
@@ -36,7 +49,13 @@ export function SharedNoteChanges({ pair, readPair }: { pair: NoteReadingPair; r
     paintReview(current);
   };
   const close = () => {
-    if (active.current !== shown) return;
+    if (!shown || active.current !== shown) return;
+    const panel = closeLabel.current?.closest('[role="dialog"]');
+    const doc = panel?.ownerDocument, from = doc?.activeElement;
+    // Only a deliberate close owned by this visible comparison can return to its recreated opener.
+    if (doc && from && panel?.contains(from) && doc.hasFocus() && !frameHidden(doc)) {
+      focusOpen.current = { before: shown.before, from };
+    }
     active.current = undefined;
     paintReview(undefined);
   };
@@ -44,7 +63,7 @@ export function SharedNoteChanges({ pair, readPair }: { pair: NoteReadingPair; r
 
   const newer = shown && pair.after.seq > shown.after.seq && pair.after.text !== shown.after.text;
   return <section class="collaboration" aria-label="Shared note changes">
-    {!shown ? <Button size="sm" haspopup="dialog" onClick={() => inspect()}>View changes since opening</Button> :
+    {!shown ? <Button size="sm" haspopup="dialog" onClick={() => inspect()}><span ref={openLabel}>View changes since opening</span></Button> :
       <Dialog title="Changes since opening" sub="This compares only the text you opened with text received later." onClose={close} width={560}
         footer={<><Button onClick={close}><span ref={closeLabel}>Close comparison</span></Button>{newer && <Button onClick={event => inspect(shown, event.currentTarget)}>Compare latest received text</Button>}</>}>
         <div class="shared-note-changes">

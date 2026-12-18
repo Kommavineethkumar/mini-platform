@@ -991,6 +991,51 @@ it.each(["focused refresh", "unfocused refresh", "newer focus"] as const)("keeps
   expect(mocks.request).not.toHaveBeenCalled();
 });
 
+it.each(["Close", "Escape", "other focus", "parked", "matching text"] as const)("releases the comparison without losing the reading position on %s", async action => {
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  // A bare <body> is not a focus target in Chromium; the dialog cleanup must not simulate focusing one here.
+  const bodyFocus = vi.spyOn(document.body, "focus").mockImplementation(() => {});
+  try {
+    const { asha, c } = await openProjectNoteAsReader();
+    await asha.update("n_a", note("n_a", laterReading, true, 5));
+    await vi.waitFor(() => expect(textarea().value).toBe(laterReading));
+    const original = must(byText(compareLabel));
+    original.focus();
+    await click(original);
+    expect(displayedComparison()).toEqual([beforeReading, laterReading]);
+    const closer = must(byText("Close comparison"));
+    closer.focus();
+    if (action === "matching text") {
+      await asha.update("n_a", note("n_a", beforeReading, true, 6));
+      await vi.waitFor(() => expect(textarea().value).toBe(beforeReading));
+    }
+    if (action === "other focus") textarea().focus();
+    if (action === "parked") focus.mockReturnValue(false);
+    const traffic = { ...net.traffic }, saved = [...c.kv.store];
+    if (action === "Escape") {
+      await act(() => { closer.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      await tick();
+    } else await click(closer);
+    expect(reviewDialog()).toBeNull();
+    if (action === "matching text") {
+      expect(byText(compareLabel)).toBeUndefined();
+      expect(document.activeElement).toBe(document.body);
+    } else {
+      const opener = must(byText(compareLabel));
+      expect(opener).not.toBe(original);
+      expect(document.activeElement).toBe(action === "other focus" ? textarea() : action === "parked" ? document.body : opener);
+    }
+    expect(textarea().readOnly).toBe(true);
+    expect(net.traffic).toEqual(traffic);
+    expect([...c.kv.store]).toEqual(saved);
+    expect(mocks.api.revisions).not.toHaveBeenCalled();
+    expect(mocks.request).not.toHaveBeenCalled();
+  } finally {
+    bodyFocus.mockRestore();
+    focus.mockRestore();
+  }
+});
+
 it.each(["editable at opening", "personal fork", "workspace without a project", "offline at opening"] as const)("does not invent a confirmed reader opening from %s", async condition => {
   const { asha, c } = await openProjectNoteAsReader(condition === "editable at opening" ? "member" : "viewer", condition === "workspace without a project" ? "" : "proj_1", condition === "offline at opening");
   if (condition === "editable at opening") {
