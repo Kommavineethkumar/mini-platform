@@ -14,7 +14,7 @@ import { useServeSessionFeedback } from "./feedbackLink";
 import { useServeSessionCards } from "./cardsLink";
 import { arrivalOutline, arrivalScreen, keepArrivalOutline } from "./sessionInStep";
 import { arrivalSketch, keepSketch } from "./sketchSession";
-import { arrivalSketchKey, keepSketchReviewIn, reviewSessionIn } from "./reviewFollows";
+import { arrivalSketchKey, keepSketchReviewIn, listReviewOn, reviewSessionHere, reviewSketchOf } from "./reviewFollows";
 import { arrivalSeeds, type SeedCard } from "./talkOver";
 import { arrivalTalk, keepTalkIn, listTalkOn, seedsToAdd, talkKeyOf, talkSessionHere, type TalkArrival } from "./talkAgain";
 import { keepSessionListing } from "./talkBoard";
@@ -170,9 +170,9 @@ export function App() {
     if (list.readOnly || sameSession(have, sent.opening)) return;
     const { session, ...rest } = sent.opening;
     // Listing the session is a convenience: when it cannot be written the session itself still opens, so say nothing.
-    // The talk travels with the board (talkAgain.ts): a listing's talk key stays with it.
-    const talk = talkKeyOf(have);
-    room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now(), ...(talk ? { talk } : {}) }).catch(() => undefined);
+    // The talk and the review travel with the board (talkAgain.ts, reviewFollows.ts): a listing's keys stay with it.
+    const talk = talkKeyOf(have), review = reviewSketchOf(have);
+    room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now(), ...(talk ? { talk } : {}), ...(review ? { review } : {}) }).catch(() => undefined);
   }, [sent, index.room, list.status, list.readOnly]);
 
   // An invite opens the session the list knows by that id, as it is listed; one the list does not have is said on Home.
@@ -207,8 +207,10 @@ export function App() {
     setOfferBusy(true); setOfferFailed(undefined);
     try {
       const session = newSessionId(Date.now(), Math.random());
-      // The talk travels with the board (Labs, talkAgain.ts): a talk's session is listed with its key, so every device finds it.
-      await room.update(session, { title: o.title, kind: o.kind, by: room.scope.self ?? ME, at: Date.now(), ...(trailOnNow.current && h.talk ? { talk: h.talk.key } : {}) });
+      // The talk and the review travel with the board (Labs, talkAgain.ts, reviewFollows.ts): a talk's session is listed with its
+      // key, a sketch's review with the sketch's key, so every device finds it.
+      await room.update(session, { title: o.title, kind: o.kind, by: room.scope.self ?? ME, at: Date.now(), ...(trailOnNow.current && h.talk ? { talk: h.talk.key } : {}),
+        ...(trailOnNow.current && h.sketch && h.sketchKey && !h.talk ? { review: h.sketchKey } : {}) });
       setStarted((m) => new Map(m).set(session, { from: APP_NAME[h.from], title: h.title, ...(h.back ? { back: h.back } : {}), cards: o.cards, ...(trailOnNow.current && o.seeds?.length ? { seeds: o.seeds } : {}) }));
       // Trail (Labs): the session keeps the path the work came by. Kept on this device; the session starts either way.
       const trail = h.trail;
@@ -254,16 +256,19 @@ export function App() {
     });
     return () => { live = false; };
   }, [offer, index.room, list.status]);
-  // Where this frame went (Labs, reviewFollows.ts): a board's sketch sent again with a key that started a review on this device,
-  // still listed here, opens that review in place of the sheet; a key it cannot find is offered as a new review, as before.
+  // Where this frame went (Labs, reviewFollows.ts): a board's sketch sent again with a key that started a review, still listed here,
+  // opens that review in place of the sheet; a key it cannot find is offered as a new review, as before. The review travels with the
+  // board: the session listed with the key (the earliest), else the one this device's record names, which then gets the key on its
+  // listing so other devices find it too.
   useEffect(() => {
     const room = index.room, h = offer, key = h?.sketchKey;
     if (!h || !key || h.talk || h.reviewChecked || !room || list.status === "loading") return;
     let live = true;
-    void reviewSessionIn(mini.kv, key).then((session) => {
+    void reviewSessionHere(mini.kv, key, room.entries()).then((session) => {
       const info = session ? room.get(session)?.value : undefined;
       if (!live) return;
       if (!session || !info || mini.collab.scope().key !== room.scope.key) { setOffer({ ...h, reviewChecked: true }); return; }
+      void listReviewOn(room, session, key);
       setOffer(null);
       setArrived(sessionArrived(h, trailOnNow.current));
       setOpen({ opening: { session, title: info.title, kind: info.kind, ...(info.starts !== undefined ? { starts: info.starts } : {}), ...(info.ends !== undefined ? { ends: info.ends } : {}) }, scope: room.scope.key });

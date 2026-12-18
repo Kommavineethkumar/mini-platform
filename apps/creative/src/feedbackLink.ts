@@ -28,8 +28,9 @@
 // to look. Not open here, or not live: it says it cannot see (`{}`), never that nobody is there. A count, and nothing else.
 //
 // Live in the review too (1.11, `review-live`; `readReviewLive`): the same count for the review a sketch was sent to before it was
-// built, asked by the sketch's key. The session is the one this device's record started with that key (reviewFollows.ts), still
-// listed here, open here, and its kept sketch carries the same key; with Builder's `session`, only when it is that session.
+// built, asked by the sketch's key. The session is the one listed with that key, else the one this device's record started with it
+// (reviewFollows.ts, The review travels with the board), still listed here, open here, and its kept sketch carries the same key;
+// with Builder's `session`, only when it is that session.
 import { useEffect, useRef } from "preact/hooks";
 import { frameHidden, type TrailEntry } from "@mini/kit";
 import {
@@ -40,7 +41,7 @@ import { MAX_CHANGED_APP, roomOf, SESSION_ID, validItem, type Card, type Item, t
 import { answersOf, askSession, questionId } from "./askLink";
 import { updateSession } from "./sessionInStep";
 import { checkBack, openRoomEntries, openRoomOf, roomSettled } from "./trail";
-import { followSketch, readLinkedBook, reviewSessionIn } from "./reviewFollows";
+import { followSketch, readLinkedBook, reviewSessionFor } from "./reviewFollows";
 import { keptSketch } from "./sketchSession";
 import { talkLiveCount, talkProgress, talkSessionHere, talkSessionIn, type LiveRoom } from "./talkAgain";
 
@@ -259,14 +260,14 @@ export async function readTalkLive(key: string, pane: SessionFeedbackPane, look:
 /**
  * How many people are in the review the sketch with this key was sent to, right now (`review-live`, 1.11): `{ here }` from the
  * presence of that session's room when a session screen here has it open and live, else `{}` (Creative cannot see who is there,
- * which never means nobody is). The session is the one this device's record started with the key (`reviewSessionIn`), only while it
- * is listed in this workspace, and only when the open room's kept sketch carries the same key, so a key alone reaches nothing else.
- * With `session` (Builder's review row), only when the sketch's review is that session. Null with no record to read. It never opens
- * a room.
+ * which never means nobody is). The session is found as Open finds it (The review travels with the board, reviewFollows.ts
+ * `reviewSessionOf`: the listing's key first, then this device's record), only while it is listed in this workspace, and only when the
+ * open room's kept sketch carries the same key, so a key alone reaches nothing else. With `session` (Builder's review row), only when
+ * the sketch's review is that session. Null with neither the list nor a device record to read. It never opens a room.
  */
-export async function readReviewLive(ask: WorkReviewLiveAsk, pane: Pick<SessionFeedbackPane, "kv" | "listed">, look: TalkLiveLook = {}): Promise<WorkTalkLiveAnswer | null> {
-  if (!pane.kv) return null;
-  const session = await reviewSessionIn(pane.kv, ask.sketch);
+export async function readReviewLive(ask: WorkReviewLiveAsk, pane: Pick<SessionFeedbackPane, "kv" | "listed" | "sessions">, look: TalkLiveLook = {}): Promise<WorkTalkLiveAnswer | null> {
+  if (!pane.kv && !pane.sessions) return null;
+  const session = await reviewSessionFor(pane, ask.sketch);
   if (!session || (ask.session !== undefined && ask.session !== session) || !pane.listed(session)) return {};
   const room = (look.room ?? openRoomOf)(session) as (LiveRoom & { entries?: () => Iterable<{ id: string; value: unknown }> }) | null | undefined;
   let sketch: ReturnType<typeof keptSketch> = null;

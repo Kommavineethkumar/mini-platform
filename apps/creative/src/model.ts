@@ -99,9 +99,12 @@ export interface Person { id: string; name: string }
  * A session as the list knows it. `starts` and `ends` are there when it came from an event on the Schedule. `talk` is there when
  * the session was started by "Talk it over" on a board (Trail, Labs: "The talk travels with the board", talkAgain.ts): the talk's
  * opaque key alone, so any device that lists the session finds it by that key. Read strictly (`talkKeyOf`); a malformed one is read
- * as none and the session stands. A build that does not know it keeps it.
+ * as none and the session stands. A build that does not know it keeps it. `review` is there when the session was started about a
+ * sketch sent for review from a board (Trail, Labs: "The review travels with the board", reviewFollows.ts): the sketch's opaque key
+ * alone (`sketchKey`, 16 letters and digits), so any device that lists the session finds the review by that key. Read the same way
+ * (`reviewSketchOf`).
  */
-export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Person; at: number; talk?: string }
+export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Person; at: number; talk?: string; review?: string }
 
 /**
  * The one optional label a card can carry: a small fixed set whose words suit every kind of session. A card written
@@ -405,6 +408,20 @@ export function newSessionId(now: number, random: number): string {
 /** Whether the list already says this about the session, so that opening it writes nothing. */
 export function sameSession(a: SessionInfo | undefined, o: Opening): boolean {
   return !!a && a.title === o.title && a.kind === o.kind && a.starts === o.starts && a.ends === o.ends;
+}
+
+/**
+ * The earliest listed session `matches` picks, by when it was made, then its id, so every device that lists the same sessions picks
+ * the same one. Only well-formed listings count. Null when none matches.
+ */
+export function earliestListed(sessions: Iterable<{ id: string; value: unknown }>, matches: (e: { id: string; value: unknown }) => boolean): string | null {
+  let best: { id: string; at: number } | null = null;
+  for (const e of sessions) {
+    if (!SESSION_ID.test(e.id) || sessionProblem(e.value) !== null || !matches(e)) continue;
+    const at = (e.value as SessionInfo).at;
+    if (!best || at < best.at || (at === best.at && e.id < best.id)) best = { id: e.id, at };
+  }
+  return best?.id ?? null;
 }
 
 export interface Listed extends Opening { by: Person; at: number }

@@ -73,6 +73,15 @@ export interface BoxShape {
    */
   talk?: FrameTalk;
   /**
+   * Set on a frame once its sketch was sent to Creative for review (Trail, Labs: "The review travels with the board",
+   * sketchReview.ts): the sketch's opaque key alone (16 letters and digits, the `sketchKey` the review went with), so every device on
+   * the board finds the same review. No title, no session, no person, no time. A fresh "Start a session about this" puts its new key
+   * here (the newest review is the one that follows); opening the review again never changes it. A copy of the frame does not carry
+   * it. Read strictly (`frameReviewKey`): a malformed one is read as none and the rest of the frame stands. A build that does not know
+   * it keeps it.
+   */
+  review?: FrameReview;
+  /**
    * What to say over a frame when it is presented as a slide (Speaker notes, Labs, speakerNotes.ts), and only on a frame.
    * It is the board's, so everyone who presents the deck has the same notes; they are shown only to the person presenting.
    * Absent: no notes. A build that does not know the field keeps it (an update merges into the stored shape) and shows nothing.
@@ -82,6 +91,8 @@ export interface BoxShape {
 
 /** The talk a made frame was talked over in: its key and nothing else. */
 export interface FrameTalk { key: string }
+/** The review a frame's sketch was sent to: the sketch's key and nothing else. */
+export interface FrameReview { sketch: string }
 
 /** The "Not in the app now" mark on a sticky: only when it was set. */
 export interface NotInApp { at: number }
@@ -221,7 +232,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "notes"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -262,8 +273,8 @@ export function validShape(id: string, value: unknown): string | null {
   if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
   if (s.notInApp !== undefined && !validNotInApp(s.notInApp)) return "the not-in-the-app mark is {at}";
   if (s.madeIn !== undefined && (s.kind !== "frame" || !validMadeIn(s.madeIn))) return "the made mark is {app, name, at}, on a frame";
-  // `sketched` and `talk` are not refused here: one that does not read (`readSketched`, `frameTalkKey`) is read as none, and the
-  // rest of the frame stands.
+  // `sketched`, `talk` and `review` are not refused here: one that does not read (`readSketched`, `frameTalkKey`, `frameReviewKey`)
+  // is read as none, and the rest of the frame stands.
   if (s.notes !== undefined && (s.kind !== "frame" || typeof s.notes !== "string" || s.notes.length > MAX_TEXT)) return "the speaker notes are text, on a frame";
   return null;
 }

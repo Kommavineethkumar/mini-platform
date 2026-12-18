@@ -38,7 +38,7 @@
 // is handed the list's room.
 import type { Kv } from "@mini/sdk";
 import { HANDOFF_KEY } from "./handoff";
-import { laneOf, sessionProblem, SESSION_ID, validItem, type Card, type Kind, type SessionInfo } from "./model";
+import { earliestListed, laneOf, sessionProblem, SESSION_ID, validItem, type Card, type Kind, type SessionInfo } from "./model";
 import { SEED_LIMITS, type SeedCard } from "./talkOver";
 
 export const TALKS_KEY = "mini.creative.talks.v1";
@@ -161,28 +161,13 @@ export function talkKeyOf(info: unknown): string | null {
   return typeof t === "string" && KEY.test(t) ? t : null;
 }
 
-/** A listing as read from the list's room: a valid session id and a valid session, or null. */
-function listedAt(e: { id: string; value: unknown }): number | null {
-  if (!SESSION_ID.test(e.id) || sessionProblem(e.value) !== null) return null;
-  return (e.value as SessionInfo).at;
-}
-
-/** Earliest first: when the session was made, then its id. */
-const earlier = (a: { id: string; at: number }, b: { id: string; at: number } | null): boolean => !b || a.at < b.at || (a.at === b.at && a.id < b.id);
-
 /**
  * The session a talk is in, as this device can tell: the earliest of those listed with its key and the one this device's record
  * names, counting only sessions still listed in `sessions` (the list's room as read). Null when there is none.
  */
 export function talkSessionOf(key: string, mine: string | null, sessions: Iterable<{ id: string; value: unknown }>): string | null {
   if (!KEY.test(key)) return null;
-  let best: { id: string; at: number } | null = null;
-  for (const e of sessions) {
-    const at = listedAt(e);
-    if (at === null || (talkKeyOf(e.value) !== key && e.id !== mine)) continue;
-    if (earlier({ id: e.id, at }, best)) best = { id: e.id, at };
-  }
-  return best?.id ?? null;
+  return earliestListed(sessions, (e) => talkKeyOf(e.value) === key || e.id === mine);
 }
 
 /** `talkSessionOf` with this device's record read from its kv (none when it cannot be read). */

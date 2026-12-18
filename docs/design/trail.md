@@ -1352,7 +1352,7 @@ talk row said "Started"; it now says "Review started in Creative", the words Can
 | App, panel | Line | Source |
 | --- | --- | --- |
 | Canvas, Where this frame went | app · "Made from this frame" | This app: the frame's made mark, written when Builder told the board it made the app |
-| | review · "Sketch sent for review" | This app: this device sent it |
+| | review · "Sketch sent for review" | This app: this device sent it, or the frame carries the review's key on the board (The review travels with the board) |
 | | talk · "3 of 5 cards done", "All 5 cards done" | Confirmed: Creative's answer for this opening |
 | | talk · "Review started in Creative" | Confirmed: Creative says started, nothing to count |
 | | talk · "Creative review not confirmed" | No answer yet (also while asking) or none; Open the talk stays |
@@ -1678,9 +1678,10 @@ the sketch had before it was built says the same, on its own row (Live in the re
   feature and an older Creative (1.10) keeps the review's line away while still answering the talk's.
 - **Lab off.** Canvas or Builder with `labsTrail` off asks nothing; Creative with it off serves nothing, so nothing shows.
 
-Not covered: a review sent from another device (Canvas keeps the sketch's key on the device that sent it, and Creative's record of
-which session the key started is that device's too), so its line shows only where the review was sent from and is open. Nobody
-watched it in a running Mini.
+A review sent from another device was not covered here: Canvas kept the sketch's key on the device that sent it, and Creative's record
+of which session the key started was that device's too. The review travels with the board, below, puts both on what the board and
+the list of sessions already sync, so the review's line shows on any device that has the review open in Creative. Nobody watched it
+in a running Mini.
 
 Code: `ui/kit/src/trailLive.tsx` (`useTrailLive`, `TrailLive`) and `trailLive.css`, `trailSaid.ts` (`trailLiveHere`, `trailLiveShort`);
 `sdk/js/src/workFeedback.ts` (1.10, `talkLive` on the consumer, `workTalkLiveHere`; 1.11, `reviewLive`,
@@ -1693,6 +1694,60 @@ Tests: `ui/kit/src/trailLive.test.tsx`, `trailSaid.test.ts`; `sdk/js/test/workFe
 `reviewLive.test.tsx`;
 `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx`; `apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`; and
 `ui/shell/src/state/trailEndToEnd.test.ts` (both passes, steps 6c and 6d, and its privacy check over the answers).
+
+## The review travels with the board
+
+Part of the same lab (Canvas, Creative and Builder `labsTrail`), with no switch of its own and no new Labs entry. The review a sketch
+was sent to before it was built kept its link per device, as the talk did before The talk travels with the board: Canvas noted board
+and frame against the sketch's key (`mini.canvas.sketchreviews.v1`), Creative noted the key against the session
+(`mini.creative.sketchreviews.v1`). A collaborator on another device saw no review row under the frame in Where this frame went,
+could not open the review, saw no live count, and "Make an app from this" there carried no review, so Builder's review row never
+showed for an app made on that device. Now the two ends of the link live on what the board and the list of sessions already sync.
+
+- **On the board.** A frame whose sketch was sent for review carries `review: { sketch }` (model.ts `FrameReview`), the sketch's
+  random 16-letter key and nothing else: no title, no session, no person, no time. It is written straight into the board's room,
+  merged and not a step of Undo, once the hand-off went, as the talk's key is. Only a frame takes it; a copy of the frame (Duplicate,
+  Pour, history, a copy of the board) leaves it off, so a copy never opens the original's review. Read strictly (`frameReviewKey`):
+  anything but exactly `{ sketch }` with a key `WORK_SKETCH_KEY` accepts is no review, and never makes the board refuse the frame.
+- **Which key the board holds.** Not the first, as for the talk. A review is sent again on purpose: "Start a session about this"
+  makes a fresh key each time, and the newest review is the one that follows the sketch into the app (The review follows the sketch
+  into the app). So a fresh send puts its key on the frame over any other (two at once are settled by the board's own room, the same
+  answer for everyone). Opening the review again from Where this frame went never changes it: it puts its key only on a frame that
+  carries none (a review sent before this, known only to that device's record), so other devices find it from then on.
+- **In the list of sessions.** A session started about a sketch is listed with `review: "<key>"` beside its title and kind
+  (Creative's `sessions` room), read strictly (`reviewSketchOf`); a listing rewritten when the session is opened again keeps it. A
+  session found only by this device's record gets the key on its listing when it is opened again here (`listReviewOn`), merged.
+- **Read in this order.** Canvas: the key the frame carries on the board, else this device's record (`reviewHere`, `sketchReviewIn`),
+  for the review row in Where this frame went, its live count, Open and the key "Make an app from this" hands Builder. Creative: the
+  sessions listed with the key and the one this device's record names, only while listed here; of several, the earliest listed, by
+  when it was made and then its id, the same on every device (`reviewSessionOf`, sharing `earliestListed` with the talk). This holds for
+  Open (App.tsx), `review-live` and Builder's `made` (`followSketch`), so an app made on another device than the one that sent the review
+  still takes the review over, and that device notes the session as the app's. Builder needs nothing new: its sketch record gets the
+  board's key in the hand-off, Creative there now answers `made`, so Where this app is lists the review session with Open and asks its
+  live count, as on the device that sent the review.
+- **What stays on this device, and why.** The name the review was offered under (`title`) stays in `mini.canvas.sketchreviews.v1`:
+  it is the frame's words at that moment, and the board already shows the frame's words now. So a device that knows the review only
+  from the board names it "Review of the sketch", as a review kept before names were. Which app a session became the review of
+  (`made`) stays in `mini.creative.sketchreviews.v1`. Nothing about who sent it, who is in it or what they wrote is shared.
+- **Say only what was confirmed.** A key on the frame is what the board says: the review row reads "Sketch sent for review" on every
+  device, never a word from Creative, and the live count still comes only from Creative's answer, for a room open on that device.
+- **A key alone reaches nothing else.** Before Creative writes the app into a session or counts who is in it, the session's own
+  `sketch` entry must carry the same key, so a key copied onto another listing finds nothing to write and nothing to count.
+- **Older data and lab off.** A frame or listing without the field behaves exactly as before, from the device record. Canvas with its
+  lab off writes no key and reads none; Creative with it off lists none and reads none. An older build ignores both fields.
+
+Not covered: Builder on a third device, which neither sent the review nor made the app, has no record of the app's sketch, so
+Where this app is there has no review row; that row comes from what this device sent and Creative's `notes` answer, both per device.
+Nobody watched it in a running Mini.
+
+Code: `apps/canvas/src/sketchReview.ts` (`frameReviewKey`, `reviewHere`, `sketchReviewIn` with the board's key, `markReviewInRoom`,
+`reviewOps`), `review` and `FrameReview` in `model.ts`, `withoutMadeIn` in `madeIn.ts`, `MadeMark.tsx`, `frameWhere.ts` and
+`sendSelection` in `App.tsx`; `apps/creative/src/reviewFollows.ts` (`reviewSketchOf`, `reviewSessionOf`, `reviewSessionHere`,
+`reviewSessionFor`, `listReviewOn`, `followSketch`), `review` on `SessionInfo` and `earliestListed` in `model.ts`, `readReviewLive` in
+`feedbackLink.ts` and `App.tsx` (the listing, the reopen). Tests: `apps/canvas/test/reviewTravels.test.tsx`,
+`apps/creative/test/reviewTravels.test.tsx`, and step 6e of `ui/shell/src/state/trailEndToEnd.test.ts` (device B: the review row and
+Open from the board's key, the same session in Creative, the live count there, and an app made on B whose Where this app is lists the
+review and counts it), with the shared fields walked in its privacy check.
 
 ## Choices
 
@@ -1730,7 +1785,8 @@ differences); `apps/canvas/src/talkAgain.ts` and `apps/creative/src/talkAgain.ts
 `apps/canvas/src/talkGoing.ts` with `readTalkStatus` in `apps/creative/src/feedbackLink.ts` (How the talk is going);
 `apps/canvas/src/frameWhere.ts`, `FrameWhereMark.tsx` and `frameWhere.css` with `reviewSessionIn` in `apps/creative/src/reviewFollows.ts` (Where this
 frame went); `apps/creative/src/sessionWhere.ts`, `SessionWhereChip.tsx` and `SessionWhereChip.css`, with `apps/canvas/src/sessionBoards.ts`
-(Where this session is); `apps/creative/src/talkBoard.ts` and `apps/canvas/src/talkBoard.ts` (The talk finds its board everywhere);
+(Where this session is); `apps/creative/src/talkBoard.ts` and `apps/canvas/src/talkBoard.ts` (The talk finds its board everywhere); `apps/canvas/src/sketchReview.ts`
+and `apps/creative/src/reviewFollows.ts` (The review travels with the board);
 `apps/canvas/src/sessionUpdate.ts` (Update from the session); `apps/builder/src/ui/talkHome.ts` with
 `talkKeyFor` in `apps/canvas/src/talkAgain.ts` (The talk in Where this app is); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
@@ -1764,12 +1820,14 @@ the talk is going tests and `sdk/js/test/workFeedback.test.ts`; for the one stri
 `apps/creative/test/talkTravels.test.tsx`; for The talk finds its board everywhere `apps/canvas/test/talkBoard.test.ts`,
 `apps/creative/test/talkBoard.test.ts`, `sessionWhere-ui.test.tsx` and `sdk/js/test/workFeedback.test.ts`; for Live across apps
 `ui/kit/src/trailLive.test.tsx`, `apps/creative/test/talkLive.test.tsx`, the Where this frame went and Where this app is tests and
-`sdk/js/test/workFeedback.test.ts`.
+`sdk/js/test/workFeedback.test.ts`; for The review travels with the board `apps/canvas/test/reviewTravels.test.tsx` and
+`apps/creative/test/reviewTravels.test.tsx`.
 
 End to end: `ui/shell/src/state/trailEndToEnd.test.ts` walks the whole chain once with the three apps together: a frame drawn as a
 screen to Builder, the sketch reviewed before it's built, the review following it into the app, the board kept in step (and what it
 kept), Talk it over twice, the talk on a second device (The talk travels with the board, and its board found there in Creative's Where this session is), how the talk is going, the talk in Builder's Where this app is (and opening it), where the session is,
-Update from the session, and who is in the talk now (Live across apps: unseen until Creative has the session open, then a count). A second pass runs the asking side with nobody serving the link and checks that each app's rows say
+Update from the session, who is in the talk now (Live across apps: unseen until Creative has the session open, then a count), and the review on a second
+device (The review travels with the board). A second pass runs the asking side with nobody serving the link and checks that each app's rows say
 "Creative review not confirmed" or "Canvas board not confirmed" in the same words, and that nothing claims the other app's state
 (Say only what was confirmed). Each app's real link and pure code
 runs in its own frame on the real SDK link client, with the shell's real broker between them and the apps' own manifests; only the host

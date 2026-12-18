@@ -20,6 +20,10 @@
 //       "Where this app is" panel lists the talk, whose Open opens that session in Creative.
 //   6c. Live across apps: Canvas and Builder ask Creative `talk-live {key}`; a count only, from a room already open there.
 //   6d. Live in the review too: Canvas asks `review-live {sketch}`, Builder `review-live {sketch, session}` for its review row.
+//   6e. The review travels with the board: the frame carries the sketch's key and the review's session is listed with it, so on
+//       device B (kv of its own, the same board and list of sessions) Canvas lists the review and Open opens the same session,
+//       its live count comes from Creative there, and an app made from the frame on B takes the review over; Builder's review row
+//       on B lists it and counts who is in it.
 //   7. The board knows the session: Creative asks Canvas `boards {session}`; Canvas asks Creative's cards and says `older`.
 //   8. Update from the session: Creative's Update link carries `inStep`; Canvas's `readInStepHint` takes it.
 //
@@ -51,7 +55,9 @@ import { readSessionBoards } from "../../../../apps/canvas/src/sessionBoards";
 import { arrivalCardIds, keepSessionCards, readSessionCards as readCanvasSessionCards, SESSION_CARDS_KEY, sessionArrivalRecord, sessionArrivals } from "../../../../apps/canvas/src/sessionInStep";
 import { frameWhere, liveOf as canvasLiveOf, talkState as canvasTalkState, whereLabel as canvasWhereLabel } from "../../../../apps/canvas/src/frameWhere";
 import { readInStepHint, wantedFirst } from "../../../../apps/canvas/src/sessionUpdate";
-import { keepSketchReviewIn as canvasKeepSketchReview, newSketchKey, sketchReviewIn } from "../../../../apps/canvas/src/sketchReview";
+import {
+  frameReviewKey, keepSketchReviewIn as canvasKeepSketchReview, newSketchKey, reviewHere, reviewOps, sketchReviewIn,
+} from "../../../../apps/canvas/src/sketchReview";
 import { keptCompare } from "../../../../apps/canvas/src/sketchKept";
 import { keepMade } from "../../../../apps/canvas/src/sketchMade";
 import { selectionScreen } from "../../../../apps/canvas/src/sketchToApp";
@@ -69,7 +75,9 @@ import { readSessionCards as readCreativeSessionCards, cardIdOf } from "../../..
 import { markSessionNote, readReviewLive, readSessionFeedback, readTalkLive, readTalkStatus } from "../../../../apps/creative/src/feedbackLink";
 import { handoffId as creativeHandoffId, readBack as creativeReadBack, sendTo as creativeSendTo, toCanvas as creativeToCanvas } from "../../../../apps/creative/src/handoff";
 import { appOutlineId, boardOf, isAppOutline, newSessionId, parseParams, validItem, type Card, type Item, type Kind, type SessionInfo, type Vote } from "../../../../apps/creative/src/model";
-import { arrivalSketchKey, followSketch, keepSketchReviewIn as creativeKeepSketchReview, readSketchReviews, SKETCH_REVIEWS_KEY } from "../../../../apps/creative/src/reviewFollows";
+import {
+  arrivalSketchKey, followSketch, keepSketchReviewIn as creativeKeepSketchReview, readSketchReviews, reviewSessionHere, reviewSessionIn, reviewSketchOf, SKETCH_REVIEWS_KEY,
+} from "../../../../apps/creative/src/reviewFollows";
 import { updateSession } from "../../../../apps/creative/src/sessionInStep";
 import { boardsAfter, sessionFacts, sessionWhere, talkStopOf, type SessionBoard } from "../../../../apps/creative/src/sessionWhere";
 import { arrivalSketch, keepSketch as creativeKeepSketch, keptSketch } from "../../../../apps/creative/src/sketchSession";
@@ -317,8 +325,8 @@ describe("Trail, end to end", () => {
     const startSession = async (params: unknown, title: string, kind: Kind): Promise<string> => {
       const session = newSessionId(Date.now(), Math.random());
       const sketch = arrivalSketch(params), sketchKey = sketch ? arrivalSketchKey(params) : null, talk = arrivalTalk(params);
-      // The talk travels with the board: a talk's session is listed with its key.
-      sessions.set(session, { title, kind, by: ASHA, at: Date.now(), ...(talk ? { talk: talk.key } : {}) });
+      // The talk and the review travel with the board: a talk's session is listed with its key, a sketch's review with the sketch's.
+      sessions.set(session, { title, kind, by: ASHA, at: Date.now(), ...(talk ? { talk: talk.key } : {}), ...(sketch && sketchKey && !talk ? { review: sketchKey } : {}) });
       const h = (params as { handoff: { title: string } }).handoff;
       if (sketch) await creativeKeepSketch(creativeRooms.collab, session, h.title, sketch, Date.now(), sketchKey);
       if (sketch && sketchKey) await creativeKeepSketchReview(creativeKv, sketchKey, session);
@@ -380,6 +388,9 @@ describe("Trail, end to end", () => {
     const sketchKey = newSketchKey();
     expect(await canvasSendTo("creative", canvasToCreative(outline, canvasHandoffId(), Date.now(), back, screen, sketchKey), host)).toEqual({ ok: true });
     await canvasKeepSketchReview(canvasKv, { board: boardKey, frame: F, sketchKey, at: Date.now(), title: "Tally" });
+    // App.tsx `sendSelection`, around the same pure rule (`markReviewInRoom`): the frame carries the sketch's key on the board.
+    commit(reviewOps(doc, F, sketchKey, { replace: true }));
+    expect(frameReviewKey(doc.get(F))).toBe(sketchKey);
     const toReview = lastOpened("dev.mini.creative");
     expect(arrivalSketch(toReview)).toEqual(SKETCH);
     expect(arrivalSketchKey(toReview)).toBe(sketchKey);
@@ -387,13 +398,14 @@ describe("Trail, end to end", () => {
     const review = await startSession(toReview, "Tally", "review");
     expect(keptSketch(entries(review))).toMatchObject({ t: "sketch", from: "canvas", title: "Tally", screen: SKETCH, sketchKey });
     expect(readSketchReviews(await creativeKv.get(SKETCH_REVIEWS_KEY))).toEqual([{ sketchKey, session: review, at: expect.any(Number) }]);
+    expect(reviewSketchOf(sessions.get(review))).toBe(sketchKey);
     // People review the sketch: a card about a part, a general card, and someone's vote.
     const dueCard = writeCard(review, aboutLane("review"), "Due date should be optional", { k: "field", t: "Due date" });
     writeCard(review, "good", "Clear and short");
     vote(review, dueCard);
 
     // "Make an app from this" on the same frame now carries the review's key.
-    const keyNow = await sketchReviewIn(canvasKv, boardKey, F);
+    const keyNow = await sketchReviewIn(canvasKv, boardKey, F, frameReviewKey(doc.get(F)));
     expect(keyNow).toBe(sketchKey);
     expect(await canvasSendTo("builder", canvasToBuilder(outline, canvasHandoffId(), Date.now(), back, screen, keyNow), host)).toEqual({ ok: true });
     const arrival = readPromptArrival(lastOpened("dev.mini.builder"), Date.now(), { screen: true });
@@ -694,6 +706,94 @@ describe("Trail, end to end", () => {
     // The review closed here: no count again, not "nobody".
     expect(await canvasAsks.reviewLive(sketchKey)).toEqual({ state: "unseen" });
 
+    // ---------------------------------------------------------------- 6e. the review travels with the board
+
+    // Device B (5b): the same board and list of sessions, Canvas and Creative with kv of their own and no record of the review.
+    // The frame still carries the sketch's key after Builder's Update brought it in step.
+    expect(frameReviewKey(doc.get(F))).toBe(sketchKey);
+    expect(await sketchReviewIn(canvasKvB, boardKey, F)).toBeNull();
+    // MadeMark.tsx `useMadeMarks`, around the same pure rule: the board's key names the review; the name it was offered under stays
+    // on device A, so B names it as a review kept without one, in the state the board says.
+    const reviewOnB = reviewHere(null, frameReviewKey(doc.get(F)));
+    expect(reviewOnB).toEqual({ key: sketchKey });
+    expect(frameWhere({ app: APP.name, review: reviewOnB }).map((r) => [r.place, r.name, r.state, r.action?.label ?? null])).toEqual([
+      ["app", "Tally", "Made from this frame", null], ["review", "Review of the sketch", "Sketch sent for review", "Open"],
+    ]);
+    // Open on device B (App.tsx `sendSelection` with `again`): the sketch again with the board's key.
+    const keyOnB = await sketchReviewIn(canvasKvB, boardKey, F, frameReviewKey(doc.get(F)));
+    expect(keyOnB).toBe(sketchKey);
+    expect(await canvasSendTo("creative", canvasToCreative(outline, canvasHandoffId(), Date.now(), back, selectionScreen(layout(), [F]), keyOnB), host)).toEqual({ ok: true });
+    // Opening again never moves the board's key.
+    commit(reviewOps(doc, F, keyOnB ?? "", { replace: false }));
+    expect(frameReviewKey(doc.get(F))).toBe(sketchKey);
+    // Creative on device B (App.tsx): the session listed with the key opens; no start sheet, no second session. Without the
+    // listing's key, B's own record knows nothing: the gap this closes.
+    const openedOnB = arrivalSketchKey(lastOpened("dev.mini.creative"));
+    expect(openedOnB).toBe(sketchKey);
+    expect(await reviewSessionIn(creativeKvB, openedOnB ?? "")).toBeNull();
+    expect(await reviewSessionHere(creativeKvB, openedOnB ?? "", sessionRows())).toBe(review);
+    const sessionsBefore = sessions.size;
+
+    // Device B's Creative serves `work.feedback.creative` there, as `useServeSessionFeedback` does (feedbackLink.ts): the list of
+    // sessions is the same, the kv is B's own.
+    const creativePaneB = () => ({ collab: creativeRooms.collab, kv: creativeKvB, listed, sessions: sessionRows });
+    served.push(serveWorkFeedback(creativeLinkB, "creative", {
+      notes: (project) => readSessionFeedback(project, { ...creativePaneB(), openEntries: openRoomEntries }),
+      reviewMade: (m, until) => followSketch(m, until, { ...creativePaneB(), openRoom: openRoomOf }),
+      reviewLive: (ask) => readReviewLive(ask, creativePaneB(), { hidden: () => false }),
+    }));
+    const canvasAsksB = workFeedbackSource(canvasLinkB);
+    const builderLinkB = deviceB.frame("f-builder-b", "dev.mini.builder");
+    const builderB = workFeedbackSource(builderLinkB);
+    closers.push(() => { canvasAsksB.rest(); builderB.rest(); });
+
+    // "Make an app from this" on device B carries the review device A sent, read from the board.
+    const madeOnB = await sketchReviewIn(canvasKvB, boardKey, F, frameReviewKey(doc.get(F)));
+    expect(await canvasSendTo("builder", canvasToBuilder(outline, canvasHandoffId(), Date.now(), back, screen, madeOnB), host)).toEqual({ ok: true });
+    const arrivalB = readPromptArrival(lastOpened("dev.mini.builder"), Date.now(), { screen: true });
+    if (!arrivalB?.ok) throw new Error("Builder on B reads the hand-off");
+    expect(arrivalB.value.review).toEqual({ sketchKey });
+    // Builder on device B makes it (App.tsx): a sketch book of its own.
+    let sketchesB: SketchBook = builderKeepSketch([], {
+      project: "prj_tally_b", at: Date.now(), title: arrivalB.value.title, screen: arrivalB.value.screen ?? [],
+      ...(arrivalB.value.back?.app === "canvas" ? { back: arrivalB.value.back.params } : {}), ...(arrivalB.value.review ? { review: arrivalB.value.review } : {}),
+    });
+    const toldB = reviewMadeArgs(sketchFor(sketchesB, "prj_tally_b"), APP.name, screenOf(APP));
+    if (!toldB) throw new Error("Builder on B has a review to tell");
+    // Creative on B finds the review by the listing's key; by B's own record alone, it could not.
+    expect(await followSketch(toldB, Date.now() + 5000, { ...creativePaneB(), sessions: undefined })).toBe(false);
+    expect(await builderB.reviewMade(toldB)).toBe("made");
+    sketchesB = markReviewTold(sketchesB, "prj_tally_b");
+    expect(readSketchReviews(await creativeKvB.get(SKETCH_REVIEWS_KEY))).toEqual([expect.objectContaining({ sketchKey, session: review, made: expect.objectContaining({ project: "prj_tally_b" }) })]);
+    // Builder's Where this app is on B: the review session's row, with Open to that session, from Creative's own answer there.
+    const homeB = await builderB.ask("prj_tally_b");
+    expect(homeB.creative?.place).toMatchObject({ back: { session: review, kind: "review" } });
+    const placesOnB = wherePlaces({
+      board: { sent: false, behind: false, answer: null }, session: { sent: true, behind: false, answer: homeB.creative },
+      sketch: sketchFor(sketchesB, "prj_tally_b"), notes: [], questions: [],
+    });
+    const sessionRowB = placesOnB.find((p) => p.kind === "session");
+    expect(sessionRowB).toMatchObject({ app: "creative", action: "open", back: { app: "creative", params: { session: review } } });
+    const reviewAtB = reviewLiveAt(placesOnB, reviewKeyOf(sketchFor(sketchesB, "prj_tally_b"), "prj_tally_b"));
+    expect(reviewAtB).toEqual({ sketch: sketchKey, session: review });
+    // Live on device B: nothing seen while nobody has the review open there; with it open on B, the count, on Canvas's mark and on
+    // Builder's row alike.
+    expect(await canvasAsksB.reviewLive(sketchKey)).toEqual({ state: "unseen" });
+    const leaveReviewB = keepOpenRoom(review, { scope: creativeScope, status: "live", entries: () => entries(review), presence: () => [{ id: BEN.id, name: BEN.name, hue: 3, session: PRESENCE_ID }] } as unknown as Parameters<typeof keepOpenRoom>[1]);
+    try {
+      const onB = await canvasAsksB.reviewLive(sketchKey);
+      expect(onB).toEqual({ state: "known", here: 2 });
+      expect(frameWhere({ app: APP.name, review: reviewOnB, reviewLive: workTalkLiveHere(onB) }).find((r) => r.place === "review")?.live).toBe(2);
+      const nB = await askReviewLive(builderB, sketchKey, review);
+      expect(nB).toBe(2);
+      expect(liveOn({ kind: "session" }, null, nB)).toBe(2);
+    } finally { leaveReviewB(); }
+    // Nothing started a second session anywhere.
+    expect(sessions.size).toBe(sessionsBefore);
+    // What the review travels on is the random key alone: on the frame, exactly { sketch }; on the listing, the key string.
+    expect((doc.get(F) as BoxShape).review).toEqual({ sketch: sketchKey });
+    expect((sessions.get(review) as SessionInfo).review).toBe(sketchKey);
+
     // ---------------------------------------------------------------- 7. the board knows the session
 
     // The talk's session is put on the board (Session.tsx "Put on a board", Canvas App.tsx `arrivalPut`).
@@ -758,6 +858,20 @@ describe("Trail, end to end", () => {
       if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { if (DENY_KEYS.has(k)) leaks.push(`${path}.${k}`); walk(x, `${path}.${k}`); }
     };
     for (const c of crossed) walk(c.data, c.what);
+    // The fields the talk and the review travel on, which the board and the list of sessions sync to everyone: the random key alone.
+    const KEY_ONLY = /^[A-Za-z0-9]{16}$/;
+    for (const [id, s] of doc) for (const k of ["talk", "review"] as const) {
+      const v = (s as Partial<Record<typeof k, Record<string, unknown>>>)[k];
+      if (v === undefined) continue;
+      walk(v, `board ${id}.${k}`);
+      expect(Object.values(v).every((x) => typeof x === "string" && KEY_ONLY.test(x)), `board ${id}.${k}`).toBe(true);
+      expect(Object.keys(v), `board ${id}.${k}`).toEqual([k === "talk" ? "key" : "sketch"]);
+    }
+    for (const [id, info] of sessions) for (const k of ["talk", "review"] as const) {
+      if (info[k] === undefined) continue;
+      walk(info[k], `listing ${id}.${k}`);
+      expect(info[k], `listing ${id}.${k}`).toMatch(KEY_ONLY);
+    }
     expect(leaks).toEqual([]);
     // The fixtures did hold them, so the check above could have failed.
     const held = JSON.stringify([...room(review).values(), ...room(talkSession).values(), creativeScope]);

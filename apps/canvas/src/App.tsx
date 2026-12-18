@@ -124,7 +124,7 @@ import { useSpeakerNotes } from "./useSpeakerNotes";
 import { findLab, findMatches, matchFrame, sameIds, matchWords, selectWords, startIndex, stepIndex, viewFor, type FindLook, type FindMatch } from "./find";
 import { FindBar } from "./FindBar";
 import { heldSketch } from "./sketchMade";
-import { keepSketchReviewIn, newSketchKey, sketchReviewIn } from "./sketchReview";
+import { frameReviewKey, keepSketchReviewIn, markReviewInRoom, newSketchKey, sketchReviewIn } from "./sketchReview";
 import { keptCompare } from "./sketchKept";
 import { toCreativeTalk, type TalkCard } from "./talkOver";
 import { frameTalkKey, markTalkInRoom, talkAgainIn } from "./talkAgain";
@@ -2024,7 +2024,9 @@ export function App() {
     // The review follows the sketch into the app (Labs, sketchReview.ts): a sketch reviewed in Creative carries a key there, and
     // the same frame made into an app carries that key on, so Creative's review becomes the app's.
     const reviewed = !talk && screen?.length && onlyFrame && one !== undefined ? { board: boardKey(roomRef.current), frame: one } : null;
-    const sketchKey = !reviewed ? null : to === "creative" && !again ? newSketchKey() : (await sketchReviewIn(kvApi(), reviewed.board, reviewed.frame)) ?? (again ? newSketchKey() : null);
+    // The review travels with the board (sketchReview.ts): the key the frame carries on the board wins over this device's record.
+    const reviewRoom = roomRef.current, fresh = to === "creative" && !again;
+    const sketchKey = !reviewed ? null : fresh ? newSketchKey() : (await sketchReviewIn(kvApi(), reviewed.board, reviewed.frame, frameReviewKey(layout.doc.get(reviewed.frame)))) ?? (again ? newSketchKey() : null);
     // Pick the talk up again (Labs, talkAgain.ts): a frame talked over before carries its talk's key, so Creative opens that session.
     // The talk travels with the board: the key the frame carries on the board wins over this device's record.
     const talkRoom = roomRef.current;
@@ -2040,7 +2042,11 @@ export function App() {
     });
     if (!sent.ok) leaving?.cancel();
     if (current() && !sent.ok) setToast(sent.message);
-    if (sent.ok && to === "creative" && reviewed?.board && sketchKey) void keepSketchReviewIn(kvApi(), { board: reviewed.board, frame: reviewed.frame, sketchKey, at: Date.now(), title: outline.title });
+    if (sent.ok && to === "creative" && reviewed?.board && sketchKey) {
+      void keepSketchReviewIn(kvApi(), { board: reviewed.board, frame: reviewed.frame, sketchKey, at: Date.now(), title: outline.title });
+      // And on the frame, for every device on the board: a fresh send's key over any other, else only where the frame has none.
+      if (roomRef.current === reviewRoom) void markReviewInRoom(reviewRoom, reviewed.frame, sketchKey, { replace: fresh });
+    }
     if (sent.ok && talkAgain) { void talkAgain.keep(); if (talk && roomRef.current === talkRoom) void markTalkInRoom(talkRoom, talk.frame, talkAgain.mark.key); }
   };
   /** Trail (Labs): the path the selected shapes came by, when they (or a frame they sit in) arrived from another app. */
