@@ -25,6 +25,7 @@
 .invite-link { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
 .invite-link-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); user-select: all; }
 .invite-how { margin: 0; font-size: var(--fs-sm); }
+.invite-door { padding-top: var(--sp-2); border-top: 1px solid var(--line); }
 .invite-more { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 
 /* "Show to the room": the whole window, one big code, the session's name in its kind's colour. */

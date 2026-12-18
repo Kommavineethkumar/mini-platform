@@ -1,0 +1,105 @@
+/* Knock first (part of Invite people, Labs; KnockDoor.tsx). */
+
+.door-face {
+  box-sizing: border-box; display: inline-grid; place-items: center; width: 26px; height: 26px;
+  border: 1.5px solid var(--raised); border-radius: var(--r-round); background: var(--peer); color: var(--on-peer);
+  font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat);
+}
+
+/* ---------------------------------------------------------------- the host's chip: who is at the door */
+
+.door-knocks {
+  position: fixed; z-index: var(--z-dialog-scrim); top: var(--sp-12); left: 50%; translate: -50% 0;
+  display: flex; align-items: center; gap: var(--sp-2); max-width: calc(100vw - var(--sp-8));
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); border-radius: var(--r-pill);
+  background: var(--sheet); box-shadow: var(--card-lift); border: 1px solid var(--line);
+  animation: door-chip-in var(--dur-enter) var(--ease-pop) both;
+}
+.door-knocks-faces { display: inline-flex; }
+.door-knocks-faces .door-face + .door-face { margin-inline-start: calc(var(--sp-2) * -1); }
+/* Knock, knock, knock: each face nods towards the words three times, one after another. */
+.door-knocks-faces .door-face { animation: door-rap var(--dur-loop-fast) var(--ease-in-out) both; animation-delay: calc(var(--dur-fast) * var(--i, 0)); }
+.door-knocks-text { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.door-guest {
+  display: inline-block; padding: 0 var(--sp-1); border-radius: var(--r-pill);
+  background: var(--fill); color: var(--ink2);
+  font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-body, 1.4);
+}
+
+@keyframes door-chip-in { from { opacity: 0; translate: -50% calc(var(--sp-3) * -1); scale: .94; } to { opacity: 1; translate: -50% 0; scale: 1; } }
+@keyframes door-rap {
+  0%, 30%, 60%, 100% { transform: none; }
+  10%, 40%, 70% { transform: translateX(var(--sp-05)) rotate(6deg); }
+}
+
+/* ---------------------------------------------------------------- the door, for someone outside */
+
+.door-scrim {
+  position: fixed; inset: 0; z-index: var(--z-lightbox); display: grid; place-items: center;
+  background: var(--ground-solid); animation: door-scrim-in var(--dur-overlay) var(--ease-settle) both;
+}
+.door-stage { display: grid; justify-items: center; gap: var(--sp-5); padding: var(--sp-6); outline: none; perspective: 900px; max-width: min(440px, 100vw); }
+
+.door {
+  position: relative; width: 168px; height: 240px; box-sizing: border-box;
+  border-radius: var(--r-round) var(--r-round) var(--r-lg) var(--r-lg);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 22%, var(--raised)), var(--raised2));
+  border: 1px solid var(--line-2); box-shadow: var(--card-lift);
+  transform-origin: left center; transform-style: preserve-3d;
+  animation: door-arrive var(--dur-settle) var(--ease-settle) both;
+}
+/* A little round window onto who is inside: their faces drift as people at work do. */
+.door-window {
+  position: absolute; top: var(--sp-6); left: 50%; translate: -50% 0; width: 104px; height: 104px;
+  display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: var(--sp-1);
+  border-radius: var(--r-round); box-sizing: border-box; background: var(--ground); border: 4px solid var(--raised);
+  overflow: hidden;
+}
+.door-window .door-face { animation: door-bob var(--dur-loop-slow) var(--ease-in-out) infinite alternate; animation-delay: calc(var(--dur-slow) * var(--i, 0)); }
+.door-knob { position: absolute; right: var(--sp-4); top: 58%; width: 12px; height: 12px; border-radius: var(--r-round); background: var(--accent); }
+
+/* A knock: the door jolts three times and a ring goes out with each jolt. */
+.door[data-rap] { animation: door-knock var(--dur-loop-fast) var(--ease-in-out) both; }
+.door[data-rap]::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  border: 2px solid var(--accent); animation: door-ring var(--dur-loop-fast) var(--ease-settle) both;
+}
+
+.door-words { display: grid; justify-items: center; gap: var(--sp-1); text-align: center; }
+.door-words h2 { margin: 0; font-size: var(--fs-title); }
+.door-words p { margin: 0; }
+.door-guest-line { color: var(--ink2); font-size: var(--fs-sm); max-width: 36ch; }
+.door-said { min-height: 1.4em; color: var(--ink2); font-size: var(--fs-sm); }
+.door-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-3); }
+
+/* Let in: the door swings open on its hinge, then the whole screen gives way to the board. */
+.door-scrim.opening { animation: door-scrim-out calc(var(--dur-settle) * 2) var(--ease-settle) var(--dur-slow) both; pointer-events: none; }
+.door-scrim.opening .door { animation: door-swing calc(var(--dur-settle) * 2) var(--ease-in-out) both; }
+.door-scrim.opening .door-words { animation: door-words-out var(--dur-slow) var(--ease-exit) both; }
+
+@keyframes door-scrim-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes door-scrim-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes door-arrive { from { opacity: 0; transform: translateY(var(--sp-4)) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes door-bob { from { transform: translateY(calc(var(--sp-05) * -1)); } to { transform: translateY(var(--sp-05)); } }
+@keyframes door-knock {
+  0%, 24%, 48%, 72%, 100% { transform: none; }
+  8%, 32%, 56% { transform: translateX(3px) rotateY(-4deg); }
+}
+@keyframes door-ring {
+  0% { opacity: 0; transform: scale(1); }
+  8% { opacity: .7; }
+  72% { opacity: 0; transform: scale(1.18); }
+  100% { opacity: 0; transform: scale(1.18); }
+}
+@keyframes door-swing { from { transform: none; } to { transform: rotateY(-104deg); } }
+@keyframes door-words-out { to { opacity: 0; transform: translateY(var(--sp-2)); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .door-knocks, .door-knocks-faces .door-face, .door-window .door-face, .door-scrim, .door, .door[data-rap], .door[data-rap]::after,
+  .door-scrim.opening, .door-scrim.opening .door, .door-scrim.opening .door-words { animation: none; }
+}
+@media (forced-colors: active) {
+  .door { border-color: CanvasText; }
+  .door-knob { background: CanvasText; }
+}
