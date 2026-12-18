@@ -417,6 +417,55 @@ Read a window of another program on this computer and press a control in it, thr
 * **Refusals to handle:** `forbidden` with `permission_denied` (Mini has no accessibility permission yet: call `requestAccess`), `app_not_declared`, `app_blocked` or `secure_field`; `conflict` with `screen_locked`, `snapshot_stale`, `snapshot_expiring` (a `press` or `setValue` on a snapshot with under 16 seconds left: nobody is asked, take a new snapshot) or `element_not_enabled`. At most 60 calls per 10 seconds per app.
 * **What it does not do:** pointer or keyboard input at coordinates, scrolling, dragging, screenshots, or starting a program. A press may bring the other program's window forward.
 
+## storage.docs
+
+Search or list the keys of an indexed collection of documents in the current workspace. It only reads, and it returns keys, not documents: fetch each one with `storage.kv`. Granted automatically.
+
+| Op | Args | Result |
+| --- | --- | --- |
+| `search` | `{collection, term, facet?}` | `{keys}` |
+| `list` | `{collection, order, limit, facet?}` | `{rows, total}` |
+
+`term` is 3 to 256 printable characters with no spaces. `order` is `pinnedFirst`, `updated` or `pinnedOnly`, and `limit` is 1 to 500. `facet` (`{is}` or `{not: [...]}`) filters by note kind.
+
+```json
+{ "id": "storage.docs", "reason": "Find your notes" }
+```
+
+Today this works only for Mini's own apps: Notes (collection `notes`) and the Agent (collection `conversations`). Any other app or collection gets `forbidden`. `list` and `facet` work for `notes` only.
+
+## storage.person
+
+Key-value storage that follows the person into every workspace, namespaced per app only. It has the same `get`, `set`, `delete` and `list` as `storage.kv`, plus `contexts`. Not granted automatically: the person approves it. Only your own app can use it.
+
+| Op | Args | Result |
+| --- | --- | --- |
+| `get`, `set`, `delete`, `list` | as `storage.kv` (`set` also takes `aboutMe?`) | as `storage.kv` |
+| `contexts` | none | `{active, workspaces}` (ids and names only) |
+
+A key is 1 to 512 bytes and a value is up to 1 MiB. Data from an organisation's workspace stays there: a `set` made in one is refused unless you pass `aboutMe: true`, meaning the person said "remember this about me". Reads and deletes always work.
+
+```json
+{ "id": "storage.person", "reason": "Remember your preferences in every workspace" }
+```
+
+## speech
+
+Manage speech to text and text to speech that run on this computer. Nothing is bundled: the person installs a model, and then `model` can transcribe and speak with no network. Not granted automatically: the person approves it.
+
+| Op | Args | Result |
+| --- | --- | --- |
+| `catalog` | none | what can be installed, and what is |
+| `install` | `{id}` | returns at once; progress shows in `catalog` |
+| `cancel` | `{id}` | the download stops |
+| `remove` | `{id}` | the model is deleted |
+
+Models come from a fixed list in each Mini release, and each download is checked against a pinned hash. Speech to text needs a 16-bit PCM WAV recording. Voice is the app that uses this today.
+
+```json
+{ "id": "speech", "reason": "Install a voice model on this device" }
+```
+
 ## Errors you should handle
 
 | Code | Typical cause | What to show |
