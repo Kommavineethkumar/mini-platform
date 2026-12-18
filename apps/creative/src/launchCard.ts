@@ -179,7 +179,7 @@ export function launchText(l: Launch, day: string): string {
   const out = [`# ${l.title}`];
   if (l.pitch) out.push("", l.pitch);
   out.push("", [KIND_LABEL[l.kind], day.trim(), tallyOf(l) || "No cards"].filter((s) => s !== "").join(" · "));
-  if (l.picks.length > 0) { out.push("", "## Picks", ""); l.picks.forEach((p, i) => out.push(`${i + 1}. ${p.text} (${plural(p.votes, "vote", "votes")})`)); }
+  if (l.picks.length > 0) { out.push("", "## Picks", ""); for (const [i, p] of l.picks.entries()) out.push(`${i + 1}. ${p.text} (${plural(p.votes, "vote", "votes")})`); }
   if (l.credits.length > 0) {
     out.push("", "## Credits", "");
     for (const c of l.credits) out.push(`- ${c.name}: ${c.role}`);

@@ -42,7 +42,12 @@ const entries: Entry<Item>[] = [
 
 let root: HTMLDivElement;
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
-const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
+const button = (name: string): HTMLButtonElement => {
+  const b = [...root.querySelectorAll("button")].find((x) => x.textContent?.trim() === name);
+  if (!b) throw new Error(`No button called ${name}`);
+  return b;
+};
+const has = (name: string) => [...root.querySelectorAll("button")].some((b) => b.textContent?.trim() === name);
 beforeEach(() => { root = document.body.appendChild(document.createElement("div")); fx.rooms.clear(); fx.settings = { labsLaunchCard: true }; localStorage.clear(); });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); });
 
@@ -56,10 +61,15 @@ describe("the launch card sheet", () => {
     expect(card?.textContent).toContain("Launch plan");
     expect(card?.textContent).toContain("Top pick: Ask support first");
     expect(root.textContent).toContain("Everyone in Design sees it on Creative's Home.");
-    const violet = root.querySelector<HTMLButtonElement>('[role="radio"][aria-label="Violet"]')!;
+    const violet = root.querySelector<HTMLButtonElement>('[role="radio"][aria-label="Violet"]');
+    if (!violet) throw new Error("No Violet swatch");
     await act(() => { violet.click(); });
     expect(violet.getAttribute("aria-checked")).toBe("true");
-    await act(() => { button("Post to Launches")!.click(); });
+    expect([...root.querySelectorAll('[role="radio"]')].filter((r) => r.getAttribute("tabindex") === "0")).toHaveLength(1);
+    await act(() => { violet.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    expect(root.querySelector('[role="radio"][aria-label="Green"]')?.getAttribute("aria-checked")).toBe("true");
+    await act(() => { root.querySelector('[role="radio"][aria-label="Green"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
+    await act(() => { button("Post to Launches").click(); });
     await flush();
     expect(room.update).toHaveBeenCalledTimes(1);
     const [id, value] = room.update.mock.calls[0] as [string, { tone: string; title: string; by: { id: string }; credits: { id: string }[] }];
@@ -67,7 +77,7 @@ describe("the launch card sheet", () => {
     expect(value.tone).toBe("agent");
     expect(value.by.id).toBe("a");
     expect(value.credits.map((c) => c.id)).toEqual(["b", "a"]);
-    expect(button("Update the card") ?? button("Done")).toBeTruthy();
+    expect(has("Update the card") || has("Done")).toBe(true);
   });
 });
 
@@ -77,7 +87,7 @@ describe("the Launches shelf", () => {
     fx.rooms.set(LAUNCHES_ROOM, room);
     await act(() => render(<LaunchSheet session="s1" title="Launch plan" kind="brainstorm" entries={entries} me={asha} day={1} onClose={() => {}} />, root));
     await flush();
-    await act(() => { button("Post to Launches")!.click(); });
+    await act(() => { button("Post to Launches").click(); });
     await flush();
     await act(() => render(null, root));
     const onOpen = vi.fn();
@@ -85,13 +95,13 @@ describe("the Launches shelf", () => {
     await flush();
     expect(root.querySelector("h2")?.textContent).toContain("Launches");
     expect(root.querySelector(".launch-card")?.textContent).toContain("Launch plan");
-    await act(() => { button("Open session")!.click(); });
+    await act(() => { button("Open session").click(); });
     expect(onOpen).toHaveBeenCalledWith({ session: "s1", title: "Launch plan", kind: "brainstorm" });
-    await act(() => { button("Take down")!.click(); });
+    await act(() => { button("Take down").click(); });
     await flush();
     expect(room.remove).toHaveBeenCalledWith(launchId("s1"));
     expect(root.textContent).toContain("Card taken down.");
-    await act(() => { button("Undo")!.click(); });
+    await act(() => { button("Undo").click(); });
     await flush();
     expect(room.entries().map((e) => e.id)).toEqual([launchId("s1")]);
   });

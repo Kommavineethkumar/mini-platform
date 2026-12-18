@@ -65,8 +65,8 @@ describe("the picture", () => {
   it("draws each lane's cards as tiles lit by their votes, with the top pick marked", () => {
     const board = boardOf(entries, "brainstorm", "a");
     const cover = coverOf(board, "c2");
-    const ideas = cover.find((l) => l.cards > 0)!;
-    expect(ideas.tiles).toEqual([{ heat: 2 }, { heat: 3, top: true }, { heat: 0 }, { heat: 0 }]);
+    const ideas = cover.find((l) => l.cards > 0);
+    expect(ideas?.tiles).toEqual([{ heat: 2 }, { heat: 3, top: true }, { heat: 0 }, { heat: 0 }]);
   });
 });
 

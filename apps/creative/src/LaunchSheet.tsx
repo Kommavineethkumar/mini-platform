@@ -112,10 +112,18 @@ export function LaunchSheet({ session, title, kind, entries, me, host, hidden = 
             hint={`${draft.pitch.length}/${PITCH_MAX}. A line that helps people decide to open it.`} />
           <fieldset class="launch-tones">
             <legend>Colour</legend>
-            <div class="launch-swatches" role="radiogroup" aria-label="Colour">
+            <div class="launch-swatches" role="radiogroup" aria-label="Colour" onKeyDown={(e) => {
+              // One Tab stop for the colours; the arrows move between them and choose, as in any radio group.
+              const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+              if (step === 0) return;
+              e.preventDefault();
+              const next = TONES[(TONES.indexOf(draft.tone) + step + TONES.length) % TONES.length] as Tone;
+              set({ tone: next });
+              (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-tone="${next}"]`)?.focus();
+            }}>
               {TONES.map((t: Tone) => (
-                <button key={t} type="button" role="radio" aria-checked={draft.tone === t} aria-label={TONE_NAME[t]} title={TONE_NAME[t]}
-                  class={`launch-swatch ${kind} tone-${t}`} onClick={() => set({ tone: t })} />
+                <button key={t} type="button" role="radio" aria-checked={draft.tone === t} tabIndex={draft.tone === t ? 0 : -1} data-tone={t}
+                  aria-label={TONE_NAME[t]} title={TONE_NAME[t]} class={`launch-swatch ${kind} tone-${t}`} onClick={() => set({ tone: t })} />
               ))}
             </div>
           </fieldset>
