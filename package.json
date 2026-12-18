@@ -4,6 +4,7 @@
   "license": "Apache-2.0",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
+    "check:app-ids": "node scripts/check-app-ids.mjs",
     "build": "node tools/build-js.mjs",
     "build:mini": "node tools/build.mjs",
     "build:prune": "node tools/build.mjs --prune",
