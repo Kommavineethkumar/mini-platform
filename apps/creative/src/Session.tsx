@@ -71,6 +71,7 @@ import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
 import { SessionPins } from "./PinBoard";
 import { DoorKnocks, DoorScreen, useDoor } from "./KnockDoor";
+import { playHop, takeHop } from "./hop";
 import { isGuest } from "./door";
 
 /** No moments: what Occasions adds while its lab is off. */
@@ -2945,6 +2946,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // The keyboard is never left on nothing: when what had it goes (the stage or Full view as the card leaves the screen,
   // a notice put away, a card deleted), it goes to the card that was on screen, else the lane's card, else its add field.
   const screen = useRef<HTMLElement | null>(null);
+  // Hop in (hop.ts): opened from a row, a ticket or the starting-now bar, the screen grows out of what was pressed; when
+  // it can't, the session slides in as before.
+  const [hop] = useState(() => takeHop());
+  const hopped = enter && hop !== null;
+  useLayoutEffect(() => { if (hopped && !playHop(screen.current, hop)) screen.current?.classList.add("slide-in"); }, []);
   const lastStage = useRef<string | null>(null);
   if (stageId !== null) lastStage.current = stageId;
   // A card moved from its menu goes with the keyboard to its new lane; on a phone that lane is shown a render later,
@@ -2986,7 +2992,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [cards]);
 
   return (
-    <main ref={screen} class={`creative-app session ${kind}${enter ? " slide-in" : ""}${roundLive ? " round-on" : ""}`}>
+    <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}`}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         {marksOn && <SessionMark session={opening.session} kind={kind} cards={rs.status === "loading" ? 0 : board.cards} when={markWhen(opening, Date.now(), onNow(opening, Date.now()))} size="head" />}

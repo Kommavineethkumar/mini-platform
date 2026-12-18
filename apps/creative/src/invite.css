@@ -45,3 +45,18 @@
 @media (prefers-reduced-motion: reduce) {
   .invite-qr .qr-dot, .invite-qr .qr-eye, .invite-room, .invite-room-card { animation: none; }
 }
+
+/* Hop in (hop.ts): a soft ring spreads from the row, ticket or bar that opened the session, then fades. It is drawn
+   above everything for a moment and never takes a press. Not drawn at all under reduced motion (hop.ts checks first). */
+.creative-hop-ring {
+  position: fixed;
+  left: var(--hop-x);
+  top: var(--hop-y);
+  width: var(--hop-s);
+  height: var(--hop-s);
+  border: 2px solid var(--accent);
+  border-radius: var(--r-round);
+  pointer-events: none;
+  z-index: var(--z-lightbox);
+}
+@media (forced-colors: active) { .creative-hop-ring { display: none; } }

@@ -8,6 +8,7 @@
 // and drops your face onto the pile. Reduced motion keeps every state and drops the movement (kit motion tokens).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton, useCollabRoom } from "@mini/kit";
+import { hopFrom } from "./hop";
 import { mini } from "@mini/sdk";
 import { isKind, KIND_ICON, KIND_LABEL, type Kind, type Person } from "./model";
 import { KIND_KEY } from "./Home";
@@ -167,7 +168,7 @@ function Ticket({ a, i, st, onGo, punched, onAnswered }: { a: Ahead; i: number; 
         </p>
         <div class="ticket-actions">
           {lit ? (
-            <Button kind="primary" size="sm" class="ticket-go" onClick={() => onGo(a)}><Icon name="play" size={12} />{w === "now" ? "Go in" : "Hop in"}</Button>
+            <Button kind="primary" size="sm" class="ticket-go" onClick={(e: MouseEvent) => { hopFrom((e.currentTarget as HTMLElement).closest(".ticket")); onGo(a); }}><Icon name="play" size={12} />{w === "now" ? "Go in" : "Hop in"}</Button>
           ) : choices ? (
             <fieldset class="ticket-answers">
               <legend class="sr-only">{`Are you going to ${opening.title}?`}</legend>
@@ -181,7 +182,7 @@ function Ticket({ a, i, st, onGo, punched, onAnswered }: { a: Ahead; i: number; 
             <>
               {answers.mine && <span class={`ticket-mine ${answers.mine}`}>{answers.mine === "in" ? <><Icon name="check" size={12} />You're in</> : ANSWER_WORDS[answers.mine]}</span>}
               {answers.mine && !st.readOnly && <Button kind="ghost" size="sm" class="ticket-change" onClick={() => setChanging(true)}>Change</Button>}
-              {(w === "soon" && expected(a, answers, me)) && <Button size="sm" class="ticket-early" onClick={() => onGo(a)}>Go in early</Button>}
+              {(w === "soon" && expected(a, answers, me)) && <Button size="sm" class="ticket-early" onClick={(e: MouseEvent) => { hopFrom((e.currentTarget as HTMLElement).closest(".ticket")); onGo(a); }}>Go in early</Button>}
             </>
           )}
         </div>
@@ -279,7 +280,7 @@ export function StartingNow({ st, inSession, onGo }: { st: LiveAheadState; inSes
         <b>{words.head}</b>
         <span class="muted">{words.sub}</span>
       </span>
-      <Button kind={start ? "primary" : "ghost"} size="sm" class="starting-now-go" disabled={out} onClick={() => { tell(nudge.key); onGo(nudge.ahead); }}>
+      <Button kind={start ? "primary" : "ghost"} size="sm" class="starting-now-go" disabled={out} onClick={(e: MouseEvent) => { tell(nudge.key); hopFrom((e.currentTarget as HTMLElement).closest(".starting-now")); onGo(nudge.ahead); }}>
         <Icon name="play" size={12} />{start ? "Go in" : "Go in early"}
       </Button>
       <IconButton icon="x" size={14} label={start ? "Not now" : "Dismiss"} disabled={out} onClick={() => setLeaving(nudge.key)} />
