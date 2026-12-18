@@ -2345,3 +2345,57 @@ it.each(["keyboard", "keyboard and another failure", "newer focus", "pointer", "
     } finally { foreground.mockRestore(); reads.mockRestore(); }
   },
 );
+
+it.each(["selected chip", "same-turn text", "same-turn blur", "first Escape in picker"] as const)(
+  "reviews a Board New Mail draft when only the current To field is staged: %s", async scenario => {
+    seedTeam();
+    const send = sdk.mini.messages.mail.send;
+    send.mockReset();
+    try {
+      await mount(TEAM);
+      await click(btn("New"));
+      const editor = need(host.querySelector<HTMLElement>('[role="dialog"][aria-label="New conversation"]'));
+      await click([...editor.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
+      const recipient = need(editor.querySelector<HTMLInputElement>("#tb-in-new-to"));
+      const headerClose = need(editor.querySelector<HTMLButtonElement>('button[aria-label="Close"]'));
+      const review = () => host.querySelector('[role="alertdialog"][aria-label="Discard this mail draft?"]');
+      const heading = () => host.querySelector('[role="dialog"][aria-label="New conversation"]');
+      const input = (value: string) => { recipient.value = value; recipient.dispatchEvent(new Event("input", { bubbles: true })); };
+      await focus(recipient);
+      if (scenario === "selected chip") {
+        await type(recipient, PRIYA);
+        await key(recipient, "Enter");
+        await act(() => headerClose.click());
+      } else if (scenario === "same-turn text") {
+        await act(() => { input("unfinished local address"); headerClose.click(); });
+      } else if (scenario === "same-turn blur") {
+        await act(() => { input(PRIYA); headerClose.focus(); headerClose.click(); });
+      } else {
+        await type(recipient, "Priya");
+        expect(recipient.getAttribute("aria-expanded")).toBe("true");
+        await key(recipient, "Escape");
+        expect.soft(heading()).toBe(editor);
+        expect.soft(review()).toBeNull();
+        expect.soft(recipient.getAttribute("aria-expanded")).toBe("false");
+        if (!heading()) return; // Stock closes before the picker receives Escape.
+        await key(recipient, "Escape");
+      }
+      expect(heading()).toBe(editor);
+      expect(review()).not.toBeNull();
+      await click(btn("Keep editing"));
+      expect(heading()).toBe(editor);
+      expect(review()).toBeNull();
+      expect(recipient.value).toBe(scenario === "same-turn text" ? "unfinished local address" : scenario === "first Escape in picker" ? "Priya" : "");
+      expect(!!editor.querySelector(`[title="${PRIYA}"]`)).toBe(scenario === "selected chip" || scenario === "same-turn blur");
+      expect(editor.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("");
+      expect(send).not.toHaveBeenCalled();
+      expect(fake.created).toEqual([]);
+      expect(fake.read).toEqual([]);
+      expect(fake.sent).toEqual([]);
+      await click(headerClose);
+      await click(btn("Discard mail draft"));
+      expect(heading()).toBeNull();
+      expect(send).not.toHaveBeenCalled();
+    } finally { send.mockReset(); }
+  },
+);

@@ -3,7 +3,7 @@
 // bots) and a personal one (the person and their own bots, who mail and message each other). All the pure logic lives in
 // `@mini/sdk/conversations`; this file is the screen: list, thread, composer, new conversation, members. Not carried over:
 // the Portal's "Open shared artifact" preview.
-import { Component, createRef, type ComponentChildren } from "preact";
+import { Component, createRef, type ComponentChildren, type RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { ConversationHandle } from "@mini/sdk";
@@ -979,7 +979,13 @@ interface Chip { address: Address; label: string }
 
 /** Chips plus what is being typed; `commit()` turns the typed text into a chip (or an error) before a submit. */
 function useRecipients(people: Person[], o: { outside: boolean; remote: boolean; orgName: string; single?: boolean }) {
-  const [chips, setChips] = useState<Chip[]>([]);
+  const [chips, paintChips] = useState<Chip[]>([]);
+  const currentChips = useRef(chips);
+  const setChips = (edit: (current: Chip[]) => Chip[]) => {
+    const next = edit(currentChips.current);
+    currentChips.current = next;
+    paintChips(next);
+  };
   const [text, paintText] = useState("");
   const currentText = useRef("");
   const composing = useRef(false);
@@ -992,14 +998,16 @@ function useRecipients(people: Person[], o: { outside: boolean; remote: boolean;
     const r = resolveRecipient(currentText.current, people, o);
     if ("error" in r) { setError(r.error); return null; }
     const next = chips.some((y) => y.address === r.address) ? chips : o.single ? [r] : [...chips, r];
-    setChips(next); setText(""); setError("");
+    setChips(() => next); setText(""); setError("");
     return next;
   };
-  return { chips, text, error, setText, composing, add, commit, remove: (a: Address) => setChips((x) => x.filter((y) => y.address !== a)), people, o };
+  // A click can blur and commit the text before the dismissal handler runs.
+  const hasDraft = () => currentChips.current.length > 0 || !!currentText.current.trim() || composing.current;
+  return { chips, text, error, setText, composing, add, commit, hasDraft, remove: (a: Address) => setChips((x) => x.filter((y) => y.address !== a)), people, o };
 }
 type Recipients = ReturnType<typeof useRecipients>;
 
-function RecipientPicker({ r, label, id, hint, locked }: { r: Recipients; label: string; id: string; hint?: ComponentChildren; locked?: () => boolean }) {
+function RecipientPicker({ r, label, id, hint, locked, inputRef }: { r: Recipients; label: string; id: string; hint?: ComponentChildren; locked?: () => boolean; inputRef?: RefObject<HTMLInputElement> }) {
   const canEdit = () => !locked?.();
   const disabled = !canEdit();
   const [active, setActive] = useState(0);
@@ -1045,7 +1053,7 @@ function RecipientPicker({ r, label, id, hint, locked }: { r: Recipients; label:
             </span>
           );
         })}
-        <input id={id} value={r.text} disabled={disabled} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
+        <input ref={inputRef} id={id} value={r.text} disabled={disabled} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
           aria-activedescendant={options.length ? `${listId}-${active}` : undefined} aria-invalid={r.error ? true : undefined} aria-describedby={`${id}-hint`}
           placeholder={r.chips.length && r.o.single ? "" : "Name, email or address"}
           onInput={(e) => { if (canEdit()) { r.setText(e.currentTarget.value); setActive(0); } }} onKeyDown={onKey}
@@ -1080,6 +1088,13 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const dmTo = useRecipients(people, { ...base, remote: true, single: true });
   const channelMembers = useRecipients(people, { ...base, remote: false });
   const mailTo = useRecipients(people, { ...base, remote: true });
+  const mailToInput = useRef<HTMLInputElement>(null);
+  const canEscape = () => {
+    const input = mailToInput.current;
+    // Dialog listens in capture; leave a focused, open Mail To picker its own Escape first.
+    return !input?.isConnected || input.ownerDocument.activeElement !== input ||
+      (input.getAttribute("aria-expanded") !== "true" && !mailTo.composing.current);
+  };
   const [title, setTitle] = useState("");
   const latestTitle = useRef("");
   const titleComposition = useRef(false);
@@ -1140,7 +1155,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const close = () => {
     if (!visible.current || discardReview.current) return;
     if (latestKind.current === "mail" && !submitting.current && !sentReceipt.current &&
-        (latestMail.current.subject.trim() || latestMail.current.body.trim() || mailComposition.current.size > 0)) {
+        (mailTo.hasDraft() || latestMail.current.subject.trim() || latestMail.current.body.trim() || mailComposition.current.size > 0)) {
       const review = { visit: visit.current, context: contextKey() };
       discardReview.current = review;
       setDiscard(review);
@@ -1221,7 +1236,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   };
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (<>
-    <Dialog title="New conversation" width={520} onClose={close}
+    <Dialog title="New conversation" width={520} canEscape={canEscape} onClose={close}
       footer={<><Button onClick={leave}>{sentMail ? "Close" : "Cancel"}</Button>
         {sentMail ? <button key="open-sent" type="button" class="btn primary tb-in-open-sent" disabled={!canOpen(sentMail)}
           aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => void submit(sentMail)}
@@ -1264,7 +1279,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         )}
         {kind === "mail" && (
           <>
-            <RecipientPicker r={mailTo} id="tb-in-new-to" label="To" hint={outsideHint} locked={() => submitting.current} />
+            <RecipientPicker r={mailTo} id="tb-in-new-to" label="To" hint={outsideHint} locked={() => submitting.current} inputRef={mailToInput} />
             <Field label="Subject" value={mailText.subject} disabled={busy} onInput={value => editMail("subject", value)}
               onCompositionStart={() => beginMailComposition("subject")} onCompositionEnd={value => finishMailComposition("subject", value)} />
             <div onCompositionStart={() => beginMailComposition("body")} onCompositionEnd={event => {
@@ -1277,7 +1292,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
       </>}
       <ErrorNote error={error || null} />
     </Dialog>
-    {discard && <Dialog alert title="Discard this mail draft?" sub="Your unsent wording will be lost." width={380}
+    {discard && <Dialog alert title="Discard this mail draft?" sub="Your unsent draft, including any recipients, will be lost." width={380}
       onClose={() => settleDiscard(discard, false)} footer={<>
         <Button onClick={() => settleDiscard(discard, false)}>Keep editing</Button>
         <Button kind="danger" onClick={() => settleDiscard(discard, true)}>Discard mail draft</Button>
