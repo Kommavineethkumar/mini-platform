@@ -16,6 +16,7 @@ import { arrivalOutline, arrivalScreen, keepArrivalOutline } from "./sessionInSt
 import { arrivalSketch, keepSketch } from "./sketchSession";
 import { arrivalSketchKey, keepSketchReviewIn } from "./reviewFollows";
 import { arrivalSeeds, type SeedCard } from "./talkOver";
+import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionIn, type TalkArrival } from "./talkAgain";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
@@ -35,7 +36,7 @@ export function App() {
   // Start a session about this (Canvas), Get feedback in a session (Builder): a session to start, offered on a sheet until the
   // person starts it or not (handoff.ts). A send that cannot be used is said on the list. Started, the session shows where
   // it came from and adds the starting cards the person kept, once. Each hand-off is offered once on this device.
-  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[]; outline?: WorkOutline; screen?: WorkScreen; sketch?: WorkScreen; sketchKey?: string; seeds?: SeedCard[] }) | null>(null);
+  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[]; outline?: WorkOutline; screen?: WorkScreen; sketch?: WorkScreen; sketchKey?: string; seeds?: SeedCard[]; talk?: TalkArrival & { checked?: true } }) | null>(null);
   const [offerFailed, setOfferFailed] = useState<string | undefined>(undefined);
   const [offerBusy, setOfferBusy] = useState(false);
   const [handoffProblem, setHandoffProblem] = useState<string | undefined>(undefined);
@@ -95,8 +96,10 @@ export function App() {
         const sketchKey = sketch ? arrivalSketchKey(params) : null;
         // Talk over the differences (Labs, talkOver.ts): cards about how the app differs from its sketch, to start with.
         const seeds = trailOnNow.current ? arrivalSeeds(params) : null;
+        // Pick the talk up again (Labs, talkAgain.ts): the talk this frame had, to open again when it is still here.
+        const talk = trailOnNow.current ? arrivalTalk(params) : null;
         setHandoffProblem(undefined); setOfferFailed(undefined);
-        setOffer({ ...h, ...(trail ? { trail } : {}), ...(outline ? { outline } : {}), ...(screen ? { screen } : {}), ...(sketch ? { sketch } : {}), ...(sketchKey ? { sketchKey } : {}), ...(seeds ? { seeds } : {}) });
+        setOffer({ ...h, ...(trail ? { trail } : {}), ...(outline ? { outline } : {}), ...(screen ? { screen } : {}), ...(sketch ? { sketch } : {}), ...(sketchKey ? { sketchKey } : {}), ...(seeds ? { seeds } : {}), ...(talk ? { talk } : {}) });
         return;
       }
       const opening = parseParams(params);
@@ -156,6 +159,7 @@ export function App() {
       if (trailOnNow.current && trail?.length && h.outline) void keepArrivalOutline(mini.collab, session, h.outline, Date.now(), h.screen);
       if (trailOnNow.current && h.sketch) void keepSketch(mini.collab, session, h.title, h.sketch, Date.now(), h.sketchKey);
       if (trailOnNow.current && h.sketch && h.sketchKey) void keepSketchReviewIn(mini.kv, h.sketchKey, session);
+      if (trailOnNow.current && h.talk) void keepTalkIn(mini.kv, h.talk.key, session);
       if (trailOnNow.current && trail?.length) {
         setBook((b) => {
           const next = keepTrail(b, { key: session, trail });
@@ -171,6 +175,23 @@ export function App() {
       setOfferBusy(false);
     }
   };
+  // Pick the talk up again (Labs, talkAgain.ts): a talk this device started, still listed here, opens again in place of the sheet,
+  // with only the new differences to add; one it cannot find is offered as a new session, as before.
+  useEffect(() => {
+    const room = index.room, h = offer, t = h?.talk;
+    if (!h || !t || t.checked || !room || list.status === "loading") return;
+    let live = true;
+    void talkSessionIn(mini.kv, t.key).then((session) => {
+      const info = session ? room.get(session)?.value : undefined;
+      if (!live) return;
+      if (!session || !info || mini.collab.scope().key !== room.scope.key) { setOffer({ ...h, talk: { ...t, checked: true } }); return; }
+      const seeds = seedsToAdd(h.seeds, t.add);
+      setStarted((m) => new Map(m).set(session, { from: APP_NAME[h.from], title: h.title, ...(h.back ? { back: h.back } : {}), cards: [], ...(seeds.length ? { seeds } : {}) }));
+      setOffer(null);
+      setOpen({ opening: { session, title: info.title, kind: info.kind, ...(info.starts !== undefined ? { starts: info.starts } : {}), ...(info.ends !== undefined ? { ends: info.ends } : {}) }, scope: room.scope.key });
+    });
+    return () => { live = false; };
+  }, [offer, index.room, list.status]);
   /** Trail (Labs): the chips of a path, each earlier stop opening the work there again by that app's own way back. */
   const trailView = (stops: readonly TrailStop[], here: string, people: readonly (TrailHere | undefined)[] = []) => (
     <Trail stops={stops.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(people[i] ? { here: people[i] } : {}), ...(s.back ? { onOpen: () => { const b = s.back; if (b) void openBack({ app: s.from, params: b }); } } : {}) }))}
@@ -185,7 +206,7 @@ export function App() {
   // New cards from the session (Labs, Trail; cardsLink.ts): a board made from a session asks for the cards added since.
   useServeSessionCards(trailOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
   const offerHere = useStopsHere(offerTrail, trailOn);
-  const offerSheet = offer && (
+  const offerSheet = offer && (!offer.talk || offer.talk.checked) && (
     <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
       onBack={offer.back ? () => { const b = offer.back; if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
   );

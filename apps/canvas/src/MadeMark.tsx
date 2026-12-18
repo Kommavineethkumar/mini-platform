@@ -14,6 +14,8 @@
 //
 // The board remembers the sketch (sketchKept.ts, KeptLine.tsx): a frame that keeps its parts as drawn, and no longer shows exactly
 // them, has one quiet line beside the mark, "Keeps 4 of 6 sketched parts", which opens the sketch and the app part for part.
+// Pick the talk up again (talkAgain.ts): the frames talked over in Creative on this device are read with the book, so that list
+// can open the same talk.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { frameHidden, Icon, motionLevel, TRAIL_APP_ICON } from "@mini/kit";
@@ -23,6 +25,7 @@ import { KeptLine } from "./KeptLine";
 import { madeMarks, onMade, type MadeMark } from "./sketchMade";
 import { keptCompare, type KeptCompare } from "./sketchKept";
 import { readBook, TRAIL_BOOK_KEY } from "./trail";
+import { onTalked, readTalksIn, talkFor, type TalkRecord } from "./talkAgain";
 import "./madeMark.css";
 
 /** The mark's words. */
@@ -31,7 +34,7 @@ export const madeWords = (app: string): string => `Made in Builder · ${app}`;
 export const madeLabel = (app: string): string => `${madeWords(app)}, open it in Builder`;
 
 /** A mark as shown: with the kept sketch against the frame now, when there is something to say (sketchKept.ts). */
-export type ShownMark = MadeMark & { kept?: KeptCompare };
+export type ShownMark = MadeMark & { kept?: KeptCompare; talked?: TalkRecord };
 
 /**
  * The frames on `board` that apps were made from, read from Trail's book on this device: when the lab is on, when the board
@@ -51,11 +54,24 @@ export function useMadeMarks(on: boolean, kv: Kv | undefined, board: string | nu
     const off = onMade(read);
     return () => { live = false; off(); };
   }, [on, kv, board]);
+  const [talks, setTalks] = useState<TalkRecord[]>([]);
+  useEffect(() => {
+    setTalks([]);
+    if (!on || !kv || !board) return;
+    let live = true;
+    const read = () => { void readTalksIn(kv).then((t) => { if (live) setTalks(t); }); };
+    read();
+    const off = onTalked(read);
+    return () => { live = false; off(); };
+  }, [on, kv, board]);
   return useMemo(() => {
     if (!on) return [];
     if (!book) return null;
-    return madeMarks(book, board, doc).map((m) => { const kept = keptCompare(doc, m.frame); return kept ? { ...m, kept } : m; });
-  }, [on, book, board, doc]);
+    return madeMarks(book, board, doc).map((m) => {
+      const kept = keptCompare(doc, m.frame), talked = talkFor(talks, board, m.frame);
+      return { ...m, ...(kept ? { kept } : {}), ...(talked ? { talked } : {}) };
+    });
+  }, [on, book, board, doc, talks]);
 }
 
 export interface MadeMarksProps {
@@ -97,7 +113,7 @@ export function MadeMarks({ marks: read, layer, place, open, talk }: MadeMarksPr
               ? <button type="button" class="made-mark" aria-label={madeLabel(m.app)} title="Open it in Builder" {...arrive} onClick={() => open(project)}>{inside}</button>
               // Made where this device was not told: the same pill, as words only.
               : <span class="made-mark made-mark-words" {...arrive}>{inside}</span>}
-            {m.kept && <KeptLine kept={m.kept} onTalk={talk && (() => talk(m.frame))} />}
+            {m.kept && <KeptLine kept={m.kept} talked={m.talked} onTalk={talk && (() => talk(m.frame))} />}
           </div>
         );
       })}

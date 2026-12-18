@@ -6,10 +6,13 @@
 // reads, so a board this person can only view shows it too; the panel fades in as every kit pop-up does, and not with reduced motion.
 // Talk over the differences (talkOver.ts): when there are differences to talk about, the panel ends with one quiet action, "Talk it
 // over", which closes it and starts a Creative review session about the frame with one card per difference.
+// Pick the talk up again (talkAgain.ts): once the frame was talked over here, a quiet line says so ("This frame was talked over in
+// Creative.") and the action becomes "Open the talk", or "Add 2 new differences" when this frame now differs in ways not sent
+// before. Either opens the same session in Creative; the line is words, not colour.
 import { useId, useRef, useState } from "preact/hooks";
 import { Button, Popover } from "@mini/kit";
 import type { KeptCompare, KeptRow } from "./sketchKept";
-import { TALK_LABEL } from "./talkOver";
+import { talkAction, talkActionLabel, talkActionTitle, TALKED_LINE, type TalkRecord } from "./talkAgain";
 import "./sketchKept.css";
 
 /** What the line's button is called: its words, then what pressing it does. */
@@ -31,7 +34,7 @@ function Rows({ rows, label }: { rows: readonly KeptRow[]; label: string }) {
 }
 
 /** The line beside a made mark, and the panel it opens. */
-export function KeptLine({ kept, onTalk }: { kept: KeptCompare; onTalk?: () => void }) {
+export function KeptLine({ kept, onTalk, talked }: { kept: KeptCompare; onTalk?: () => void; talked?: TalkRecord | null }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const talkLimitId = useId();
@@ -42,6 +45,7 @@ export function KeptLine({ kept, onTalk }: { kept: KeptCompare; onTalk?: () => v
     const r = btn.current?.getBoundingClientRect();
     setAt({ x: Math.round(r?.left ?? 0), y: Math.round(r?.bottom ?? 0) + 4 });
   };
+  const action = onTalk ? talkAction(kept.talk, talked) : null;
   return (
     <>
       <button ref={btn} type="button" class="sketch-kept" aria-label={keptLabel(kept)} aria-haspopup="dialog" aria-expanded={at ? "true" : "false"}
@@ -56,15 +60,16 @@ export function KeptLine({ kept, onTalk }: { kept: KeptCompare; onTalk?: () => v
             <p class="sketch-kept-sum">{kept.summary}</p>
             <Rows rows={kept.sketch} label="Sketched parts" />
             {kept.added.length > 0 && <Rows rows={kept.added} label="Only in this frame" />}
-            {onTalk && kept.talk.length > 0 && (
+            {onTalk && action && (
               <>
-                {other > 0 && (
+                {action.kind === "start" && other > 0 && (
                   <small id={talkLimitId} class="muted">The review can start with the first {kept.talk.length} of {differences} differences. {other === 1 ? "1 stays" : `${other} stay`} on this board.</small>
                 )}
                 <div class="sketch-kept-act">
-                  <Button kind="ghost" size="sm" icon="users" title="Start a review session in Creative about these differences"
-                    describedBy={other > 0 ? talkLimitId : undefined}
-                    onClick={() => { setAt(null); onTalk(); }}>{TALK_LABEL}</Button>
+                  {action.kind !== "start" && <p class="sketch-kept-talked">{TALKED_LINE}</p>}
+                  <Button kind="ghost" size="sm" icon="users" title={talkActionTitle(action)}
+                    describedBy={action.kind === "start" && other > 0 ? talkLimitId : undefined}
+                    onClick={() => { setAt(null); onTalk(); }}>{talkActionLabel(action)}</Button>
                 </div>
               </>
             )}

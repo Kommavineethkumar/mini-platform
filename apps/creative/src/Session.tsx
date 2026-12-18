@@ -48,6 +48,7 @@ import { ScreenPeek } from "./ScreenPeek";
 import { AboutChip, AboutDraftChip } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
+import { unseenSeeds } from "./talkAgain";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -1989,9 +1990,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // The starting cards a new session from another app came with go into the first lane, once, as the person's own cards.
   const seeded = useRef(false);
   useEffect(() => {
-    const cards = origin?.cards ?? [], seeds = origin?.seeds ?? [];
-    if (seeded.current || (!cards.length && !seeds.length) || !ready || !room || rs.readOnly || (rs.status !== "live" && rs.status !== "offline")) return;
+    const cards = origin?.cards ?? [], offered = origin?.seeds ?? [];
+    if (seeded.current || (!cards.length && !offered.length) || !ready || !room || rs.readOnly || (rs.status !== "live" && rs.status !== "offline")) return;
     seeded.current = true;
+    // Pick the talk up again (Labs, talkAgain.ts): a card whose words the session already has is not added again.
+    const seeds = unseenSeeds(offered, rs.entries);
+    if (!cards.length && !seeds.length) { onSeeded?.(); return; }
     const [first] = LANES[opening.kind];
     if (first) for (const text of cards) add(first.id, text);
     // Talk over the differences (Labs, talkOver.ts): each card about a part, in the lane such a card starts in.
