@@ -2593,7 +2593,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => { try { return mini.on("settings", (s) => setCatchUpOn(catchUpLab(s))); } catch { return undefined; } }, []);
   const seenRead = useRef(false);
   const [caught, setCaught] = useState<CatchUp | null>(null);
-  const [walked, setWalked] = useState(0);
+  // Remember which cards were actually reviewed, even if a teammate removes one during the walk.
+  const [walked, setWalked] = useState<ReadonlySet<string>>(() => new Set());
   const [pulse, setPulse] = useState<{ id: string; n: number } | null>(null);
   useEffect(() => {
     if (!catchUpOn || !ready || !room || seenRead.current) return;
@@ -2618,24 +2619,24 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     for (const l of board.lanes) for (const c of l.cards) here.add(c.id);
     return caught.steps.filter((id) => here.has(id) && (caught.cards.has(id) || !veiled));
   }, [caught, board, veiled]);
+  const remaining = useMemo(() => steps.filter((id) => !walked.has(id)), [steps, walked]);
+  const total = walked.size + remaining.length;
   const marks = useMemo(() => {
     if (!caught || !catchUpOn) return undefined;
-    const out = new Map<string, string>();
-    steps.forEach((id, i) => { if (i >= walked) out.set(id, markText(caught.cards.has(id), caught.votes.get(id) ?? 0)); });
-    return out;
-  }, [caught, catchUpOn, steps, walked]);
-  const closeCatchUp = useCallback(() => { setCaught(null); setWalked(0); setPulse(null); }, []);
+    return new Map(remaining.map((id) => [id, markText(caught.cards.has(id), caught.votes.get(id) ?? 0)]));
+  }, [caught, catchUpOn, remaining]);
+  const closeCatchUp = useCallback(() => { setCaught(null); setWalked(new Set()); setPulse(null); }, []);
   // Each press brings the next card into sight (its lane first, on a narrow window), lights it for a moment and says
   // it in the status line; the keyboard stays on the button, so the next press is one key away.
   const stepCatchUp = () => {
-    if (walked >= steps.length) { closeCatchUp(); setSaid(""); return; }
-    const id = steps[walked] as string;
+    const id = remaining[0];
+    if (!id) { closeCatchUp(); setSaid(""); return; }
     const lane = board.lanes.findIndex((l) => l.cards.some((c) => c.id === id));
     if (narrow && lane >= 0) showLane(lane);
-    setWalked(walked + 1);
+    setWalked((previous) => new Set(previous).add(id));
     setPulse((p) => ({ id, n: (p?.n ?? 0) + 1 }));
     const text = cards.get(id)?.card.text;
-    setSaid(`${walked + 1} of ${steps.length}: ${text ? oneLine(text, 60) : ""}`.trim());
+    setSaid(`${walked.size + 1} of ${total}: ${text ? oneLine(text, 60) : ""}`.trim());
     setTimeout(() => {
       const el = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
       el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
@@ -2926,7 +2927,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />
       )}
       {room && !loading && catchUpShown && caught && (
-        <CatchUpLine caught={caught} steps={steps.length} walked={walked} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
+        <CatchUpLine caught={caught} steps={total} walked={walked.size} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
       )}
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>

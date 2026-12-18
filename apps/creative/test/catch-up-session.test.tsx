@@ -43,11 +43,17 @@ const entries = () => [
 
 function fakeRoom(list: { id: string; value: unknown }[]) {
   const status: CollabStatus = "live";
+  const listeners = new Set<() => void>();
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status, readOnly: false,
     capabilities: { canArrange: true, canRead: true },
     entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
-    subscribe: () => () => {}, get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
+    subscribe: (type: string, fn: () => void) => { if (type === "change") listeners.add(fn); return () => listeners.delete(fn); },
+    get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
+    remove(id: string) {
+      const at = list.findIndex((row) => row.id === id);
+      if (at >= 0) { list.splice(at, 1); for (const fn of listeners) fn(); }
+    },
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
   };
 }
@@ -64,9 +70,11 @@ afterEach(async () => {
 
 async function open(settings: Record<string, unknown>, extra: { id: string; value: unknown }[] = []) {
   fx.settings = settings;
-  fx.room = fakeRoom([...entries(), ...extra]);
+  const room = fakeRoom([...entries(), ...extra]);
+  fx.room = room;
   await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  return room;
 }
 const card = (text: string) => [...root.querySelectorAll<HTMLElement>(".card")].find(c => c.querySelector(".card-text")?.textContent === text) as HTMLElement;
 const line = () => root.querySelector<HTMLElement>(".catch-up");
@@ -108,6 +116,23 @@ describe("catching up on a session", () => {
     await act(() => { step()?.click(); });
     expect(line()).toBeNull();
     expect(root.querySelector(".catch-mark")).toBeNull();
+  });
+
+  it("keeps a later update unread when a teammate removes the card just reviewed", async () => {
+    localStorage.setItem(KEY, String(SINCE));
+    const room = await open({ labsCatchUp: true });
+    await act(() => { step()?.click(); });
+    expect(said()).toBe("1 of 2: Hack week");
+    await act(() => room.remove("c1"));
+    expect(root.querySelector('[data-card="c1"]')).toBeNull();
+    expect(card("Customer day").querySelector(".catch-mark")?.textContent).toBe("New");
+    expect(step()?.textContent).toBe("Next (2 of 2)");
+    await act(() => { step()?.click(); });
+    expect(card("Customer day").querySelector(".catch-pulse")).not.toBeNull();
+    expect(said()).toBe("2 of 2: Customer day");
+    expect(step()?.textContent).toBe("Done");
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
   });
 
   it("can be dismissed at once", async () => {
