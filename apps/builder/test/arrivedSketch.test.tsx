@@ -223,6 +223,17 @@ describe("Make an app from a sketch, in Builder (Labs, Trail)", () => {
     expect(Object.keys(stored.projects[0] ?? {})).toEqual(["project", "at", "title", "screen", "back"]);
   });
 
+  it("keeps the review the sketch had in Creative with it (reviewMade.test.tsx)", async () => {
+    const f = fakeHost();
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: f.host }), root); });
+    await settle();
+    await f.params(sending({ review: { sketchKey: "a1b2c3d4e5f6g7h8" } }));
+    await act(async () => { button("Make it")?.click(); });
+    await settle();
+    const stored = f.sketches.at(-1) as { v: number; projects: SketchRecord[] };
+    expect(stored.projects[0]?.review).toEqual({ sketchKey: "a1b2c3d4e5f6g7h8" });
+  });
+
   it("with the lab off, shows no sketch and keeps none", async () => {
     const f = fakeHost({});
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: f.host }), root); });

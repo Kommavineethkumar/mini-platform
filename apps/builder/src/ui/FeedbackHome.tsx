@@ -11,7 +11,7 @@
 // This file asks and keeps; what a person sees (the count, Read, the list, the line Done leaves) is drawn by the one strip under
 // the app's name, ui/AroundThisApp.tsx.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { WORK_FEEDBACK_POLL_MS, type WorkAsked, type WorkBoardUpdate, type WorkFeedbackApp, type WorkFeedbackBack, type WorkMade, type WorkMadeResult, type WorkOutline, type WorkScreenPart } from "@mini/sdk";
+import { WORK_FEEDBACK_POLL_MS, type WorkAsked, type WorkBoardUpdate, type WorkFeedbackApp, type WorkFeedbackBack, type WorkMade, type WorkMadeResult, type WorkOutline, type WorkReviewMade, type WorkScreenPart } from "@mini/sdk";
 import {
   DONE_UNDO_MS, doneFor, homeNotes, markDone, noteOf, readDoneBook, storedDone, unmarkDone, type DoneBook, type FeedbackFrom, type HomeNote,
 } from "../core/feedback";
@@ -30,6 +30,8 @@ export interface FeedbackHost {
     question?(project: string, question: string, app?: WorkFeedbackApp): Promise<WorkAsked>;
     /** The sketch knows its app (ui/sketchHome.ts `useTellMade`): tell Canvas which frame became this app. */
     made?(m: WorkMade): Promise<WorkMadeResult>;
+    /** The review follows the sketch into the app (ui/reviewHome.ts): tell Creative which reviewed sketch became this app. */
+    reviewMade?(m: WorkReviewMade): Promise<WorkMadeResult>;
     rest(): void;
   } | null;
   onActive?: (cb: (active: boolean) => void) => () => void;

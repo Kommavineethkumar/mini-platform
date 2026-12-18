@@ -386,8 +386,8 @@ export function builderPrefill(o: Outline): string {
 /** The view params that open the selection again: a Canvas link to these shapes (links.ts takes `go`). */
 export type CanvasBack = { go: string; board?: string };
 
-export interface SentToBuilder { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; prefill: string; screen?: WorkScreen; back?: CanvasBack } }
-export interface SentToCreative { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; kind: "brainstorm" | "review"; cards: string[]; screen?: WorkScreen; back?: CanvasBack } }
+export interface SentToBuilder { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; prefill: string; screen?: WorkScreen; review?: { sketchKey: string }; back?: CanvasBack } }
+export interface SentToCreative { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; kind: "brainstorm" | "review"; cards: string[]; screen?: WorkScreen; sketchKey?: string; back?: CanvasBack } }
 
 /**
  * Make an app from a sketch (Trail, Labs; sketchToApp.ts): the same head, then the sketched parts in the order they sit on the
@@ -413,12 +413,13 @@ export const SKETCH_KIND_WORD: Record<WorkScreen[number]["k"], string> = { headi
  * Make an app from this. With `screen` (Canvas's Trail lab on and the selection one frame drawn as a sketch of a screen,
  * sketchToApp.ts), the parts go along in page order and the prompt lists them in that order; Builder may show the sketch.
  */
-export function toBuilder(o: Outline, id: string, at: number, back: CanvasBack | null, screen?: WorkScreen | null): SentToBuilder {
+export function toBuilder(o: Outline, id: string, at: number, back: CanvasBack | null, screen?: WorkScreen | null, sketchKey?: string | null): SentToBuilder {
   const sketch = screen?.length ? screen : null;
   return {
     handoff: {
       v: 1, id, at, from: "canvas", title: o.title, prefill: sketch ? sketchPrefill(o.title, sketch) : builderPrefill(o),
-      ...(sketch ? { screen: sketch } : {}), ...(back ? { back } : {}),
+      // The review follows the sketch into the app (sketchReview.ts): a sketch reviewed in Creative names that review's key.
+      ...(sketch ? { screen: sketch } : {}), ...(sketch && sketchKey ? { review: { sketchKey } } : {}), ...(back ? { back } : {}),
     },
   };
 }
@@ -428,8 +429,8 @@ export function toBuilder(o: Outline, id: string, at: number, back: CanvasBack |
  * docs/design/trail.md "Review a sketch before it's built"), the person is reviewing a design: the session is a review, the
  * sketch goes along for Creative to show, and no starting cards do, since the sketch already shows every part.
  */
-export function toCreative(o: Outline, id: string, at: number, back: CanvasBack | null, screen?: WorkScreen | null): SentToCreative {
-  if (screen?.length) return { handoff: { v: 1, id, at, from: "canvas", title: o.title, kind: "review", cards: [], screen, ...(back ? { back } : {}) } };
+export function toCreative(o: Outline, id: string, at: number, back: CanvasBack | null, screen?: WorkScreen | null, sketchKey?: string | null): SentToCreative {
+  if (screen?.length) return { handoff: { v: 1, id, at, from: "canvas", title: o.title, kind: "review", cards: [], screen, ...(sketchKey ? { sketchKey } : {}), ...(back ? { back } : {}) } };
   const cards = o.items.slice(0, SEND_LIMITS.cards).map((i) => cut(i, SEND_LIMITS.card));
   return { handoff: { v: 1, id, at, from: "canvas", title: o.title, kind: "brainstorm", cards, ...(back ? { back } : {}) } };
 }

@@ -6,6 +6,7 @@ import type { Part } from "../core/app/changes";
 import type { WorkMade, WorkMadeResult } from "@mini/sdk";
 import { keepSketch, madeArgs, markTold, readSketches, sketchFor, sketchNote, storedSketches, type SketchBook, type SketchRecord } from "../core/arrivedSketch";
 import type { HomeNote } from "../core/feedback";
+import { markReviewTold } from "../core/reviewFollows";
 
 export interface SketchStore { get(): Promise<unknown>; set(value: unknown): Promise<void> }
 
@@ -27,6 +28,14 @@ export function useSketchBook(on: boolean, store: SketchStore | undefined) {
     book,
     keep: (r: SketchRecord) => {
       const next = keepSketch(bookRef.current, r);
+      if (next === bookRef.current) return;
+      bookRef.current = next;
+      setBook(next);
+      void store?.set(storedSketches(next)).catch(() => {});
+    },
+    /** The review follows the sketch into the app: Creative was told this app was made from its reviewed sketch. */
+    reviewTold: (project: string) => {
+      const next = markReviewTold(bookRef.current, project);
       if (next === bookRef.current) return;
       bookRef.current = next;
       setBook(next);

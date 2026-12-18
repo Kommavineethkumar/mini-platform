@@ -35,7 +35,8 @@ import {
   type Item, type OutlineWords, type ScreenWords, type SessionInfo,
 } from "./model";
 import { HANDOFF_KEY } from "./handoff";
-import { readBook, roomSettled, TRAIL_BOOK_KEY } from "./trail";
+import { roomSettled } from "./trail";
+import { readLinkedBook } from "./reviewFollows";
 
 /** The app whose changes a session hears about. */
 export const IN_STEP_APP: CardApp = "builder";
@@ -266,7 +267,7 @@ export async function updateSession(
 ): Promise<WorkUpdateCounts | null> {
   const { collab, kv } = pane;
   if (!collab || !kv) return null;
-  const session = newestSessionFrom(readBook(await kv.get(TRAIL_BOOK_KEY)), u.project, pane.listed);
+  const session = newestSessionFrom(await readLinkedBook(kv), u.project, pane.listed);
   const info = session ? pane.listed(session) : undefined;
   if (!session || !info) return null;
   const open = pane.openRoom?.(session);

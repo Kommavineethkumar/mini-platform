@@ -14,6 +14,7 @@ import { useServeSessionFeedback } from "./feedbackLink";
 import { useServeSessionCards } from "./cardsLink";
 import { arrivalOutline, arrivalScreen, keepArrivalOutline } from "./sessionInStep";
 import { arrivalSketch, keepSketch } from "./sketchSession";
+import { arrivalSketchKey, keepSketchReviewIn } from "./reviewFollows";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
@@ -33,7 +34,7 @@ export function App() {
   // Start a session about this (Canvas), Get feedback in a session (Builder): a session to start, offered on a sheet until the
   // person starts it or not (handoff.ts). A send that cannot be used is said on the list. Started, the session shows where
   // it came from and adds the starting cards the person kept, once. Each hand-off is offered once on this device.
-  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[]; outline?: WorkOutline; screen?: WorkScreen; sketch?: WorkScreen }) | null>(null);
+  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[]; outline?: WorkOutline; screen?: WorkScreen; sketch?: WorkScreen; sketchKey?: string }) | null>(null);
   const [offerFailed, setOfferFailed] = useState<string | undefined>(undefined);
   const [offerBusy, setOfferBusy] = useState(false);
   const [handoffProblem, setHandoffProblem] = useState<string | undefined>(undefined);
@@ -89,7 +90,10 @@ export function App() {
         const screen = outline ? arrivalScreen(params) : null;
         // Review a sketch before it's built (Labs, sketchSession.ts): a screen drawn on a board, kept in the session for all to see.
         const sketch = trailOnNow.current ? arrivalSketch(params) : null;
-        setHandoffProblem(undefined); setOfferFailed(undefined); setOffer({ ...h, ...(trail ? { trail } : {}), ...(outline ? { outline } : {}), ...(screen ? { screen } : {}), ...(sketch ? { sketch } : {}) });
+        // The review follows the sketch into the app (Labs, reviewFollows.ts): the sketch's key, for when it is made into an app.
+        const sketchKey = sketch ? arrivalSketchKey(params) : null;
+        setHandoffProblem(undefined); setOfferFailed(undefined);
+        setOffer({ ...h, ...(trail ? { trail } : {}), ...(outline ? { outline } : {}), ...(screen ? { screen } : {}), ...(sketch ? { sketch } : {}), ...(sketchKey ? { sketchKey } : {}) });
         return;
       }
       const opening = parseParams(params);
@@ -147,7 +151,8 @@ export function App() {
       const trail = h.trail;
       // Keeping the session in step (Labs): the new session is told what the app was then, so an update can say what changed.
       if (trailOnNow.current && trail?.length && h.outline) void keepArrivalOutline(mini.collab, session, h.outline, Date.now(), h.screen);
-      if (trailOnNow.current && h.sketch) void keepSketch(mini.collab, session, h.title, h.sketch, Date.now());
+      if (trailOnNow.current && h.sketch) void keepSketch(mini.collab, session, h.title, h.sketch, Date.now(), h.sketchKey);
+      if (trailOnNow.current && h.sketch && h.sketchKey) void keepSketchReviewIn(mini.kv, h.sketchKey, session);
       if (trailOnNow.current && trail?.length) {
         setBook((b) => {
           const next = keepTrail(b, { key: session, trail });

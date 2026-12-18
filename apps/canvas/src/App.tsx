@@ -116,6 +116,7 @@ import type { LineUpNoteProps } from "./LineUpNote";
 import { findLab, findMatches, matchFrame, sameIds, matchWords, selectWords, startIndex, stepIndex, viewFor, type FindLook, type FindMatch } from "./find";
 import { FindBar } from "./FindBar";
 import { heldSketch } from "./sketchMade";
+import { keepSketchReviewIn, newSketchKey, sketchReviewIn } from "./sketchReview";
 import { madeInOf, madeInOps, markInRoom } from "./madeIn";
 import {
   arrivalCardIds, bringInPlan, broughtText, broughtWhere, keepSessionCards, litOnArrival, newCards, newsText, readSessionCards, restoreSessionCards, SESSION_CARDS_KEY,
@@ -1897,7 +1898,11 @@ export function App() {
     // Make an app from a sketch (Trail, Labs; sketchToApp.ts): one frame drawn as a screen also sends its parts in page order,
     // to Builder to make, or to Creative to review before it is built.
     const screen = trailRef.current ? selectionScreen({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id) }, sel) : null;
-    const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen) : toCreative(outline, handoffId(), Date.now(), back, screen);
+    // The review follows the sketch into the app (Labs, sketchReview.ts): a sketch reviewed in Creative carries a key there, and
+    // the same frame made into an app carries that key on, so Creative's review becomes the app's.
+    const reviewed = screen?.length && onlyFrame && one !== undefined ? { board: boardKey(roomRef.current), frame: one } : null;
+    const sketchKey = !reviewed ? null : to === "creative" ? newSketchKey() : await sketchReviewIn(kvApi(), reviewed.board, reviewed.frame);
+    const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen, sketchKey) : toCreative(outline, handoffId(), Date.now(), back, screen, sketchKey);
     const params = trailRef.current ? withTrail(made, await trailOfSelection(sel)) : made;
     if (!current()) return;
     const sent = await sendTo(to, params, {
@@ -1906,6 +1911,7 @@ export function App() {
       openView: o => { if (current()) mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]); },
     });
     if (current() && !sent.ok) setToast(sent.message);
+    if (sent.ok && to === "creative" && reviewed?.board && sketchKey) void keepSketchReviewIn(kvApi(), { board: reviewed.board, frame: reviewed.frame, sketchKey, at: Date.now() });
   };
   /** Trail (Labs): the path the selected shapes came by, when they (or a frame they sit in) arrived from another app. */
   const trailOfSelection = async (sel: readonly ShapeId[]): Promise<TrailStop[]> => {

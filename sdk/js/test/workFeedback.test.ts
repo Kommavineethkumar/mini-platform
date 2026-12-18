@@ -11,6 +11,7 @@ import {
   parseWorkFeedbackAsked, parseWorkFeedbackQuestion, parseWorkQuestion,
   fitWorkUpdate, parseWorkScreenStrict, readWorkScreen, WORK_FEEDBACK_SCREEN_FEATURE, WORK_SCREEN_LIMITS, type WorkScreen,
   parseWorkFeedbackMade, parseWorkFeedbackMadeAnswer, WORK_FEEDBACK_MADE_CALL, WORK_FEEDBACK_MADE_FEATURE, WORK_MADE_LIMITS,
+  fitWorkReviewMade, parseWorkFeedbackReviewMade, parseWorkSketchKey, WORK_REVIEW_MADE_LIMITS, type WorkReviewMade,
 } from "../src/workFeedback";
 
 const PLACE = { title: "Launch tracker", back: { go: "a:1,a:2" } };
@@ -583,14 +584,14 @@ describe("1.4, a sketch of the screen: `screen` on `update`", () => {
     await workFeedbackSource(old.link).update("p1", OUTLINE, "creative", SCREEN);
     expect(old.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} update`, { project: "p1", outline: OUTLINE }]]);
   });
-  it("Creative's manifest and the catalog announce 1.4.0 with answered, update, ask and screen", async () => {
+  it("Creative's manifest and the catalog announce 1.5.0 with answered, update, ask, screen and made", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/creative/manifest.json", import.meta.url), "utf8"));
     const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
     const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
     for (const m of [manifest, entry]) {
       const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.creative);
-      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.creative, version: "1.4.0", features: ["answered", "update", "ask", "screen"] });
+      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.creative, version: "1.5.0", features: ["answered", "update", "ask", "screen", "made"] });
     }
   });
   it("says whether the board's Canvas takes the page order, without calling anything; an older, absent or silent one does not", async () => {
@@ -679,5 +680,78 @@ describe("1.5, the sketch knows its app: the `made` call", () => {
     expect(await workFeedbackSource(fakeConsume({ status: "down" }).link).made(MADE)).toBe("absent");
     expect(await workFeedbackSource(fakeConsume({ silent: true }).link, { timeoutMs: 5 }).made(MADE)).toBe("absent");
     expect(await workFeedbackSource(null).made(MADE)).toBe("absent");
+  });
+});
+
+describe("1.5 on Creative, the review follows the sketch into the app: Creative's `made`", () => {
+  const KEY = "a1b2c3d4e5f6g7h8";
+  const SCREEN: WorkScreen = [{ k: "heading", t: "Tally" }, { k: "field", t: "Name" }, { k: "button", t: "Add" }];
+  const MADE: WorkReviewMade = { sketchKey: KEY, project: "p1", name: "Tally", screen: SCREEN };
+  const SESSION = { appId: "dev.mini.creative", version: "1.5.0", features: ["answered", "update", "ask", "screen", "made"] };
+
+  it("a sketch's key is exactly 16 letters and digits", () => {
+    expect(parseWorkSketchKey(KEY)).toBe(KEY);
+    expect(parseWorkSketchKey("ABCDEFGH12345678")).toBe("ABCDEFGH12345678");
+    for (const b of ["", "a1b2c3d4e5f6g7h", "a1b2c3d4e5f6g7h8i", "a1b2c3d4-5f6g7h8", " a1b2c3d4e5f6g7h", 7, null, {}]) expect(parseWorkSketchKey(b)).toBeNull();
+  });
+  it("a provider reads exactly { sketchKey, project, name } or with a screen, read strictly", () => {
+    expect(parseWorkFeedbackReviewMade(MADE)).toEqual(MADE);
+    const { screen: _s, ...bare } = MADE;
+    expect(parseWorkFeedbackReviewMade(bare)).toEqual(bare);
+    expect(parseWorkFeedbackReviewMade({ ...MADE, name: "  Tally  " })?.name).toBe("Tally");
+  });
+  it("refuses an unknown key, a bad key, project, name or screen, Canvas's args, or args over the call size; never throws", () => {
+    const bad: unknown[] = [
+      null, [], "x", {}, { ...MADE, by: "Asha" }, { ...MADE, votes: 2 }, { ...MADE, session: "s1" }, { ...MADE, sketchKey: "short" }, { ...MADE, sketchKey: 7 },
+      { ...MADE, project: "../p" }, { ...MADE, name: "Two\nlines" }, { ...MADE, name: "" }, { ...MADE, name: "n".repeat(121) },
+      { ...MADE, screen: [] }, { ...MADE, screen: [{ k: "image", t: "x" }] }, { ...MADE, screen: [{ k: "button", t: "Add", id: 3 }] }, { ...MADE, screen: "Add" },
+      { frame: "ab12:7", project: "p1", name: "Tally" }, { sketchKey: KEY, project: "p1" },
+      { ...MADE, screen: Array.from({ length: 40 }, () => ({ k: "button", t: "\"".repeat(60) })) },
+    ];
+    for (const b of bad) expect(parseWorkFeedbackReviewMade(b)).toBeNull();
+    const hostile = { get sketchKey() { throw new Error("x"); }, project: "p1", name: "x" };
+    expect(() => parseWorkFeedbackReviewMade(hostile)).not.toThrow();
+    expect(parseWorkFeedbackReviewMade(hostile)).toBeNull();
+    expect(WORK_REVIEW_MADE_LIMITS.argsChars).toBe(4096);
+  });
+  it("a consumer fits a long screen into the call, cutting words before it would leave the screen out", () => {
+    const long: WorkScreen = Array.from({ length: 40 }, (_, i) => ({ k: "button", t: `${"\"".repeat(50)}${i}` }));
+    const fitted = fitWorkReviewMade({ ...MADE, screen: long });
+    expect(fitted?.screen?.length).toBe(40);
+    expect(JSON.stringify(fitted).length).toBeLessThanOrEqual(4096);
+    expect(fitWorkReviewMade({ ...MADE, screen: [] })).toEqual({ sketchKey: KEY, project: "p1", name: "Tally" });
+    expect(fitWorkReviewMade({ ...MADE, sketchKey: "bad" })).toBeNull();
+  });
+  it("a provider with a reviewMade handler says `made`, answers { ok } only, and reads Creative's args, not Canvas's", async () => {
+    const { link, served } = fakeProvide();
+    const seen: unknown[] = [];
+    serveWorkFeedback(link, "creative", { notes: () => null, update: () => ({ added: 0, gone: 0 }), screen: true, reviewMade: (m) => { seen.push(m); return m.project === "p1"; } });
+    expect(served[0]?.opts.features).toEqual(["update", "screen", WORK_FEEDBACK_MADE_FEATURE]);
+    const call = (args: unknown) => served[0]?.opts.onCall?.(WORK_FEEDBACK_MADE_CALL, args, { appId: "a" });
+    expect(await call(MADE)).toEqual({ ok: true });
+    expect(await call({ ...MADE, project: "p2" })).toEqual({ ok: false });
+    expect(await call({ ...MADE, by: "Asha" })).toEqual({ ok: false });
+    expect(await call({ frame: "ab12:7", project: "p1", name: "Tally" })).toEqual({ ok: false });
+    expect(seen).toEqual([MADE, { ...MADE, project: "p2" }]);
+    const slow = fakeProvide();
+    serveWorkFeedback(slow.link, "creative", { notes: () => null, reviewMade: () => new Promise<boolean>(() => {}) }, { deadlineMs: 5 });
+    expect(await slow.served[0]?.opts.onCall?.(WORK_FEEDBACK_MADE_CALL, MADE, { appId: "a" })).toEqual({ ok: false });
+  });
+  it("the consumer tells only a Creative that lists `made`, with the args read again; else nothing is called, quietly", async () => {
+    const f = fakeConsume({ peer: SESSION, answer: () => ({ ok: true }) });
+    expect(await workFeedbackSource(f.link).reviewMade(MADE)).toBe("made");
+    expect(f.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} made`, MADE]]);
+    expect(f.opened).toEqual([`${WORK_FEEDBACK_LINKS.creative} ${WORK_FEEDBACK_RANGE}`]);
+    const no = fakeConsume({ peer: SESSION, answer: () => ({ ok: false }) });
+    expect(await workFeedbackSource(no.link).reviewMade(MADE)).toBe("refused");
+    const old = fakeConsume({ peer: { ...SESSION, version: "1.4.0", features: ["answered", "update", "ask", "screen"] }, answer: () => ({ ok: true }) });
+    expect(await workFeedbackSource(old.link).reviewMade(MADE)).toBe("absent");
+    expect(old.calls).toEqual([]);
+    const bad = fakeConsume({ peer: SESSION, answer: () => ({ ok: true }) });
+    expect(await workFeedbackSource(bad.link).reviewMade({ ...MADE, name: "a\nb" })).toBe("absent");
+    expect(bad.opened).toEqual([]);
+    expect(await workFeedbackSource(fakeConsume({ status: "down" }).link).reviewMade(MADE)).toBe("absent");
+    expect(await workFeedbackSource(fakeConsume({ silent: true }).link, { timeoutMs: 5 }).reviewMade(MADE)).toBe("absent");
+    expect(await workFeedbackSource(null).reviewMade(MADE)).toBe("absent");
   });
 });
