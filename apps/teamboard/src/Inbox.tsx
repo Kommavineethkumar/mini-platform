@@ -440,6 +440,28 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     setKind("all");
     setAttention("all");
   };
+  const forwardFocus = useRef<{ id: string; revision: number; origin: HTMLButtonElement; root: HTMLElement }>();
+  const openFromRow = (cid: string, event: MouseEvent) => {
+    const origin = event.currentTarget;
+    const root = origin instanceof HTMLButtonElement ? origin.closest<HTMLElement>(".tb-in") : null;
+    forwardFocus.current = narrow && event.detail === 0 && origin instanceof HTMLButtonElement && root
+      && origin.ownerDocument.hasFocus() && origin.ownerDocument.activeElement === origin
+      ? { id: cid, revision: navigation.revision + 1, origin, root }
+      : undefined;
+    chooseConversation(cid);
+  };
+  useLayoutEffect(() => {
+    const request = forwardFocus.current;
+    forwardFocus.current = undefined;
+    if (!request || !narrow || request.id !== openId || creating || !navigation.open
+      || request.revision !== navigation.revision || request.origin.isConnected || !request.root.isConnected) return;
+    // The narrow list disappeared. Hand focus to the exact new thread, not its composer.
+    const doc = request.root.ownerDocument;
+    if (doc.hasFocus() && doc.activeElement === doc.body) {
+      request.root.querySelector<HTMLElement>(".tb-in-thread > .tb-in-log")?.focus({ preventScroll: true });
+    }
+  }, [navigation, narrow, openId, creating]);
+
   const backFocus = useRef<{ id: string; revision: number }>();
   const backToList = (cid: string, keyboard: boolean) => {
     if (!navigation.open || openIdRef.current !== cid) return;
@@ -517,7 +539,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             const remote = c.members.some((a) => addressParts(a)?.host);
             return (
               <li key={c.id}>
-                <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => chooseConversation(c.id)}
+                <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={event => openFromRow(c.id, event)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${localDraft ? ". Local draft" : ""}${line ? `. ${line}` : ""}`}>
                   <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
                   <span class="tb-in-main">

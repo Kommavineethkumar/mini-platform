@@ -1096,6 +1096,44 @@ it.each(["exact row", "removed row", "pointer"] as const)(
   },
 );
 
+it.each(["keyboard", "pointer", "unfocused"] as const)(
+  "gives the narrow thread log only the exact focused row's keyboard open: %s", async scenario => {
+    seedTeam();
+    fake.convs = [
+      conv({ id:"first", kind:"channel", title:"same", head:1, lastAt:3000 }),
+      conv({ id:"second", kind:"channel", title:"same", head:1, lastAt:2000 }),
+    ];
+    fake.hist = {
+      first:[msg("first", 1, PRIYA, "The other conversation")],
+      second:[msg("second", 1, PRIYA, "The exact conversation")],
+    };
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    const narrow = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("tb-in") ? new DOMRect(0, 600, 620, 720) : measure.call(this);
+    });
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const get = vi.spyOn(sdk.mini.messages, "get");
+    try {
+      await mount(TEAM);
+      const row = need(rows()[1]);
+      await focus(scenario === "unfocused" ? need(host.querySelector<HTMLInputElement>('input[type="search"]')) : row);
+      await act(() => { row.dispatchEvent(new MouseEvent("click", { detail:scenario === "pointer" ? 1 : 0, bubbles:true, cancelable:true })); });
+      await flush();
+      const log = need(host.querySelector<HTMLElement>('[role="log"]'));
+      expect(log.textContent).toContain("The exact conversation");
+      expect(log.textContent).not.toContain("The other conversation");
+      expect(document.activeElement === log).toBe(scenario === "keyboard");
+      expect(get.mock.calls).toEqual([["second"]]);
+      expect(fake.sent).toEqual([]);
+      expect(fake.created).toEqual([]);
+    } finally {
+      get.mockRestore();
+      foreground.mockRestore();
+      narrow.mockRestore();
+    }
+  },
+);
+
 it("retires old thread drafts before a different account with identical conversation IDs is confirmed", async () => {
   seedTeam();
   const me = vi.spyOn(sdk.mini.messages, "me");
