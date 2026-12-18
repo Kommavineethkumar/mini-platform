@@ -365,7 +365,13 @@ fn serve(mut p: lexopt::Parser) -> Result<()> {
         // Register before starting the host so signals received during startup stay pending until shutdown.
         let mut signals = StopSignals::listen()?;
         let worker: Arc<dyn mini_contract::WorkerExecutor> = Arc::new(mini_runtime::QuickJsExecutor::default());
-        let host = host_builder(&profile, worker).port(port).dev(dev).role("server").build()?;
+        let host = match host_builder(&profile, worker).port(port).dev(dev).role("server").build() {
+            Ok(host) => host,
+            Err(err) => match already_running_message(&profile, &err) {
+                Some(message) => anyhow::bail!(message),
+                None => return Err(err),
+            },
+        };
         let running = host.serve().await?;
         println!("Mini host running at {}  (profile {})", running.url(), profile.display());
         if dev {
@@ -384,6 +390,21 @@ fn serve(mut p: lexopt::Parser) -> Result<()> {
             result = &mut stopped => result,
             why = forced_stop(&mut signals) => exit_without_waiting(why),
         }
+    })
+}
+
+/// When `mini serve` fails because Mini (the desktop app or another host) already runs on this profile, say so in plain
+/// words and name the loopback address to open in a browser. `None` for every other error.
+fn already_running_message(profile: &std::path::Path, err: &anyhow::Error) -> Option<String> {
+    if !err.to_string().contains("already in use by another Host") {
+        return None;
+    }
+    Some(match mini_host::read_runtime(profile) {
+        Ok(rt) => format!(
+            "Mini is already running on this profile (the desktop app or another host). Its address is http://127.0.0.1:{}/. To use it from a browser, search Mini for \"Use Mini remotely\" and start Relay there; you do not need a second `mini serve`.",
+            rt.port
+        ),
+        Err(_) => "Mini is already running on this profile (the desktop app or another host). To use it from a browser, search Mini for \"Use Mini remotely\" and start Relay there.".to_owned(),
     })
 }
 
@@ -1226,6 +1247,17 @@ fn app_pack(mut p: lexopt::Parser) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_busy_profile_is_explained_in_plain_words() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("runtime.json"), r#"{"port":7412,"pid":1,"shellToken":"a","cliToken":"b"}"#).unwrap();
+        let busy = anyhow::anyhow!("This Mini profile is already in use by another Host: x");
+        let msg = super::already_running_message(dir.path(), &busy).unwrap();
+        assert!(msg.contains("http://127.0.0.1:7412/"), "{msg}");
+        assert!(!msg.contains("a\"") && !msg.contains("shellToken"));
+        assert!(super::already_running_message(dir.path(), &anyhow::anyhow!("disk full")).is_none());
+    }
+
     use super::*;
 
     const KINDS: &str = include_str!("../../../tools/templates/kinds.json");
