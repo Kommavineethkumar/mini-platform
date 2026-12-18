@@ -29443,3 +29443,19 @@ These were synthetic renderer checks. The addenda do not add prompt IDs or imply
 **Task:** Add one explicitly selected example preview for the exact read-only Notes list action using a Notes-owned inert title-list projection. Label it Example data, not a live read. Never infer a suitable example from a generic output schema, grant access, read local Notes, or make the example available for a different action.
 
 **Acceptance:** Compare Empty and Example in one no-code draft. Valid preview input displays the exact synthetic titles; bad input and a different capability cannot borrow the example. Switching draft or choosing Empty retires it. Confirm no Notes, provider, installation, manifest, permission, storage or publish call, no changed exports, and retain the normal Builder generated-output compatibility gate.
+
+## Prompt 3496: Keep a no-code template preview honest when moving into chat
+
+**Status:** Proposed. In six offline Builder journeys, Quick Command loaded built-in snippets with empty preview storage while its container called the frame Live preview. Focus Timer was the empty-state control. On both templates, choosing No-code promised a live preview but removed the preview frame, even though the exact saved draft still reopened unchanged from Your apps.
+
+**Task:** Treat a saved no-code blueprint, its simulated preview, and its editable chat session as different states of the same draft. Keep the existing usable preview available, or offer a truthful return path when chat cannot render that format. Label built-in example content before a user enters the frame. Do not call a sample connected data or give it the separate Notes capability from P3495.
+
+**Acceptance:** Create and name Quick Command and Focus Timer drafts at compact and wide widths. Confirm example and empty previews are distinct; choose No-code, return deliberately to the exact draft, and confirm the previous draft and its real data are unchanged. Cover Cancel and reopening from Your apps. No model, real grant, write beyond deliberate draft creation, installation, or publish. Any shared preview changes must pass Builder’s generated-output compatibility gate before promotion.
+
+## Prompt 3497: Keep private review feedback with its exact agreement during a project switch
+
+**Status:** Proposed acceptance extending P2939, P2996 and P678. Those cover draft preservation during a current review check and exact attachment resolution separately; they do not prove what happens when the reviewer switches projects while an attachment check is still pending.
+
+**Task:** Use the existing agreement, attachment revision, and feedback draft ownership rules. A late read must not import feedback, status, focus, or an open preview into another project with the same agreement title. Establish the intended draft lifetime before adding any persistence. When the person deliberately returns, the review must still use the exact attachment and must not substitute a newer snapshot or another agreement.
+
+**Acceptance:** In two inert authorized project contexts with the same agreement title, type unsent feedback in A, begin the existing attachment check, then switch to B before it resolves. B keeps its own UI and focus. Return deliberately to A and confirm its exact identity and attachment; restore unsent feedback only if supported by the existing draft lifetime. Test stale completion and a deliberate fresh retry separately. No send, approval, attach, permission, or unauthorized read.

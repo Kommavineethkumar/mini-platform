@@ -84,6 +84,75 @@ it.each(["recheck", "body"])("lets an edited query supersede an abandoned result
   }
 });
 
+it.each(["reordered", "outside focus", "pointer", "same order"] as const)(
+  "uses the exact keyboard-opened project result as Dialog's return target (%s)", async scenario => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const project = { id: "p1", name: "Pilot", workspaceId: "ws", workspaceName: "Team" };
+    const results = ["a", "b", "c"].map(id => ({ id, title: "Launch plan", snippet: `Evidence ${id}`, projectId: "p1", source: "note" }));
+    const list = (items: typeof results) => normSearch({ project, results: items, query: "plan" }, "p1");
+    mocks.projectSearch.mockResolvedValueOnce(list(results))
+      .mockResolvedValueOnce(list(scenario === "same order" ? results : results.slice().reverse()));
+    let release!: (snapshot: Snapshot) => void;
+    const held = new Promise<Snapshot>(resolve => { release = resolve; });
+    const snapshot: Snapshot = { id: "a", title: "Launch plan", kind: "note", projectId: "p1", authorId: "u1", createdAt: 1, body: "Exact shared body a" };
+    mocks.snapshot.mockReturnValueOnce(held);
+    const active = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await act(() => render(<><button type="button">Independent control</button><ProjectSearch projectId="p1" projectName="Pilot" /></>, root));
+      const outside = root.querySelector("button");
+      const query = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]');
+      if (!outside || !query) throw new Error("Missing search controls");
+      await act(() => {
+        query.value = "plan";
+        query.dispatchEvent(new Event("input", { bubbles: true }));
+        query.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      await waitForResultCheckbox(root);
+      const rows = root.querySelector('ul[aria-label="Search results"]');
+      const selected = rows ? [...rows.querySelectorAll("li")].find(row => row.textContent?.includes("Evidence a")) : undefined;
+      const opener = selected?.querySelector("button");
+      if (!rows || !selected || !opener) throw new Error("Missing exact result");
+      const insert = rows.insertBefore.bind(rows);
+      // Model the browser's focus reset during a physical move of the connected, focused node.
+      const move = vi.spyOn(rows, "insertBefore").mockImplementation((node, sibling) => {
+        if (scenario !== "same order" && rows.contains(selected) && document.activeElement === opener) opener.blur();
+        return insert(node, sibling);
+      });
+      try {
+        opener.focus();
+        await act(() => {
+          if (scenario === "pointer") opener.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+          else opener.click();
+        });
+        await vi.waitFor(() => expect(mocks.snapshot).toHaveBeenCalledWith("a"));
+        if (scenario === "outside focus") outside.focus();
+        await act(async () => { release(snapshot); await held; });
+        const opened = () => root.querySelector('[role="dialog"]');
+        await vi.waitFor(() => expect(opened()?.textContent).toContain("Exact shared body a"));
+        await vi.waitFor(() => expect(opened()?.contains(document.activeElement)).toBe(true));
+        const dialog = opened();
+        const close = [...(dialog?.querySelectorAll("button") ?? [])].find(button => button.textContent === "Close");
+        if (!close) throw new Error("Missing preview Close");
+        await act(() => { close.focus(); close.click(); });
+        expect(root.querySelector('[role="dialog"]')).toBeNull();
+        if (scenario === "outside focus") expect(document.activeElement).toBe(outside);
+        else if (scenario === "pointer") expect(document.activeElement).toBe(document.body);
+        else expect(document.activeElement).toBe(opener);
+        expect(mocks.projectSearch.mock.calls.map(([p, q]) => [p, q])).toEqual([["p1", "plan"], ["p1", "plan"]]);
+        expect(mocks.snapshot).toHaveBeenCalledTimes(1);
+        expect(mocks.openView).not.toHaveBeenCalled();
+      } finally {
+        move.mockRestore();
+      }
+    } finally {
+      release(snapshot);
+      await act(() => render(null, root));
+      active.mockRestore();
+      root.remove();
+    }
+  },
+);
+
 it("keeps a pending Agent handoff single-flight when the text changes", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const project = { id: "p1", name: "Pilot", workspaceId: "ws", workspaceName: "Team" };
