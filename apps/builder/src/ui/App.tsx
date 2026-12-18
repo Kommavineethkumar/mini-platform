@@ -909,6 +909,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const next = await host.store.project(id);
       if (switchSeq.current !== seq) return;
       update(next);
+      // Rapid takes belong to the app they were prepared in, not the project being opened.
+      setRapiding(false);
+      setPicked("");
       setProblem(undefined);
       setUnsent(null);
       setSample(undefined);

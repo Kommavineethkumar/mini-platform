@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { draftOf } from "../src/core/blueprints";
 import { EXAMPLES } from "../src/core/examples";
-import { Store } from "../src/core/persist";
+import { newProjectDraft, Store } from "../src/core/persist";
 import { RAPID_COUNT, variants } from "../src/core/rapid";
 import { App, type Host } from "../src/ui/App";
 
@@ -86,6 +86,53 @@ it("saves only the chosen cross-blueprint Rapid take and reopens it with the Lab
     expect(set).not.toHaveBeenCalled();
     expect(values).toEqual(saved);
     expect(ask).not.toHaveBeenCalled();
+  } finally {
+    await act(() => { render(null, root); });
+    root.remove();
+  }
+});
+
+it("does not carry Rapid takes into another app opened while comparing", async () => {
+  const store = new Store(null);
+  const from = { ...newProjectDraft("First draft", "focus"), publisherName: "First studio" };
+  const to = { ...newProjectDraft("Second draft", "focus"), publisherName: "Second studio" };
+  await store.save(from);
+  await store.save(to);
+  let onParams: ((params: unknown) => void | Promise<void>) | undefined;
+  const host: Host = {
+    store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
+    settings: () => ({ labsRapid: true }),
+    onViewParams: (listener) => { onParams = listener; return () => { onParams = undefined; }; },
+  };
+  const root = document.body.appendChild(document.createElement("div"));
+  const press = (name: string) => act(() => {
+    const b = [...root.querySelectorAll("button")].find((button) => button.textContent?.trim() === name);
+    if (!b) throw new Error(`Missing button: ${name}`);
+    b.click();
+  });
+
+  try {
+    await act(() => { render(<App initial={from} host={host} />, root); });
+    await press("Rapid");
+    await vi.waitFor(() => expect(root.querySelector("#rp-in")).toBeTruthy());
+    const example = EXAMPLES[0];
+    if (!example) throw new Error("Missing Rapid example");
+    await press(example.label);
+    expect(root.querySelectorAll("[data-take]")).toHaveLength(RAPID_COUNT);
+    await press("Show other takes");
+
+    const navigate = onParams;
+    if (!navigate) throw new Error("Missing project navigation");
+    await act(async () => { await navigate({ project: to.projectId }); });
+    expect(root.querySelector("#rp-in")).toBeNull();
+    expect(root.querySelectorAll("[data-take]")).toHaveLength(0);
+    expect(root.querySelector(".bd-org b")?.textContent).toBe(to.name);
+
+    await press("Rapid");
+    await vi.waitFor(() => expect(root.querySelector("#rp-in")).toBeTruthy());
+    expect(root.querySelectorAll("[data-take]")).toHaveLength(0);
+    expect(await store.project(from.projectId)).toMatchObject({ name: from.name, publisherName: from.publisherName, files: from.files });
+    expect(await store.project(to.projectId)).toMatchObject({ name: to.name, publisherName: to.publisherName, files: to.files });
   } finally {
     await act(() => { render(null, root); });
     root.remove();
