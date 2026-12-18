@@ -3,124 +3,34 @@
 // app's parts as the preview has them now, so the panel beside the preview can say, for each sketched part, whether it is in
 // the app as drawn, in the app with other words, or not in the app yet, and list what the app gained that the sketch never had.
 //
-// The matching, in two plain passes:
-//   1. Same part: the same kind and the same words, case, inner space and the punctuation around them aside (`partWordsKey`, the
-//      rule the "From the sketch" note already uses), each app part used once, so repeats are counted.
-//   2. Renamed: of what is left, a sketched part and an app part of the same kind, in order, where the app part sits between the
-//      app places of the sketched parts around it that were already matched. So the second button keeps pairing with the second
-//      button, and a part is never paired with one on the far side of a part both have.
-// What is still left is "not in the app yet" (the sketch's) or "added in the app" (the app's).
+// The matching itself is the SDK's (`compareWorkScreens`, sdk/js/src/workScreenCompare.ts), shared with Creative's review
+// session, which marks the same changes on its small sketch of the app; this file keeps Builder's own words for the panel.
 //
 // Pure, no DOM. Both lists are read strictly: anything but a list of exactly `{ k, t }` with a known kind and words is no list,
 // so a malformed sketch shows nothing rather than half a sketch.
-import { WORK_SCREEN_KINDS, WORK_SCREEN_LIMITS, type WorkScreenKind, type WorkScreenPart } from "@mini/sdk";
-import { addThemRequest, partWordsKey, SKETCH_PART_WORD } from "./arrivedSketch";
+import { compareWorkScreens, readWorkParts, WORK_COMPARE_LIMITS, type WorkCompareRow, type WorkScreenCompare, type WorkScreenPart } from "@mini/sdk";
+import { addThemRequest, SKETCH_PART_WORD } from "./arrivedSketch";
 
 /** At most this many of the app's parts are compared; a page with more is cut, in page order. */
-export const SKETCH_DIFF_APP_PARTS = 120;
+export const SKETCH_DIFF_APP_PARTS = WORK_COMPARE_LIMITS.appParts;
 
 /** How one row of the panel reads the part. `at` is the part's place in the sketch, `appAt` in the app (page order). */
-export type SketchRow =
-  | { state: "same"; k: WorkScreenKind; sketch: string; app: string; at: number; appAt: number }
-  | { state: "renamed"; k: WorkScreenKind; sketch: string; app: string; at: number; appAt: number }
-  | { state: "missing"; k: WorkScreenKind; sketch: string; at: number }
-  | { state: "added"; k: WorkScreenKind; app: string; appAt: number };
+export type SketchRow = WorkCompareRow;
 
-export interface SketchDiff {
-  /** The sketch as read. */
-  sketch: WorkScreenPart[];
-  /** The sketch's parts in page order, then the parts only the app has, in its order. */
-  rows: SketchRow[];
-  /** Sketched parts: in the app as drawn, with other words, not yet; and the app's own additions. */
-  counts: { sketched: number; same: number; renamed: number; missing: number; added: number };
-}
-
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-const line = (s: string): string => s.replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ").trim();
-const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
-const isKind = (k: unknown): k is WorkScreenKind => typeof k === "string" && (WORK_SCREEN_KINDS as readonly string[]).includes(k);
+/** The sketch as read, its rows (the sketch's parts in page order, then the parts only the app has) and their counts. */
+export type SketchDiff = WorkScreenCompare;
 
 /**
  * A list of parts read strictly: a list of at most `max` entries (`cutAt`: entries past it are left off instead), each exactly
  * `{ k, t }`, a known kind and words on one line, cut to 60 characters. Null for anything else, never throws.
  */
-export function readSketchParts(v: unknown, o: { max?: number; cutAt?: number } = {}): WorkScreenPart[] | null {
-  if (!Array.isArray(v)) return null;
-  if (o.max !== undefined && v.length > o.max) return null;
-  const list = o.cutAt !== undefined ? v.slice(0, o.cutAt) : v;
-  const out: WorkScreenPart[] = [];
-  for (const p of list) {
-    if (typeof p !== "object" || p === null || Array.isArray(p)) return null;
-    const keys = Object.keys(p);
-    const r = p as Record<string, unknown>;
-    if (keys.length !== 2 || !("k" in r) || !("t" in r) || !isKind(r.k) || typeof r.t !== "string") return null;
-    const t = cut(line(r.t), WORK_SCREEN_LIMITS.text);
-    if (!t) return null;
-    out.push({ k: r.k, t });
-  }
-  return out;
-}
-
-/** Words as matched: `partWordsKey`, else (words of punctuation only) the words themselves, lower case. */
-const wordsKey = (t: string): string => partWordsKey(t) || line(t).toLocaleLowerCase();
+export const readSketchParts = (v: unknown, o: { max?: number; cutAt?: number } = {}): WorkScreenPart[] | null => readWorkParts(v, o);
 
 /**
  * The sketch against the app. `sketch` is the kept sketch (1 to 40 parts), `app` the app's parts in page order (each `{ k, t }`,
  * as `screenOf` makes them, or `partsOf`'s mapped). Null when either does not read, or the sketch has no parts.
  */
-export function sketchDiff(sketch: unknown, app: unknown): SketchDiff | null {
-  const s = readSketchParts(sketch, { max: WORK_SCREEN_LIMITS.parts });
-  const a = readSketchParts(app, { cutAt: SKETCH_DIFF_APP_PARTS });
-  if (!s?.length || !a) return null;
-  // matchOf[i]: the app index sketched part i is paired with; how: same or renamed.
-  const matchOf: (number | null)[] = s.map(() => null);
-  const how: ("same" | "renamed" | null)[] = s.map(() => null);
-  const used = a.map(() => false);
-  const aKeys = a.map((p) => wordsKey(p.t));
-  // 1. Same kind, same words, the first unused app part each.
-  s.forEach((p, i) => {
-    const key = wordsKey(p.t);
-    const j = a.findIndex((q, jj) => !used[jj] && q.k === p.k && aKeys[jj] === key);
-    if (j < 0) return;
-    used[j] = true; matchOf[i] = j; how[i] = "same";
-  });
-  // 2. Renamed: same kind, in order, between the app places of the matched sketched parts around it.
-  const exactAfter = (i: number): number => {
-    for (let x = i + 1; x < s.length; x++) { const m = matchOf[x]; if (how[x] === "same" && m !== null && m !== undefined) return m; }
-    return a.length;
-  };
-  s.forEach((p, i) => {
-    if (matchOf[i] !== null) return;
-    let lo = -1;
-    for (let x = i - 1; x >= 0; x--) { const m = matchOf[x]; if (m !== null && m !== undefined) { lo = m; break; } }
-    const hi = exactAfter(i);
-    for (let j = lo + 1; j < hi; j++) {
-      if (used[j] || a[j]?.k !== p.k) continue;
-      used[j] = true; matchOf[i] = j; how[i] = "renamed";
-      break;
-    }
-  });
-  const rows: SketchRow[] = [];
-  const counts = { sketched: s.length, same: 0, renamed: 0, missing: 0, added: 0 };
-  s.forEach((p, i) => {
-    const j = matchOf[i];
-    const q = j !== null && j !== undefined ? a[j] : undefined;
-    if (q && j !== null && j !== undefined && how[i]) {
-      const state = how[i] as "same" | "renamed";
-      counts[state]++;
-      rows.push({ state, k: p.k, sketch: p.t, app: q.t, at: i, appAt: j });
-    } else {
-      counts.missing++;
-      rows.push({ state: "missing", k: p.k, sketch: p.t, at: i });
-    }
-  });
-  a.forEach((q, j) => {
-    if (used[j]) return;
-    counts.added++;
-    rows.push({ state: "added", k: q.k, app: q.t, appAt: j });
-  });
-  return { sketch: s, rows, counts };
-}
+export const sketchDiff = (sketch: unknown, app: unknown): SketchDiff | null => compareWorkScreens(sketch, app);
 
 /** The sketched parts not in the app yet, in the sketch's order, as the sketch has them: the "From the sketch" note's list. */
 export function missingOf(d: Pick<SketchDiff, "sketch" | "rows">): WorkScreenPart[] {

@@ -893,13 +893,39 @@ that one part in the chat box and waits; then, under a hairline, what only the a
 outlines that part in the preview while it is under the pointer or has the focus (Point at the part, by the app's own words), and
 the outline goes on leave, blur or close. Opening moves the focus into the panel; Escape, Close or the toggle shut it and give the
 focus back to the toggle. It fades and slides in over the kit's layout duration (140 ms, opacity and transform only); with reduced
-motion, or in a hidden frame, it simply appears. Matching (`core/sketchDiff.ts`) is two plain passes: the same kind and words
+motion, or in a hidden frame, it simply appears. Matching (`core/sketchDiff.ts`, since What the app changed from the sketch the SDK's `compareWorkScreens`) is two plain passes: the same kind and words
 first (case, space and the punctuation around them aside, as the note matches, repeats counted), then, of what is left, the same
 kind in order, only between the app places of the sketched parts around it that were already matched, so a part is never paired
 across one both have. Both lists are read strictly (exactly `{ k, t }`, a known kind, words cut to 60; a sketch of 1 to 40 parts):
 anything malformed shows nothing rather than half a sketch. No sketch, an empty one, an app not built yet, or the lab off: no
 toggle; nothing new is read or kept. Code: `apps/builder/src/core/sketchDiff.ts`, `ui/SketchBeside.tsx` and `SketchBeside.css`, the
 `beside` slot of `AppStage` in `ui/PreviewPane.tsx`. Tests: `apps/builder/test/sketchDiff.test.ts`, `sketchBeside.test.tsx`.
+
+## What the app changed from the sketch
+
+Part of the same lab (Creative `labsTrail`, with Builder's for the panel), with no switch of its own and no new Labs entry. A
+review session that began on a board sketch keeps the app made from it too (The review follows the sketch into the app), and the
+peek's open card shows one or the other with **The app** / **The sketch**. People had to compare the two by eye. Now:
+
+- **One line** under the control, the same on both sides, in plain words: "The app keeps 4 of 6 sketched parts, 1 with other
+  words, and adds 1 part that isn't in the sketch." ("The app keeps all 6 sketched parts." when they agree.)
+- **A quiet mark** after the words of each part that differs, small and muted: on the app's side "Sketch: Log in" for a part with
+  other words and "Not in the sketch" for one the sketch never had; on the sketch's side "Not in the app yet" and "App: Sign in".
+  The words are Builder's panel's ("Sketch: Log in · App: Sign in"), not "New" or "was", which Since you last looked already uses
+  for changes since this person looked; on a part that has a mark of that, it comes first and the sketch's mark shows once it is
+  Seen. Marks are words, never colour alone, and a screen reader hears each right after the part ("Button: Sign in, in the
+  sketch: Log in"), also in a pressable part's name. Pressing a part still starts a card about it.
+- **One answer everywhere.** The matching moved from Builder into the SDK (`compareWorkScreens` in
+  `sdk/js/src/workScreenCompare.ts`, with `workWordsKey` and `readWorkParts`): the same two passes as The sketch beside the app,
+  pure and deterministic, kinds and words only, both lists read strictly. Builder's `core/sketchDiff.ts` keeps its API and its
+  words and delegates to it, so the panel, the "From the sketch" note and the session never disagree; `arrivedSketch.ts` and
+  `sketchDiff.ts` no longer import each other.
+- **Nothing kept, nothing sent.** It is read from the two screens the session already keeps, each time it is drawn.
+- **No sketch, only one of the two, or the lab off:** nothing changes.
+
+Code: `sdk/js/src/workScreenCompare.ts`; `apps/creative/src/peekCompare.ts` (`peekCompare`, `compareSummary`, `markText`,
+`markNote`), `ScreenPeek.tsx` and `ScreenPeek.css`; `apps/builder/src/core/sketchDiff.ts`. Tests: `sdk/js/test/workScreenCompare.test.ts`,
+`apps/creative/test/peekCompare.test.tsx`, `apps/builder/test/sketchDiff.test.ts`.
 
 ## Choices
 
@@ -929,7 +955,8 @@ and `useTellMade` in `ui/sketchHome.ts` (The sketch knows its app); `apps/builde
 `WhereItIs.css` (Where this app is); `apps/canvas/src/sketchSince.ts` and `SketchSinceLine.tsx` (The board's sketch since you
 looked); `apps/creative/src/sketchSession.ts` with `toCreative` in `apps/canvas/src/handoff.ts` (Review a sketch before it's
 built); `apps/canvas/src/sketchReview.ts`, `apps/creative/src/reviewFollows.ts`, `apps/builder/src/core/reviewFollows.ts` and
-`ui/reviewHome.ts` (The review follows the sketch into the app); the Labs
+`ui/reviewHome.ts` (The review follows the sketch into the app); `sdk/js/src/workScreenCompare.ts` and
+`apps/creative/src/peekCompare.ts` (What the app changed from the sketch); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
