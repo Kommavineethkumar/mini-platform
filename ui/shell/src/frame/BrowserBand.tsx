@@ -8,7 +8,7 @@ import { createPortal } from "preact/compat";
 import type { RefObject } from "preact";
 import { Button, Checkbox, Chip, Dialog, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Segmented, formatShortcut, listStep, useTooltip } from "@mini/kit";
 import { PILL_ICON_ONLY, TAB_SEARCH_PREFIX, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
-import { addressPalette, setAddressPalette, addressRequest, horizontalTabApps, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
+import { addressPalette, setAddressPalette, addressRequest, bandView, classicSinglePane, horizontalTabApps, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
 import { BROWSER_APP_ID } from "../state/startPage";
 import { occlude } from "../state/occlusion";
@@ -419,6 +419,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
   const [composingText, setComposingText] = useState(false);
   const suggestedFor = useRef<string>();
   const pendingTabEnter = useRef(false);
+  const startedNarrow = useRef(classicSinglePane.peek() !== null);
   const closed = useRef(false);
   const moved = useRef(false);
   const seq = useRef(0);
@@ -515,6 +516,11 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
   const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean }) => {
     if (closed.current || composing.current || (row && suggestedFor.current !== currentText.current)) return;
     if (noMatches) return;
+    // A one-pane switch updates ownership before the old input leaves the DOM.
+    if (startedNarrow.current || classicSinglePane.peek()) {
+      const current = bandView.peek();
+      if (current?.itemId !== view.itemId || current.appId !== view.appId || current.state.tabId !== s.tabId) return;
+    }
     const text = currentText.current;
     close(false);
     void toolbarCall(view.itemId, "toolbar.commit", {

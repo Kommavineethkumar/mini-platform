@@ -1569,3 +1569,88 @@ describe("the address strip drags the window", () => {
     expect(css).toMatch(/\.bb-pill\.snug \.bb-text::after \{[^}]*inset: -8px 0;[^}]*-webkit-app-region: no-drag;/);
   });
 });
+
+function showNarrowClassic(first = "b1", measure = true) {
+  const observers = new Map<Element, ResizeObserverCallback>();
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private cb: ResizeObserverCallback) {}
+    observe(el: Element) { observers.set(el, this.cb); }
+    unobserve(el: Element) { observers.delete(el); }
+    disconnect() { for (const [el, cb] of observers) if (cb === this.cb) observers.delete(el); }
+  });
+  // Install the observer before mounting the actual stage.
+  act(() => { render(null, root); render(h(Frame, {}), root); });
+  show({ mode: 3, items: [web, web2, notes] });
+  publish("b1", state({ text: "browser-a.invalid", tabId: "tab-a", tabStrip: "auto" }));
+  publish("b2", state({ text: "browser-b.invalid", tabId: "tab-b", tabStrip: "auto" }));
+  act(() => { focusedId.value = first; winW.value = 820; });
+  const stage = must(q(".panes"));
+  const resizeStage = must(observers.get(stage));
+  const measureStage = () => act(() => resizeStage([{ target: stage, contentRect: { width: 760, height: 620 } } as ResizeObserverEntry], {} as ResizeObserver));
+  if (measure) measureStage();
+  return { stage, resizeStage, measureStage };
+}
+
+it("hosts the Browser toolbar only for the visible view when the Classic stage narrows", async () => {
+  const { stage, resizeStage } = showNarrowClassic();
+  expect(stage.hasAttribute("data-narrow")).toBe(true);
+  let active = must(q<HTMLButtonElement>('.pane-switch [aria-selected="true"]'));
+  expect(active.getAttribute("aria-controls")).toBe("pane-b1");
+  act(() => { active.focus(); active.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
+  expect(must(q<HTMLElement>('.pane-switch [aria-selected="true"]')).getAttribute("aria-controls")).toBe("pane-b2");
+  expect(must(q('[data-testid="band-pill"] .bb-t')).textContent).toBe("browser-b.invalid");
+  act(() => { must(q<HTMLButtonElement>(".bb-text")).click(); });
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  act(() => {
+    input.value = "fixture target";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(calls("toolbar.commit")).toEqual([
+    { item: "b2", name: "toolbar.commit", args: { text: "fixture target", row: null, alt: false, meta: false, tabId: "tab-b" } },
+  ]);
+  active = must(q<HTMLButtonElement>('.pane-switch [aria-selected="true"]'));
+  act(() => { active.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
+  expect(must(q<HTMLElement>('.pane-switch [aria-selected="true"]')).getAttribute("aria-controls")).toBe("pane-n1");
+  expect(q('[data-testid="band-pill"]')).toBeNull();
+  expect(calls("toolbar.commit")).toHaveLength(1);
+  act(() => {
+    winW.value = 1400;
+    resizeStage([{ target: stage, contentRect: { width: 1080, height: 620 } } as ResizeObserverEntry], {} as ResizeObserver);
+  });
+  expect(stage.hasAttribute("data-narrow")).toBe(false);
+  expect(layout.peek().items.map(x => x.id)).toEqual(["b1", "b2", "n1"]);
+});
+
+it("does not dispatch a stale narrow address after a different pane takes ownership", async () => {
+  showNarrowClassic();
+
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const old = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  act(() => { old.value = "abandoned address"; old.dispatchEvent(new Event("input", { bubbles: true })); });
+  act(() => {
+    focusedId.value = "b2";
+    expect(old.isConnected).toBe(true);
+    old.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(calls("toolbar.commit")).toEqual([]);
+  expect(must(q('[data-testid="band-pill"] .bb-t')).textContent).toBe("browser-b.invalid");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const fresh = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  await act(() => {
+    fresh.value = "new address"; fresh.dispatchEvent(new Event("input", { bubbles: true }));
+    fresh.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(calls("toolbar.commit")).toEqual([
+    { item: "b2", name: "toolbar.commit", args: { text: "new address", row: null, alt: false, meta: false, tabId: "tab-b" } },
+  ]);
+});
+
+it("does not present an unrelated cold toolbar while the narrow stage is still unmeasured", async () => {
+  const { stage, measureStage } = showNarrowClassic("b2", false);
+  expect(stage.clientWidth).toBe(0);
+  expect(q('[data-testid="band-pill"]')).toBeNull();
+  expect(calls("toolbar.commit")).toEqual([]);
+  measureStage();
+  expect(must(q('[data-testid="band-pill"] .bb-t')).textContent).toBe("browser-b.invalid");
+});

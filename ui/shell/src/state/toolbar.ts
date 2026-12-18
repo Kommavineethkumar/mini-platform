@@ -6,7 +6,7 @@ import { computed, effect, signal } from "@preact/signals";
 import { TOOLBAR_ITEMS_PREFIX, TOOLBAR_MULTIPANE_KEY, bandOwner, chromeTier, hasToolbarChoices, moveItem, placeItems, setPlacement, toolbarSettingKey, type BandCandidate, type ChromeTier, type Placement, type ToolbarItem, type ToolbarState } from "@mini/types/toolbar";
 import { api } from "../api/client";
 import { callFrame, frameById, tapFrameMessages } from "../frame/bridge";
-import { columns } from "./layout";
+import { columnSlots, columns, shownColumn, type ShellLayout } from "./layout";
 import { lockedNow } from "./audience";
 import { FRAME_FIELD } from "./frameOptions";
 import { packFrame } from "./themePack";
@@ -40,6 +40,9 @@ export const addressPalette = signal(true);
 /** `toolbar.items.<appId>` as stored. */
 export const storedItems = signal<Readonly<Record<string, unknown>>>({});
 
+// Panes reports the exact one-column stage it committed. Its layout identity prevents reuse after reflow.
+export const classicSinglePane = signal<{ layout: ShellLayout; itemId: string | null } | null>(null);
+
 const coarsePointer = () => typeof document !== "undefined" && document.documentElement.getAttribute("data-pointer") === "coarse";
 
 export interface BandView {
@@ -63,8 +66,15 @@ export const bandView = computed<BandView | null>(() => {
   const tier = chromeTier(winW.value, coarsePointer());
   if (tier === "off") return null;
   const l = layout.value;
-  const cols = columns(l).slice(0, Math.min(l.mode, maxPanes.value));
   const states = toolbarStates.value;
+  const single = classicSinglePane.value;
+  if (single) {
+    if (single.layout !== l || !multipane.value) return null;
+    const item = shownColumn(columnSlots(l, l.mode), focusedId.value);
+    if (!item || item.id !== single.itemId || !states[item.id]) return null;
+    return { itemId: item.id, appId: item.appId, state: states[item.id]!, tier, solo: true, tabChip: needsTabChip(item.appId) };
+  }
+  const cols = columns(l).slice(0, Math.min(l.mode, maxPanes.value));
   const id = bandOwner(cols.map((c) => ({ id: c.id, hasState: !!states[c.id] })), focusedId.value, lastOwner.peek(), multipane.value);
   const item = id ? cols.find((c) => c.id === id) : undefined;
   if (!id || !item) return null;

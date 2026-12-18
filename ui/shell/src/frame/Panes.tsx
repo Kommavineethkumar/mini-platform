@@ -44,6 +44,7 @@ import { appSlotsOf } from "../state/launcherArrange";
 import { occlude } from "../state/occlusion";
 import { labCommons, labSeams } from "../state/labs";
 import { commonsOpen } from "../state/commonsStore";
+import { classicSinglePane } from "../state/toolbar";
 import { Commons } from "./Commons";
 import { deskHourOn } from "../state/deskHourStore";
 import { recordSeam, seamPairsNow, tabDropSeam } from "../state/seamsSession";
@@ -658,18 +659,6 @@ export function Panes() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [lm]);
-  // Standing in the Commons (labs.commons, frame/Commons.tsx): the panes stand around you and the one you face is in front, live.
-  // The layout is only read, so the columns come back exactly as they were.
-  if (lm === "shell" && labCommons.value && commonsOpen.value) return <Commons />;
-  if (lm !== "shell") {
-    const one = singleSurface(lm, allCols, focused.value, surfaceAppFor(lm, appList.value)?.id ?? null);
-    const cell = { gridColumn: 1, gridRow: 1 };
-    return (
-      <div class="panes single" role="group" aria-label={`${modeInfo(lm).label} mode`} data-surface={lm} style={{ gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "minmax(0, 1fr)" }}>
-        {one ? <Pane key={one.id} item={one} focusedPane={false} multi={false} style={cell} /> : <NoSurface mode={lm} />}
-      </div>
-    );
-  }
   const focusId = focused.value?.id ?? null;
   // Too narrow for the stored columns: one pane at a time (the focused one) with a switcher above it, no empty slots.
   // Nothing is written back, so the stored layout returns as soon as the stage is wide enough.
@@ -683,11 +672,34 @@ export function Panes() {
   // A pane whose app needs a computer (its manifest's `needsComputer`) is left out of the steps; the strip says so.
   const { steps: phoneList, away: phoneAway } = phone ? phoneStepsFor(storedSlots, roomDock, needsComputerItem) : { steps: [], away: [] };
   const phoneShown = phone ? shownStep(phoneList, focusId) : null;
+  const inCommons = lm === "shell" && labCommons.value && commonsOpen.value;
   const stageW = stageWRef.current;
+  const ordinaryStage = lm === "shell" && !inCommons && !phone && !tablet;
   const narrow = phone || narrowFit || (!columnsFit(stageW, l.mode) && !(tablet && columnsFit(stageW, tabletSplit(l.mode, tablet).shown)));
   const n: Mode = narrow ? 1 : l.mode;
   const slots = phone ? [phoneShown] : narrow ? [shownColumn(storedSlots, focusId)] : storedSlots;
   const cols = slots.filter((c): c is ViewItem => c !== null);
+  // Don't borrow a wide-stage toolbar before measurement when even the whole window cannot fit the columns.
+  const waitingForNarrowStage = stageW <= 0 && !columnsFit(winW.peek(), l.mode);
+  const ownsSinglePane = ordinaryStage && l.mode > 1 && (narrow || waitingForNarrowStage);
+  const shownPane = ownsSinglePane && !waitingForNarrowStage ? cols[0]?.id ?? null : null;
+  useLayoutEffect(() => {
+    classicSinglePane.value = ownsSinglePane ? { layout: l, itemId: shownPane } : null;
+  }, [ownsSinglePane, l, shownPane]);
+  useLayoutEffect(() => () => { classicSinglePane.value = null; }, []);
+
+  // Standing in the Commons (labs.commons, frame/Commons.tsx): the panes stand around you and the one you face is in front, live.
+  // The layout is only read, so the columns come back exactly as they were.
+  if (inCommons) return <Commons />;
+  if (lm !== "shell") {
+    const one = singleSurface(lm, allCols, focused.value, surfaceAppFor(lm, appList.value)?.id ?? null);
+    const cell = { gridColumn: 1, gridRow: 1 };
+    return (
+      <div class="panes single" role="group" aria-label={`${modeInfo(lm).label} mode`} data-surface={lm} style={{ gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "minmax(0, 1fr)" }}>
+        {one ? <Pane key={one.id} item={one} focusedPane={false} multi={false} style={cell} /> : <NoSurface mode={lm} />}
+      </div>
+    );
+  }
   const switchable = phone ? [] : narrow ? storedSlots.filter((c): c is ViewItem => c !== null) : [];
   // In the phone mode the dock is one of the steps: drawn only when it is the one on screen, as a column (above).
   const dock = phone ? null : roomDock;
