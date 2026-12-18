@@ -167,3 +167,26 @@ describe("off", () => {
     expect(board.querySelector(".ptrs")).toBeNull();
   });
 });
+
+describe("reading the room behind the board's calm view", () => {
+  it("draws pointers that move although the calm view hands on no pointer move", async () => {
+    const { calmPresence } = await import("../src/calmPresence");
+    let now: CollabPeerLike[] = [peer("Asha", { target: "c:k1", x: 0.5, y: 0.5 })];
+    const subs = new Set<(e: unknown) => void>();
+    const raw = {
+      ...room,
+      presence: () => now,
+      subscribe: (_t: string, cb: (e: unknown) => void) => { subs.add(cb); return () => subs.delete(cb); },
+    };
+    const calm = calmPresence(raw, "people");
+    act(() => render(<PointerLayer room={calm} board={{ current: board }} />, mount()));
+    rect(q(board, ".ptrs"), 0, 0, 600, 400);
+    tick();
+    const at = () => q<HTMLElement>(board, ".ptr").style.transform;
+    expect(at()).toBe("translate(110.0px, 60.0px)");
+    now = [peer("Asha", { target: "c:k2", x: 0.5, y: 0.5 })];
+    act(() => { for (const cb of subs) cb({}); });
+    tick();
+    expect(at()).toBe("translate(410.0px, 60.0px)");
+  });
+});

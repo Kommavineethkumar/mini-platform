@@ -20,6 +20,7 @@ import {
 import { boxOf, placeAt, resolve } from "./pointerDom";
 import { PointMarks, type LivePeer, type MouseSpot } from "./PointMarks";
 import { FollowView } from "./FollowView";
+import { rawRoom } from "./calmPresence";
 
 // Follow, from outside the layer (host controls' "follow me"): the mounted layer's own setter.
 let followSet: ((key: string | null) => void) | null = null;
@@ -44,7 +45,30 @@ function typingIn(target: EventTarget | null): boolean {
 export interface PointerRoom {
   readonly scope: { self?: { id: string } };
   setPresence(p: { cursor?: Where | null }): void;
+  /** Everyone here now, pointers and all. A calm view of the room leaves pointers out, so the layer reads the room behind it. */
+  presence?(): readonly LivePeer[];
+  subscribe?(type: "presence", cb: (e: unknown) => void): () => void;
 }
+
+/**
+ * Everyone here, pointers and all, while the lab is on. The board is given a calm view of the room that hands on no
+ * pointer move (calmPresence.ts), so the layer listens to the room behind it, and only this layer redraws for a move.
+ * A room that cannot be listened to (a test's) gives way to the people passed in.
+ */
+function useLivePeers(room: PointerRoom | null, on: boolean, given: readonly LivePeer[] | undefined): readonly LivePeer[] {
+  const raw = room ? rawRoom(room) : null;
+  const listens = !!raw?.presence && !!raw.subscribe;
+  const [peers, setPeers] = useState<readonly LivePeer[]>(() => (on && listens ? (raw?.presence?.() ?? []) : []));
+  useEffect(() => {
+    const presence = raw?.presence?.bind(raw);
+    const subscribe = raw?.subscribe?.bind(raw);
+    if (!on || !presence || !subscribe) { setPeers([]); return undefined; }
+    setPeers(presence());
+    try { return subscribe("presence", () => setPeers(presence())); } catch { return undefined; /* a closed room */ }
+  }, [raw, on]);
+  return listens ? peers : (given ?? NO_PEERS);
+}
+const NO_PEERS: readonly LivePeer[] = [];
 
 /** Creative's own `labsPointers` setting, followed live. */
 export function usePointersLab(): boolean {
@@ -152,9 +176,10 @@ function pointersOf(peers: readonly CollabPeerLike[], self: string | undefined):
  * Everyone else's pointers over the board, and mine sent while the lab is on. Mount it inside the board (a positioned
  * element): it covers the board and takes no pointer. Draws nothing while the lab is off.
  */
-export function PointerLayer({ room, live = null, peers, board, laneOf, showLane, names }: {
+export function PointerLayer({ room, live = null, peers: given, board, laneOf, showLane, names }: {
   room: PointerRoom | null;
-  peers: readonly LivePeer[];
+  /** Who is here, only for a room that cannot be listened to; a real room is read directly, pointers and all. */
+  peers?: readonly LivePeer[];
   board: { current: HTMLElement | null };
   /** The lane a card is in, for a card that is not on screen (in a pile, or in another lane on a phone). */
   laneOf?: (card: string) => string | undefined;
@@ -166,6 +191,7 @@ export function PointerLayer({ room, live = null, peers, board, laneOf, showLane
   names?: { card(id: string): string | undefined; lane(id: string): string | undefined };
 }) {
   const on = usePointersLab();
+  const peers = useLivePeers(room, on, given);
   const mouse = useRef<MouseSpot>({ where: null, at: 0 });
   useSendPointer(room, board, on, mouse);
   const self = room?.scope.self?.id;

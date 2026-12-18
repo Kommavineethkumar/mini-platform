@@ -12,10 +12,14 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { motionLevel, peerHue, peerShape, type CollabPeerLike } from "@mini/kit";
 import type { LiveSession } from "@mini/sdk";
 import { liveExtra, setLiveExtra } from "./liveExtra";
+import { keepOffBoard } from "./calmPresence";
 import { placePoint, type PointPlace } from "./pointerDom";
 import {
   cardTarget, livePoint, placeOf, POINT_GAP_MS, POINT_KEY, POINT_MOUSE_MS, POINT_MS, pointSaid, pointsShown, pointTag, type Away, type Shown, type Where,
 } from "./pointers";
+
+// A point changes far more often than anything the board shows, so the board does not redraw for one (calmPresence.ts).
+keepOffBoard(POINT_KEY);
 
 /** How often the points are placed again while any shows (a list scrolled, a lane switched). */
 const TICK_MS = 200;

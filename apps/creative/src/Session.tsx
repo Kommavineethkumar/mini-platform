@@ -3181,7 +3181,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {room && !loading && occasion && <OccasionLights occasion={occasion} here={hereIds} hues={hereHues} />}
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
             {/* Everyone's pointers (Labs, PointerLayer.tsx): draws nothing while its switch is off. */}
-            {room && <PointerLayer room={room} live={live} peers={rs.peers} board={lanesRef} laneOf={laneOfCard} showLane={showLaneId} names={pointNames} />}
+            {room && <PointerLayer room={room} live={live} board={lanesRef} laneOf={laneOfCard} showLane={showLaneId} names={pointNames} />}
           </div>
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
           {lifeLab && narrow && <span class="sr-only lane-life-said" role="status" aria-live="polite">{life.said}</span>}
