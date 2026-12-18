@@ -1652,7 +1652,8 @@ export function App() {
           </>}
           {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
           {(activeId || broadcastable) && <MenuSep />}
-          <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}>Terminal profiles…</MenuItem>
+          <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
+            sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem>
           <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>
         </Popover>
       )}

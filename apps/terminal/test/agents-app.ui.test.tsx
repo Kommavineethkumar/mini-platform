@@ -390,7 +390,7 @@ it("does not offer an empty Terminal profile editor after saved profiles are unr
   fixture.profileRead.mockRejectedValueOnce(new Error("Fixture profile storage unavailable")).mockResolvedValueOnce([original]);
   await start([shell("one")]);
   await act(() => labelled("More").click());
-  await act(() => labelled("Terminal profiles…").click());
+  await act(() => manageProfiles().click());
   await vi.waitFor(() => expect(document.body.textContent).toContain("Mini couldn’t read your saved Terminal profiles"));
   expect(document.querySelector(".plist")).toBeNull();
   const retry = labelled("Retry profiles");
@@ -448,4 +448,51 @@ it("offers Terminal or Chat once an agent runs in the pane, and Chat draws over 
   await act(async () => { chat.click(); });
   await vi.waitFor(() => expect(document.querySelector("[data-chat-view]")).toBeTruthy());
   expect(chat.getAttribute("aria-pressed")).toBe("true");
+});
+
+const profileMenu = () => must(document.querySelector('[role="menu"][aria-label="More"]'), "profiles menu");
+const manageProfiles = () => must([...profileMenu().querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(row => row.textContent?.startsWith("Terminal profiles…")), "manage profiles");
+const hasProfilePicker = () => !!root.querySelector('[aria-label="New tab from a profile"]');
+
+it("profile status in More identifies an unread saved list and an in-progress retry without starting a shell", async () => {
+  const recovered = { id: "fixture", name: "Preserved profile", shell: "", args: [], cwd: "", env: {}, scheme: "" };
+  let resolveRetry: (items: unknown[]) => void = () => {};
+  const retryRead = new Promise<unknown[]>(resolve => { resolveRetry = resolve; });
+  fixture.profileRead.mockRejectedValueOnce(new Error("Fixture profile storage unavailable")).mockReturnValueOnce(retryRead);
+  await start([shell("one")]);
+
+  await act(() => labelled("More").click());
+  expect(hasProfilePicker()).toBe(false);
+  expect(newTab().disabled).toBe(false);
+  expect(manageProfiles().textContent).toContain("Couldn’t load saved profiles. Open to retry.");
+  expect(fixture.profileRead).toHaveBeenCalledTimes(1);
+
+  await act(() => manageProfiles().click());
+  await act(() => labelled("Retry profiles").click());
+  const close = must([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(button => button.textContent?.trim() === "Close"), "close profile loading dialog");
+  await act(() => close.click());
+  await act(() => labelled("More").click());
+  expect(hasProfilePicker()).toBe(false);
+  expect(newTab().disabled).toBe(false);
+  expect(manageProfiles().textContent).toContain("Loading saved Terminal profiles…");
+
+  await act(async () => { resolveRetry([recovered]); await retryRead; });
+  await vi.waitFor(() => expect(hasProfilePicker()).toBe(true));
+  expect(manageProfiles().querySelector(".mi-sub")).toBeNull();
+  expect(fixture.profileRead).toHaveBeenCalledTimes(2);
+  expect(fixture.profileWrite).not.toHaveBeenCalled();
+  expect(fixture.spawn).not.toHaveBeenCalled();
+  expect(fixture.update).not.toHaveBeenCalled();
+});
+
+it("profile status in More keeps an explicitly empty saved list neutral", async () => {
+  fixture.profileRead.mockResolvedValueOnce([]);
+  await start([shell("one")]);
+  await act(() => labelled("More").click());
+  expect(hasProfilePicker()).toBe(false);
+  expect(newTab().disabled).toBe(false);
+  expect(manageProfiles().querySelector(".mi-sub")).toBeNull();
+  expect(fixture.profileRead).toHaveBeenCalledTimes(1);
+  expect(fixture.profileWrite).not.toHaveBeenCalled();
+  expect(fixture.spawn).not.toHaveBeenCalled();
 });
