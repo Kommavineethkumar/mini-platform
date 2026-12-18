@@ -1,0 +1,32 @@
+/* Move cards by holding them (Labs; HoldCarry.tsx). */
+
+/* While a finger rests on a card it gathers itself: a soft ring grows round it for as long as the hold takes, so the
+   person sees that holding does something before the card comes up. No text selection or system menu starts under it. */
+.creative-app .card[data-hold-press] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+@keyframes creative-hold-gather {
+  from { box-shadow: 0 0 0 0 transparent; }
+  to { box-shadow: 0 0 0 4px color-mix(in srgb, var(--k, var(--accent)) 32%, transparent), var(--hover-shadow); /* style-ok: a ring in the card's own colour, the same width as the drop edge */ }
+}
+:root:not([data-motion="reduced"]) .creative-app .card[data-hold-press] { animation: creative-hold-gather var(--hold-ms, 380ms) var(--ease) forwards; /* style-ok: the gather lasts exactly as long as the hold (HOLD_MS) */ }
+@media (prefers-reduced-motion: reduce) { .creative-app .card[data-hold-press] { animation: none; } }
+
+/* The copy of the card under the finger: above the board, never pressed, lifted on a deeper shadow. Only its transform
+   moves (HoldCarry sets it each frame), so carrying stays smooth on a slow phone. */
+.creative-app .hold-ghost { position: fixed; top: 0; left: 0; z-index: var(--z-sheet-scrim); pointer-events: none; transform-origin: 50% 0; will-change: transform; }
+.creative-app .hold-ghost > .card { margin: 0; box-shadow: var(--pop-shadow); background: var(--ground); animation: none; }
+.creative-app .hold-ghost > .card::before, .creative-app .hold-ghost > .card::after { display: none; }
+
+/* While a card is carried, nothing on the board takes a tap, and the page does not scroll by itself under the finger. */
+.creative-app[data-holding] .lanes { touch-action: none; }
+.creative-app[data-holding] { -webkit-user-select: none; user-select: none; }
+
+/* A lane's name the card is held over says it will take it, and swells a little; held there a moment, it opens. */
+.creative-app .lane-switch > button[data-hold-over] { color: var(--ink); background: var(--a-drop); outline: 2px dashed var(--a-drop-edge); outline-offset: -2px; }
+:root:not([data-motion="reduced"]) .creative-app .lane-switch > button[data-hold-over] { transform: scale(1.04); transition: transform var(--dur-enter) var(--ease-pop); }
+/* A card the carried one would go into a stack with: the same dashed edge as a mouse drop (Card stacks). */
+.creative-app .card[data-hold-over] { outline: 2px dashed var(--k); outline-offset: 2px; }
+
+@media (forced-colors: active) {
+  .creative-app .hold-ghost > .card { outline: 2px solid Highlight; }
+  .creative-app .lane-switch > button[data-hold-over], .creative-app .card[data-hold-over] { outline-color: Highlight; }
+}
