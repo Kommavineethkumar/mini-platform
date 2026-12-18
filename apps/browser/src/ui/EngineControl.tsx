@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Spinner } from "@mini/kit";
 import { shortName, siteOf, usable } from "../engines/model";
 import { currentEngine, engineAction, engineBusy, engineById, engines, saveRule, siteRules } from "../engines/registry";
@@ -93,6 +93,7 @@ const progressError = (request: PendingSwitch, downloadError?: string) =>
   request.error || (request.phase === "download" || request.phase === "error" ? downloadError : undefined);
 
 export function EngineProgress({ tabId, inline = false }: { tabId: string; inline?: boolean }) {
+  const cancelNote = useId();
   const request = pendingSwitches.value[tabId];
   if (!request || (request.dismissed && !inline)) return null;
   const engine = engineById(request.engineId), download = engine?.download;
@@ -121,8 +122,10 @@ export function EngineProgress({ tabId, inline = false }: { tabId: string; inlin
         <small>{`${bytes(received)}${total ? ` / ${bytes(total)} · ${Math.min(100, Math.round(received / total * 100))}%` : ""}`}</small>
       </>}
       {!error && !downloading && <small>Your page will switch when ready</small>}
+      {!error && request.phase !== "switching" && <small id={cancelNote}>Applies to all tabs waiting for this engine.</small>}
     </div>
-    {error ? <button type="button" onClick={retry}>Retry</button> : <button type="button" disabled={request.phase === "switching"} onClick={cancel}>Cancel</button>}
+    {error ? <button type="button" onClick={retry}>Retry</button> : <button type="button" disabled={request.phase === "switching"}
+      aria-describedby={request.phase === "switching" ? undefined : cancelNote} onClick={cancel}>Cancel setup</button>}
     {!inline && <IconButton icon="x" label="Dismiss engine progress" onClick={() => { if (current()) dismissEngineProgress(tabId); }} />}
   </div>;
 }
