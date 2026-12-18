@@ -26,6 +26,9 @@ import { copyText, explain, ME, sessionPeople, SessionScope, useRoom, type Room 
 import { ReactionFloat } from "./liveSignals";
 import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
 import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
+import { OccasionLights, useOccasion, useOccasionsLab } from "./OccasionLights";
+import { deviceZone, localDay, occasionMomentsOf } from "./occasions";
+import type { Moment } from "./play";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
@@ -67,6 +70,9 @@ import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
 import { SessionPins } from "./PinBoard";
+
+/** No moments: what Occasions adds while its lab is off. */
+const NO_OCCASION_MOMENTS: readonly Moment[] = [];
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
 keepOffBoard(PLAY_KEY, SAY_KEY);
@@ -1954,6 +1960,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const veiled = rules.hidden;
   // While the votes are hidden, the cards keep the order they were written in: an order by votes would give the counts away.
   const byVotes = order === "votes" && !veiled;
+  // Occasions (Labs, OccasionLights.tsx): today's occasion on this device, and the group moments it adds to the moment line.
+  const occasionsOn = useOccasionsLab();
+  const occasion = useOccasion(occasionsOn && room !== null, hereIds.length);
+  const laneIds = useMemo(() => LANES[kind].map((l) => l.id), [kind]);
+  const occasionMoments = useMemo(() => (occasionsOn
+    ? occasionMomentsOf({ entries: rs.entries, lanes: laneIds, here: hereIds, veiled, occasion, yearOf: (at) => localDay(new Date(at), deviceZone()).year })
+    : NO_OCCASION_MOMENTS), [occasionsOn, rs.entries, laneIds, hereIds, veiled, occasion]);
   const lastBoard = useRef<Board | null>(null);
   const board = useMemo(() => {
     const read = boardOf(entries, kind, me.id, byVotes);
@@ -3159,6 +3172,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {live && <ReactionFloatM live={live} floats={!playOn} />}
             {!loading && <SessionPins session={opening.session} lanesRef={lanesRef} me={me} peers={peers} readonly={rs.readOnly} />}
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
+            {room && !loading && occasion && <OccasionLights occasion={occasion} here={hereIds} hues={hereHues} />}
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
           </div>
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
@@ -3185,7 +3199,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {signalRoom && live && playOn && <PlayTray live={live} room={signalRoom} me={me.id} />}
       {room && live && playOn && <PlaySayBox live={live} />}
-      {room && playOn && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room} />}
+      {room && (playOn || occasionsOn) && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room}
+        base={playOn} extra={occasionMoments} />}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>

@@ -1,0 +1,49 @@
+/* Occasions (Labs, OccasionLights.tsx): a string of lights across the top of the lanes on a few days of the year. */
+
+.creative-app .lanes:has(> .occasion-lights) { padding-top: var(--sp-6); }
+.creative-app .occasion-lights { --glow: var(--warn); position: absolute; inset: 0 0 auto; height: var(--sp-6); pointer-events: none; }
+.creative-app .occasion-lights[data-tone="gold"] { --glow: color-mix(in oklab, var(--warn) 80%, var(--raised)); }
+.creative-app .occasion-lights[data-tone="fresh"] { --glow: var(--ok); }
+.creative-app .occasion-lights[data-tone="russet"] { --glow: color-mix(in oklab, var(--warn) 55%, var(--danger)); }
+.creative-app .occasion-lights[data-tone="clear"] { --glow: var(--accent); }
+
+.creative-app .occasion-wire { position: absolute; inset: 0; transform-origin: 50% 0; }
+.creative-app .occasion-wire svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.creative-app .occasion-wire polyline { fill: none; stroke: var(--hair-strong, var(--hair)); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.creative-app .occasion-lights[data-swing] .occasion-wire { animation: occasion-swing var(--dur-loop) var(--ease-pop) both; }
+
+/* A bulb: a small cap on the wire and a glass drop under it. An empty socket is dark glass; a lit one glows in its person's colour. */
+.creative-app .occasion-bulb { --c: var(--peer, var(--accent)); position: absolute; width: var(--sp-2); height: var(--sp-25); margin-left: calc(var(--sp-1) * -1); border-radius: var(--r-pill); background: color-mix(in oklab, var(--hair) 60%, transparent); border: 1px solid var(--hair); transform-origin: 50% 0; }
+.creative-app .occasion-bulb::before { content: ""; position: absolute; left: 50%; top: calc(var(--sp-05) * -1); width: var(--sp-1); height: var(--sp-05); border-radius: var(--r-xs); background: var(--muted); transform: translateX(-50%); }
+.creative-app .occasion-bulb[data-me] { --c: var(--accent); }
+.creative-app .occasion-bulb[data-lit] { border-color: transparent; background: var(--c); box-shadow: 0 0 var(--sp-25) color-mix(in oklab, var(--c) 70%, transparent); animation: occasion-breathe var(--dur-loop-slow) var(--ease-in-out) infinite alternate; animation-delay: calc(var(--k) * var(--dur-loop) * -0.4); }
+.creative-app .occasion-bulb[data-flare] { animation: occasion-flare var(--dur-loop) var(--ease-pop) both; }
+/* A ripple of light along the wire: each socket, lit or not, glows in the occasion's colour a moment after the one before. */
+.creative-app .occasion-bulb[data-chase] { animation: occasion-chase var(--dur-loop-fast) var(--ease) both; animation-delay: calc(var(--i) * var(--dur-base)); }
+
+.creative-app .occasion-tag { position: absolute; left: var(--sp-2); top: var(--sp-3); display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font-size: var(--fs-xs, var(--fs-sm)); white-space: nowrap; transform-origin: var(--sp-2) 0; animation: occasion-hang var(--dur-loop) var(--ease-pop) both; }
+.creative-app .occasion-tag-mark { color: var(--glow); }
+.creative-app .occasion-tag[data-up] { left: auto; right: 0; top: calc(var(--sp-1) * -1); padding: 0; border-color: transparent; background: transparent; color: var(--muted); animation: occasion-fold var(--dur-slow) var(--ease) both; }
+
+@keyframes occasion-swing { 0% { transform: rotate(0); } 25% { transform: rotate(.4deg); } 60% { transform: rotate(-.25deg); } 100% { transform: rotate(0); } }
+@keyframes occasion-breathe { from { opacity: .72; } to { opacity: 1; } }
+@keyframes occasion-flare { 0% { transform: scale(.4); opacity: 0; } 40% { transform: scale(1.5); opacity: 1; box-shadow: 0 0 var(--sp-5) var(--c); } 100% { transform: none; } }
+@keyframes occasion-chase { 0%, 100% { background: var(--c); } 35% { background: var(--glow); box-shadow: 0 0 var(--sp-4) var(--glow); transform: scale(1.35); } }
+.creative-app .occasion-bulb:not([data-lit])[data-chase] { --c: color-mix(in oklab, var(--hair) 60%, transparent); }
+@keyframes occasion-hang { 0% { opacity: 0; transform: translateY(calc(var(--sp-2) * -1)) rotate(-8deg); } 55% { opacity: 1; transform: rotate(4deg); } 80% { transform: rotate(-1.5deg); } 100% { transform: none; } }
+@keyframes occasion-fold { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
+
+/* Under reduced motion nothing swings, breathes or ripples: the lit bulbs stay lit and the tag shows and goes. */
+.creative-app .occasion-lights[data-still] .occasion-wire,
+.creative-app .occasion-lights[data-still] .occasion-bulb,
+.creative-app .occasion-lights[data-still] .occasion-tag { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .occasion-wire, .creative-app .occasion-bulb, .creative-app .occasion-tag { animation: none; }
+}
+:root[data-motion="reduced"] .creative-app .occasion-wire,
+:root[data-motion="reduced"] .creative-app .occasion-bulb,
+:root[data-motion="reduced"] .creative-app .occasion-tag { animation: none; }
+@media (forced-colors: active) {
+  .creative-app .occasion-bulb[data-lit] { forced-color-adjust: none; background: CanvasText; box-shadow: none; }
+  .creative-app .occasion-tag { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+}
