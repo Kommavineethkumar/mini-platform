@@ -1041,7 +1041,8 @@ function LayersList({
   selectLayer: (id: ShapeId, additive: boolean) => void;
 }) {
   const [query, setQuery] = useState("");
-  useEffect(() => setQuery(""), [boardKey]);
+  const [findFocused, setFindFocused] = useState(false);
+  useEffect(() => { setQuery(""); setFindFocused(false); }, [boardKey]);
   const all = order.length ? [...order].reverse() : order;
   const reversed = filterLayers(all, query, (id) => store.current.doc.get(id));
   const findRef = useRef<HTMLDivElement>(null);
@@ -1079,8 +1080,8 @@ function LayersList({
   }, [selKey, layersRef]);
   return (
     <>
-    {order.length > 1 && (
-      <div ref={findRef} class="layers-find" onKeyDown={(e) => {
+    {(order.length > 1 || query !== "" || findFocused) && (
+      <div ref={findRef} class="layers-find" onFocusIn={() => setFindFocused(true)} onFocusOut={() => setFindFocused(false)} onKeyDown={(e) => {
         // Escape empties the search first; with nothing typed it goes on to the pane (the selection, then closing).
         if (e.key !== "Escape" || !query) return;
         e.preventDefault();
