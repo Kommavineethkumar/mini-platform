@@ -244,6 +244,13 @@ On a phone held in one hand the top of the screen is the hardest to reach, and t
 
 The dock rises in once, the lane's name slides in from the side the lane came from, and the dock steps down out of the way while you write or edit a card or carry one, coming back when you are done. Every target is at least 44 px. Under reduced motion nothing moves; in forced colours the dock and its dots are outlined. In a right-to-left language the arrows turn round.
 
+### Labs: Live windows
+
+Off by default. Turn it on in Settings › Labs (`Live windows`), and turn on `Live windows in Notes` too. A session's More menu
+has `Copy a live window`; pasted on a line of its own in a note, the session shows there as a small live window: lanes filling,
+the newest card arriving, who is there and `Hop in`. Watching from a note never shows you in the session. The rules are in
+[design/live-windows.md](../design/live-windows.md).
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -350,5 +357,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Live sessions from the Schedule (Labs) | `apps/creative/src/liveAhead.ts` (reading Schedule's answer, warmth, answers, nudges), `LiveTickets.tsx`, `liveAhead.css`, `App.tsx`, `Home.tsx`; Schedule's side: `apps/schedule/src/liveAhead.ts` (action `schedule.live.upcoming.v1`), `planLive.ts` |
 | Life on the lane tabs (Labs) | `apps/creative/src/laneLife.ts` (who is in each lane, what is new, words), `LaneLifeWatch.tsx` (follows the board and the live session), `laneLife.css`, `LaneSwitch.tsx` (draws it in each tab), `Session.tsx` |
 | Within thumb reach (Labs) | `apps/creative/src/thumbReach.ts` (what the dock offers, dots, slide side), `ThumbDock.tsx` (draws it, Raise hand), `thumbDock.css`, `Session.tsx` |
+| Live windows (Labs) | `apps/creative/src/glanceLink.ts` (what a window shows, serving and watching `work.glance.creative`), `App.tsx`, `Session.tsx` (Copy a live window); Notes' side: `apps/notes/src/liveWindows.ts`, `ui/LiveWindowBlock.tsx`, `markdown.tsx`; the window: `ui/kit/src/liveWindow.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

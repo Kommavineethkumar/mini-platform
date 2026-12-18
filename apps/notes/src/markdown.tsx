@@ -27,6 +27,11 @@ export interface MarkdownProps {
    * where it came from; the text itself is never changed. Without it nothing is marked.
    */
   stain?: readonly StainMark[];
+  /**
+   * Live windows (Labs): a line that this answers for (not null) is drawn as what it returns, in place of a paragraph. Only
+   * a line outside code and lists; the text itself is never changed. Without it every line reads as before.
+   */
+  block?: (line: string) => ComponentChildren | null;
 }
 
 type Line = { text: string; n: number };
@@ -217,6 +222,9 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       continue;
     }
 
+    const own = c.block?.(lines[i]?.text ?? "");
+    if (own != null) { out.push(<div class="md-block" data-block-line={lines[i]?.n}>{own}</div>); i++; continue; }
+
     const para: ComponentChildren[] = [];
     const at = lines[i]?.n;
     while (i < lines.length && lines[i]!.text.trim() && (para.length === 0 || !startsBlock(lines, i))) {
@@ -241,7 +249,8 @@ export class Markdown extends Component<MarkdownProps> {
       next.hasNote !== p.hasNote ||
       next.readOnly !== p.readOnly ||
       next.onLink !== p.onLink ||
-      next.stain !== p.stain
+      next.stain !== p.stain ||
+      next.block !== p.block
     );
   }
   render({ text, ...c }: MarkdownProps) {
