@@ -1,0 +1,57 @@
+# Study
+
+Labs, off by default: Reader `labsStudy` ("Study"), in Settings › Labs. The Reader holds the excerpts
+(`apps/reader/src/study/`), and Canvas takes the map (`apps/canvas/src/studyArrival.ts`, `StudyWays.tsx`). Canvas has no
+switch of its own: a map reaches it only when the Reader's switch is on and the person presses "Map it in Canvas".
+
+## The reference
+
+MarginNote, a study app for PDFs and EPUBs. You select a passage, it becomes an excerpt card, the cards gather into an
+outline and a mind map beside the book, each card links back to its passage, and the cards can be reviewed as
+flashcards on a spaced schedule.
+
+## What Mini does with it
+
+Mini already has the two halves of that: a Reader that knows a PDF's pages, chapters and rotation, and a Canvas that
+draws, edits and shares mind maps. MarginNote has to build its own mind map inside the reader. Study instead makes the
+two apps one study space, so the map is a real board: you can draw on it, link it to other boards, comment, review it
+with a team or send it on to Builder or Creative.
+
+- **Excerpt, not highlight.** Select words on a page and press **Excerpt** beside them, or `E`. The passage stays
+  softly lit on its page and becomes a card in the Study panel, under the PDF's own chapter (the outline the PDF ships
+  with). One gesture, and nothing to file.
+- **Cards you can shape.** Each card holds the passage, your own words under it, and a colour. `Alt →` hangs a card
+  under the one above it, `Alt ←` moves it back out, so the panel becomes an outline in your terms while the chapters
+  stay the PDF's. `Enter` goes to the passage, `↑ ↓` move between cards, `Delete` removes one and **Undo** puts it
+  back with the cards that were under it.
+- **The page remembers.** Every excerpt keeps a small dot in the page margin. Press the dot and its card opens in the
+  panel; focus a card and its passage brightens on the page; press its page number and the PDF goes there.
+- **Map it in Canvas.** One press opens Canvas beside the PDF with the study as a two-sided mind map: the PDF at the
+  root, a colour per chapter, a node per card with your words first and the passage in quotes. It lands as one step of
+  the board's Undo, to the right of what is already there, as Creative's and Builder's hand-offs do.
+- **The way back.** Select a node from the map and "Open in Reader · p. 12" appears under it. It opens the PDF at that
+  page with the passage lit. The way back is kept on this device, never on the board: a teammate on a shared board sees
+  the map, not a button to a PDF that is on your computer.
+
+## Choices
+
+- **Excerpts live with the PDF, on this device.** Stored in the Reader's own storage, keyed by workspace and file path
+  (`mini.reader.study.v1:<workspace>:<path>`). A PDF outside the workspace cannot keep excerpts, and the panel says so.
+  Nothing goes to a server or another person until you map it onto a board you chose.
+- **Positions are page fractions.** An excerpt keeps its lines as fractions of the page, plus the rotation they were
+  taken at, so it lands in the same place at any zoom, in any pane size and after the page is turned.
+- **Calm by default.** The Excerpt button shows only while words are selected on a page. On the board, only selected
+  nodes show their way back, so a map of a hundred cards stays a map.
+- **Limits that say what happened.** 400 excerpts a PDF, 150 nodes a map. Past the map's limit the later cards are
+  left out and the notice in Canvas says how many.
+- **No new permissions.** The Reader opens Canvas the way every Mini app opens another (`mini.ui.openView`), and Canvas
+  opens the Reader the same way. Agents gain nothing.
+
+## Where it still differs from MarginNote
+
+- **No flashcards or spaced review yet.** That is the next step: review on the page itself, the key words covered on
+  the PDF where you read them.
+- **One way, Reader to Canvas.** Editing the map in Canvas does not change the cards in the Reader. Mapping again adds
+  a new map rather than updating the old one.
+- **PDF only.** No EPUB, and no excerpts of pictures or regions, only selected text.
+- **No cross-book study.** Each PDF has its own study; MarginNote can gather several books into one notebook.
