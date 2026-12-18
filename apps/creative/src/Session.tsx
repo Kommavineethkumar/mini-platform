@@ -60,6 +60,8 @@ import { AboutChip, AboutDraftChip } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
+import { SessionTips, showTipsAgain, useTipMemory, useTipsLab } from "./SessionTips";
+import { TIPS_AGAIN_LABEL } from "./tips";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -1957,6 +1959,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Session marks (Labs, marks.ts): the header's mark lights a glyph for each card, and this device keeps the count so the
   // list shows the session as full as it was when this person last looked.
   const marksOn = useMarksLab();
+  // Tips while you learn (Labs, SessionTips.tsx): Creative's own `labsTips` setting, and whether this device turned tips off.
+  const tipsOn = useTipsLab();
+  const tipMemory = useTipMemory();
   const loaded = rs.status !== "loading";
   useEffect(() => { if (marksOn && loaded) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, opening.session, board.cards]);
   const stacksNow = useRef<Stacks>(NO_STACKS);
@@ -3013,6 +3018,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
+          {/* Tips while you learn (Labs, SessionTips.tsx): only once they were turned off. */}
+          {tipsOn && tipMemory.off && <MenuItem icon="info" onClick={() => { setMenu(null); showTipsAgain(); }}>{TIPS_AGAIN_LABEL}</MenuItem>}
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
             <MenuItem key={o.value} check={order === o.value} onClick={() => { setMenu(null); setOrder(o.value); }}>{o.label}</MenuItem>
@@ -3144,6 +3151,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && live && playOn && <PlayTray live={live} room={room} me={me.id} />}
       {room && live && playOn && <PlaySayBox live={live} />}
       {room && playOn && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room} />}
+      {/* Tips while you learn (Labs, SessionTips.tsx): one short tip at a time, beside the control it is about. */}
+      {tipsOn && room && (
+        <SessionTips root={screen} ready={!loading && rs.room === room} readonly={rs.readOnly} board={board} entries={entries} me={me.id} live={live}
+          running={running} host={canShow} onScreen={stageId !== null} stacksOn={stacksOn} votesLeft={rules.votes > 0 ? left : null}
+          busy={menu !== null || keysOpen || fullOpen || stageId !== null || roundLive || catchUpShown} onSaid={setSaid} />
+      )}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>

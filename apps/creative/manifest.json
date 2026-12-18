@@ -126,6 +126,13 @@
       "title": "Labs: Where work has been",
       "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsTips",
+      "type": "boolean",
+      "title": "Labs: Tips while you learn",
+      "description": "Short tips for someone new to Creative, one at a time and only when it fits: the first time you can add a card, move one, vote, react in a live session, put a card on everyone's screen or pile similar cards. Each tip sits beside the real control with a small moving picture of the move, goes as soon as you do it, and is shown once. Don't show tips turns them all off, and More › Show tips again brings them back. Remembered on this device. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
