@@ -10,7 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyFrameHidden, setOverlayHold, setOverlayReady, Trail } from "@mini/kit";
 import { AroundThisApp } from "../src/ui/AroundThisApp";
 import { useWhereItIs, type UseWhereItIs } from "../src/ui/WhereItIs";
-import type { NotesFrom, WherePlace } from "../src/core/whereItIs";
+import { wherePlaces, type NotesFrom, type WherePlace } from "../src/core/whereItIs";
+import type { SketchRecord } from "../src/core/arrivedSketch";
+import { useTalkHere, type TalkSource } from "../src/ui/talkHome";
+import type { WorkTalk, WorkTalkKey } from "@mini/sdk";
 import type { HomeNote } from "../src/core/feedback";
 
 const PLACES: WherePlace[] = [
@@ -410,5 +413,128 @@ describe("Where this app is: a row's Update says what it did", () => {
     await flush();
     expect(said(0)?.textContent).toBe("Updated");
     expect(document.querySelector(".bd-where")?.hasAttribute("data-still")).toBe(true);
+  });
+});
+
+describe("The talk in Where this app is", () => {
+  const KEY = "a1b2c3d4e5f6g7h8";
+  const TALK_BACK = { session: "c1abc", title: "Talk: Tally", kind: "review" };
+  const SKETCH: SketchRecord = { project: "p1", at: 5, title: "Tally sketch", screen: [{ k: "button", t: "Add" }], back: { go: "f9:1" }, told: true };
+  /** A feedback link whose answers the test sets, counting what it was asked and when it rested. */
+  function link(k: WorkTalkKey = { state: "known", key: KEY }, t: WorkTalk = { state: "started", cards: 4, done: 1, back: TALK_BACK }) {
+    const now = { k, t, asked: [] as unknown[], rested: 0, hold: null as null | Promise<void> };
+    const source = (): TalkSource => ({
+      talkKey: async (p) => { now.asked.push(["talkKey", p]); if (now.hold) await now.hold; return now.k; },
+      talk: async (key, o) => { now.asked.push(["talk", key, o]); return now.t; },
+      rest: () => { now.rested++; },
+    });
+    return { now, source };
+  }
+  type TalkHarness = { on?: boolean; project?: string; sketch?: SketchRecord | null; source: () => TalkSource | null; onOpen?: UseWhereItIs["onOpen"] };
+  function TalkApp(o: TalkHarness) {
+    const project = o.project ?? "p1";
+    const talk = useTalkHere(o.on ?? true, project, o.sketch === undefined ? SKETCH : o.sketch, o.source);
+    const places = wherePlaces({ board: { sent: false, behind: false, answer: null }, session: { sent: false, behind: false, answer: null }, talk: talk.talk, sketch: o.sketch === undefined ? SKETCH : o.sketch, notes: [], questions: [] });
+    const where = useWhereItIs({ on: o.on ?? true, name: "Tally", places, onUpdate: vi.fn(), onOpen: o.onOpen ?? vi.fn(), onShow: talk.ask });
+    return h("div", null, h(Trail, { stops: [], here: { app: "Builder", title: "Tally", ...(where.chip ? { open: where.chip } : {}) } }), where.sheet);
+  }
+  const drawTalk = async (o: TalkHarness) => { await act(async () => { render(h(TalkApp, o), root); }); await flush(); };
+
+  it("asks once when the app opens, then shows the talk between the review session and the sketch, with one Open", async () => {
+    const l = link();
+    const onOpen = vi.fn();
+    await drawTalk({ source: l.source, onOpen });
+    expect(l.now.asked).toEqual([["talkKey", "p1"], ["talk", KEY, { back: true }]]);
+    expect(l.now.rested).toBe(1);
+    await open();
+    expect(rows().map((r) => r.getAttribute("data-place"))).toEqual(["talk", "sketch"]);
+    const talk = rows()[0];
+    expect(talk?.querySelector(".bd-where-name")?.textContent).toBe("Talk about the differences");
+    expect(talk?.querySelector(".bd-where-state")?.textContent).toBe("1 of 4 cards done");
+    expect(talk?.querySelectorAll("button")).toHaveLength(1);
+    const button = talk?.querySelector<HTMLButtonElement>("button");
+    expect(button?.textContent).toBe("Open");
+    expect(button?.getAttribute("aria-label")).toBe("Open the talk about the differences in Creative");
+    // Creative's mark beside it; the words say where.
+    expect(talk?.querySelector(".bd-where-mark")?.getAttribute("aria-hidden")).toBe("true");
+    // Opening the panel asks again, so what it says is current.
+    expect(l.now.asked).toHaveLength(4);
+    await act(async () => { button?.click(); });
+    await flush();
+    expect(onOpen).toHaveBeenCalledWith({ app: "creative", params: TALK_BACK });
+    expect(panel()).toBeNull();
+  });
+
+  it("an answer that comes after the panel opened adds the row in its place, and the focus stays in the panel", async () => {
+    const l = link({ state: "none" });
+    await drawTalk({ source: l.source });
+    await open();
+    expect(rows().map((r) => r.getAttribute("data-place"))).toEqual(["sketch"]);
+    const focused = document.activeElement;
+    l.now.k = { state: "known", key: KEY };
+    l.now.t = { state: "started", cards: 3, done: 3, back: TALK_BACK };
+    await act(async () => { chip()?.click(); });
+    await open();
+    expect(rows().map((r) => r.getAttribute("data-place"))).toEqual(["talk", "sketch"]);
+    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("All 3 cards done");
+    expect(panel()?.contains(document.activeElement)).toBe(true);
+    expect(focused).not.toBeNull();
+  });
+
+  it("no talk, or a talk never started in Creative: no row; no answer keeps what was known", async () => {
+    const none = link({ state: "none" });
+    await drawTalk({ source: none.source });
+    await open();
+    expect(rows().map((r) => r.getAttribute("data-place"))).toEqual(["sketch"]);
+    act(() => { render(null, root); });
+    const never = link({ state: "known", key: KEY }, { state: "none" });
+    await drawTalk({ source: never.source });
+    await open();
+    expect(rows().map((r) => r.getAttribute("data-place"))).toEqual(["sketch"]);
+    act(() => { render(null, root); });
+    const l = link();
+    await drawTalk({ source: l.source });
+    // Canvas goes away: the next ask has no answer, and the row Builder knew stays.
+    l.now.k = { state: "absent" };
+    await open();
+    expect(rows().map((r) => r.getAttribute("data-place"))).toEqual(["talk", "sketch"]);
+  });
+
+  it("a talk with no way back (an older Creative) is a row of words with no action", async () => {
+    const l = link({ state: "known", key: KEY }, { state: "started" });
+    await drawTalk({ source: l.source });
+    await open();
+    const talk = rows()[0];
+    expect(talk?.getAttribute("data-place")).toBe("talk");
+    expect(talk?.querySelector(".bd-where-state")?.textContent).toBe("Started");
+    expect(talk?.querySelectorAll("button")).toHaveLength(0);
+  });
+
+  it("asks nothing with the lab off, for an app not made from a sketch, or one Canvas was never told about", async () => {
+    for (const o of [{ on: false }, { sketch: null }, { sketch: { ...SKETCH, told: undefined } as unknown as SketchRecord }, { sketch: { ...SKETCH, project: "p2" } }]) {
+      const l = link();
+      await drawTalk({ ...o, source: l.source });
+      expect(l.now.asked).toEqual([]);
+      act(() => { render(null, root); });
+    }
+  });
+
+  it("an answer to an earlier ask, or for another app, is dropped", async () => {
+    // p1's talk answers late, after p2's: p2's row must not take p1's words.
+    let release = () => {};
+    const late = new Promise<void>((r) => { release = r; });
+    const source = (): TalkSource => ({
+      talkKey: async (p) => { if (p === "p1") await late; return { state: "known", key: p === "p1" ? KEY : "Zz9Yy8Xx7Ww6Vv5U" }; },
+      talk: async (key) => (key === KEY ? { state: "started", cards: 9, done: 9, back: TALK_BACK } : { state: "started", cards: 2, done: 0, back: TALK_BACK }),
+      rest: () => {},
+    });
+    await drawTalk({ source });
+    // Another app opens before the first answer comes, and its own answer comes first.
+    await drawTalk({ source, project: "p2", sketch: { ...SKETCH, project: "p2" } });
+    await act(async () => { release(); await late; });
+    await flush();
+    await act(async () => { chip()?.click(); });
+    await flush();
+    expect(rows().map((r) => [r.getAttribute("data-place"), r.querySelector(".bd-where-state")?.textContent])).toEqual([["talk", "0 of 2 cards done"], ["sketch", "Sketched here"]]);
   });
 });

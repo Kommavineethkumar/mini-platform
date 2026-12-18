@@ -12,6 +12,8 @@
 //   4. Builder tells Canvas `made` and Updates: the frame is kept in step, it remembers the sketch, and `keptCompare` says how.
 //   5. Talk it over (`toCreativeTalk`), then again: the same key, only the new difference in `add`.
 //   6. How the talk is going: Canvas asks Creative `talk {key}` and gets counts.
+//   6b. The talk in Where this app is: Builder asks Canvas `talkKey {project}`, then Creative `talk {key, back: true}`, and its
+//       "Where this app is" panel lists the talk, whose Open opens that session in Creative.
 //   7. The board knows the session: Creative asks Canvas `boards {session}`; Canvas asks Creative's cards and says `older`.
 //   8. Update from the session: Creative's Update link carries `inStep`; Canvas's `readInStepHint` takes it.
 //
@@ -44,7 +46,7 @@ import { keptCompare } from "../../../../apps/canvas/src/sketchKept";
 import { keepMade } from "../../../../apps/canvas/src/sketchMade";
 import { selectionScreen } from "../../../../apps/canvas/src/sketchToApp";
 import { Layout } from "../../../../apps/canvas/src/spatial";
-import { talkAgainIn } from "../../../../apps/canvas/src/talkAgain";
+import { readTalkKeyIn, talkAgainIn } from "../../../../apps/canvas/src/talkAgain";
 import { talkedLine } from "../../../../apps/canvas/src/talkGoing";
 import { toCreativeTalk } from "../../../../apps/canvas/src/talkOver";
 import { boardTrail, keepArrival, readBook as readCanvasBook, TRAIL_BOOK_KEY as CANVAS_TRAIL_BOOK } from "../../../../apps/canvas/src/trail";
@@ -54,7 +56,7 @@ import { askSession } from "../../../../apps/creative/src/askLink";
 import { readSessionCards as readCreativeSessionCards, cardIdOf } from "../../../../apps/creative/src/cardsLink";
 import { markSessionNote, readSessionFeedback, readTalkStatus } from "../../../../apps/creative/src/feedbackLink";
 import { handoffId as creativeHandoffId, readBack as creativeReadBack, sendTo as creativeSendTo, toCanvas as creativeToCanvas } from "../../../../apps/creative/src/handoff";
-import { appOutlineId, boardOf, isAppOutline, newSessionId, validItem, type Card, type Item, type Kind, type SessionInfo, type Vote } from "../../../../apps/creative/src/model";
+import { appOutlineId, boardOf, isAppOutline, newSessionId, parseParams, validItem, type Card, type Item, type Kind, type SessionInfo, type Vote } from "../../../../apps/creative/src/model";
 import { arrivalSketchKey, followSketch, keepSketchReviewIn as creativeKeepSketchReview, readSketchReviews, SKETCH_REVIEWS_KEY } from "../../../../apps/creative/src/reviewFollows";
 import { updateSession } from "../../../../apps/creative/src/sessionInStep";
 import { sessionFacts, sessionWhere, type SessionBoard } from "../../../../apps/creative/src/sessionWhere";
@@ -64,8 +66,9 @@ import { arrivalSeeds, type SeedCard } from "../../../../apps/creative/src/talkO
 import { openRoomEntries, openRoomOf, readBook as readCreativeBook, sessionTrail, TRAIL_BOOK_KEY as CREATIVE_TRAIL_BOOK } from "../../../../apps/creative/src/trail";
 // Builder
 import { keepSketch as builderKeepSketch, madeArgs, markTold, missingParts, sketchFor, type SketchBook } from "../../../../apps/builder/src/core/arrivedSketch";
-import { canvasOutline, readPromptArrival, screenOf, type AppSummary } from "../../../../apps/builder/src/core/handoff";
+import { canvasOutline, readPromptArrival, screenOf, sendTo as builderSendTo, type AppSummary } from "../../../../apps/builder/src/core/handoff";
 import { markReviewTold, reviewMadeArgs } from "../../../../apps/builder/src/core/reviewFollows";
+import { actionWords, askTalk, wherePlaces } from "../../../../apps/builder/src/core/whereItIs";
 
 // ------------------------------------------------------------------ the people in the fixtures, who must never cross
 
@@ -268,6 +271,7 @@ describe("Trail, end to end", () => {
         asking++;
         try { return await readSessionBoards(session, sessionBoardsPane(canvasPane(), canvasCards), until); } finally { if (--asking === 0) canvasCards.rest(); }
       },
+      talkKey: (project) => readTalkKeyIn(canvasPane().kv, project),
     }));
 
     // Creative: a shared workspace with Asha in it, the sessions listed in its index.
@@ -320,7 +324,8 @@ describe("Trail, end to end", () => {
       screen: true,
       ask: (q, until) => askSession(q, until, { ...creativePane(), openRoom: openRoomOf }),
       reviewMade: (m, until) => followSketch(m, until, { ...creativePane(), openRoom: openRoomOf }),
-      talk: (key) => readTalkStatus(key, { ...creativePane(), openEntries: openRoomEntries }),
+      talk: (key, o) => readTalkStatus(key, { ...creativePane(), openEntries: openRoomEntries }, o),
+      talkBack: true,
     }));
     served.push(serveWorkCards(creativeLink, (back) => readCreativeSessionCards(back, { ...creativePane(), openEntries: openRoomEntries })));
 
@@ -474,6 +479,30 @@ describe("Trail, end to end", () => {
     expect(going).toEqual({ state: "started", cards: 4, done: 1 });
     expect(talkedLine(going)).toBe("Talked over in Creative · 1 of 4 cards done");
     expect(await canvasAsks.talk("0000000000000000")).toEqual({ state: "none" });
+
+    // ---------------------------------------------------------------- 6b. the talk in Where this app is
+
+    // Builder (ui/talkHome.ts `useTalkHere`, around `askTalk`): Canvas names the talk about the frame the app was made from, by its
+    // key alone; Creative says how it is going and its way back.
+    expect(await builder.talkKey("prj_tally")).toEqual({ state: "known", key: talk1.mark.key });
+    expect(await builder.talkKey("prj_other")).toEqual({ state: "none" });
+    const builderTalk = await askTalk(builder, "prj_tally");
+    expect(builderTalk).toEqual({ cards: 4, done: 1, back: { app: "creative", params: { session: talkSession, title: "Talk: Tally", kind: "review" } } });
+    // Canvas still asks `talk` as 1.6 did, and gets counts only.
+    expect(await canvasAsks.talk(talk1.mark.key)).toEqual({ state: "started", cards: 4, done: 1 });
+    // App.tsx: the panel's rows, in order; the talk sits after the review session and before the sketch.
+    const builderPlaces = wherePlaces({
+      board: { sent: true, behind: false, answer: home.canvas }, session: { sent: true, behind: false, answer: home.creative },
+      talk: builderTalk, sketch: sketchFor(sketches, "prj_tally"), notes: [], questions: [],
+    });
+    expect(builderPlaces.map((p) => p.kind)).toEqual(["board", "session", "talk", "sketch"]);
+    const talkRow = builderPlaces.find((p) => p.kind === "talk");
+    expect(talkRow).toMatchObject({ app: "creative", name: "Talk about the differences", state: "1 of 4 cards done", action: "open" });
+    expect(talkRow && actionWords(talkRow)).toEqual({ text: "Open", label: "Open the talk about the differences in Creative" });
+    // Open (App.tsx `openBack`): Builder's own `sendTo`, and Creative opens that very session.
+    if (!talkRow?.back) throw new Error("the talk has a way back");
+    expect(await builderSendTo(talkRow.back.app, talkRow.back.params, host)).toEqual({ ok: true });
+    expect(parseParams(lastOpened("dev.mini.creative"))).toMatchObject({ session: talkSession, kind: "review" });
 
     // ---------------------------------------------------------------- 7. the board knows the session
 

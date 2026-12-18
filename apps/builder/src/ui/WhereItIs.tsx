@@ -1,7 +1,8 @@
 // Where this app is (Trail, Labs; core/whereItIs.ts, docs/design/trail.md "Where this app is"). The app's own chip at the end of
 // the Trail path ("… › Builder · Tally") becomes a button once Builder knows a place the app has gone to. Pressing it opens one
 // small panel under the chip, the kit's Popover as a dialog (Escape and a press outside close it; the focus moves in and goes
-// back to the chip), with one row per place, in order: the board, the review session, the sketch it was made from. Each row is
+// back to the chip), with one row per place, in order: the board, the review session, the talk about the differences from the
+// sketch (talkHome.ts; it arrives once Creative answers, never while the panel waits), the sketch it was made from. Each row is
 // the place's app mark and name, its state in a short phrase, and exactly one action: Update where that place shows an older
 // version (that place only), else Open through Builder's re-checked way back. Nothing is added to the strip itself.
 //
@@ -123,6 +124,8 @@ export interface UseWhereItIs {
   onUpdate: (to: InStepTo) => Promise<WorkBoardUpdate | undefined> | undefined;
   onOpen: (back: Back) => void;
   onNotes?: (kind: WhereKind, name: string) => void;
+  /** The panel opened: what it shows may be asked again (the talk, talkHome.ts). */
+  onShow?: () => void;
 }
 
 /**
@@ -146,6 +149,7 @@ export function useWhereItIs(o: UseWhereItIs): { chip: TrailHereOpen | undefined
       if (at) { close(); return; }
       const r = el.getBoundingClientRect();
       setAt({ x: r.left, y: r.bottom + 4, chip: el });
+      o.onShow?.();
     },
   } : undefined;
   const sheet = has && at

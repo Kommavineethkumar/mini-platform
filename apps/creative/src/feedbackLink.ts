@@ -20,6 +20,8 @@
 //
 // How the talk is going (1.6, `talk`; talkAgain.ts): Canvas asks, by the key of a "Talk it over", whether that talk's session was
 // started here and is still listed, and how many of its cards about a part are done. Counts only, read with presence off.
+// 1.8 (`talk-back`): Builder, which learned the talk's key from Canvas, asks the same with `back: true`, and a started talk's
+// answer also carries the session's way back (its id, title and kind, as `notes`' place does), so Builder can open it.
 import { useEffect, useRef } from "preact/hooks";
 import type { TrailEntry } from "@mini/kit";
 import {
@@ -191,25 +193,28 @@ export async function markSessionNote(a: FeedbackAnswer, pane: SessionFeedbackPa
 /**
  * How the talk with this key is going (`talk`, 1.6): not started when this device has no session for the key, or that session is
  * not listed in this workspace now; else started, with the counts of `talkProgress` when its room could be read (the one a session
- * screen has open, or one opened just to read, with presence off, and closed after). Null without a device record to read.
+ * screen has open, or one opened just to read, with presence off, and closed after). Null without a device record to read. 1.8:
+ * with `back`, a started talk also says the session's way back, as Creative's own rule (`checkBack`) reads it.
  */
-export async function readTalkStatus(key: string, pane: SessionFeedbackPane): Promise<WorkTalkAnswer | null> {
+export async function readTalkStatus(key: string, pane: SessionFeedbackPane, o: { back?: boolean } = {}): Promise<WorkTalkAnswer | null> {
   const { collab, kv } = pane;
   if (!kv) return null;
   const session = await talkSessionIn(kv, key);
   const info = session ? pane.listed(session) : undefined;
   if (!session || !info) return { started: false };
+  const b = o.back ? checkBack("creative", { session, title: info.title, kind: info.kind }) : undefined;
+  const started = { started: true as const, ...(b ? { back: b } : {}) };
   const open = pane.openEntries?.(session) ?? null;
-  if (open) return { started: true, ...talkProgress(info.kind, open) };
-  if (!collab) return { started: true };
+  if (open) return { ...started, ...talkProgress(info.kind, open) };
+  if (!collab) return started;
   // Presence off: asking how the talk is going must never show this person in the session.
   let room: Awaited<ReturnType<MiniCollab["room"]>> | null = null;
   try {
     room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
     await roomSettled(room as never);
-    return room.status === "access-removed" || room.status === "loading" ? { started: true } : { started: true, ...talkProgress(info.kind, room.entries()) };
+    return room.status === "access-removed" || room.status === "loading" ? started : { ...started, ...talkProgress(info.kind, room.entries()) };
   } catch {
-    return { started: true };
+    return started;
   } finally {
     room?.close();
   }
@@ -238,7 +243,9 @@ export function useServeSessionFeedback(on: boolean, pane: () => Omit<SessionFee
         // The review follows the sketch into the app (reviewFollows.ts): a sketch's review session becomes the app's.
         reviewMade: (m, until) => followSketch(m, until, { ...now.current(), openRoom: openRoomOf }),
         // How the talk is going (talkAgain.ts): Canvas asks how a "Talk it over" session is going, counts only.
-        talk: (key) => readTalkStatus(key, { ...now.current(), openEntries: openRoomEntries }),
+        talk: (key, o) => readTalkStatus(key, { ...now.current(), openEntries: openRoomEntries }, o),
+        // The talk in Where this app is (1.8): Builder may ask for the talk's way back too, to open it.
+        talkBack: true,
       });
     } catch { return; }
     return () => served?.close();

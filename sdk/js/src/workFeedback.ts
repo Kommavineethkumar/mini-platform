@@ -58,6 +58,15 @@
 // place carries one), which Creative reads again by its own rule. Nothing else: no names of people, card words, ids of people or
 // votes. `{ ok: false }` when it cannot tell. Creative asks only a Canvas that says `boards`; an older one leaves Creative as it was.
 //
+// 1.8 ("The talk in Where this app is") lets Builder find and open a talk about the frame its app was made from, in two strict
+// additions. On Canvas, `talk-key` with exactly `{ project }` (feature `talk-key`): Canvas answers the key of the newest "Talk it over"
+// this device sent about a frame it keeps as that app's sketch (The sketch knows its app), `{ ok: true, key }`, or `{ ok: true }`
+// when there is none; `{ ok: false }` when it cannot tell. Only the talk's opaque key travels. On Creative, `talk` may carry
+// `back: true` (feature `talk-back`): exactly `{ key, back: true }`, and a started talk's answer then also carries `back`, the
+// session's way back (words only, as `notes`' place carries one), which Builder reads again by its own rule before it opens
+// anything. A consumer sends `back` only to a Creative that says `talk-back`, and a reply carries `back` only when it was asked for,
+// so a 1.6 consumer (Canvas) reads exactly what it read before.
+//
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
 //
@@ -73,7 +82,7 @@
 import type { LinkConsumer, LinkProvider, LinkStatus, MiniLink } from "./link";
 import { LINK_LIMITS } from "./link";
 
-export const WORK_FEEDBACK_VERSION = "1.7.0";
+export const WORK_FEEDBACK_VERSION = "1.8.0";
 export const WORK_FEEDBACK_RANGE = "^1.0.0";
 /** The link each providing app serves. */
 export const WORK_FEEDBACK_LINKS = { canvas: "work.feedback.canvas", creative: "work.feedback.creative" } as const;
@@ -556,15 +565,31 @@ export const WORK_TALK_LIMITS = { cards: COUNT_MAX } as const;
  * What a provider says of a talk: no session was started for that key here (or it is no longer listed), or one was, with how
  * many of its cards about the talk's parts there are and how many are done, when it could read them. Counts only.
  */
-export type WorkTalkAnswer = { started: false } | { started: true; cards?: number; done?: number };
-/** What came of a `talk`: none started, started (with counts when Creative could read them), or no answer (older, absent, late). */
-export type WorkTalk = { state: "none" } | { state: "started"; cards?: number; done?: number } | { state: "absent" };
+export type WorkTalkAnswer = { started: false } | { started: true; cards?: number; done?: number; back?: Record<string, unknown> };
+/**
+ * What came of a `talk`: none started, started (with counts when Creative could read them, and 1.8 its way back when asked for),
+ * or no answer (older, absent, late).
+ */
+export type WorkTalk = { state: "none" } | { state: "started"; cards?: number; done?: number; back?: Record<string, unknown> } | { state: "absent" };
 
 /** The `talk` call's args, as a provider reads them: exactly `{ key }`, a talk's key (16 letters and digits). Null otherwise. */
 export function parseWorkFeedbackTalkAsk(args: unknown): string | null {
+  return parseWorkFeedbackTalkArgs(args)?.key ?? null;
+}
+
+/**
+ * The `talk` call's args with 1.8's ask for the way back: exactly `{ key }` or `{ key, back: true }` (nothing else, `back` only
+ * as `true`). Null otherwise; never throws.
+ */
+export function parseWorkFeedbackTalkArgs(args: unknown): { key: string; back: boolean } | null {
   try {
     const o = rec(args);
-    return o && exactly(o, ["key"]) ? parseWorkSketchKey(o.key) : null;
+    if (!o) return null;
+    const back = exactly(o, ["key", "back"]);
+    if (!back && !exactly(o, ["key"])) return null;
+    if (back && o.back !== true) return null;
+    const key = parseWorkSketchKey(o.key);
+    return key ? { key, back } : null;
   } catch {
     return null;
   }
@@ -575,28 +600,37 @@ const talkCounts = (cards: unknown, done: unknown): { cards: number; done: numbe
   typeof cards === "number" && Number.isInteger(cards) && cards >= 0 && cards <= WORK_TALK_LIMITS.cards
   && typeof done === "number" && Number.isInteger(done) && done >= 0 && done <= cards ? { cards, done } : null;
 
-/** What a provider's handler gave, as it goes on the wire: `{ ok: true, started, cards?, done? }`, else `{ ok: false }`. */
-function talkReply(v: unknown): { ok: true; started: boolean; cards?: number; done?: number } | { ok: false } {
+/**
+ * What a provider's handler gave, as it goes on the wire: `{ ok: true, started, cards?, done? }`, else `{ ok: false }`. 1.8: with
+ * `back` asked for, a started talk's way back goes too, when the handler gave one that is words only.
+ */
+function talkReply(v: unknown, withBack = false): { ok: true; started: boolean; cards?: number; done?: number; back?: Record<string, unknown> } | { ok: false } {
   const o = rec(v);
   if (!o || typeof o.started !== "boolean") return { ok: false };
   if (!o.started) return { ok: true, started: false };
   const n = talkCounts(o.cards, o.done);
-  return n ? { ok: true, started: true, ...n } : { ok: true, started: true };
+  const back = withBack ? wordsBack(o.back) : null;
+  return { ok: true, started: true, ...(n ?? {}), ...(back ? { back } : {}) };
 }
 
 /**
  * A provider's reply to `talk`, as the consumer reads it: exactly `{ ok: true, started: false }`, `{ ok: true, started: true }` or
- * `{ ok: true, started: true, cards, done }` with whole counts, `done` at most `cards`. Anything else is no answer; never throws.
+ * `{ ok: true, started: true, cards, done }` with whole counts, `done` at most `cards`. 1.8, only with `{ back: true }` (the consumer
+ * asked for it): a started reply may also carry `back`, words only, within its size. Anything else is no answer; never throws.
  */
-export function parseWorkFeedbackTalk(v: unknown): WorkTalk {
+export function parseWorkFeedbackTalk(v: unknown, o2: { back?: boolean } = {}): WorkTalk {
   try {
     const o = rec(v);
     if (o?.ok !== true || typeof o.started !== "boolean") return { state: "absent" };
     if (!o.started) return exactly(o, ["ok", "started"]) ? { state: "none" } : { state: "absent" };
-    if (exactly(o, ["ok", "started"])) return { state: "started" };
-    if (!exactly(o, ["ok", "started", "cards", "done"])) return { state: "absent" };
+    const hasBack = o2.back === true && "back" in o;
+    const back = hasBack ? wordsBack(o.back) : null;
+    if (hasBack && !back) return { state: "absent" };
+    const withBack = back ? { back } : {};
+    if (exactly(o, hasBack ? ["ok", "started", "back"] : ["ok", "started"])) return { state: "started", ...withBack };
+    if (!exactly(o, hasBack ? ["ok", "started", "cards", "done", "back"] : ["ok", "started", "cards", "done"])) return { state: "absent" };
     const n = talkCounts(o.cards, o.done);
-    return n ? { state: "started", ...n } : { state: "absent" };
+    return n ? { state: "started", ...n, ...withBack } : { state: "absent" };
   } catch {
     return { state: "absent" };
   }
@@ -632,12 +666,16 @@ export function parseWorkFeedbackBoardsAsk(args: unknown): string | null {
   }
 }
 
-/** A way back as it may travel: a plain object of words only (a Canvas link's `go` and `board`), within its size. */
-function boardBack(v: unknown): Record<string, unknown> | null {
+/**
+ * A way back as it may travel: a plain object of words only (a Canvas link's `go` and `board`; 1.8, a Creative session's `session`,
+ * `title` and `kind`), within its size. The receiver reads it again by its own rule before it opens anything.
+ */
+function wordsBack(v: unknown): Record<string, unknown> | null {
   const o = rec(v);
   if (!o || !Object.keys(o).length || !Object.values(o).every((x) => typeof x === "string" && x !== "")) return null;
   return jsonLen(o) <= WORK_BOARDS_LIMITS.backChars ? { ...o } : null;
 }
+const boardBack = wordsBack;
 
 /** What a provider's handler gave, as it goes on the wire: each board's name cut, `older` only as a boolean, at most 8. */
 function boardsReply(v: unknown): { ok: true; boards: WorkBoardShown[] } | { ok: false } {
@@ -677,6 +715,56 @@ export function parseWorkFeedbackBoards(v: unknown): WorkBoards {
     return { state: "known", boards };
   } catch {
     return absent;
+  }
+}
+
+// ------------------------------------------------------------------ 1.8: the talk in Where this app is
+
+/** 1.8: the call that asks Canvas for the key of the talk about the frame an app was made from (Canvas). */
+export const WORK_FEEDBACK_TALK_KEY_CALL = "talk-key";
+/** The feature a 1.8 Canvas that answers `talk-key` says it has. */
+export const WORK_FEEDBACK_TALK_KEY_FEATURE = "talk-key";
+/** The feature a 1.8 Creative whose `talk` answers the session's way back, when asked with `back: true`, says it has. */
+export const WORK_FEEDBACK_TALK_BACK_FEATURE = "talk-back";
+
+/** What a provider says of the talk about an app's sketch: its key, or that there is none (`{}`). */
+export type WorkTalkKeyAnswer = { key?: string };
+/** What came of a `talk-key`: the talk's key, no talk about that app's sketch here, or no answer (older, absent, late). */
+export type WorkTalkKey = { state: "known"; key: string } | { state: "none" } | { state: "absent" };
+
+/** The `talk-key` call's args, as a provider reads them: exactly `{ project }`, a Builder project id. Null otherwise; never throws. */
+export function parseWorkFeedbackTalkKeyAsk(args: unknown): string | null {
+  try {
+    const o = rec(args);
+    return o && exactly(o, ["project"]) && typeof o.project === "string" && PROJECT.test(o.project) ? o.project : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What a provider's handler gave, as it goes on the wire: `{ ok: true, key }`, `{ ok: true }` for none, else `{ ok: false }`. */
+function talkKeyReply(v: unknown): { ok: true; key?: string } | { ok: false } {
+  const o = rec(v);
+  if (!o || !(exactly(o, []) || exactly(o, ["key"]))) return { ok: false };
+  if (!("key" in o)) return { ok: true };
+  const key = parseWorkSketchKey(o.key);
+  return key ? { ok: true, key } : { ok: false };
+}
+
+/**
+ * A provider's reply to `talk-key`, as the consumer reads it: exactly `{ ok: true, key }` with a talk's key (16 letters and digits),
+ * or `{ ok: true }` for none. Anything else is no answer; never throws.
+ */
+export function parseWorkFeedbackTalkKey(v: unknown): WorkTalkKey {
+  try {
+    const o = rec(v);
+    if (o?.ok !== true) return { state: "absent" };
+    if (exactly(o, ["ok"])) return { state: "none" };
+    if (!exactly(o, ["ok", "key"])) return { state: "absent" };
+    const key = parseWorkSketchKey(o.key);
+    return key ? { state: "known", key } : { state: "absent" };
+  } catch {
+    return { state: "absent" };
   }
 }
 
@@ -728,7 +816,18 @@ export interface WorkFeedbackHandlers {
    * and how its cards about the talk's parts are going, counts only. Null when it cannot tell (no device record to read). Says so
    * with the feature `talk`. It only reads.
    */
-  talk?: (key: string) => WorkTalkAnswer | null | Promise<WorkTalkAnswer | null>;
+  talk?: (key: string, o: { back: boolean }) => WorkTalkAnswer | null | Promise<WorkTalkAnswer | null>;
+  /**
+   * 1.8 on Creative: `talk` answers a started talk's way back (`back`, words only) when asked with `back: true`. Says so with the
+   * feature `talk-back`; without it, a `talk` that asks for `back` is answered `{ ok: false }`.
+   */
+  talkBack?: boolean;
+  /**
+   * 1.8 on Canvas (The talk in Where this app is): the key of the newest talk this device sent about a frame it keeps as the sketch
+   * of this Builder app, `{ key }`, or `{}` when there is none. Null when it cannot tell. Says so with the feature `talk-key`. It only
+   * reads.
+   */
+  talkKey?: (project: string) => WorkTalkKeyAnswer | null | Promise<WorkTalkKeyAnswer | null>;
   /**
    * 1.7 on Canvas (The board knows the session): the boards on this device that show this Creative session's cards, newest first,
    * each with its name, `older` when it can tell, and its way back. Null when it cannot tell. Says so with the feature `boards`. It
@@ -757,6 +856,8 @@ export function serveWorkFeedback(
   const follow = typeof handlers === "function" ? undefined : handlers.reviewMade;
   const tell = typeof handlers === "function" ? undefined : handlers.talk;
   const shown = typeof handlers === "function" ? undefined : handlers.boards;
+  const backs = typeof handlers === "function" ? false : handlers.talkBack === true && !!handlers.talk;
+  const keyOf = typeof handlers === "function" ? undefined : handlers.talkKey;
   const deadlineMs = o.deadlineMs ?? 2000, freshMs = o.freshMs ?? 5000, now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; value: WorkFeedback | null }>();
   const reading = new Map<string, Promise<WorkFeedback | null>>();
@@ -832,13 +933,23 @@ export function serveWorkFeedback(
     return { ok };
   };
   const told = async (args: unknown): Promise<ReturnType<typeof talkReply>> => {
-    const key = parseWorkFeedbackTalkAsk(args);
-    if (!key || !tell) return { ok: false };
+    const a = parseWorkFeedbackTalkArgs(args);
+    // Only a provider that says `talk-back` is asked for the way back.
+    if (!a || !tell || (a.back && !backs)) return { ok: false };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), deadlineMs); });
-    const out = await Promise.race([Promise.resolve().then(() => tell(key)).catch(() => null), late]);
+    const out = await Promise.race([Promise.resolve().then(() => tell(a.key, { back: a.back })).catch(() => null), late]);
     clearTimeout(timer);
-    return talkReply(out);
+    return talkReply(out, a.back);
+  };
+  const keyed = async (args: unknown): Promise<ReturnType<typeof talkKeyReply>> => {
+    const project = parseWorkFeedbackTalkKeyAsk(args);
+    if (!project || !keyOf) return { ok: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), deadlineMs); });
+    const out = await Promise.race([Promise.resolve().then(() => keyOf(project)).catch(() => null), late]);
+    clearTimeout(timer);
+    return talkKeyReply(out);
   };
   const listed = async (args: unknown): Promise<ReturnType<typeof boardsReply>> => {
     const session = parseWorkFeedbackBoardsAsk(args);
@@ -852,7 +963,7 @@ export function serveWorkFeedback(
   const features = [
     ...(mark ? [WORK_FEEDBACK_ANSWER_FEATURE] : []), ...(bring ? [WORK_FEEDBACK_UPDATE_FEATURE] : []), ...(put ? [WORK_FEEDBACK_ASK_FEATURE] : []),
     ...(screens ? [WORK_FEEDBACK_SCREEN_FEATURE] : []), ...(keep || follow ? [WORK_FEEDBACK_MADE_FEATURE] : []), ...(tell ? [WORK_FEEDBACK_TALK_FEATURE] : []),
-    ...(shown ? [WORK_FEEDBACK_BOARDS_FEATURE] : []),
+    ...(shown ? [WORK_FEEDBACK_BOARDS_FEATURE] : []), ...(backs ? [WORK_FEEDBACK_TALK_BACK_FEATURE] : []), ...(keyOf ? [WORK_FEEDBACK_TALK_KEY_FEATURE] : []),
   ];
   return link.provide(WORK_FEEDBACK_LINKS[app], {
     version: WORK_FEEDBACK_VERSION,
@@ -865,6 +976,7 @@ export function serveWorkFeedback(
       if (name === WORK_FEEDBACK_MADE_CALL) return follow ? followed(args) : keep ? adopted(args) : null;
       if (name === WORK_FEEDBACK_TALK_CALL) return tell ? told(args) : null;
       if (name === WORK_FEEDBACK_BOARDS_CALL) return shown ? listed(args) : null;
+      if (name === WORK_FEEDBACK_TALK_KEY_CALL) return keyOf ? keyed(args) : null;
       if (name !== WORK_FEEDBACK_CALL) return null;
       const project = parseWorkFeedbackAsk(args);
       if (!project) return null;
@@ -927,9 +1039,15 @@ export interface WorkFeedbackSource {
   reviewMade(m: WorkReviewMade): Promise<WorkMadeResult>;
   /**
    * 1.6 on Creative: ask how the talk with this key is going (`parseWorkFeedbackTalk`). "absent" for a bad key, no provider, a
-   * Creative without the feature `talk`, an error or a timeout, so the asker goes on as it did before; never throws.
+   * Creative without the feature `talk`, an error or a timeout, so the asker goes on as it did before; never throws. 1.8: with
+   * `back`, a Creative that says `talk-back` is asked for the session's way back too; an older one is asked as before, without it.
    */
-  talk(key: string): Promise<WorkTalk>;
+  talk(key: string, o?: { back?: boolean }): Promise<WorkTalk>;
+  /**
+   * 1.8 on Canvas: ask for the key of the talk about the frame the app `project` was made from (`parseWorkFeedbackTalkKey`).
+   * "absent" for a bad project, no provider, a Canvas without the feature `talk-key`, an error or a timeout; never throws.
+   */
+  talkKey(project: string): Promise<WorkTalkKey>;
   /**
    * 1.7 on Canvas: ask which boards on this device show this Creative session's cards (`parseWorkFeedbackBoards`). "absent" for a
    * bad session id, no provider, a Canvas without the feature `boards`, an error or a timeout, so the asker goes on as it did
@@ -1075,7 +1193,7 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         return "absent";
       }
     },
-    async talk(key) {
+    async talk(key, o) {
       const absent: WorkTalk = { state: "absent" };
       const k = parseWorkSketchKey(key);
       if (!k) return absent;
@@ -1086,7 +1204,23 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         const st = held.c.status;
         // Only a Creative that says it answers `talk` is asked: an older one would answer the unknown call with nothing.
         if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_TALK_FEATURE)) return absent;
-        return parseWorkFeedbackTalk(await held.c.call(WORK_FEEDBACK_TALK_CALL, { key: k }, timeoutMs));
+        const back = o?.back === true && st.peer.features.includes(WORK_FEEDBACK_TALK_BACK_FEATURE);
+        return parseWorkFeedbackTalk(await held.c.call(WORK_FEEDBACK_TALK_CALL, back ? { key: k, back: true } : { key: k }, timeoutMs), { back });
+      } catch {
+        return absent;
+      }
+    },
+    async talkKey(project) {
+      const absent: WorkTalkKey = { state: "absent" };
+      if (typeof project !== "string" || !PROJECT.test(project)) return absent;
+      try {
+        const held = consumer("canvas");
+        if (!held) return absent;
+        await held.known;
+        const st = held.c.status;
+        // Only a Canvas that says it has `talk-key` is asked: an older one would answer the unknown call with nothing.
+        if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_TALK_KEY_FEATURE)) return absent;
+        return parseWorkFeedbackTalkKey(await held.c.call(WORK_FEEDBACK_TALK_KEY_CALL, { project }, timeoutMs));
       } catch {
         return absent;
       }

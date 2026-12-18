@@ -26,3 +26,10 @@
 @keyframes bd-where-in { from { opacity: 0; transform: translateX(calc(-1 * var(--sp-1))) } to { opacity: 1; transform: none } }
 :root[data-motion="reduced"] :is(.bd-where-row, .bd-where-said), :root[data-frame="hidden"] :is(.bd-where-row, .bd-where-said) { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.bd-where-row, .bd-where-said) { animation: none; } }
+/* Forced colours (Windows High Contrast): the marks and words take the system's colours, a waiting Update reads as GrayText rather
+   than by opacity alone, and a row's result that did not work keeps its words (colour is never the only sign). */
+@media (forced-colors: active) {
+  .bd-where-mark, .bd-where-state, .bd-where-head { color: CanvasText; }
+  .bd-where-act[aria-disabled="true"] { opacity: 1; color: GrayText; }
+  .bd-where-said, .bd-where-said[data-ok="false"] { color: CanvasText; }
+}
