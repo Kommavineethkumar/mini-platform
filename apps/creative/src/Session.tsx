@@ -24,6 +24,8 @@ import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
 import { copyText, explain, ME, sessionPeople, SessionScope, useRoom, type Room } from "./rooms";
 import { ReactionFloat } from "./liveSignals";
+import { CardInk, DrawMenuItem, InkGhosts, InkScope, SketchButton, useInkLab } from "./InkLayer";
+import { INK_KEY } from "./ink";
 import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
 import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
@@ -66,7 +68,7 @@ import { unseenSeeds } from "./talkAgain";
 import { SessionPins } from "./PinBoard";
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
-keepOffBoard(PLAY_KEY, SAY_KEY);
+keepOffBoard(PLAY_KEY, SAY_KEY, INK_KEY);
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -606,6 +608,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       ) : stackMore > 0 && stackName && (
         <p class="stack-name"><span class="stack-name-mark" aria-hidden="true"><Icon name="layers" size={12} /></span><span>{stackName}</span></p>
       )}
+      <CardInk card={view.id} />
       {draft === null ? (
         <>
           <p ref={textEl} id={textId} class={`card-text${open ? "" : " clamped"}`}>{card.text}</p>
@@ -748,6 +751,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {stackMore > 0 && <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem>}
           {stackMore > 0 && <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem>}
           <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
+          <DrawMenuItem card={view.id} pick={pick} />
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
         </Popover>
@@ -1056,6 +1060,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
           {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
         </ul>
       )}
+      <InkGhosts lane={lane.id} />
       {pile && <FacePile pile={pile} />}
       {!readonly && about && <AboutDraftChip about={about.about} onRemove={() => { onAboutClear?.(); field()?.focus(); }} />}
       {!readonly && (
@@ -1065,7 +1070,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
             offer={offer && <Button size="sm" onClick={addAll}>{`Add ${offer.length} cards`}</Button>}
             trailing={shortcut && text === "" ? <span class="kbd key-hint" aria-hidden="true" title="Press / to add a card here">/</span> : undefined}
           />
-          {text.trim() !== "" && <IconButton icon="plus" label={lane.add} onClick={add} />}
+          {text.trim() !== "" ? <IconButton icon="plus" label={lane.add} onClick={add} /> : <SketchButton lane={lane.id} title={lane.title} />}
         </form>
       )}
     </section>
@@ -1933,6 +1938,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Who is here for the board's group moments (PlayMore.tsx): everyone's id, me included, and their colours (mine null).
   const hereIds = useMemo(() => [...new Set([me.id, ...peers.map((p) => p.id)])], [peers, me.id]);
   const hereHues = useMemo(() => hereIds.map((id) => (id === me.id ? null : peers.find((p) => p.id === id)?.hue ?? null)), [hereIds, peers, me.id]);
+  const inkOn = useInkLab();
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
@@ -1942,6 +1948,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
+  const inkLanes = useMemo(() => LANES[kind].map((l) => ({ id: l.id, title: l.title })), [kind]);
   // Cards and lanes that did not change keep their objects, so a vote or a new card re-renders only what it touched.
   // How the session votes (a limit each, counts hidden until shown), set by whoever runs it.
   const rules = useMemo(() => rulesOf(rs.entries), [rs.entries]);
@@ -3117,6 +3124,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             />
           )}
           {/* Once the lane that came in has slid into place, its cards play their own arrivals again (styles.css). */}
+          <InkScope on={inkOn} room={signalRoom} live={live} me={me} readonly={rs.readOnly} entries={rs.entries} lanes={inkLanes}>
           <div class={`lanes${narrow ? " one" : ""}${most !== undefined ? " lit" : ""}${dimmed ? " dim-cold" : ""}`} ref={lanesRef} onFocusIn={onLanesFocus} data-enter={narrow && enterFrom ? enterFrom : undefined}
             onAnimationEnd={(e) => { if (e.animationName === "creative-lane-in" && (e.target as Element).parentElement === e.currentTarget) setEnterFrom(null); }}
             aria-busy={loading ? "true" : undefined}>
@@ -3138,6 +3146,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
           </div>
+          </InkScope>
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
           {showPeople && live && (
             <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}

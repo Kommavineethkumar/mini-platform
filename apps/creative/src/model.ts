@@ -5,6 +5,7 @@
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
+import { inkIdProblem, inkProblem, type Ink } from "./ink";
 import { ROUND_ID, roundProblem, type Round } from "./round";
 
 /** The room that lists the sessions of a workspace or project. */
@@ -213,7 +214,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | Ink;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -265,6 +266,8 @@ export function itemProblem(x: unknown): string | null {
   // Session helper (Labs; helperItems.ts): the helper being in the session, and its notes. Both name the person they came from.
   if (x.t === "helper") return helperProblem(x);
   if (x.t === "helpnote") return noteProblem(x);
+  // Draw together (Labs; ink.ts): one person's strokes on one card.
+  if (x.t === "ink") return inkProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -360,6 +363,10 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // The helper lives under its own id, and its notes under theirs.
   if (((value as { t?: unknown }).t === "helper") !== (id === HELPER_ID)) return id === HELPER_ID ? "This place holds the session helper." : "The session helper has its own place in a session.";
   if (((value as { t?: unknown }).t === "helpnote") !== id.startsWith(NOTE_PREFIX)) return id.startsWith(NOTE_PREFIX) ? "This place holds a note from the session helper." : "A note from the session helper has its own place in a session.";
+  // A person's drawing on a card lives under its own id (ink:<card>:<who>), and that id holds nothing else.
+  const ink = (value as { t?: unknown }).t === "ink";
+  if (ink !== id.startsWith("ink:")) return ink ? "A drawing has its own place on its card." : "This place holds a drawing on a card.";
+  if (ink) return inkIdProblem(id, value as Ink);
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -462,13 +469,13 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** What goes with each card when it is deleted: its votes, its reactions, its place in a stack and its stack's name, by entry id. */
+/** What goes with each card when it is deleted: its votes, its reactions, its place in a stack, its stack's name and its drawings, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
   let idx = votesByCardCache.get(entries);
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname") {
+    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "ink") {
       let list = idx.get(e.value.card);
       if (!list) {
         list = [];
@@ -681,7 +688,7 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "ink") && e.value.card === card) ops.push({ op: "del", id: e.id });
   return ops;
 }
 

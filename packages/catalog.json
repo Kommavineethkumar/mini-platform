@@ -11120,6 +11120,13 @@
           "default": false
         },
         {
+          "key": "labsDraw",
+          "type": "boolean",
+          "title": "Labs: Draw together",
+          "description": "Draw together in Creative: draw on any card (its menu: Draw on this card, or press its sketch) with a pen that smooths your line, follows a pen's pressure and tapers its ends, a see-through marker and an eraser, in five inks. Sketch beside a lane's empty add field makes a new card by drawing it, with an optional caption. In a live session everyone watches strokes arrive as they are drawn, with a dot and the drawer's name at the tip of the pen, and a faint card fills in where someone is sketching a new one. Deleting a card takes its drawing with it, and Undo brings both back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsHelper",
           "type": "boolean",
           "title": "Labs: Session helper",
