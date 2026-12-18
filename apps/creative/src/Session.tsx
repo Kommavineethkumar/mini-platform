@@ -66,7 +66,7 @@ import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
 import { CONNECT_TO, LinksLayer } from "./LinksLayer";
 import { IdeaMap, SHOW_MAP } from "./IdeaMap";
-import { linksLab } from "./links";
+import { linksLab, linksOf, linksText } from "./links";
 import { SessionPins } from "./PinBoard";
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
@@ -2489,7 +2489,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // Card reactions (Labs) add their awards after the lanes; never while the votes are hidden.
     // Card stacks (Labs) add the themes after that, with their votes only once the votes can be seen.
     return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "")
-      + themesText(themesNow.current, veiled);
+      + themesText(themesNow.current, veiled)
+      // Idea maps (Labs) add the links between cards, as "A → leads to → B" lines.
+      + (linksOn ? linksText(linksOf(entries, read), (id) => cards.get(id)?.card.text) : "");
   };
   const awardsNow = useRef<readonly Award[] | undefined>(undefined);
   const saveRecapNow = useRef<() => boolean>(() => false);
@@ -3170,7 +3172,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             ))}
             {linksOn && room && !loading && (
               <LinksLayer room={room} entries={entries} board={board} stacks={stacks} openStacks={openStacks} cards={cards} me={me} hues={hues} readOnly={rs.readOnly}
-                narrow={narrow} touchOnly={touchOnly} lanesRef={lanesRef} showLane={showLane} pickRef={linkPick} track={track} failed={failed} said={setSaid} offerUndo={offerUndo} />
+                narrow={narrow} touchOnly={touchOnly} lanesRef={lanesRef} showLane={showLane} pickRef={linkPick} track={track} failed={failed} said={setSaid} offerUndo={offerUndo}
+                live={live} signal={signalRoom} />
             )}
             {linksOn && mapOpen && room && !loading && (
               <IdeaMap entries={entries} board={board} cards={cards} hues={hues} lanesRef={lanesRef} onClose={closeMap} />

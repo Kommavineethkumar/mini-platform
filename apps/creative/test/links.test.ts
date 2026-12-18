@@ -145,3 +145,17 @@ describe("the idea map's drawing", () => {
     expect(mapCountText(1, 3, 2)).toBe("1 card, 2 links, 3 not connected yet");
   });
 });
+
+describe("someone else connecting", () => {
+  it("reads a peer's shared pull and nothing else", async () => {
+    const { pullOf, connectingText } = await import("../src/links");
+    expect(pullOf({ link: { from: "a", over: "b", at: 5 } })).toEqual({ from: "a", over: "b", at: 5 });
+    expect(pullOf({ link: { from: "a", over: null, at: 5 } })).toEqual({ from: "a", over: null, at: 5 });
+    expect(pullOf({ link: { from: "a", over: "a", at: 5 } })).toBeNull();
+    expect(pullOf({ link: { from: "", over: null, at: 5 } })).toBeNull();
+    expect(pullOf({ link: { from: "a", over: null } })).toBeNull();
+    expect(pullOf({ say: {} })).toBeNull();
+    expect(pullOf(null)).toBeNull();
+    expect(connectingText("Ben")).toBe("Ben is connecting");
+  });
+});

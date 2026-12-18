@@ -96,3 +96,22 @@
   .creative-app .map-line, .creative-app .map-head-mark { stroke: CanvasText; }
   .creative-app .map-tile, .creative-app .map-label { forced-color-adjust: none; border-color: CanvasText; background: Canvas; color: CanvasText; }
 }
+
+/* Someone else drawing a link in a live session: a dashed thread in their colour that reaches for the card they are over,
+   and their name by the card it starts at. It goes when they let go, or after a while without news from them. */
+.creative-app .link-peer-line { fill: none; stroke: var(--peer, var(--accent)); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 4 5; opacity: .85; animation: creative-link-march calc(var(--dur-slow) * 4) linear infinite; transition: d var(--dur-base) var(--ease, ease-out); }
+.creative-app .link-peer-target { fill: none; stroke: var(--peer, var(--accent)); stroke-width: 1.5; stroke-dasharray: 4 4; opacity: .8; }
+.creative-app .link-peer-tip { fill: var(--peer, var(--accent)); transform-box: fill-box; transform-origin: center; animation: creative-link-breathe calc(var(--dur-slow) * 4) var(--ease, ease-out) infinite; }
+.creative-app .link-peer-name { position: absolute; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--peer, var(--accent)); color: var(--on-peer, var(--ground)); font-size: var(--fs-micro); line-height: var(--lh-flat); white-space: nowrap; pointer-events: none; transform: translate(-100%, -60%); animation: creative-link-fade var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .link-peer-name[data-side="start"] { transform: translate(0, -60%); }
+@keyframes creative-link-march { to { stroke-dashoffset: -18; } }
+@keyframes creative-link-fade { from { opacity: 0; } }
+@keyframes creative-link-breathe { 50% { transform: scale(1.5); opacity: .6; } }
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .link-peer-line, .creative-app .link-peer-tip, .creative-app .link-peer-name { animation: none; transition: none; }
+}
+@media (forced-colors: active) {
+  .creative-app .link-peer-line, .creative-app .link-peer-target { stroke: Highlight; }
+  .creative-app .link-peer-tip { fill: Highlight; }
+  .creative-app .link-peer-name { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

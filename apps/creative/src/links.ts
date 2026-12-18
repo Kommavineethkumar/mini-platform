@@ -243,3 +243,24 @@ export function mapLayout(order: readonly string[], links: readonly Pick<LinkVie
   }
   return { spots, cols, rows: rowBase, loose };
 }
+
+// ---------------------------------------------------------------- someone else connecting, live
+
+/** The key a window shares, beside a live session's own signal, while its person is drawing a link. */
+export const LINK_KEY = "link";
+/** How long a peer's thread stays drawn without news from them, in case their window went quiet mid-pull. */
+export const PEER_PULL_MS = 12_000;
+export interface PeerPull { from: string; over: string | null; at: number }
+
+/** A peer's shared pull, or null when what they share is not one. */
+export function pullOf(live: Readonly<Record<string, unknown>> | null | undefined): PeerPull | null {
+  const p = live?.[LINK_KEY];
+  if (!p || typeof p !== "object") return null;
+  const { from, over, at } = p as { from?: unknown; over?: unknown; at?: unknown };
+  const ok = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 256;
+  if (!ok(from) || !(over === null || ok(over)) || over === from) return null;
+  if (typeof at !== "number" || !Number.isFinite(at)) return null;
+  return { from, over, at };
+}
+
+export const connectingText = (name: string): string => `${oneLine(name, 24)} is connecting`;

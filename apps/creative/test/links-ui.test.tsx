@@ -35,13 +35,13 @@ const by = { id: "me", name: "Rico" };
 type Row = { id: string; value: unknown };
 const cardRow = (id: string, text: string, lane = "ideas", at = 1): Row => ({ id, value: { t: "card", text, lane, by, at } });
 
-function fakeRoom(list: Row[]) {
+function fakeRoom(list: Row[], peers: unknown[] = []) {
   const status: CollabStatus = "live";
   const watch = new Set<() => void>();
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status, readOnly: false,
     capabilities: { canArrange: true, canRead: true },
-    entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
+    entries: () => [...list], arrangement: () => ({}), presence: () => peers, setPresence: vi.fn(), arrange: async () => {},
     subscribe(event: string, cb: () => void) {
       if (event !== "change") return () => {};
       watch.add(cb);
@@ -81,9 +81,9 @@ const item = (text: string) => items().find((b) => b.textContent?.includes(text)
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await settle(); };
 
-async function open(settings: Record<string, unknown>, list: Row[]) {
+async function open(settings: Record<string, unknown>, list: Row[], peers: unknown[] = []) {
   fx.settings = settings;
-  fx.room = fakeRoom(list);
+  fx.room = fakeRoom(list, peers);
   await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   await settle();
@@ -161,5 +161,25 @@ describe("Idea maps", () => {
     await act(async () => { root.querySelector(".idea-map")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
     expect(root.querySelector(".idea-map")).toBeNull();
+  });
+  it("draws a link someone else is drawing, in their colour, with their name", async () => {
+    layOut();
+    const ben = { id: "ben", name: "Ben", hue: 3, session: "s", live: { link: { from: "a", over: "b", at: 1 } } };
+    await open({ labsLinks: true }, [cardRow("a", "Faster sign-up"), cardRow("b", "More people stay", "shortlist")], [ben]);
+    expect(root.querySelector(".link-peer .link-peer-line")).not.toBeNull();
+    expect(root.querySelector(".link-peer-target")).not.toBeNull();
+    expect(root.querySelector(".link-peer-name")?.textContent).toBe("Ben is connecting");
+  });
+
+  it("puts the connections in the copied summary", async () => {
+    const link = { id: linkId("a", "b"), value: { t: "link", from: "a", to: "b", by, at: 5, label: "leads to" } };
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await open({ labsLinks: true }, [cardRow("a", "Faster sign-up"), cardRow("b", "More people stay", "shortlist"), link]);
+    await click(root.querySelector('.bar button[aria-label="More"]'));
+    await click(item("Copy summary"));
+    const text = String((writeText.mock.calls[0] as unknown[] | undefined)?.[0] ?? "");
+    expect(text).toContain("## Connections");
+    expect(text).toContain("- Faster sign-up → leads to → More people stay");
   });
 });

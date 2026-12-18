@@ -12,10 +12,13 @@ import type { JSX, RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, MenuItem, MenuSep, motionLevel, Popover, springAnimator, SPRINGS, type SpringAnimator } from "@mini/kit";
 import { linkId, oneLine, type Board, type CardLink, type CardView, type Entry, type Item, type Person } from "./model";
-import { alreadyText, cleanLabel, LINK_LABEL_MAX, LINK_WORDS, linkBetween, linkChoices, linkedText, linkedTo, linksOf, linkWords, namedLinkText, turnedText, unlinkedText, type LinkView } from "./links";
+import { alreadyText, cleanLabel, connectingText, LINK_KEY, PEER_PULL_MS, pullOf, LINK_LABEL_MAX, LINK_WORDS, linkBetween, linkChoices, linkedText, linkedTo, linksOf, linkWords, namedLinkText, turnedText, unlinkedText, type LinkView } from "./links";
 import type { Stacks } from "./stacks";
 import type { Room } from "./rooms";
 import type { Removed } from "./undo";
+import type { LiveSession } from "@mini/sdk";
+import type { PlayRoom } from "./PlayLayer";
+import { setLiveExtra } from "./liveExtra";
 import "./links.css";
 
 /** What a link change says when it did not reach the room. */
@@ -54,6 +57,9 @@ export interface LinksLayerProps {
   failed: (what: string, of?: string) => (e: unknown) => void;
   said: (text: string) => void;
   offerUndo: (r: Room<Item>, removed: Removed<Item>) => () => boolean;
+  /** In a live session: this window shares the link it is drawing, and draws the ones others are drawing. */
+  live?: LiveSession | null;
+  signal?: PlayRoom | null;
 }
 
 const cardEl = (host: HTMLElement, id: string): HTMLElement | null => {
@@ -105,7 +111,7 @@ function headOf(p2: Pt, p3: Pt, size = 7): string {
 const landOn = (b: Box, from: Pt): Pt => ({ x: from.x < b.x + b.w / 2 ? b.x : b.x + b.w, y: yOf(b) });
 
 export function LinksLayer(props: LinksLayerProps): JSX.Element | null {
-  const { room, entries, board, stacks, openStacks, cards, me, hues, readOnly, narrow, touchOnly, lanesRef, showLane, pickRef, track, failed, said, offerUndo } = props;
+  const { room, entries, board, stacks, openStacks, cards, me, hues, readOnly, narrow, touchOnly, lanesRef, showLane, pickRef, track, failed, said, offerUndo, live, signal } = props;
   const links = useMemo(() => linksOf(entries, board, stacks, openStacks), [entries, board, stacks, openStacks]);
   const byCard = useMemo(() => linkedTo(links), [links]);
   const textOf = useCallback((id: string) => cards.get(id)?.card.text, [cards]);
@@ -129,6 +135,48 @@ export function LinksLayer(props: LinksLayerProps): JSX.Element | null {
   const known = useRef<Set<string> | null>(null);
   const dragMade = useRef<string | null>(null);
 
+  // ---------------------------------------------------------------- connecting together, live
+
+  // While this person pulls a thread or picks from "Connect to…", everyone else in the live session sees it being drawn.
+  const sharing = pull ? { from: pull.from, over: pull.over } : picker ? { from: picker.from, over: null } : null;
+  const shareKey = sharing ? `${sharing.from}>${sharing.over ?? ""}` : "";
+  useEffect(() => {
+    if (!live || readOnly) return undefined;
+    try { setLiveExtra(live, LINK_KEY, sharing ? { ...sharing, at: Date.now() } : null); } catch { /* the session has closed */ }
+    return undefined;
+  }, [live, shareKey]);
+  useEffect(() => () => { if (live) try { setLiveExtra(live, LINK_KEY, null); } catch { /* closed */ } }, [live]);
+
+  // Theirs: a faint thread in their colour from the card they started at, reaching for the card they are over.
+  const [peerTick, bumpPeers] = useState(0);
+  useEffect(() => (signal ? signal.subscribe("presence", () => bumpPeers((n) => n + 1)) : undefined), [signal]);
+  const firstSeen = useRef(new Map<string, number>());
+  const peerPulls = useMemo(() => {
+    if (!signal || !live) return [] as { id: string; name: string; hue: number | undefined; from: string; over: string | null }[];
+    const now = Date.now();
+    const out: { id: string; name: string; hue: number | undefined; from: string; over: string | null }[] = [];
+    let peers: ReturnType<PlayRoom["presence"]> = [];
+    try { peers = signal.presence(); } catch { /* not ready */ }
+    for (const p of peers) {
+      if (p.id === me.id) continue;
+      const pl = pullOf(p.live);
+      if (!pl || !cards.has(pl.from)) continue;
+      // A peer's clock is not ours: a pull lasts from when it reached this window.
+      const key = `${p.id}:${pl.at}`;
+      const seen = firstSeen.current.get(key) ?? now;
+      firstSeen.current.set(key, seen);
+      if (now - seen > PEER_PULL_MS) continue;
+      out.push({ id: p.id, name: p.name, hue: p.hue ?? undefined, from: pl.from, over: pl.over && cards.has(pl.over) ? pl.over : null });
+    }
+    if (firstSeen.current.size > 64) firstSeen.current.clear();
+    return out;
+  }, [signal, live, peerTick, cards, me.id]);
+  useEffect(() => {
+    if (peerPulls.length === 0) return undefined;
+    const t = setTimeout(() => bumpPeers((n) => n + 1), PEER_PULL_MS + 50);
+    return () => clearTimeout(t);
+  }, [peerPulls]);
+
   // ---------------------------------------------------------------- measuring, so the lines follow the cards
 
   const want = useRef<ReadonlySet<string>>(new Set());
@@ -138,8 +186,9 @@ export function LinksLayer(props: LinksLayerProps): JSX.Element | null {
     if (hover) s.add(hover);
     if (pull) { s.add(pull.from); if (pull.over) s.add(pull.over); }
     if (picker) s.add(picker.from);
+    for (const p of peerPulls) { s.add(p.from); if (p.over) s.add(p.over); }
     return s;
-  }, [links, hover, pull, picker]);
+  }, [links, hover, pull, picker, peerPulls]);
 
   const measure = useCallback((): Geo => {
     const host = lanesRef.current;
@@ -175,7 +224,7 @@ export function LinksLayer(props: LinksLayerProps): JSX.Element | null {
   }, [measure, lanesRef]);
   const schedule = useCallback(() => { if (!frame.current) frame.current = requestAnimationFrame(tick); }, [tick]);
 
-  useLayoutEffect(() => { schedule(); }, [schedule, links, hover, pull, picker, narrow]);
+  useLayoutEffect(() => { schedule(); }, [schedule, links, hover, pull, picker, narrow, peerPulls]);
   useEffect(() => {
     const host = lanesRef.current;
     if (!host) return undefined;
@@ -428,6 +477,36 @@ export function LinksLayer(props: LinksLayerProps): JSX.Element | null {
   const knobAt = pullStart ?? (kb && !outOf(kb) ? { x: kb.lane === geo.lanes - 1 && geo.lanes > 1 ? kb.x : kb.x + kb.w, y: yOf(kb) } : null);
   const target = pull?.over ? geo.boxes.get(pull.over) : undefined;
 
+  // Others drawing a link right now: their thread, the card it reaches for, and their name by the card it starts at.
+  const theirs: JSX.Element[] = [];
+  const theirNames: JSX.Element[] = [];
+  for (const p of peerPulls) {
+    const a = geo.boxes.get(p.from);
+    if (!a || outOf(a)) continue;
+    const b = p.over ? geo.boxes.get(p.over) : undefined;
+    const right = !(a.lane === geo.lanes - 1 && geo.lanes > 1);
+    const edge = { x: right ? a.x + a.w : a.x, y: yOf(a) };
+    if (b) {
+      theirs.push(
+        <g key={p.id} class="link-peer" data-peer-hue={p.hue}>
+          <path class="link-peer-line" d={curveOf(a, b, geo.lanes).d} />
+          <rect class="link-peer-target" x={b.x - 3} y={b.y - 3} width={b.w + 6} height={b.h + 6} rx={10} />
+        </g>,
+      );
+    } else {
+      const tip = { x: edge.x + (right ? 30 : -30), y: edge.y };
+      theirs.push(
+        <g key={p.id} class="link-peer reaching" data-peer-hue={p.hue}>
+          <path class="link-peer-line" d={`M${edge.x} ${edge.y}L${tip.x} ${tip.y}`} />
+          <circle class="link-peer-tip" cx={tip.x} cy={tip.y} r={4} />
+        </g>,
+      );
+    }
+    theirNames.push(
+      <span key={p.id} class="link-peer-name" data-peer-hue={p.hue} style={{ left: `${edge.x}px`, top: `${a.y}px` }} data-side={right ? "end" : "start"}>{connectingText(p.name)}</span>,
+    );
+  }
+
   const open = menu ? links.find((l) => l.id === menu.id) : undefined;
   useEffect(() => { if (menu && !open) setMenu(null); }, [menu, open]);
   const pickFrom = picker ? cards.get(picker.from) : undefined;
@@ -441,10 +520,12 @@ export function LinksLayer(props: LinksLayerProps): JSX.Element | null {
     <div ref={layer} class={`links-layer${near ? " focusing" : ""}${pull ? " pulling" : ""}`}>
       <svg class="links-lines" width={geo.w} height={geo.h} aria-hidden="true">
         {shown}
+        {theirs}
         {pull && target && <rect class="link-target" x={target.x - 3} y={target.y - 3} width={target.w + 6} height={target.h + 6} rx={10} />}
         {pullStart && <path ref={thread} class="link-thread" d={`M${pullStart.x} ${pullStart.y}`} />}
       </svg>
       {pills}
+      {theirNames}
       {knobAt && knobCard && (
         <button type="button" class="link-knob" style={{ left: `${knobAt.x}px`, top: `${knobAt.y}px` }} aria-label={`${CONNECT_TO.replace("…", "")} another card`} title="Pull to another card to connect them"
           tabIndex={-1}
