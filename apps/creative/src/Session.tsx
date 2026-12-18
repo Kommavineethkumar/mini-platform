@@ -1463,6 +1463,7 @@ function FocusView({ view, card, pending, readonly, onVote, onClose, veiled = fa
 /** How long a board may take to load before placeholder lanes show: a fast load never flashes them. */
 export const SKELETON_DELAY_MS = 250;
 export const OFFLINE_TEXT = "You are offline. Changes are kept on this device and sent when you are back online.";
+const OFFLINE_VIEW_TEXT = "You are offline. This view may not include teammates’ latest changes.";
 
 /** True once `on` has held for `ms` without a break; false again as soon as it stops. */
 function useLate(on: boolean, ms: number): boolean {
@@ -2984,7 +2985,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       ) : notice?.tone === "error" || (notice && !offlineLine) ? (
         <NoticeSlot class="creative-error-slot"><Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner></NoticeSlot>
       ) : offlineLine && (
-        <NoticeSlot class="creative-offline-slot"><Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{OFFLINE_TEXT}</Banner></NoticeSlot>
+        <NoticeSlot class="creative-offline-slot"><Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{rs.readOnly ? OFFLINE_VIEW_TEXT : OFFLINE_TEXT}</Banner></NoticeSlot>
       )}
       {showDraft && (
         <NoticeSlot class="creative-error-slot">
