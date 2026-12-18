@@ -11186,6 +11186,13 @@
           "default": false
         },
         {
+          "key": "labsRewind",
+          "type": "boolean",
+          "title": "Labs: Rewind a session",
+          "description": "Rewind in a Creative session: from the session's More menu, a line of ticks, each as tall as the writing in its slice of time, puts your board back as it was at any moment. Cards written later leave, votes and reactions count only as far as then, and the session's moments (a writing round, the first vote) are marked. Play walks the whole session again in a few seconds. It is read only and for you alone; Back to now returns. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",

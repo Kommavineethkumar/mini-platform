@@ -994,3 +994,25 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .round-line { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .card.turning, :root:not([data-motion="full"]) .creative-app .face-back.drop { animation: none; } :root:not([data-motion="full"]) .creative-app .round-line { transition: none; } }
 @media (forced-colors: active) { .creative-app .round-bar { border: 1px solid CanvasText; } .creative-app .round-line { background: Highlight; } .creative-app .face-back { background: Canvas; border: 1px solid CanvasText; } .creative-app.round-on .lane:not(:focus-within) > :not(.lane-add, h2, .face-pile) { opacity: 1; } }
+
+/* Rewind (Labs, rewind.ts): a line of fine ticks under the header, each as tall as the writing in its slice of the session.
+   Moving along it puts the board back as it was then; the tick under the thumb stands tallest, like the hand on a dial,
+   and the session's moments sit above the ticks as small marks. The range input lies over the ticks for keys and readers. */
+.creative-app .rewind-bar { flex: none; display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 7%, var(--raised)); font-size: var(--fs-sm); }
+.creative-app .rewind-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.creative-app .rewind-icon { display: inline-grid; place-items: center; color: var(--accent); }
+.creative-app .rewind-when { font-variant-numeric: tabular-nums; }
+.creative-app .rewind-moment { color: var(--accent); font-size: var(--fs-meta); }
+.creative-app .rewind-track { position: relative; height: 40px; }
+.creative-app .rewind-ticks { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 var(--sp-05); }
+.creative-app .rewind-tick { flex: none; width: 2px; height: calc(4px + var(--h, 0) * 22px); border-radius: var(--r-xs); background: var(--muted); opacity: .35; transition: height var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); }
+.creative-app .rewind-tick.past { background: var(--ink); opacity: .7; }
+.creative-app .rewind-tick.here { height: 34px; background: var(--accent); opacity: 1; }
+.creative-app .rewind-mark { position: absolute; top: 0; left: calc(var(--sp-05) + var(--at, 0) * (100% - 2 * var(--sp-05))); width: 6px; height: 6px; translate: -50% 0; border-radius: var(--r-round); background: var(--warn); box-shadow: 0 0 0 2px var(--raised); /* style-ok: a ring in the bar colour keeps the mark apart from the ticks */ }
+.creative-app .rewind-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.creative-app .rewind-track:has(.rewind-range:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+.creative-app .rewind-ends { display: flex; justify-content: space-between; font-size: var(--fs-micro); }
+.creative-app.rewinding .lanes { background-image: linear-gradient(color-mix(in srgb, var(--accent) 4%, transparent), color-mix(in srgb, var(--accent) 4%, transparent)); }
+:root[data-motion="reduced"] .creative-app .rewind-tick { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .rewind-tick { transition: none; } }
+@media (forced-colors: active) { .creative-app .rewind-bar { border: 1px solid CanvasText; } .creative-app .rewind-tick { background: CanvasText; } .creative-app .rewind-tick.here, .creative-app .rewind-mark { background: Highlight; } .creative-app .rewind-tick.past { opacity: 1; } }

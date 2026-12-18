@@ -53,6 +53,8 @@ import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
 import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
+import { asOf, momentsOf, spanOf, tallyAt, ticksOf, type Moment as RewindMoment } from "./rewind";
+import { RewindBar, useRewindLab } from "./RewindBar";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CatchMeUp } from "./CatchMeUpPanel";
@@ -96,6 +98,11 @@ const RULES_FAILED = "The voting rules were not changed";
 const ROUND_FAILED = "The writing round was not changed";
 /** Writing round (Labs): no card turning over. */
 const NO_TURN: ReadonlyMap<string, number> = new Map();
+const NO_TICKS: readonly number[] = [];
+const NO_MOMENTS: readonly RewindMoment[] = [];
+const NO_TALLY = { cards: 0, people: 0 };
+const REWIND_SAID = "Looking back at the session. The board is read only until you go back to now.";
+const NOW_SAID = "Back to now.";
 /** The line near the cards while the votes are hidden; whoever runs the session also gets Show votes beside it. */
 export const VOTES_HIDDEN = "Votes are hidden until they are shown.";
 /** What the session menu and the line near the cards call showing hidden votes, and how long the counts take to come in. */
@@ -1953,6 +1960,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const entries = useMemo(() => withoutDown(rs.entries, down), [rs.entries, down]);
   const piles = useMemo(() => pilesOf(down), [down]);
   const roundTally = useMemo(() => roundCount(rs.entries, round), [rs.entries, round]);
+  // Rewind (Labs, rewind.ts): Creative's own `labsRewind` setting, followed live. While this person looks back, their
+  // board is built from the session as it was at that moment and is read only; nobody else's board moves.
+  const rewindLabOn = useRewindLab();
+  const [rewind, setRewind] = useState<{ opened: number; at: number; focus: boolean } | null>(null);
+  const span = useMemo(() => (rewindLabOn ? spanOf(entries, rewind?.opened ?? Date.now()) : null), [rewindLabOn, entries, rewind?.opened]);
+  const rewinding = rewind !== null && span !== null;
+  const rewindAt = rewinding ? rewind.at : null;
+  const asThen = useMemo(() => (rewindAt === null ? entries : asOf(entries, rewindAt)), [rewindAt, entries]);
+  const ticks = useMemo(() => (rewinding && span ? ticksOf(entries, span) : NO_TICKS), [rewinding, entries, span]);
+  const moments = useMemo(() => (rewinding && span ? momentsOf(entries, span, round) : NO_MOMENTS), [rewinding, entries, span, round]);
+  const rewindTally = useMemo(() => (rewindAt === null ? NO_TALLY : tallyAt(entries, rewindAt)), [rewindAt, entries]);
+  useEffect(() => { if (rewind && (!rewindLabOn || !span)) setRewind(null); }, [rewind, rewindLabOn, span]);
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
@@ -1971,9 +1990,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     : NO_OCCASION_MOMENTS), [occasionsOn, rs.entries, laneIds, hereIds, veiled, occasion]);
   const lastBoard = useRef<Board | null>(null);
   const board = useMemo(() => {
-    const read = boardOf(entries, kind, me.id, byVotes);
+    const read = boardOf(asThen, kind, me.id, byVotes);
     return keepViews(lastBoard.current, veiled ? veil(read) : read);
-  }, [entries, kind, me.id, byVotes, veiled]);
+  }, [asThen, kind, me.id, byVotes, veiled]);
   lastBoard.current = board;
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
   // One function for every lane, so a change on the board does not draw lanes it did not touch; it reads the board of
@@ -1985,7 +2004,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // and stacks made while it was on come back when it is turned on again.
   const [stacksOn, setStacksOn] = useState(() => { try { return stacksLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setStacksOn(stacksLab(s))); } catch { return undefined; } }, []);
-  const stacks = useMemo(() => (stacksOn ? stacksOf(entries, board) : undefined), [stacksOn, entries, board]);
+  const stacks = useMemo(() => (stacksOn ? stacksOf(asThen, board) : undefined), [stacksOn, asThen, board]);
   // Session marks (Labs, marks.ts): the header's mark lights a glyph for each card, and this device keeps the count so the
   // list shows the session as full as it was when this person last looked.
   const marksOn = useMarksLab();
@@ -1996,10 +2015,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const door = useDoor(live, signalRoom, me.id, inviteOn && !!room && room.scope.kind !== "personal");
   const [inviting, setInviting] = useState(false);
   const loaded = rs.status !== "loading";
-  useEffect(() => { if (marksOn && loaded) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, opening.session, board.cards]);
+  useEffect(() => { if (marksOn && loaded && !rewinding) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, rewinding, opening.session, board.cards]);
   const stacksNow = useRef<Stacks>(NO_STACKS);
   stacksNow.current = stacks ?? NO_STACKS;
-  const stackNames = useMemo(() => (stacks ? stackNamesOf(entries, stacks) : undefined), [stacks, entries]);
+  const stackNames = useMemo(() => (stacks ? stackNamesOf(asThen, stacks) : undefined), [stacks, asThen]);
   // The recap's themes: each stack by its name, with how many cards it holds and their votes.
   const themes = useMemo(() => (stacks ? themesOf(board, stacks, stackNames ?? new Map()) : NO_THEMES), [stacks, stackNames, board]);
   const themesNow = useRef<readonly Theme[]>(NO_THEMES);
@@ -2621,7 +2640,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (raf) cancelAnimationFrame(raf);
     };
   }, [dragging]);
-  const writable = room !== null && !rs.readOnly;
+  const writable = room !== null && !rs.readOnly && !rewinding;
   useEffect(() => {
     if (!writable) return;
     const onKey = (e: KeyboardEvent) => {
@@ -2713,11 +2732,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const lastReacts = useRef<ReadonlyMap<string, readonly ReactionView[]> | undefined>(undefined);
   const reacts = useMemo(() => {
     if (!reactOn) { lastReacts.current = undefined; return undefined; }
-    const from = veiled ? entries.filter((e) => e.value.t !== "react" || e.value.by.id === me.id) : entries;
+    const from = veiled ? asThen.filter((e) => e.value.t !== "react" || e.value.by.id === me.id) : asThen;
     const out = reactionsOf(from, me.id, lastReacts.current);
     lastReacts.current = out;
     return out;
-  }, [reactOn, entries, me.id, veiled]);
+  }, [reactOn, asThen, me.id, veiled]);
   // The recap's small awards: the card with the most of each reaction, once the votes can be seen.
   const awards = useMemo(() => (reacts && !veiled ? awardsOf(reacts, (id) => cards.get(id)?.card.text) : undefined), [reacts, veiled, cards]);
   awardsNow.current = awards;
@@ -2893,6 +2912,20 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   };
   const here = useMemo(() => peers.map((p) => p.id), [peers]);
   const finishRound = useCallback(() => { if (round) setRound(finished(round, ctxRef.current.me, Date.now())); }, [round, setRound]);
+  // Rewind: opens at the start of the session, so Play or the arrow keys walk it forward from the first card.
+  const openRewind = () => {
+    const now = Date.now();
+    const s0 = spanOf(entries, now);
+    if (!s0) return;
+    setRewind({ opened: now, at: s0.from, focus: true });
+    setSaid(REWIND_SAID);
+  };
+  const moveRewind = useCallback((at: number) => setRewind((r) => (r ? { ...r, at, focus: false } : r)), []);
+  const closeRewind = useCallback(() => {
+    setRewind(null);
+    setSaid(NOW_SAID);
+    screen.current?.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]')?.focus();
+  }, []);
   // A round starting or ending is said once to everyone. When it ends, the cards that were face down turn over into their
   // lanes one after another, in the order they were written (not under reduced motion). A round already on or over when
   // the board loaded is not news.
@@ -3008,7 +3041,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   return (
     // Cards about a part show their chips in a build session with Build an app together on, whose stage starts them.
     <AboutLab.Provider value={togetherOn}>
-    <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}`}>
+    <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}${rewinding ? " rewinding" : ""}`}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         {marksOn && <SessionMark session={opening.session} kind={kind} cards={rs.status === "loading" ? 0 : board.cards} when={markWhen(opening, Date.now(), onNow(opening, Date.now()))} size="head" />}
@@ -3078,6 +3111,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
+          {rewindLabOn && span && !rewinding && <MenuItem icon="history" onClick={() => { setMenu(null); openRewind(); }}>Rewind the session</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -3142,6 +3176,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         </>
       )}
 
+      {room && !loading && rewinding && span && rewind && (
+        <RewindBar span={span} at={rewind.at} ticks={ticks} moments={moments} tally={rewindTally} onAt={moveRewind} onClose={closeRewind} focus={rewind.focus} />
+      )}
       {room && !loading && roundLive && round && (
         <RoundBar round={round} count={roundTally} canRun={canRun} onFinish={finishRound} />
       )}
@@ -3166,7 +3203,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
           {room && <ReconnectingM reconnecting={reconnecting} />}
-          {pourOn && room && !loading && !rs.readOnly && (
+          {pourOn && room && !loading && !rs.readOnly && !rewinding && (
             <SessionPour lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
               dragged={() => { const d = draggingRef.current; return d ? cards.get(d.id) ?? null : null; }} />
           )}
@@ -3182,7 +3219,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             aria-busy={loading ? "true" : undefined}>
             {loading ? slowLoad && <BoardSkeleton /> : lanesShown.lanes.map((l, i) => (
               <LaneColumn
-                key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
+                key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly || rewinding} spot={spot} canShow={canShow} act={act} onAdd={add}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)} holdOver={hold.over === l.lane.id}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={most !== undefined ? hues : undefined}

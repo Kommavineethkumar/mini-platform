@@ -244,6 +244,16 @@ On a phone held in one hand the top of the screen is the hardest to reach, and t
 
 The dock rises in once, the lane's name slides in from the side the lane came from, and the dock steps down out of the way while you write or edit a card or carry one, coming back when you are done. Every target is at least 44 px. Under reduced motion nothing moves; in forced colours the dock and its dots are outlined. In a right-to-left language the arrows turn round.
 
+### Labs: Rewind a session
+
+Off by default. Turn it on in Settings › Labs (`Rewind a session`) or in Creative's own settings. Anyone in a session with at least two cards can open More › `Rewind the session`. A line of fine ticks appears under the header, one for each slice of the session from its first card to now, each as tall as the writing in that slice, so a burst of ideas and a quiet stretch can be seen before any card is read. The tick under the thumb stands tallest.
+
+Moving along the line puts your board back as it was then: cards written later leave, and votes, reactions and stacks count only as far as that moment. The line says where you are (`12 min in`, `Now`) and how full the board was (`9 cards from 3 people`). The session's moments sit above the ticks as small marks (`The writing round started`, `The writing round ended`, `The first vote`), and the line names one when you reach it. `Play` walks the whole session from its first card to now in about six seconds; under reduced motion it moves a tick at a time. The arrow keys, Home and End move the line too, and screen readers hear where you are in words. `Back to now` or Escape returns to the live session.
+
+Looking back is read only and for you alone: nobody else's board moves, and you cannot write, vote or move cards until you are back to now. What is shown is when each card was written; a card edited or moved later shows its words and lane as they are now. A writing round's face-down cards stay face down.
+
+The idea comes from vibrant.design's [Earth Deep-Time Scroll Timeline](https://vibrant.design/feed/36imvo0-earth-deep-time-scroll-timeline) by manu, a scroll-driven scrubber of fine ticks that walks a long history back to today; nothing is copied. Mini makes the ticks the session's own rhythm, marks its moments, and lets the board itself go back in time.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
