@@ -102,6 +102,31 @@ describe("Where this app is: the story so far", () => {
     expect(document.querySelectorAll(".mini-trail-story-step")).toHaveLength(3);
   });
 
+  it("every step has its moment: the board and the session dated by when they were sent, each confirmed Update a step with its Open", async () => {
+    const t = Date.now();
+    const p = draw({ trail: [{ ...TRAIL[0], at: t - 3 * 3_600_000 } as TrailStop], sent: { canvas: { sentAt: t - 2 * 3_600_000, updatedAt: [t - 5 * 60_000] }, creative: { sentAt: t - 3_600_000 } } });
+    await open();
+    await act(async () => { panel()?.querySelector<HTMLButtonElement>(".mini-trail-story-toggle")?.click(); });
+    const steps = [...document.querySelectorAll<HTMLElement>(".mini-trail-story-step")];
+    expect(steps.map((s) => [s.querySelector(".mini-trail-story-text")?.textContent, s.querySelector("time")?.textContent ?? null])).toEqual([
+      ["Updated Launch board in Canvas", "5 minutes ago"],
+      ["Sent to Spring launch review in Creative", "1 hour ago"],
+      ["Put on Launch board", "2 hours ago"],
+      ["Sent from Launch board to Builder", "3 hours ago"],
+    ]);
+    // The newest step is the Update, from Canvas, after a hand-off from Creative's step below it.
+    expect(steps[0]?.getAttribute("aria-current")).toBe("step");
+    expect(steps[0]?.dataset.app).toBe("canvas");
+    expect(steps[0]?.hasAttribute("data-handoff")).toBe(true);
+    expect(steps[0]?.querySelector("time")?.getAttribute("dateTime")).toBe(new Date(t - 5 * 60_000).toISOString());
+    const update = steps[0]?.querySelector<HTMLButtonElement>(".mini-trail-story-act");
+    expect(update?.getAttribute("aria-label")).toBe("Open Launch board in Canvas");
+    await act(async () => { update?.click(); });
+    await flush();
+    expect(p.onOpen).toHaveBeenCalledWith({ app: "canvas", params: { go: "f1:3" } });
+    expect(panel()).toBeNull();
+  });
+
   it("puts who is in the talk now on top, as Creative counted it", async () => {
     const talk: WherePlace = { kind: "talk", app: "creative", name: "Talk about the differences", state: "Review started in Creative", action: "open",
       back: { app: "creative", params: { session: "t1", title: "Talk", kind: "review" } }, notes: 0, waiting: 0 };

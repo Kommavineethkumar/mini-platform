@@ -41,7 +41,7 @@ import { askedTo, waitingQuestions, type AskedQuestion } from "./ask";
 import { isSketchNoteId, type SketchRecord } from "./arrivedSketch";
 import { noteCount, noteOf, type HomeNote } from "./feedback";
 import { readBack, type Back } from "./handoff";
-import { ABSENT_WORDS, SENT_OLDER, SENT_THIS, SESSION_ABSENT_WORDS, updateLabel, type InStepTo } from "./inStep";
+import { ABSENT_WORDS, SENT_OLDER, SENT_THIS, SESSION_ABSENT_WORDS, updateLabel, type InStepTo, type SentTimes } from "./inStep";
 
 /** The places, in the order the sheet lists them. */
 export type WhereKind = "board" | "session" | "talk" | "sketch";
@@ -372,11 +372,18 @@ export interface AppStoryInput {
   places: readonly WherePlace[];
   /** Who is in the talk and in the sketch's review now, as Creative counted them (`liveOn`); nothing for none or no answer. */
   live?: { talk?: unknown; review?: unknown };
+  /**
+   * When this device sent the app to the board (`canvas`) and the review session (`creative`), and the Updates there that place
+   * confirmed (core/inStep.ts, kept with what was sent); nothing for a place this device never sent to, or an older book.
+   */
+  sent?: Partial<Record<InStepTo, SentTimes>> | null;
 }
 
 /** The steps' words for what Builder did or was told. */
 export const STORY_TALK = "Talk about the differences started in Creative";
 export const STORY_REVIEW = "Sketch sent to Creative for review";
+/** A confirmed Update: "Updated Launch board in Canvas", "Updated the review session in Creative" (the row's own "Updated"). */
+export const storyUpdated = (name: string, app: WorkFeedbackApp): string => `Updated ${trailPlaceInSentence(name)} in ${APP_NAME[app]}`;
 
 const openTo = (back: Back | undefined, label: string): AppStoryStep["open"] => (back ? { label, back } : null);
 const storyTime = (n: unknown): number | undefined => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : undefined);
@@ -385,10 +392,12 @@ const storyTime = (n: unknown): number | undefined => (typeof n === "number" && 
  * How the app got here, newest first, from what Builder already reads: each stop of the trail it came with (the time the work left
  * that place is the stop's own), said as the hand-off it was ("Sent from Launch board to Builder"; "Sketch sent from Launch board to
  * Builder" for the app's sketch), the review the sketch had in Creative before it was built (no time: Builder was only told), and
- * the places of Where this app is: the board it was put on, the review session it was sent to, the talk about the differences (in
- * Creative's words only while Creative confirms it: "Creative review not confirmed" otherwise, as the row). On top, who is in the
- * talk or the review now, only when Creative counted 1 or more. No time is invented: Builder keeps none for what it sent, so those
- * steps have none and follow the trail in the story's own order. Each step with a way back opens it, re-checked, as the rows do.
+ * the places of Where this app is: the board it was put on and the review session it was sent to (dated when this device sent the
+ * app there), each Update there that place confirmed ("Updated Launch board in Canvas", dated by its answer), and the talk about the
+ * differences (in Creative's words only while Creative confirms it: "Creative review not confirmed" otherwise, as the row; untimed,
+ * since Canvas started it and Builder only heard of it later). On top, who is in the talk or the review now, only when Creative
+ * counted 1 or more. No time is invented: a step whose record has none (a place another device sent to, an older book) has none and
+ * follows the trail in the story's own order. Each step with a way back opens it, re-checked, as the rows do.
  */
 export function appStory(i: AppStoryInput): AppStoryStep[] {
   const trail = i.trail ?? [];
@@ -420,10 +429,19 @@ export function appStory(i: AppStoryInput): AppStoryStep[] {
   const after = Math.max(trail.length, sketchRank + 1);
   const place = (kind: WhereKind) => i.places.find((p) => p.kind === kind);
   const board = place("board"), session = place("session"), talk = place("talk");
-  if (board) steps.push({ key: "board", app: "canvas", text: `Put on ${trailPlaceInSentence(board.name)}`, rank: after, open: openTo(board.back, `Open ${trailPlaceInSentence(board.name)} in Canvas`) });
-  if (session) {
-    steps.push({ key: "session", app: "creative", text: `Sent to ${trailPlaceInSentence(session.name)} in Creative`, rank: after + 1, open: openTo(session.back, `Open ${trailPlaceInSentence(session.name)} in Creative`) });
-  }
+  // A place this device sent the app to: dated by that send, then each Update it confirmed since, after it in the story.
+  const sentSteps = (p: WherePlace | undefined, to: InStepTo, key: string, text: (name: string) => string, rank: number) => {
+    if (!p) return;
+    const t = i.sent?.[to], at = storyTime(t?.sentAt), name = trailPlaceInSentence(p.name);
+    const open = openTo(p.back, `Open ${name} in ${APP_NAME[p.app]}`);
+    steps.push({ key, app: p.app, text: text(name), rank, ...(at === undefined ? {} : { at }), open });
+    (t?.updatedAt ?? []).forEach((u, n) => {
+      const when = storyTime(u);
+      if (when !== undefined) steps.push({ key: `${key}:updated:${n}`, app: p.app, text: storyUpdated(p.name, p.app), rank: rank + 0.5, at: when, open });
+    });
+  };
+  sentSteps(board, "canvas", "board", (name) => `Put on ${name}`, after);
+  sentSteps(session, "creative", "session", (name) => `Sent to ${name} in Creative`, after + 1);
   if (talk) {
     steps.push({
       key: "talk", app: "creative", text: STORY_TALK, rank: after + 2, ...(talk.state === TALK_NOT_CONFIRMED ? { note: TALK_NOT_CONFIRMED } : {}),

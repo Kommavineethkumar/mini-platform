@@ -24,6 +24,8 @@
 // how many people are in that review now (FrameWhereMark.tsx). The review travels with the board: a frame that carries a sketch's
 // key on the board has that review on every device, ahead of this device's record (`reviewHere`), so another device lists the
 // review, opens it and asks its live count too.
+// Every step has its moment (sketchSent.ts): the frames this device sent to Builder as a sketch are read with the book too, so the
+// story can say when the sketch left for Builder (the send before the app was made, `sentBefore`).
 import type { RefObject } from "preact";
 import type { MutableRef } from "preact/hooks";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -38,6 +40,7 @@ import { frameTalkKey, onTalked, readTalksIn, talkFor, talkHere, type TalkHere, 
 import { FrameWhereMark } from "./FrameWhereMark";
 import { madeWords, whereOpens, type WhereAct } from "./frameWhere";
 import { frameReviewKey, onSketchReviewKept, readSketchReviewsIn, reviewHere, sketchReviewEntry, type ReviewHere, type SketchReview } from "./sketchReview";
+import { onSketchSentKept, readSketchSentIn, sentBefore, sketchSentEntry, type SketchSent } from "./sketchSent";
 import "./madeMark.css";
 
 export { madeWords };
@@ -47,8 +50,11 @@ export const madeLabel = (app: string): string => `${madeWords(app)}, open it in
 /** A mark as shown: with the kept sketch against the frame now, when there is something to say (sketchKept.ts). */
 export type ShownMark = MadeMark & {
   kept?: KeptCompare; talked?: TalkHere; review?: Partial<ReviewHere>;
-  /** The story so far: when this device sent the frame's talk and review, only for the keys the frame carries now. */
-  talkAt?: number; reviewAt?: number;
+  /**
+   * The story so far: when this device sent the frame's talk and review, only for the keys the frame carries now; and when it sent
+   * the frame to Builder as a sketch, the send before the app was made.
+   */
+  talkAt?: number; reviewAt?: number; sentAt?: number;
 };
 
 /**
@@ -89,6 +95,16 @@ export function useMadeMarks(on: boolean, kv: Kv | undefined, board: string | nu
     const off = onSketchReviewKept(read);
     return () => { live = false; off(); };
   }, [on, kv, board]);
+  const [sends, setSends] = useState<SketchSent[]>([]);
+  useEffect(() => {
+    setSends([]);
+    if (!on || !kv || !board) return;
+    let live = true;
+    const read = () => { void readSketchSentIn(kv).then((r) => { if (live) setSends(r); }); };
+    read();
+    const off = onSketchSentKept(read);
+    return () => { live = false; off(); };
+  }, [on, kv, board]);
   return useMemo(() => {
     if (!on) return [];
     if (!book) return null;
@@ -99,12 +115,13 @@ export function useMadeMarks(on: boolean, kv: Kv | undefined, board: string | nu
       // The story so far: a time only where this device's record is of the very talk or review the frame carries now.
       const talkAt = talked && mineTalk?.key === talked.key ? mineTalk.at : undefined;
       const reviewAt = review && mineReview?.sketchKey === review.key ? mineReview.at : undefined;
+      const sentAt = sentBefore(sketchSentEntry(sends, board, m.frame), m.at);
       return {
         ...m, ...(kept ? { kept } : {}), ...(talked ? { talked } : {}), ...(review ? { review } : {}),
-        ...(talkAt !== undefined ? { talkAt } : {}), ...(reviewAt !== undefined ? { reviewAt } : {}),
+        ...(talkAt !== undefined ? { talkAt } : {}), ...(reviewAt !== undefined ? { reviewAt } : {}), ...(sentAt !== undefined ? { sentAt } : {}),
       };
     });
-  }, [on, book, board, doc, talks, reviews]);
+  }, [on, book, board, doc, talks, reviews, sends]);
 }
 
 export interface MadeMarksProps {
@@ -169,7 +186,8 @@ export function MadeMarks({ marks: read, layer, place, open, talk, askTalk, askL
           <div key={m.frame} class="pin-at" data-frame={m.frame}>
             {where
               ? <FrameWhereMark where={{ app: m.app, project, review: openReview ? m.review : null, talked: !!(openTalk && m.talked), kept: m.kept?.line ?? null,
-                madeAt: m.at, ...(m.reviewAt !== undefined ? { reviewAt: m.reviewAt } : {}), ...(m.talkAt !== undefined ? { talkAt: m.talkAt } : {}) }}
+                madeAt: m.at, ...(m.reviewAt !== undefined ? { reviewAt: m.reviewAt } : {}), ...(m.talkAt !== undefined ? { talkAt: m.talkAt } : {}),
+                ...(m.sentAt !== undefined ? { sentAt: m.sentAt } : {}) }}
                 ask={askTalk && talkKey ? () => askTalk(talkKey) : undefined} onAct={act} arriving={arriving.has(m.frame)}
                 live={askLive && talkKey ? { key: talkKey, ask: askLive } : undefined} reviewLive={askReviewLive} />
               : project

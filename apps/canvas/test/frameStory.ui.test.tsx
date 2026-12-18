@@ -79,6 +79,27 @@ describe("the story so far under Where this frame went", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it("every step has its moment: the sketch sent to Builder sits before the app, dated, with no action of its own", async () => {
+    await show([mark({ sentAt: NOW - 45 * MIN, reviewAt: NOW - 60 * MIN })]);
+    await act(async () => { toggle().click(); });
+    expect(steps().map((s) => [s.dataset.app, s.querySelector(".mini-trail-story-text")?.textContent, s.querySelector("time")?.textContent ?? null])).toEqual([
+      ["creative", "Live in Creative · 3 here", null],
+      ["creative", "Differences sent to Creative to talk over", "5 minutes ago"],
+      ["builder", "App made in Builder · Tally", "30 minutes ago"],
+      ["builder", "Sketch sent to Builder", "45 minutes ago"],
+      ["creative", "Sketch sent to Creative for review", "1 hour ago"],
+    ]);
+    const sent = must(steps()[3], "sent step");
+    expect(sent.querySelector(".mini-trail-story-act")).toBeNull();
+    // Within Builder the line is quiet; from the review in Creative to it, a hand-off.
+    expect(steps().map((s) => s.hasAttribute("data-handoff"))).toEqual([false, true, false, true, false]);
+    expect(sent.querySelector("time")?.getAttribute("dateTime")).toBe(new Date(NOW - 45 * MIN).toISOString());
+    // A step without an action is not a stop for the keys: Down from the app's Open goes on to the review's.
+    must(steps()[2]?.querySelector<HTMLButtonElement>(".mini-trail-story-act"), "app open").focus();
+    key("ArrowDown");
+    expect(document.activeElement).toBe(steps()[4]?.querySelector(".mini-trail-story-act"));
+  });
+
   it("says Creative has not confirmed the talk while it has not answered, in the kit's words", async () => {
     await show([mark({ review: undefined })], () => new Promise(() => {}));
     await act(async () => { toggle().click(); });

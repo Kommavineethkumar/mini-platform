@@ -43,8 +43,8 @@ export const SKETCH_REVIEWS_LIMITS = { entries: 40, board: 200, title: 120 } as 
 /** One sketch sent for review: the board's key (App.tsx `boardKey`), the frame's id, the key it went with, when, and its name. */
 export interface SketchReview { board: string; frame: string; sketchKey: string; at: number; title?: string }
 
-/** A frame's id as the board keeps it ("f:1", "ab12:7"). */
-const FRAME = /^[a-z0-9]{1,16}:\d{1,9}$/;
+/** A frame's id as the board keeps it ("f:1", "ab12:7"); the other per-frame records on this device read it the same way. */
+export const FRAME_ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
 const KEYS = ["board", "frame", "sketchKey", "at"];
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
 const oneLine = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= SKETCH_REVIEWS_LIMITS.title && v.trim() === v && !/[\u0000-\u001f\u007f\u2028\u2029]/.test(v);
@@ -71,7 +71,7 @@ function readReview(v: unknown): SketchReview | null {
   const { board, frame, sketchKey, at, title } = o;
   if (title !== undefined && !oneLine(title)) return null;
   if (typeof board !== "string" || !board || board.length > SKETCH_REVIEWS_LIMITS.board) return null;
-  if (typeof frame !== "string" || !FRAME.test(frame) || typeof sketchKey !== "string" || !WORK_SKETCH_KEY.test(sketchKey)) return null;
+  if (typeof frame !== "string" || !FRAME_ID.test(frame) || typeof sketchKey !== "string" || !WORK_SKETCH_KEY.test(sketchKey)) return null;
   if (typeof at !== "number" || !Number.isFinite(at) || at < 0) return null;
   return { board, frame, sketchKey, at: Math.round(at), ...(title !== undefined ? { title } : {}) };
 }

@@ -11,12 +11,16 @@
 // The screen in the session: the review session is kept the same way, with the screen going to a Creative that says `screen`
 // (the source sends it only where the place says so), so a session's sketch of the app follows the app too.
 //
+// Every step has its moment (docs/design/trail.md "The story so far"): a send keeps when it went, and an Update the place answered
+// "updated" keeps when, with what it holds (`keepUpdated`); no answer or a refusal keeps nothing. `times` gives them to Where this
+// app is's story.
+//
 // This file asks and keeps; the words and the one Update are drawn by the strip under the app's name, ui/AroundThisApp.tsx.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { WorkBoardUpdate, WorkFeedbackApp, WorkOutline, WorkScreenPart } from "@mini/sdk";
 import {
-  BOARD_UPDATED_MS, boardBehind, IN_STEP_TO, inStepSaid, keepSent, readBoards, screenBehind, sentFor, sentScreenFor, storedBoards,
-  type BoardsBook, type InStepResults, type InStepTo,
+  BOARD_UPDATED_MS, boardBehind, IN_STEP_TO, inStepSaid, keepSent, keepUpdated, readBoards, screenBehind, sentFor, sentScreenFor, sentTimesFor,
+  storedBoards, type BoardsBook, type InStepResults, type InStepTo, type SentTimes,
 } from "../core/inStep";
 
 type Book = { get(): Promise<unknown>; set(value: unknown): Promise<void> };
@@ -39,6 +43,14 @@ export type Said = { text: string; ok: boolean; at: number; hint?: string };
 
 const NO_BOOKS: Record<InStepTo, BoardsBook> = { canvas: [], creative: [] };
 const NO_SCREENS: Record<InStepTo, boolean | null> = { canvas: null, creative: null };
+/** The story so far's times per place, for one app. */
+export type PlaceTimes = Partial<Record<InStepTo, SentTimes>>;
+const NO_TIMES: PlaceTimes = {};
+const timesIn = (books: Record<InStepTo, BoardsBook>, project: string): PlaceTimes => {
+  const out: PlaceTimes = {};
+  for (const to of IN_STEP_TO) { const t = sentTimesFor(books[to], project); if (t) out[to] = t; }
+  return out;
+};
 
 /**
  * The line for `project` while the lab is on: which places show an older version than `now`, what the last press said, and
@@ -109,10 +121,12 @@ export function useBoardInStep(
     to: behindIn,
     // Where this app is (core/whereItIs.ts): the places this device sent the app to, behind or not.
     sentTo: live && project ? IN_STEP_TO.filter((to) => !!store(to) && !!sentFor(books[to], project)) : [],
+    // The story so far: when this device sent the app to each place and the Updates there that place confirmed.
+    times: live && project ? timesIn(books, project) : NO_TIMES,
     said: live && project ? said : null,
     busy,
     sent: (p: string | null | undefined, outline: WorkOutline, to: InStepTo = "canvas", parts?: readonly WorkScreenPart[] | null) => {
-      if (live && p && store(to)) keep(to, keepSent(booksRef.current[to], p, outline, parts));
+      if (live && p && store(to)) keep(to, keepSent(booksRef.current[to], p, outline, parts, Date.now()));
     },
     /** Bring every place that is behind up to date, or only `only` (Where this app is: one row's Update, which says its own result). */
     update: async (only?: InStepTo): Promise<InStepResults | undefined> => {
@@ -126,7 +140,8 @@ export function useBoardInStep(
           let out: WorkBoardUpdate = { state: "absent" };
           try { if (source?.update) out = await (screen?.length ? source.update(project, now, to, screen) : source.update(project, now, to)); } catch { /* said below */ }
           results[to] = out;
-          if (out.state === "updated") keep(to, keepSent(booksRef.current[to], project, now, screen));
+          // Only the place's own "updated" is kept, with its time; no answer or a refusal changes nothing here.
+          if (out.state === "updated") keep(to, keepUpdated(booksRef.current[to], project, now, screen, Date.now()));
         }));
       } finally {
         source?.rest();

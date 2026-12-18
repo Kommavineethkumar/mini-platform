@@ -3,7 +3,7 @@
 // where a record holds one, the same action as its row, and Creative's word only where Creative gave it.
 import { describe, expect, it } from "vitest";
 import { TRAIL_REVIEW_NOT_CONFIRMED } from "@mini/kit";
-import { frameStory, STORY_REVIEW, STORY_TALK, storyMade, type FrameStoryInput } from "../src/frameWhere";
+import { frameStory, STORY_REVIEW, STORY_SENT, STORY_TALK, storyMade, type FrameStoryInput } from "../src/frameWhere";
 
 const base: FrameStoryInput = { app: "Tally", project: "p1" };
 const words = (i: FrameStoryInput) => frameStory(i).map((s) => s.text);
@@ -52,6 +52,18 @@ describe("frameStory", () => {
     const text = JSON.stringify(s);
     expect(text).not.toContain("abcdefgh12345678");
     expect(text).not.toContain("p1");
+  });
+
+  it("tells when this device sent the sketch to Builder, between the review and the app, only where it kept that time", () => {
+    const s = frameStory({ ...base, review: { key: "k" }, reviewAt: 10, sentAt: 15, madeAt: 20 });
+    expect(s.map((x) => [x.key, x.app, x.text, x.at])).toEqual([["made", "builder", storyMade("Tally"), 20], ["sent", "builder", STORY_SENT, 15], ["review", "creative", STORY_REVIEW, 10]]);
+    // Its place is the app the next step opens, so it has no action of its own.
+    expect(s[1]?.action).toBeNull();
+    // Nothing kept, or a time off the rules: no step, never a guess.
+    expect(frameStory({ ...base, review: { key: "k" }, madeAt: 20 }).some((x) => x.key === "sent")).toBe(false);
+    expect(frameStory({ ...base, review: { key: "k" }, sentAt: -1, madeAt: 20 }).some((x) => x.key === "sent")).toBe(false);
+    // A review sent after the sketch went to Builder comes after it in the story.
+    expect(frameStory({ ...base, review: { key: "k" }, sentAt: 5, reviewAt: 8, madeAt: 20 }).map((x) => x.key)).toEqual(["made", "review", "sent"]);
   });
 
   it("opens the app only where this device knows it, as the row does", () => {
