@@ -59,6 +59,7 @@ import { AboutChip, AboutDraftChip } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
+import { LiveVoice, RECENT_KEYS, RECENT_TITLE, useBoardVoice, useVoiceLab, VoiceLine } from "./LiveVoice";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -1165,7 +1166,7 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
       {v.tone !== "up" && (
         <span class="session-time-line" aria-hidden="true"><span style={{ transform: `scaleX(${v.share})` }} /></span>
       )}
-      <span class="sr-only" role="status">{!say ? "" : v.tone === "low" ? "Almost out of time" : v.tone === "up" ? "Time is up" : ""}</span>
+      <VoiceLine text={!say ? "" : v.tone === "low" ? "Almost out of time" : v.tone === "up" ? "Time is up" : ""} level={v.tone === "up" ? "alert" : "status"} />
     </div>
   );
 }
@@ -2704,6 +2705,20 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
     }, 0);
   };
+  // Hear live sessions calmly (Labs, voice.ts): other people's changes to the board are told through one calm voice, and
+  // Recently said can take the keyboard to the card a line is about (its lane first, on a narrow window).
+  const voiceOn = useVoiceLab();
+  const [recentOpen, setRecentOpen] = useState(false);
+  useBoardVoice(board, me, { ready: loaded, veiled });
+  const goToCard = (id: string) => {
+    const lane = board.lanes.findIndex((l) => l.cards.some((c) => c.id === id));
+    if (narrow && lane >= 0) showLane(lane);
+    setTimeout(() => {
+      const el = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
+      el?.focus();
+      el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+    }, 0);
+  };
   const catchUpShown = catchUpOn && caught !== null && steps.length > 0;
   // A card this person moves to another lane is followed there, so it does not vanish from sight.
   useEffect(() => {
@@ -2996,6 +3011,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
+          {voiceOn && <MenuItem icon="history" shortcut={RECENT_KEYS} onClick={() => { setMenu(null); setTimeout(() => setRecentOpen(true), 0); }}>{RECENT_TITLE}</MenuItem>}
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
             <MenuItem key={o.value} check={order === o.value} onClick={() => { setMenu(null); setOrder(o.value); }}>{o.label}</MenuItem>
@@ -3127,7 +3143,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && live && playOn && <PlaySayBox live={live} />}
       {room && playOn && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room} />}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
-      <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
+      <VoiceLine text={slowLoad ? "Loading the board" : said} />
+      {/* Hear live sessions calmly (Labs, voice.ts): one voice for everything said about the session, and Recently said. */}
+      {voiceOn && <LiveVoice onGo={goToCard} cardHere={onTheBoard} open={recentOpen} onOpenChange={setRecentOpen} />}
     </main>
   );
 }

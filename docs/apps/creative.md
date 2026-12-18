@@ -149,6 +149,23 @@ While the round is on, the cards other people write in it wait face down at the 
 
 When the time is up, the face-down cards turn over into their lanes one after another, in the order they were written, and the session hears it once: `The round is over. 7 cards from 3 people turned over.` Reduced motion shows them at once. Face down is a courtesy, not a lock: the cards are in the session as always, and anyone with the lab off sees them while the round is on.
 
+### Labs: Hear live sessions calmly
+
+Off by default. Turn it on in Settings › Labs (`Hear live sessions calmly`) or in Creative's own settings. A screen reader then hears what other people do in a session as it happens, in short lines that never talk over each other: `Ben added a card to Ideas: Tea`, `A card moved to Shortlist: Coffee`, `Asha voted for your card: Coffee`, `Ben reacted`. Everything the session says goes through one voice:
+
+- **Alerts** (time is up) are said at once, in the assertive live region.
+- **Your own actions** (a vote, a move, a save) are said promptly, one after another, in the polite region.
+- **Other people's news** waits about a second and a half between lines. News of one kind in one place folds into one line while it waits (`Asha and Ben added 2 cards to Ideas`); more than three kinds at once become `5 changes from Asha, Ben and Cy. Recently said lists them.`; the same line is not said twice in a row.
+- **While you type** in a card or a field, other people's news waits until you pause, and then starts `While you wrote: …`, so it never cuts into your own words.
+
+Your own cards, your own votes and the card the keyboard is on are left out of the news (the status line says them as you act). While votes are hidden, new votes are left out too, and the change that shows the votes says nothing.
+
+`Recently said` (Alt+Shift+H, or More › `Recently said`) lists the last 40 lines, newest first, with how long ago and `not read out` for a line that was folded, crowded or filtered. A line about a card that is still on the board has `Go to card`, which takes the keyboard there (its lane first on a narrow window). The same window chooses what to hear from other people: `Everything people do`, `Only what is about me` (votes and moves on your cards) or `Nothing from other people`. Time running out and your own actions are always said. The choice is kept on this device only (local storage).
+
+Other features can speak through the same voice: `say({ text, level, topic, who, where, card })` from `voice.ts` returns `false` when the lab is off, and the caller keeps its own live region as before.
+
+With or without the lab, Creative stops looping animations when the system asks for reduced motion, unless the person chose Full motion in Settings.
+
 The idea comes from vibrant.design's [Letterfield Lamp-Lit Writing](https://vibrant.design/feed/sfggeag-letterfield-lamp-lit-writing) by Anirudh Pareek, a warm writing surface where only the words being written are lit; nothing is copied. Mini takes it from one writer to a group: everyone writes on their own before anyone reads, so the first idea in the room does not pull the others towards it.
 
 ### Labs: Playful sessions
@@ -270,5 +287,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Session marks (Labs) | `apps/creative/src/marks.ts` (the glyph field, `litCount`, `markWhen`, what is kept per session), `SessionMark.tsx`, `Home.tsx`, `Session.tsx`, `styles.css` |
 | Writing round (Labs) | `apps/creative/src/round.ts` (the round entry, which cards are face down, piles, counts and words), `RoundBar.tsx`, `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, on or off on this device), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
+| Hear live sessions calmly (Labs) | `apps/creative/src/voice.ts` (the voice: levels, spacing, folding, typing hold, what to hear, board news), `LiveVoice.tsx` (live regions, `Recently said`, `VoiceLine`, `useBoardVoice`), `voice.css` (also the reduced-motion net), `Session.tsx`, `liveSignals.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |
