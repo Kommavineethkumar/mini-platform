@@ -18,6 +18,9 @@ import { setLiveExtra } from "./liveExtra";
 import { cue, momentCue, sayCue } from "./playSound";
 import { cleanSay, MOMENT_MS, momentsOf, SAY_KEY, SAY_MAX, SAY_MS, sayOf, TYPING_MS, type Moment, type Say } from "./play";
 import type { PlayRoom } from "./PlayLayer";
+import { onPushed, tellShown } from "./momentLine";
+
+const NO_MOMENTS: readonly Moment[] = [];
 
 // ---------------------------------------------------------------- my own note
 
@@ -228,8 +231,12 @@ const BITS = 18;
  * The board's group moments. `ready` is false while the board is still loading, so what the board already had is never
  * celebrated as new; only a change to the board (a card, a vote) can start one, not someone leaving.
  */
-export function PlayMoments({ entries, cards, here, hues, veiled, ready }: {
+export function PlayMoments({ entries, cards, here, hues, veiled, ready, base = true, extra = NO_MOMENTS }: {
   entries: readonly Readable[]; cards: number; here: readonly string[]; hues: readonly (number | null)[]; veiled: boolean; ready: boolean;
+  /** Whether Playful sessions' own moments count (its lab is on). Off, only `extra` and pushed moments show. */
+  base?: boolean;
+  /** Moments other features find true of the board now (Occasions, occasions.ts), each celebrated once like these. */
+  extra?: readonly Moment[];
 }) {
   const seen = useRef<Set<string> | null>(null);
   const [now, setNow] = useState<(Moment & { key: number; still: boolean; hues: (number | null)[] }) | null>(null);
@@ -249,29 +256,48 @@ export function PlayMoments({ entries, cards, here, hues, veiled, ready }: {
   const latest = useRef({ here, hues, veiled, cards });
   latest.current = { here, hues, veiled, cards };
 
-  useEffect(() => {
-    if (!ready) return;
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const baseWas = useRef(base);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const show = (first: Moment) => {
     const l = latest.current;
-    const all = momentsOf({ cards: l.cards, wrote: facts.wrote, voted: facts.voted, here: l.here, veiled: l.veiled });
-    const before = seen.current;
-    if (!before) { seen.current = new Set(all.map((x) => x.id)); return; }
-    const fresh = all.filter((x) => !before.has(x.id));
-    for (const x of all) before.add(x.id);
-    const first = fresh[0];
-    if (!first) return;
     const key = ++keyRef.current;
     setNow({ ...first, key, still: motionLevel() !== "full", hues: [...l.hues] });
     setSaid((w) => ({ seq: (w?.seq ?? 0) + 1, text: first.text }));
     cue(momentCue(l.hues));
-    const t = setTimeout(() => setNow((w) => (w?.key === key ? null : w)), MOMENT_MS);
-    return () => clearTimeout(t);
-  }, [facts, ready]);
+    tellShown(first);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => { timer.current = null; setNow((w) => (w?.key === key ? null : w)); }, MOMENT_MS);
+  };
+
+  useEffect(() => {
+    if (!ready) return;
+    const l = latest.current;
+    const own = base ? momentsOf({ cards: l.cards, wrote: facts.wrote, voted: facts.voted, here: l.here, veiled: l.veiled }) : [];
+    const all = [...own, ...extra];
+    const before = seen.current;
+    if (!before) { seen.current = new Set(all.map((x) => x.id)); return; }
+    // Turning Playful sessions on part way through counts what the board already had as seen, not as news.
+    if (baseWas.current !== base) { baseWas.current = base; for (const x of all) before.add(x.id); return; }
+    const fresh = all.filter((x) => !before.has(x.id));
+    for (const x of all) before.add(x.id);
+    const first = fresh[0];
+    if (first) show(first);
+  }, [facts, ready, base, extra]);
+
+  // A timed moment (the clock going past midnight, say) shows when it comes, once per visit like the rest.
+  useEffect(() => onPushed((m) => {
+    const before = seen.current;
+    if (!before || before.has(m.id)) return;
+    before.add(m.id);
+    show(m);
+  }), []);
 
   return (
     <>
       {now && (
         <div key={now.key} class="play-moment" data-still={now.still ? "" : undefined} aria-hidden="true">
-          <span class="play-moment-line"><span class="play-moment-spark">✦</span>{now.text}</span>
+          <span class="play-moment-line"><span class="play-moment-spark">{now.mark ?? "✦"}</span>{now.text}</span>
           {!now.still && (
             <span class="play-bits">
               {Array.from({ length: BITS }, (_, i) => {
