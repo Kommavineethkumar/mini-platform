@@ -9762,14 +9762,15 @@
         },
         {
           "id": "work.feedback.canvas",
-          "version": "1.7.0",
+          "version": "1.8.0",
           "features": [
             "answered",
             "update",
             "ask",
             "screen",
             "made",
-            "boards"
+            "boards",
+            "board"
           ]
         }
       ],
