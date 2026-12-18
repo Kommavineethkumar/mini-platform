@@ -1,0 +1,57 @@
+// Find on the board (Labs): the bar at the top middle of the board while finding. One field, how many shapes match and
+// which one is in view, the frame it sits in, Previous and Next, Select all, and Close. Enter and Shift+Enter step
+// through the matches, Alt+Enter selects them all, and Escape closes the bar with the match in view selected, so you
+// can start working on it at once. Everything comes from what the app hands it; it keeps nothing but the field's focus.
+import { Icon } from "@mini/kit";
+import { useEffect, useRef } from "preact/hooks";
+import { FIND_MAX, countWords } from "./find";
+
+export interface FindBarProps {
+  query: string;
+  /** Which match is in view (-1: none yet), and how many there are. */
+  index: number;
+  count: number;
+  /** The frame the match in view sits in, by name. */
+  where: string | null;
+  /** Changes each time the bar is asked for again (Mod+F while open): the field takes the focus and its text is selected. */
+  ask: number;
+  onQuery(query: string): void;
+  onStep(dir: 1 | -1): void;
+  onSelectAll(): void;
+  /** `select`: Escape, which leaves the match in view selected. `keep`: the close button, which leaves the selection alone. */
+  onClose(how: "select" | "keep"): void;
+}
+
+export function FindBar({ query, index, count, where, ask, onQuery, onStep, onSelectAll, onClose }: FindBarProps) {
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => { field.current?.focus(); field.current?.select(); }, [ask]);
+  const typed = query.trim().length > 0, many = count > 1;
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose("select"); return; }
+    if (e.key === "Enter" && e.altKey) { e.preventDefault(); if (count) onSelectAll(); return; }
+    if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (count) onStep(e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey) ? -1 : 1);
+    }
+  };
+  const words = countWords(index, count, typed);
+  return (
+    <search class="find-bar" aria-label="Find on the board">
+      <span class="find-icon" aria-hidden="true"><Icon name="search" size={14} /></span>
+      <input
+        ref={field} class="find-field" type="search" value={query} maxLength={FIND_MAX} placeholder="Find on the board"
+        aria-label="Find on the board" aria-describedby="canvas-find-count" spellcheck={false} autoComplete="off"
+        onInput={(e) => onQuery((e.currentTarget as HTMLInputElement).value)} onKeyDown={onKey}
+      />
+      <span id="canvas-find-count" class="find-count" role="status" data-none={typed && !count ? "" : undefined}>{words}{where && count ? <span class="find-where"> in {where}</span> : null}</span>
+      {many ? (
+        <>
+          <button type="button" class="ib find-step" aria-label="Previous match" title="Previous match (Shift+Enter)" onClick={() => onStep(-1)}><Icon name="up" size={14} /></button>
+          <button type="button" class="ib find-step" aria-label="Next match" title="Next match (Enter)" onClick={() => onStep(1)}><Icon name="down" size={14} /></button>
+        </>
+      ) : null}
+      {count ? <button type="button" class="find-all" title="Select every match (Alt+Enter)" onClick={onSelectAll}>{many ? `Select all ${count}` : "Select"}</button> : null}
+      <button type="button" class="ib find-close" aria-label="Close find" title="Close (Escape)" onClick={() => onClose("keep")}><Icon name="x" size={13} /></button>
+    </search>
+  );
+}

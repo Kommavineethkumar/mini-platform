@@ -108,6 +108,8 @@ export interface BoardViewProps {
   focusNote?: import("preact").ComponentChild;
   /** Dot vote (Labs): the note at the top while a vote runs. */
   voteNote?: import("preact").ComponentChild;
+  /** Find on the board (Labs): the bar at the top while finding; the board's other top notes sit below it. */
+  findNote?: import("preact").ComponentChild;
   /** Line up (Labs): the note after a line-up, and the Arrange menu's row (null when the switch is off or the board is read only). */
   lineUpNote?: LineUpNoteProps | null;
   lineUp?: (() => void) | null;
@@ -829,6 +831,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {cheer}
           {peek}
           {timer}
+          {p.findNote}
           {focusNote}
           {voteNote}
           {laser && <LaserLayer peers={rs.peers} selfHue={laser.selfHue} vp={vp} boundsOf={(id) => store.current.bounds(id as ShapeId)} handle={laser.handle} />}

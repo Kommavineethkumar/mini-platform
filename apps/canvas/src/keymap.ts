@@ -191,6 +191,22 @@ export function useLineUpKey(onKey: () => void, accepts: (target: HTMLElement | 
   }, []);
 }
 
+/** Find on the board (Labs): Mod+F, by its physical key, opens the find bar (or, while it is open, puts the focus back in its field). */
+export function useFindKey(onKey: () => void, accepts: (target: HTMLElement | null) => boolean): void {
+  const live = useRef({ onKey, accepts });
+  live.current = { onKey, accepts };
+  useEffect(() => {
+    const onDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.code !== "KeyF" || e.repeat) return;
+      if (!live.current.accepts(e.target as HTMLElement | null)) return;
+      e.preventDefault();
+      live.current.onKey();
+    };
+    window.addEventListener("keydown", onDown);
+    return () => window.removeEventListener("keydown", onDown);
+  }, []);
+}
+
 /** The keys held that change snapping: Cmd/Ctrl (grid only) and backtick (off). Read it at each pointer move. */
 export function useSnapKeys(): { readonly current: SnapKeys } {
   const keys = useRef<SnapKeys>({ mod: false, off: false });
