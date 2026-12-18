@@ -158,7 +158,7 @@ at most three presence colours and never a name or id. No provider, `down`, an e
 
 ## `work.feedback`: a frame link for what people said about work Builder sent out
 
-Status: v1.8, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
+Status: v1.9, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
 shapes and parsers are `@mini/sdk` `workFeedback.ts`. Canvas provides `work.feedback.canvas`, Creative `work.feedback.creative`
 (one id per provider, as for `work.here`); Builder consumes both, `optional`, Canvas consumes `work.feedback.creative`,
 `optional`, for 1.6's `talk`, and Creative consumes `work.feedback.canvas`, `optional`, for 1.7's `boards`. One call, `notes` with `{ project }`; the answer is
@@ -182,8 +182,9 @@ being cut or joined). Creative puts it in the newest review session started from
 (`fromApp: { app: "builder", at, ask: true }`) and answers `{ ok: true, id }`, `id` an opaque hash of that card, or `{ ok: false }`
 for no such session, a view-only or ended one, or three questions there still without an answer. A note that answers it (a card
 right under it in its lane, or stacked on it) comes back from `notes` with `answers: <that id>`; the question itself never does.
-Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.8.0` with `answered`, `update`, `ask`,
-`screen`, `made`, `boards`, `talk-key`):
+Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.9.0` with `answered`, `update`, `ask`,
+`screen`, `made`, `boards`, `talk-key`, `talk-board`; 1.9's `talk-board` with exactly `{ key }` answers which board holds the frame
+that talk is about, `{ ok: true, board: { name, back } }`, `{ ok: true }` or `{ ok: false }`, asked by Creative's "Where this session is"):
 it opens one comment thread with no author (`fromApp: { app: "builder", at, ask: true }`) on that project's newest arrival on the
 shared board, pinned to the arrival's heading, and answers `{ ok: true, id }`, `id` an opaque hash of the board and the thread,
 or `{ ok: false }` for no arrival, a view-only board, Board history, presenting, or three questions there still open. Each reply
