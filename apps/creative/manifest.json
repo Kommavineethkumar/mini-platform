@@ -51,6 +51,13 @@
       "default": false
     },
     {
+      "key": "labsUndoTogether",
+      "type": "boolean",
+      "title": "Labs: Undo together",
+      "description": "In a session, Ctrl+Z or ⌘Z takes back only your own last change, and anything someone changed after you stays. Changes, in the session's More menu, lists what everyone did while you were there, lets you take back any change of yours, and keeps the last 20 removed cards so anyone can put one back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsCatchUp",
       "type": "boolean",
       "title": "Labs: Catch up on a session",
