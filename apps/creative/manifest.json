@@ -114,6 +114,13 @@
       "default": false
     },
     {
+      "key": "labsBuildAlong",
+      "type": "boolean",
+      "title": "Labs: Build-alongs",
+      "description": "A build-along in a Creative session: whoever runs it writes the steps of something to build (one per line, or from the To build lane) and moves the room on with Next. Everyone ticks steps off at their own pace and sees where the room is on a trail of steps, with each person's dot under the step they are on. You can write your try privately on this device and show it to the room when ready; the host can put one try on show for everyone. I'm stuck shows the host a quiet count, Wait for everyone holds the room, and falling behind offers Catch up: the steps you missed with what others showed, and one press to join the host. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",
