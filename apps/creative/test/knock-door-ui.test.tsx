@@ -100,13 +100,32 @@ describe("knock first", () => {
       act(() => host.door?.setClosed(true));
       mount(w.join("lou"), w.room, "lou", false);
       act(() => { button("Knock")?.click(); });
+      const again = button("Knock again");
+      again?.focus();
+      expect(document.activeElement).toBe(again);
       act(() => { button("Not now")?.click(); });
+      expect(document.activeElement).toBe(document.getElementById("door-title"));
       expect(document.body.querySelector(".door-knocks")).toBeNull();
       expect(document.body.querySelector(".door-said")?.textContent).toContain("Not just yet");
       expect(button("Knock")?.disabled).toBe(true);
       act(() => { vi.advanceTimersByTime(21_000); });
       expect(button("Knock")?.disabled).toBe(false);
+      expect(document.activeElement).toBe(document.getElementById("door-title"));
     } finally { vi.useRealTimers(); }
+  });
+
+  it("does not move focus another control already has when the host says Not now", () => {
+    const w = world();
+    const host = mount(w.join("hana"), w.room, "hana", true);
+    act(() => host.door?.setClosed(true));
+    mount(w.join("lou"), w.room, "lou", false);
+    act(() => { button("Knock")?.click(); });
+    const outside = document.createElement("input");
+    document.body.append(outside);
+    outside.focus();
+    act(() => { button("Not now")?.click(); });
+    expect(button("Knock")?.disabled).toBe(true);
+    expect(document.activeElement).toBe(outside);
   });
 
   it("shows several knocks as one count with Let everyone in, and marks a guest", () => {

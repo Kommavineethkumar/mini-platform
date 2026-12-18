@@ -4,7 +4,7 @@
 // The motion carries the meaning: a knock shakes the door three times, as knuckles would, and sends a ripple through
 // the host's chip with the same rhythm; being let in swings the door open on its left hinge onto the board.
 import type { JSX } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { LiveSession } from "@mini/sdk";
 import { Button, Portal, peerHue, peerInitials, useFocusScope, type CollabPeerLike } from "@mini/kit";
 import { liveExtra, setLiveExtra } from "./liveExtra";
@@ -174,6 +174,19 @@ function DoorView({ door, side, opening, guest, onBack, onGone }: {
     return () => clearTimeout(t);
   }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
   const held = side.notNowUntil !== null;
+  // Capture focus before the render disables Knock and the browser drops it.
+  const stage = box.current;
+  const doc = stage?.ownerDocument;
+  const active = doc?.activeElement;
+  const heldFocus = held && doc?.hasFocus() && active && stage?.contains(active) && active.matches(".door-knock:not(:disabled)") ? active : null;
+  useLayoutEffect(() => {
+    if (!heldFocus || !stage?.contains(heldFocus) || !heldFocus.matches(":disabled") || !doc?.hasFocus()) return;
+    const focused = doc.activeElement;
+    if (focused === heldFocus || focused === doc.body || focused === doc.documentElement) {
+      // Land on a passive heading so a still-held activation key cannot press Back.
+      stage.querySelector<HTMLElement>("#door-title")?.focus({ preventScroll: true });
+    }
+  }, [heldFocus]);
   const line = held ? DOOR_NOT_NOW : side.knocked ? DOOR_WAITING : "";
   const inside = door.inside.slice(0, 5);
   const doKnock = () => { setRap((n) => n + 1); door.knock(); };
@@ -188,7 +201,7 @@ function DoorView({ door, side, opening, guest, onBack, onGone }: {
             <span class="door-knob" aria-hidden="true" />
           </div>
           <div class="door-words">
-            <h2 id="door-title">{opening ? LET_IN_YOU : doorTitle(side.keeper.name)}</h2>
+            <h2 id="door-title" tabIndex={-1}>{opening ? LET_IN_YOU : doorTitle(side.keeper.name)}</h2>
             <p class="muted">{doorHere(door.inside.length)}</p>
             {guest && <p class="door-guest-line"><span class="door-guest">Guest</span> {DOOR_GUEST}</p>}
             <p class="door-said" role="status">{opening ? LET_IN_YOU : line}</p>
