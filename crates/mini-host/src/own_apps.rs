@@ -895,6 +895,13 @@ impl OwnApps {
         self.beats().get(app_id).is_some_and(|b| b.alive(Instant::now()))
     }
 
+    /// How many satellites are open now: those whose beat is alive. The desktop keeps Mini's engine running while any is
+    /// (closing Mini's window or quitting Mini steps back instead of ending), and ends it once the last one has gone.
+    pub fn live_count(&self) -> usize {
+        let now = Instant::now();
+        self.beats().values().filter(|b| b.alive(now)).count()
+    }
+
     /// Starts the satellite, or asks the running one to come forward. `true` when one was started.
     fn launch_or_focus(&self, profile: &Path, rec: &Record) -> MiniResult<bool> {
         let now = Instant::now();

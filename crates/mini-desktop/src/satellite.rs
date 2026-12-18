@@ -5,10 +5,16 @@
 //! arguments, which finds its role in `Contents/Resources/mini-app.json`.
 //!
 //! The one rule: a satellite never opens the profile's store, lock or keychain (on macOS a process with another bundle
-//! id that touches Mini's keychain items meets a blocking password prompt). It reads `<profile>/runtime.json` and plain
-//! files under `<profile>/own-apps/<slug>/`, writes only `window.json` (and its own web view data) there, and talks to
-//! the host over loopback HTTP with the shell token, like any other shell window. It registers none of what belongs to
-//! the main Mini: no protocol handler, notification id, tray icon, global shortcut or single-instance channel.
+//! id that touches Mini's keychain items meets a blocking password prompt). It reads `<profile>/runtime.json`, the
+//! window look Mini keeps as plain files (`ground.json`, `backdrop.json`) and plain files under
+//! `<profile>/own-apps/<slug>/`, writes only `window.json` (and its own web view data) there, and talks to the host over
+//! loopback HTTP with the shell token, like any other shell window. It registers none of what belongs to the main Mini:
+//! no protocol handler, notification id, tray icon, global shortcut or single-instance channel.
+//!
+//! Its window is built like Mini's own pop-out windows (`titlebar.rs`): on macOS the transparent title bar over glass
+//! with the traffic lights in the shell's slim bar, on Windows no native frame (the shell draws the caption buttons),
+//! on Linux the window manager's frame. When Mini's engine goes away (a crash, an update's restart), the window stays,
+//! starts the engine again and loads the shell from it ([`HOST_WAIT`]).
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -30,8 +36,12 @@ pub const MIN_SIZE: (f64, f64) = (480.0, 360.0);
 pub const HOST_WAIT: Duration = Duration::from_secs(20);
 /// Beats go out this often; the host counts a satellite as gone after three seconds without one.
 pub const BEAT_EVERY: Duration = Duration::from_secs(1);
-/// Beats in a row with no answer before the satellite decides Mini is gone and closes.
+/// Beats in a row with no answer before the satellite decides Mini's engine is gone and starts it again.
 pub const MISSED_BEATS: u32 = 3;
+/// How often in a row (each within [`SAME_HOST_SPAN`] of the first) the same engine may stop answering beats and then
+/// answer again before the window gives up on it and closes.
+pub const SAME_HOST_TRIES: u32 = 3;
+pub const SAME_HOST_SPAN: Duration = Duration::from_secs(60);
 
 // ---------------------------------------------------------------- names and files
 
@@ -154,19 +164,29 @@ pub fn host_url(port: u16) -> String {
     format!("http://127.0.0.1:{port}")
 }
 
+/// The classes the satellite's shell gets on `<html>` before its first paint: the platform's (`mini-macos`, ...), a
+/// pop-out's slim bar (`mini-pop`), `mini-standalone`, and `mini-vibrant` when the window is glass. The same classes
+/// Mini's own pop-out windows get, so the shell's macOS, Windows and glass styles apply here too.
+pub fn html_classes(platform: &str, vibrant: bool) -> Vec<String> {
+    [format!("mini-{platform}"), "mini-pop".to_string(), "mini-standalone".to_string()].into_iter().chain(vibrant.then(|| "mini-vibrant".to_string())).collect()
+}
+
 /// What runs before the shell's own code, in the top-level document only: `window.__MINI__` (no desktop services; the
-/// app it stands for), the nonce wrapper for the satellite's tiny IPC (`{"t":"close"}`, `{"t":"title","title":..}`) and,
-/// in release builds, no engine context menu.
-pub fn init_script(token: &str, port: u16, platform: &str, app_id: &str, name: &str, ipc_nonce: &str, dev: bool) -> String {
+/// app it stands for; whether the window is glass), the classes of [`html_classes`], the nonce wrapper for the
+/// satellite's IPC ([`parse_shell_message`]) and, in release builds, no engine context menu.
+#[allow(clippy::too_many_arguments)]
+pub fn init_script(token: &str, port: u16, platform: &str, app_id: &str, name: &str, ipc_nonce: &str, dev: bool, vibrant: bool) -> String {
     use crate::scripts::js_string;
     let mut s = format!(
-        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: false, platform: {}, standalone: Object.freeze({{ appId: {}, name: {} }}) }});",
+        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: false, platform: {}, vibrant: {}, standalone: Object.freeze({{ appId: {}, name: {} }}) }});",
         js_string(token),
         js_string(&host_url(port)),
         js_string(platform),
+        vibrant,
         js_string(app_id),
         js_string(name),
     );
+    s.push_str(&crate::scripts::html_classes_script(&html_classes(platform, vibrant)));
     s.push_str(&crate::scripts::ipc_nonce_script_for(platform, ipc_nonce));
     if !dev {
         s.push_str(&crate::scripts::context_menu_script(platform));
@@ -177,24 +197,52 @@ pub fn init_script(token: &str, port: u16, platform: &str, app_id: &str, name: &
 /// A message from the satellite's shell (after the nonce is checked).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShellMessage {
-    /// Close the window and end the satellite (Back to Mini, or the shell's own close).
+    /// Close the window and end the satellite (Back to Mini, the shell's own close, its close button).
     Close,
     /// Set the window's title.
     Title(String),
+    /// The shell's title bar was pressed: move the window with the pointer.
+    StartDrag,
+    /// A double click on the title bar: what the system's setting asks for (macOS), else maximize or restore.
+    TitleDoubleClick,
+    Minimize,
+    /// Maximize, or restore (the caption's Maximize button).
+    Zoom,
+    /// Follow the shell's theme (the window's light or dark look, the traffic lights, Mica).
+    Appearance(crate::ipc::Appearance),
 }
 
+/// The largest message the satellite reads.
+pub const MAX_SHELL_MESSAGE: usize = 4096;
+
+/// A message from the satellite's shell: its own `{"t":"close"}` and `{"t":"title","title":..}`, and the shell's standard
+/// window messages `{"type":"window","op":"startDrag"|"titleDoubleClick"|"minimize"|"zoom"|"close"}` and
+/// `{"type":"window","op":"appearance","value":"system"|"light"|"dark"}`, read by Mini's own parser
+/// ([`crate::ipc::parse`]). Everything else is refused: the satellite has no pages, panes or other windows to steer.
 pub fn parse_shell_message(raw: &str) -> Option<ShellMessage> {
-    if raw.len() > 4096 {
+    use crate::ipc::{ShellIpc, WindowOp};
+    if raw.len() > MAX_SHELL_MESSAGE {
         return None;
     }
     let v: serde_json::Value = serde_json::from_str(raw).ok()?;
-    match v.get("t")?.as_str()? {
-        "close" => Some(ShellMessage::Close),
-        "title" => {
-            let t: String = v.get("title")?.as_str()?.chars().filter(|c| !c.is_control()).take(200).collect();
-            let t = t.trim();
-            (!t.is_empty()).then(|| ShellMessage::Title(t.to_string()))
-        }
+    if let Some(t) = v.get("t") {
+        return match t.as_str()? {
+            "close" => Some(ShellMessage::Close),
+            "title" => {
+                let t: String = v.get("title")?.as_str()?.chars().filter(|c| !c.is_control()).take(200).collect();
+                let t = t.trim();
+                (!t.is_empty()).then(|| ShellMessage::Title(t.to_string()))
+            }
+            _ => None,
+        };
+    }
+    match crate::ipc::parse(raw).ok()? {
+        ShellIpc::Window(WindowOp::StartDrag) => Some(ShellMessage::StartDrag),
+        ShellIpc::Window(WindowOp::TitleDoubleClick) => Some(ShellMessage::TitleDoubleClick),
+        ShellIpc::Window(WindowOp::Minimize) => Some(ShellMessage::Minimize),
+        ShellIpc::Window(WindowOp::Zoom) => Some(ShellMessage::Zoom),
+        ShellIpc::Window(WindowOp::Close) => Some(ShellMessage::Close),
+        ShellIpc::Window(WindowOp::Appearance(a)) => Some(ShellMessage::Appearance(a)),
         _ => None,
     }
 }
@@ -225,7 +273,9 @@ impl BeatResult {
     pub fn from_answer(status: u16, body: &[u8]) -> BeatResult {
         match status {
             200..=299 => serde_json::from_slice::<BeatAnswer>(body).map_or(BeatResult::Failed, BeatResult::Answer),
-            408 | 429 => BeatResult::Failed,
+            // 401: another Mini answers on this port (it restarted, and has another token): the one this window used is
+            // gone, which a run of missed beats turns into starting over with the new one.
+            401 | 408 | 429 => BeatResult::Failed,
             400..=499 => BeatResult::Refused(status),
             _ => BeatResult::Failed,
         }
@@ -238,7 +288,7 @@ pub enum BeatAction {
     Nothing,
     Focus,
     Quit,
-    /// [`MISSED_BEATS`] beats in a row had no answer: Mini is gone, so its standalone app goes too.
+    /// [`MISSED_BEATS`] beats in a row had no answer: Mini's engine is gone; the window starts it again.
     HostGone,
 }
 
@@ -364,12 +414,14 @@ pub fn beat(port: u16, token: &str, app_id: &str) -> BeatResult {
 
 // ---------------------------------------------------------------- starting Mini
 
-/// The program and arguments that start Mini in the background for a satellite. On macOS that is the real Mini.app
-/// through `open`, or the real Mini's own executable when it is a bare binary, never this executable (it carries the
-/// satellite's bundle id, and Mini must keep its own identity and keychain). Elsewhere it is this same executable.
+/// The program and arguments that start Mini's engine for a satellite: Mini with no window and no Dock icon of its own
+/// (`--for-own-apps`, [`crate::login::FOR_OWN_APPS_FLAG`]), whatever its background setting, until the last standalone
+/// app closes. On macOS that is the real Mini.app through `open`, or the real Mini's own executable when it is a bare
+/// binary, never this executable (it carries the satellite's bundle id, and Mini must keep its own identity and
+/// keychain). Elsewhere it is this same executable.
 pub fn background_command(os: mini_host::os::Os, exe: &Path, mini: &MiniPlace, profile: &Path) -> Option<(PathBuf, Vec<String>)> {
     let profile = profile.to_string_lossy().into_owned();
-    let args = vec!["--profile".to_string(), profile, "--background".to_string()];
+    let args = vec!["--profile".to_string(), profile, crate::login::FOR_OWN_APPS_FLAG.to_string()];
     if !os.is_mac() {
         return Some((exe.to_path_buf(), args));
     }
@@ -389,6 +441,33 @@ pub fn background_command(os: mini_host::os::Os, exe: &Path, mini: &MiniPlace, p
 pub struct MiniPlace {
     pub app: Option<PathBuf>,
     pub exe: Option<PathBuf>,
+}
+
+/// The same engine stopping and starting to answer beats again: how often in a row before the window gives up.
+#[derive(Debug, Default)]
+pub struct SameHost {
+    tries: u32,
+    since: Option<std::time::Instant>,
+}
+
+impl SameHost {
+    /// The engine this window uses answered again after missed beats. `false`: it has done so [`SAME_HOST_TRIES`] times
+    /// within [`SAME_HOST_SPAN`], so the window stops waiting on it.
+    pub fn answered_again(&mut self, now: std::time::Instant) -> bool {
+        match self.since {
+            Some(at) if now.saturating_duration_since(at) < SAME_HOST_SPAN => self.tries += 1,
+            _ => {
+                self.since = Some(now);
+                self.tries = 1;
+            }
+        }
+        self.tries < SAME_HOST_TRIES
+    }
+
+    /// Another engine took over: count from nothing again.
+    pub fn reset(&mut self) {
+        *self = SameHost::default();
+    }
 }
 
 // ---------------------------------------------------------------- run
@@ -428,21 +507,37 @@ fn launch(l: Launch) -> anyhow::Result<()> {
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod imp {
     use super::*;
+    use crate::platform::{Backend as _, Current};
+    use std::rc::Rc;
     use std::time::Instant;
     use tao::dpi::{LogicalPosition, LogicalSize};
     use tao::event::{Event, StartCause, WindowEvent};
     use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-    use tao::window::WindowBuilder;
-    use wry::{NewWindowResponse, WebViewBuilder};
+    use tao::window::{Window, WindowBuilder};
+    use wry::{NewWindowResponse, WebView, WebViewBuilder};
     #[cfg(target_os = "linux")]
     use wry::WebViewBuilderExtUnix as _;
     #[cfg(windows)]
     use wry::WebViewBuilderExtWindows as _;
 
-    #[derive(Debug)]
     enum SatEvent {
         Beat(BeatAction),
         Shell(ShellMessage),
+        /// The engine this window waited for after the one it used went away, or none within [`HOST_WAIT`].
+        Reconnected(Option<Host>),
+    }
+
+    /// The Mini engine a shell web view talks to: its loopback port and its shell token.
+    #[derive(Clone, PartialEq, Eq)]
+    struct Host {
+        port: u16,
+        token: String,
+    }
+
+    impl Host {
+        fn of(rt: mini_host::RuntimeInfo) -> Host {
+            Host { port: rt.port, token: rt.shell_token }
+        }
     }
 
     /// How long after the last move or resize the window's place is written.
@@ -474,8 +569,7 @@ mod imp {
             message_box(&name, &format!("Mini did not start, so {name} cannot open. Open Mini, then try again."));
             anyhow::bail!("Mini is not running on {} and did not start", profile.display());
         };
-        let port = rt.port;
-        let token = rt.shell_token;
+        let mut host = Host::of(rt);
 
         let event_loop = EventLoopBuilder::<SatEvent>::with_user_event().build();
         let proxy = event_loop.create_proxy();
@@ -519,13 +613,18 @@ mod imp {
         } else {
             wb = wb.with_window_icon(crate::icon::window_icon());
         }
-        let window = wb.build(&event_loop)?;
-
-        let dev = cfg!(debug_assertions);
-        let platform = mini_host::os::Os::current().id();
-        let origin = host_url(port);
-        let nonce = crate::ipc::new_nonce();
-        let script = init_script(&token, port, platform, &app_id, &name, &nonce, dev);
+        // Mini's own title bar (titlebar.rs), as its pop-out windows have it: on macOS transparent over glass with the
+        // traffic lights in the shell's slim bar, on Windows no native frame (the shell draws the caption buttons), on
+        // Linux the window manager's. The glass is Mini's too: macOS always, Windows when a backdrop is chosen.
+        wb = crate::titlebar::TitleBar::current().apply(wb);
+        let (wb, effects) = crate::platform::WindowEffects::prepare(wb, &profile);
+        let window = Rc::new(wb.build(&event_loop)?);
+        let effects = effects.apply(&window);
+        let vibrant = effects.vibrant();
+        window_chrome(&window, vibrant);
+        #[cfg(target_os = "macos")]
+        let lights = crate::macos::watch_traffic_lights(&window, true);
+        let ground = crate::window_state::Ground::load(&profile);
 
         #[cfg(any(target_os = "linux", windows))]
         let mut context = {
@@ -533,82 +632,38 @@ mod imp {
             let _ = std::fs::create_dir_all(&dir);
             wry::WebContext::new(Some(dir))
         };
-        #[cfg(any(target_os = "linux", windows))]
-        let builder = WebViewBuilder::new_with_web_context(&mut context);
         #[cfg(target_os = "macos")]
-        let builder = WebViewBuilder::new();
-        #[cfg(windows)]
-        let builder = builder.with_browser_accelerator_keys(false);
+        let mut context = ();
+        let look = Look { app_id: app_id.clone(), view_id, name: name.clone(), vibrant, ground };
+        let mut webview = Some(build_view(&window, &mut context, &proxy, &host, &look)?);
+        let backdrop = effects.active;
 
-        let nav_origin = origin.clone();
-        let ext_origin = origin.clone();
-        let ipc_origin = origin.clone();
-        let ipc_proxy = proxy.clone();
-        let builder = builder
-            .with_initialization_script_for_main_only(script, true)
-            .with_devtools(dev)
-            .with_clipboard(true)
-            .with_accept_first_mouse(true)
-            .with_url(shell_url(port, &app_id, &view_id))
-            .with_ipc_handler(move |req| {
-                // Only the shell's own page, and only with the nonce (app frames can reach the handler too).
-                if !crate::ops::same_origin(&ipc_origin, &req.uri().to_string()) {
-                    return;
-                }
-                if let Some(msg) = crate::ipc::open_envelope(req.body(), &nonce).as_deref().and_then(parse_shell_message) {
-                    let _ = ipc_proxy.send_event(SatEvent::Shell(msg));
-                }
-            })
-            .with_navigation_handler(move |url| {
-                let ok = crate::ops::allow_shell_navigation(&nav_origin, &url);
-                if !ok {
-                    tracing::debug!("blocked a navigation of the standalone shell");
-                }
-                ok
-            })
-            .with_new_window_req_handler(move |url, _features| {
-                // `target="_blank"` links open in the system browser; nothing opens a window here.
-                if !url.starts_with(&ext_origin) {
-                    if let Err(e) = crate::ipc::open_external(&url) {
-                        tracing::debug!("not opening a link from the standalone shell: {}", e.message);
-                    }
-                }
-                NewWindowResponse::Deny
-            });
-
-        #[cfg(target_os = "linux")]
-        let webview = {
-            use tao::platform::unix::WindowExtUnix;
-            let vbox = window.default_vbox().ok_or_else(|| anyhow::anyhow!("the window has no GTK container"))?;
-            builder.build_gtk(vbox)?
-        };
-        #[cfg(not(target_os = "linux"))]
-        let webview = builder.build(&window)?;
-        #[cfg(target_os = "macos")]
-        {
-            use wry::WebViewExtMacOS as _;
-            crate::macos::give_pages_the_edit_chords(&webview.webview());
-        }
-
-        start_beats(proxy.clone(), port, token, app_id.clone());
-        tracing::info!(app = %app_id, "standalone app window open");
+        start_beats(proxy.clone(), host.clone(), app_id.clone());
+        tracing::info!(app = %app_id, vibrant, "standalone app window open");
 
         // Where the window was when it was last not maximized: what `window.json` keeps.
         let mut normal = geometry;
         let mut save_at: Option<Instant> = None;
         #[cfg(target_os = "macos")]
         let mut menu = None;
-        let save = move |state: &WindowState| save_window_state(&profile, &app_id, state);
+        let mut reconnecting = false;
+        // Whether the shell was last told the window is in full screen (macOS hides the traffic lights there, and the shell
+        // gives their corner back), as Mini's own windows tell theirs (native/appearance.rs `push_full_screen`).
+        let mut full_screen = false;
+        let mut same_host = SameHost::default();
+        let save_profile = profile.clone();
+        let save_app = app_id.clone();
+        let save = move |state: &WindowState| save_window_state(&save_profile, &save_app, state);
 
         event_loop.run(move |event, _target, control_flow| {
             *control_flow = match save_at {
                 Some(at) => ControlFlow::WaitUntil(at),
                 None => ControlFlow::Wait,
             };
-            // The web view (and on Linux and Windows its data context) live as long as the loop.
-            let _ = &webview;
-            #[cfg(any(target_os = "linux", windows))]
-            let _ = &context;
+            // The web view, the traffic lights' watcher (macOS) and the web views' data context live as long as the loop.
+            let _ = (&webview, &context);
+            #[cfg(target_os = "macos")]
+            let _ = &lights;
             let mut close = false;
             match event {
                 Event::NewEvents(StartCause::Init) => {
@@ -625,6 +680,13 @@ mod imp {
                     }
                 }
                 Event::WindowEvent { event: WindowEvent::Moved(_) | WindowEvent::Resized(_), .. } => {
+                    let on = Current::full_screen(&window);
+                    if on != full_screen {
+                        full_screen = on;
+                        if let Some(view) = webview.as_ref() {
+                            let _ = view.evaluate_script(&crate::scripts::full_screen_script(on));
+                        }
+                    }
                     let maximized = window.is_maximized();
                     if !maximized && !window.is_minimized() {
                         let sf = window.scale_factor();
@@ -643,8 +705,16 @@ mod imp {
                     *control_flow = ControlFlow::WaitUntil(at);
                 }
                 Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => close = true,
-                Event::UserEvent(SatEvent::Shell(ShellMessage::Close)) => close = true,
-                Event::UserEvent(SatEvent::Shell(ShellMessage::Title(t))) => window.set_title(&t),
+                Event::UserEvent(SatEvent::Shell(msg)) => match msg {
+                    ShellMessage::Close => close = true,
+                    // On macOS also puts the traffic lights back where the title change moved them.
+                    ShellMessage::Title(t) => Current::set_pop_title(&window, &t),
+                    ShellMessage::Appearance(a) => set_appearance(&window, a, backdrop),
+                    // Moving and sizing ran in the IPC handler already ([`window_now`]).
+                    other => {
+                        window_now(&window, &other);
+                    }
+                },
                 Event::UserEvent(SatEvent::Beat(action)) => match action {
                     BeatAction::Nothing => {}
                     BeatAction::Focus => {
@@ -656,11 +726,54 @@ mod imp {
                         tracing::info!("Mini asked this standalone app to close");
                         close = true;
                     }
-                    BeatAction::HostGone => {
-                        tracing::info!("Mini stopped answering; closing this standalone app");
-                        close = true;
+                    // Mini's engine went away (a crash, an update's restart, a signal): the window stays, and waits for the
+                    // engine or starts it again, off this thread.
+                    BeatAction::HostGone if !reconnecting => {
+                        tracing::info!("Mini stopped answering; waiting for its engine to start again");
+                        reconnecting = true;
+                        wait_for_host(proxy.clone(), profile.clone(), mini.clone());
                     }
+                    BeatAction::HostGone => {}
                 },
+                Event::UserEvent(SatEvent::Reconnected(found)) => {
+                    reconnecting = false;
+                    match found {
+                        // The same engine answers again: it was only busy. Beat on, unless it keeps doing this.
+                        Some(again) if again == host => {
+                            if same_host.answered_again(Instant::now()) {
+                                start_beats(proxy.clone(), host.clone(), app_id.clone());
+                            } else {
+                                tracing::warn!("Mini keeps not answering this standalone app; closing it");
+                                message_box(&name, &format!("Mini stopped answering, so {name} has closed. Open it again from Mini."));
+                                close = true;
+                            }
+                        }
+                        // Another engine: its token is in the shell's init script, so the shell is loaded again in a new web
+                        // view (the old one goes first), in this same window.
+                        Some(new) => {
+                            same_host.reset();
+                            drop(webview.take());
+                            match build_view(&window, &mut context, &proxy, &new, &look) {
+                                Ok(view) => {
+                                    webview = Some(view);
+                                    host = new;
+                                    start_beats(proxy.clone(), host.clone(), app_id.clone());
+                                    tracing::info!("Mini's engine is back; the standalone app reloaded from it");
+                                }
+                                Err(e) => {
+                                    tracing::warn!("could not load the app again from Mini: {e}");
+                                    message_box(&name, &format!("{name} could not load again after Mini restarted. Open it again from Mini."));
+                                    close = true;
+                                }
+                            }
+                        }
+                        None => {
+                            tracing::warn!("Mini's engine did not start again; closing this standalone app");
+                            message_box(&name, &format!("Mini stopped and did not start again, so {name} has closed. Open Mini, then open {name} again."));
+                            close = true;
+                        }
+                    }
+                }
                 _ => {}
             }
             if close {
@@ -672,12 +785,185 @@ mod imp {
         })
     }
 
-    fn start_beats(proxy: EventLoopProxy<SatEvent>, port: u16, token: String, app_id: String) {
+    /// Where a shell web view keeps its data: its own folder under the app's record on Linux and Windows; WebKit's
+    /// default store on macOS.
+    #[cfg(any(target_os = "linux", windows))]
+    type Context = wry::WebContext;
+    #[cfg(target_os = "macos")]
+    type Context = ();
+
+    /// What the satellite's shell shows and how it looks, the same for every web view the window gets.
+    struct Look {
+        app_id: String,
+        view_id: String,
+        name: String,
+        /// The window is glass: the web view is transparent and the shell paints only its cards.
+        vibrant: bool,
+        /// What Mini's shell last painted behind everything, for the first frame before the page paints.
+        ground: Option<crate::window_state::Ground>,
+    }
+
+    /// The window's chrome, once after it is built: on macOS the glass under the transparent shell, and the traffic
+    /// lights on the shell's slim bar, as Mini's pop-out windows have them (`native/shell.rs`, `window_chrome`).
+    fn window_chrome(window: &Window, vibrant: bool) {
+        #[cfg(target_os = "macos")]
+        {
+            if vibrant {
+                crate::macos::install_vibrancy(window);
+            }
+            crate::macos::place_traffic_lights(window, true);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (window, vibrant);
+    }
+
+    /// The shell's web view in `window`, loaded from `host`: the token and the IPC nonce in its init script, navigation
+    /// limited to the host's origin, links out to the system browser. The window operations that must run while the
+    /// press that asked for them is down run right in the IPC handler ([`window_now`]); the rest go to the event loop.
+    fn build_view(window: &Rc<Window>, context: &mut Context, proxy: &EventLoopProxy<SatEvent>, host: &Host, look: &Look) -> anyhow::Result<WebView> {
+        let dev = cfg!(debug_assertions);
+        let platform = mini_host::os::Os::current().id();
+        let origin = host_url(host.port);
+        let nonce = crate::ipc::new_nonce();
+        let script = init_script(&host.token, host.port, platform, &look.app_id, &look.name, &nonce, dev, look.vibrant);
+
+        #[cfg(any(target_os = "linux", windows))]
+        let builder = WebViewBuilder::new_with_web_context(context);
+        #[cfg(target_os = "macos")]
+        let builder = {
+            let () = *context;
+            WebViewBuilder::new()
+        };
+        #[cfg(windows)]
+        let builder = builder.with_browser_accelerator_keys(false);
+
+        let nav_origin = origin.clone();
+        let ext_origin = origin.clone();
+        let ipc_origin = origin;
+        let ipc_proxy = proxy.clone();
+        let ipc_window = Rc::downgrade(window);
+        let mut builder = builder
+            .with_initialization_script_for_main_only(script, true)
+            .with_devtools(dev)
+            // A glass window: the shell paints only its cards over it.
+            .with_transparent(look.vibrant)
+            .with_clipboard(true)
+            .with_accept_first_mouse(true)
+            .with_url(shell_url(host.port, &look.app_id, &look.view_id))
+            .with_ipc_handler(move |req| {
+                // Only the shell's own page, and only with the nonce (app frames can reach the handler too).
+                if !crate::ops::same_origin(&ipc_origin, &req.uri().to_string()) {
+                    return;
+                }
+                let Some(msg) = crate::ipc::open_envelope(req.body(), &nonce).as_deref().and_then(parse_shell_message) else { return };
+                if ipc_window.upgrade().is_some_and(|w| window_now(&w, &msg)) {
+                    return;
+                }
+                let _ = ipc_proxy.send_event(SatEvent::Shell(msg));
+            })
+            .with_navigation_handler(move |url| {
+                let ok = crate::ops::allow_shell_navigation(&nav_origin, &url);
+                if !ok {
+                    tracing::debug!("blocked a navigation of the standalone shell");
+                }
+                ok
+            })
+            .with_new_window_req_handler(move |url, _features| {
+                // `target="_blank"` links open in the system browser; nothing opens a window here.
+                if !url.starts_with(&ext_origin) {
+                    if let Err(e) = crate::ipc::open_external(&url) {
+                        tracing::debug!("not opening a link from the standalone shell: {}", e.message);
+                    }
+                }
+                NewWindowResponse::Deny
+            });
+        // Until the page paints, the web view shows the ground Mini's shell last painted, not the engine's white; a glass
+        // window shows the glass in the window's appearance, set here.
+        if let Some(g) = look.ground {
+            #[cfg(target_os = "macos")]
+            {
+                crate::macos::set_appearance(window, if g.dark { crate::ipc::Appearance::Dark } else { crate::ipc::Appearance::Light });
+                crate::macos::place_traffic_lights(window, true);
+            }
+            if !look.vibrant {
+                builder = builder.with_background_color((g.rgb[0], g.rgb[1], g.rgb[2], 255));
+            }
+        }
+
+        #[cfg(target_os = "linux")]
+        let view = {
+            use tao::platform::unix::WindowExtUnix;
+            let vbox = window.default_vbox().ok_or_else(|| anyhow::anyhow!("the window has no GTK container"))?;
+            builder.build_gtk(vbox)?
+        };
+        #[cfg(windows)]
+        let view = builder.build(&**window)?;
+        // macOS: a child of the window's content view (as Mini's own shells are), above the glass, so a new one can take
+        // the old one's place without taking the glass with it.
+        #[cfg(target_os = "macos")]
+        let view = {
+            use objc2_app_kit::NSAutoresizingMaskOptions;
+            use wry::WebViewExtMacOS as _;
+            let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+            let full = crate::ops::Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height };
+            let view = builder.with_bounds(full.to_rect()).build_as_child(&**window)?;
+            let wk = view.webview();
+            // Resize with the window, and CSS y = 0 at the window's top edge, under the transparent title bar.
+            wk.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+            crate::macos::no_content_insets(&wk);
+            crate::macos::give_pages_the_edit_chords(&wk);
+            view
+        };
+        let _ = view.focus();
+        Ok(view)
+    }
+
+    /// The window operations that must run while the press that asked for them is still down (a drag starts only then),
+    /// as Mini's own windows run them right in the IPC handler. `false`: not one of them; the event loop takes it.
+    fn window_now(window: &Window, msg: &ShellMessage) -> bool {
+        match msg {
+            ShellMessage::StartDrag => {
+                let _ = window.drag_window();
+            }
+            ShellMessage::Minimize => window.set_minimized(true),
+            ShellMessage::Zoom => window.set_maximized(!window.is_maximized()),
+            ShellMessage::TitleDoubleClick => Current::title_double_click(window),
+            ShellMessage::Close | ShellMessage::Title(_) | ShellMessage::Appearance(_) => return false,
+        }
+        true
+    }
+
+    /// Follow the shell's theme as Mini's windows do (`native/appearance.rs`): the macOS window appearance (then the
+    /// traffic lights again, which `setAppearance:` moves), the Windows title bar theme and Mica, GTK's dark preference.
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    fn set_appearance(window: &Window, appearance: crate::ipc::Appearance, backdrop: crate::window_state::Backdrop) {
+        #[cfg(target_os = "macos")]
+        {
+            crate::macos::set_appearance(window, appearance);
+            crate::macos::place_traffic_lights(window, true);
+        }
+        #[cfg(windows)]
+        crate::win::set_appearance(window, appearance, backdrop);
+        #[cfg(target_os = "linux")]
+        crate::gtk_appearance::set_appearance(appearance);
+    }
+
+    /// Wait for Mini's engine (starting it when nothing answers, [`connect`]) on a thread of its own, and tell the window.
+    fn wait_for_host(proxy: EventLoopProxy<SatEvent>, profile: PathBuf, mini: MiniPlace) {
+        let spawned = std::thread::Builder::new().name("mini-app-reconnect".into()).spawn(move || {
+            let _ = proxy.send_event(SatEvent::Reconnected(connect(&profile, &mini).map(Host::of)));
+        });
+        if let Err(e) = spawned {
+            tracing::warn!("could not wait for Mini: {e}");
+        }
+    }
+
+    fn start_beats(proxy: EventLoopProxy<SatEvent>, host: Host, app_id: String) {
         let spawned = std::thread::Builder::new().name("mini-app-beat".into()).spawn(move || {
             let mut beats = Beats::default();
             loop {
                 let started = Instant::now();
-                let action = beats.next(beat(port, &token, &app_id));
+                let action = beats.next(beat(host.port, &host.token, &app_id));
                 if action != BeatAction::Nothing && proxy.send_event(SatEvent::Beat(action)).is_err() {
                     return;
                 }
@@ -885,16 +1171,30 @@ mod tests {
 
     #[test]
     fn the_init_script_escapes_and_stays_in_the_top_frame() {
-        let s = init_script("msh_\"});alert(1);({\"", 7410, "linux", "dev.mini.notes", "Na\"me</script>", "nonce-1", false);
+        let s = init_script("msh_\"});alert(1);({\"", 7410, "linux", "dev.mini.notes", "Na\"me</script>", "nonce-1", false, false);
         assert!(s.starts_with("(function(){if(window.top!==window.self)return;"));
-        assert!(s.contains("window.__MINI__ = Object.freeze({ token: \"msh_\\\"});alert(1);({\\\"\", hostUrl: \"http://127.0.0.1:7410\", desktop: false, platform: \"linux\", standalone: Object.freeze({ appId: \"dev.mini.notes\", name: "));
+        assert!(s.contains("window.__MINI__ = Object.freeze({ token: \"msh_\\\"});alert(1);({\\\"\", hostUrl: \"http://127.0.0.1:7410\", desktop: false, platform: \"linux\", vibrant: false, standalone: Object.freeze({ appId: \"dev.mini.notes\", name: "));
         assert!(!s.contains("Na\"me"));
         assert!(!s.contains("</script>"));
         assert!(s.contains("\"nonce-1\""));
         assert!(s.contains("contextmenu"));
-        let dev = init_script("t", 1, "windows", "a", "b", "n", true);
+        let dev = init_script("t", 1, "windows", "a", "b", "n", true, false);
         assert!(!dev.contains("contextmenu"));
         assert!(dev.contains("chrome.webview"));
+    }
+
+    #[test]
+    fn the_shell_gets_minis_window_classes_before_its_first_paint() {
+        assert_eq!(html_classes("macos", true), ["mini-macos", "mini-pop", "mini-standalone", "mini-vibrant"]);
+        assert_eq!(html_classes("windows", false), ["mini-windows", "mini-pop", "mini-standalone"]);
+        let mac = init_script("t", 1, "macos", "a", "b", "n", false, true);
+        assert!(mac.contains("vibrant: true"));
+        assert!(mac.contains(r#"(["mini-macos","mini-pop","mini-standalone","mini-vibrant"])"#), "{mac}");
+        // The same snippet Mini's own windows use, inside the top-frame guard, ahead of the shell's code.
+        assert!(mac.contains(&crate::scripts::html_classes_script(&html_classes("macos", true))));
+        assert!(mac.starts_with("(function(){if(window.top!==window.self)return;"));
+        let linux = init_script("t", 1, "linux", "a", "b", "n", false, false);
+        assert!(linux.contains(r#"(["mini-linux","mini-pop","mini-standalone"])"#) && !linux.contains("mini-vibrant") && !linux.contains("mini-desktop"));
     }
 
     #[test]
@@ -905,6 +1205,56 @@ mod tests {
         assert_eq!(parse_shell_message(r#"{"t":"open"}"#), None);
         assert_eq!(parse_shell_message("close"), None);
         assert_eq!(parse_shell_message(&format!(r#"{{"t":"title","title":"{}"}}"#, "x".repeat(5000))), None);
+    }
+
+    #[test]
+    fn the_shells_window_messages_move_and_size_the_window() {
+        use crate::ipc::Appearance;
+        let op = |op: &str| parse_shell_message(&format!(r#"{{"type":"window","op":"{op}"}}"#));
+        assert_eq!(op("startDrag"), Some(ShellMessage::StartDrag));
+        assert_eq!(op("titleDoubleClick"), Some(ShellMessage::TitleDoubleClick));
+        assert_eq!(op("minimize"), Some(ShellMessage::Minimize));
+        assert_eq!(op("zoom"), Some(ShellMessage::Zoom));
+        assert_eq!(op("close"), Some(ShellMessage::Close));
+        for (value, a) in [("system", Appearance::System), ("light", Appearance::Light), ("dark", Appearance::Dark)] {
+            assert_eq!(parse_shell_message(&format!(r#"{{"type":"window","op":"appearance","value":"{value}"}}"#)), Some(ShellMessage::Appearance(a)));
+        }
+        assert_eq!(parse_shell_message(r#"{"type":"window","op":"appearance","value":"sepia"}"#), None);
+        assert_eq!(parse_shell_message(r#"{"type":"window","op":"appearance"}"#), None);
+        // What a main window or a pop-out may ask, but a standalone app has nothing to do with: refused.
+        for refused in ["moveBack", "showMain", "firstPaint", "forceGlass", "float", "nonsense"] {
+            assert_eq!(op(refused), None, "{refused}");
+        }
+        assert_eq!(parse_shell_message(r#"{"type":"window","op":"title","value":"Notes"}"#), None);
+        assert_eq!(parse_shell_message(r#"{"type":"windows"}"#), None);
+        assert_eq!(parse_shell_message(r#"{"type":"openExternal","url":"https://example.com"}"#), None);
+        assert_eq!(parse_shell_message(r#"{"type":"window.open","appId":"a","viewId":"b","nonce":"n"}"#), None);
+        assert_eq!(parse_shell_message(r#"{"op":"zoom"}"#), None);
+        // The 4 KiB limit holds for these too.
+        let padded = format!(r#"{{"type":"window","op":"zoom","pad":"{}"}}"#, "x".repeat(MAX_SHELL_MESSAGE));
+        assert_eq!(parse_shell_message(&padded), None);
+        let fits = format!(r#"{{"type":"window","op":"zoom","pad":"{}"}}"#, "x".repeat(100));
+        assert_eq!(parse_shell_message(&fits), Some(ShellMessage::Zoom));
+    }
+
+    #[test]
+    fn the_same_engine_failing_again_and_again_is_given_up_on() {
+        use std::time::Instant;
+        let now = Instant::now();
+        let mut same = SameHost::default();
+        assert!(same.answered_again(now));
+        assert!(same.answered_again(now + Duration::from_secs(10)));
+        assert!(!same.answered_again(now + Duration::from_secs(20)), "the third time within the span");
+        // Spread out: each counts from the start again.
+        let mut same = SameHost::default();
+        for n in 0..10u64 {
+            assert!(same.answered_again(now + SAME_HOST_SPAN * (n as u32 + 1)));
+        }
+        let mut same = SameHost::default();
+        assert!(same.answered_again(now));
+        assert!(same.answered_again(now));
+        same.reset();
+        assert!(same.answered_again(now));
     }
 
     #[test]
@@ -931,6 +1281,8 @@ mod tests {
         assert_eq!(BeatResult::from_answer(404, b""), BeatResult::Refused(404));
         assert_eq!(BeatResult::from_answer(403, b""), BeatResult::Refused(403));
         assert_eq!(BeatResult::from_answer(429, b""), BeatResult::Failed);
+        // Another Mini on the same port (it restarted with another token): not a refusal, a host that went away.
+        assert_eq!(BeatResult::from_answer(401, b""), BeatResult::Failed);
         assert_eq!(BeatResult::from_answer(502, b""), BeatResult::Failed);
 
         let mut b = Beats::default();
@@ -991,7 +1343,7 @@ mod tests {
         let bundled = MiniPlace { app: Some("/Applications/Mini.app".into()), exe: Some("/Applications/Mini.app/Contents/MacOS/mini".into()) };
         let (program, args) = background_command(Os::Mac, exe, &bundled, Path::new("/p")).unwrap();
         assert_eq!(program, Path::new("/usr/bin/open"));
-        assert_eq!(args, ["-g", "-j", "/Applications/Mini.app", "--args", "--profile", "/p", "--background"]);
+        assert_eq!(args, ["-g", "-j", "/Applications/Mini.app", "--args", "--profile", "/p", "--for-own-apps"]);
         // A bare Mini binary is started directly; this executable never is on macOS.
         let bare = MiniPlace { app: None, exe: Some("/src/mini/target/debug/mini".into()) };
         assert_eq!(background_command(Os::Mac, exe, &bare, Path::new("/p")).unwrap().0, Path::new("/src/mini/target/debug/mini"));
@@ -999,7 +1351,11 @@ mod tests {
         assert!(background_command(Os::Mac, exe, &MiniPlace { app: None, exe: Some(exe.to_path_buf()) }, Path::new("/p")).is_none());
         let (program, args) = background_command(Os::Linux, Path::new("/usr/bin/mini"), &MiniPlace::default(), Path::new("/home/v/.local/share/mini")).unwrap();
         assert_eq!(program, Path::new("/usr/bin/mini"));
-        assert_eq!(args, ["--profile", "/home/v/.local/share/mini", "--background"]);
+        assert_eq!(args, ["--profile", "/home/v/.local/share/mini", "--for-own-apps"]);
+        // Mini reads its own flag back from that command line (a start with no window and no Dock icon of its own).
+        assert!(crate::background::for_own_apps_flag(std::iter::once(program.to_string_lossy().into_owned()).chain(args)));
+        let (_, windows) = background_command(Os::Windows, Path::new("C:\\Mini\\mini.exe"), &MiniPlace::default(), Path::new("C:\\p")).unwrap();
+        assert!(!windows.iter().any(|a| a == crate::login::BACKGROUND_FLAG), "the background setting has no say in it");
     }
 
     #[test]

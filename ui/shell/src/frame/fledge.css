@@ -61,7 +61,10 @@
 .fledge-arrive-fade { --fl-in-t: 200ms; animation: fl-fade-in var(--fl-in-t) var(--ease) both; }
 @keyframes fl-fade-in { from { opacity: 0; } to { opacity: 1; } }
 
-/* The standalone window (frame/Standalone.tsx): the app alone, full window, under one slim strip. */
-.pop.standalone .pop-bar { min-height: max(34px, calc(var(--hit-sm) + 2px)); }
-.pop.standalone .sa-back { -webkit-app-region: no-drag; }
-.pop.standalone .rt-main { margin: 0; }
+/* The standalone window (frame/Standalone.tsx) is a runtime pop-out of one app, so it takes Mini's own pop-out chrome from
+   pop.css and magnet.css unchanged: the same bar height (which the satellite lines the traffic lights up with), the same
+   glass under html.mini-vibrant, and the view as a card on it. Only what this window adds is here.
+   macOS: the traffic lights' corner, kept while the shell keeps room for them (trafficProps, released in full screen); the
+   html.mini-macos rule in pop.css says the same, this one also holds where the satellite has not marked <html>. */
+.pop.standalone { --sa-traffic-w: 78px; /* the room pop.css's html.mini-macos .pop-bar keeps */ }
+.pop.standalone .pop-bar[data-traffic] { padding-left: var(--sa-traffic-w); }

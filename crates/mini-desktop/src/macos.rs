@@ -189,9 +189,10 @@ define_class!(
             }
         }
 
+        /// The app menu's Quit (⌘Q): the person's quit, which steps back while standalone apps use Mini.
         #[unsafe(method(miniQuit:))]
         fn quit(&self, _sender: Option<&AnyObject>) {
-            self.post(UserEvent::Quit);
+            self.post(UserEvent::UserQuit);
         }
 
         /// A window became covered or uncovered: the loop re-decides what it wakes up for.

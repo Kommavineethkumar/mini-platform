@@ -1,7 +1,10 @@
-// WKWebView does not implement -webkit-app-region; ask the desktop on mouse-down.
+import { postWindowOp, windowChromePlatform } from "../state/windowOps";
+
+// WKWebView does not implement -webkit-app-region; ask the window's owner on mouse-down: Mini's desktop, or the satellite of
+// a Fledge standalone window (state/windowOps.ts).
 export function windowDrag(event: MouseEvent, region = event.currentTarget) {
-  const w = window as Window & { __MINI__?: { desktop?: boolean; platform?: string }; ipc?: { postMessage(message: string): void } };
-  if (!w.__MINI__?.desktop || !(w.__MINI__.platform === "macos" || w.__MINI__.platform === "windows") || !w.ipc || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented) return;
+  const platform = windowChromePlatform();
+  if (!(platform === "macos" || platform === "windows") || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented) return;
   const target = event.target;
   if (!(target instanceof Element)) return;
   const interactive = target.closest('button, input, select, textarea, a, [role], [tabindex], [contenteditable], [draggable="true"], .nodrag, .selectable, .mono, .mono-box, pre, code');
@@ -14,8 +17,7 @@ export function windowDrag(event: MouseEvent, region = event.currentTarget) {
   if (!popBar && title?.parentElement !== chrome && target !== region && target !== chrome && !target.matches(".window-drag-space")) return;
   // A double click on the bar does what the user's OS setting says (macOS: zoom, minimize or nothing; the desktop
   // reads it); a single press starts the drag.
-  const op = event.detail === 2 ? "titleDoubleClick" : "startDrag";
-  w.ipc.postMessage(JSON.stringify({ type: "window", op }));
+  postWindowOp(event.detail === 2 ? "titleDoubleClick" : "startDrag");
 }
 
 /** Marks chrome whose bare ground drags the window (a frame's DragRegion, WindowBand, a frame's column): the nearest one holding the press is the region. */

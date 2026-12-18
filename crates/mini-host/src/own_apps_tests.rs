@@ -371,6 +371,27 @@ fn a_running_satellite_is_asked_to_come_forward_and_a_removed_one_to_quit() {
     assert_eq!(r.own.beat("a.b", false), (false, true), "and no record: still quit");
 }
 
+#[test]
+fn live_count_is_the_satellites_beating_now() {
+    let r = rig(Os::Linux);
+    assert_eq!(r.own.live_count(), 0);
+    let (rec, _) = r.make("a.b", "App");
+    r.make("c.d", "Other");
+    assert_eq!(r.own.live_count(), 0, "started, not beating yet");
+    r.own.beat("a.b", true);
+    assert_eq!(r.own.live_count(), 1);
+    r.own.beat("c.d", true);
+    assert_eq!(r.own.live_count(), 2);
+    // Silent for longer than ALIVE: gone.
+    r.own.beats().get_mut("c.d").unwrap().last = Instant::now().checked_sub(ALIVE + Duration::from_secs(1));
+    assert_eq!(r.own.live_count(), 1);
+    // Removed: asked to quit, and no longer counted once it has been told.
+    r.own.remove(&r.profile, &rec);
+    assert_eq!(r.own.live_count(), 0);
+    assert_eq!(r.own.beat("a.b", true), (false, true));
+    assert_eq!(r.own.live_count(), 0);
+}
+
 // ---------------------------------------------------------------- routes
 
 struct Host {

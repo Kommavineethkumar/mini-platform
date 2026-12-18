@@ -1,6 +1,6 @@
 import { Icon } from "@mini/kit";
-import { postDesktop } from "../state/popWindows";
 import { isAuxiliaryWindow } from "../state/store";
+import { postWindowOp, windowChromePlatform, type WindowOp } from "../state/windowOps";
 import { closeMainWindow } from "./closeMain";
 import { WINDOW_DRAG_ATTR } from "./windowDrag";
 
@@ -15,11 +15,13 @@ export function BootDrag() {
   return <div class="boot-drag" {...{ [WINDOW_DRAG_ATTR]: "" }}><WindowCaption /></div>;
 }
 
-/** Windows only (`.shell.frameless`): the minimize, maximize and close buttons that the native frame would draw. */
+/**
+ * Windows only (`.shell.frameless`, and a Fledge standalone window, which is frameless the same way): the minimize, maximize
+ * and close buttons that the native frame would draw.
+ */
 export function WindowCaption() {
-  const mini = (window as Window & { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
-  if (!mini?.desktop || mini.platform !== "windows") return null;
-  const op = (name: string) => () => postDesktop({ type: "window", op: name });
+  if (windowChromePlatform() !== "windows") return null;
+  const op = (name: WindowOp) => () => { postWindowOp(name); };
   return (
     // The window itself is the OS's: the remote hand never presses these (`data-mini-hand="refuse"`, @mini/types/remoteHand).
     <div class="win-caption nodrag" role="group" aria-label="Window controls" data-mini-hand="refuse">
