@@ -57,6 +57,38 @@ async function press(label: string) {
 }
 
 describe("review panel", () => {
+  it("keeps the exact earlier revision control in focus during its read and an unavailable result", async () => {
+    const { c, request } = client();
+    let finish: (result: "unavailable") => void = () => {};
+    const reply = new Promise<"unavailable">(resolve => { finish = resolve; });
+    const open = vi.fn(async () => reply);
+    const first = { revision: 1, sha256: "a".repeat(64), readable: true };
+    const earlier = { revision: 2, sha256: "b".repeat(64), readable: true };
+    const unavailable = { revision: 3, sha256: "c".repeat(64), readable: false };
+    await act(() => render(<ReviewPanel {...base} client={c} active={active()} selection={() => ""}
+      earlierRevisions={{ key: "this review visit", rows: [unavailable, earlier, first], open }} />, host));
+    must(host.querySelector("details")).open = true;
+    const target = must(control("Open revision 2")), sibling = must(control("Open revision 1"));
+    expect(control("Open revision 3")).toBeUndefined();
+    target.focus();
+    await act(() => target.click());
+    expect(open).toHaveBeenCalledExactlyOnceWith(earlier, expect.any(Function));
+    expect(target.getAttribute("aria-disabled")).toBe("true");
+    expect(target.getAttribute("aria-busy")).toBe("true");
+    expect(target.disabled).toBe(false);
+    expect(sibling.disabled).toBe(true);
+    expect(document.activeElement).toBe(target);
+    await act(() => { target.click(); sibling.click(); });
+    expect(open).toHaveBeenCalledTimes(1);
+    await act(async () => { finish("unavailable"); await reply; });
+    expect(target.getAttribute("aria-disabled")).toBeNull();
+    expect(target.getAttribute("aria-busy")).toBeNull();
+    expect(document.activeElement).toBe(target);
+    expect(sibling.disabled).toBe(false);
+    expect(host.textContent).toContain("Your current PDF stayed open.");
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("uses the confirmed private reply write when a subsequent device read would fail", async () => {
     const { c, request } = client();
     const kv = draftDevice();

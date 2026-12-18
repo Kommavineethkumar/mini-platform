@@ -2,7 +2,7 @@
 // accessible page-text fallback, and — for a PDF from this device — the explicit "share for review" step that shows what
 // leaves before anything is sent. All Portal calls go through `ReviewClient` (review.ts).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, EmptyPanel, Icon, LinkButton } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, Icon, LinkButton, linkButtonClass } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionMeta, type RevisionPages, type ReplyReceipt } from "./review";
 import { draftKey, reviewDraftStore, samePassage, type Draft, type DraftKv } from "./reviewDrafts";
@@ -272,7 +272,10 @@ function ReviewPane(p: ReviewPanelProps) {
   const drawnDraftStatus = useRef({ clean: false, visit: 0 });
   drawnDraftStatus.current = { clean: noPrivateDraft, visit: historyDraftVisit.current };
   const earlierRead = useRef<symbol>();
-  const [earlierStatus, setEarlierStatus] = useState<{ key: string; state: "loading" | "unavailable" | "draft" | "composing" }>();
+  const [earlierStatus, setEarlierStatus] = useState<
+    { key: string; state: "loading"; revision: number; sha256: string } |
+    { key: string; state: "unavailable" | "draft" | "composing" }
+  >();
   useLayoutEffect(() => {
     if (historyComposition.current instanceof Node && !historyComposition.current.isConnected) historyComposition.current = null;
   }, [key]);
@@ -286,7 +289,7 @@ function ReviewPane(p: ReviewPanelProps) {
     if (!clean()) return;
     const request = Symbol();
     earlierRead.current = request;
-    setEarlierStatus({ key: earlier.key, state: "loading" });
+    setEarlierStatus({ key: earlier.key, state: "loading", revision: row.revision, sha256: row.sha256 });
     try {
       const result = await earlier.open(row, () => earlierRead.current === request && clean());
       if (earlierRead.current !== request || closed.current) return;
@@ -695,11 +698,17 @@ function ReviewPane(p: ReviewPanelProps) {
             status.state === "composing" ? "Finish composing the text before switching revisions." :
               status.state === "draft" ? "The earlier revision was not opened. Your current PDF stayed open." :
                 "Could not open that exact revision. Your current PDF stayed open."}</p>}
-          <ul>{earlier.rows.map(row => <li key={row.revision}>
-            {row.readable ? <LinkButton size="inline" disabled={busy || !noPrivateDraft || status?.state === "loading"}
-              onClick={() => void chooseEarlier(row)}>Open revision {row.revision}</LinkButton> :
-              <span class="note-status">Revision {row.revision} unavailable</span>}
-          </li>)}</ul>
+          <ul>{earlier.rows.map(row => {
+            const loading = status?.state === "loading";
+            const waitingHere = loading && status.revision === row.revision && status.sha256 === row.sha256;
+            return <li key={row.revision}>
+              {/* Keep the initiating control focused during its exact read. Other choices stay natively disabled. */}
+              {row.readable ? <button type="button" class={linkButtonClass("accent", "inline")}
+                disabled={busy || !noPrivateDraft || (loading && !waitingHere)} aria-disabled={waitingHere || undefined} aria-busy={waitingHere || undefined}
+                onClick={() => { if (!waitingHere) void chooseEarlier(row); }}>Open revision {row.revision}</button> :
+                <span class="note-status">Revision {row.revision} unavailable</span>}
+            </li>;
+          })}</ul>
         </details>}
         {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
           : active && meta ? <Thread key={key} {...p} onOpen={openRef} onDraftPage={returnToDraftPage} onGoto={goToNote}
