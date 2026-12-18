@@ -81,6 +81,9 @@ const NO_OCCASION_MOMENTS: readonly Moment[] = [];
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
 keepOffBoard(PLAY_KEY, SAY_KEY);
+import { doingOf } from "./liveNow";
+import { ActivityLine, NO_WRITERS, useActivity, useCardWriters, useWritingPresence, WritingLine, writersOf, type Writer } from "./ActivityLine";
+import { activityLab, type WritingAt } from "./activity";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -828,6 +831,8 @@ interface LaneProps {
   onStackToggle?: (id: string) => void;
   onStackDrop?: (onto: CardView) => void;
   pulse?: { id: string; n: number } | null;
+  /** What's happening (Labs): the people writing in this lane's Add box right now. */
+  writing?: readonly Writer[];
 }
 const NO_AWAY: ReadonlyMap<string, string> = new Map();
 
@@ -840,7 +845,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, writing }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   // A card about a part: a press on a part in the sketch brings the person here, to write the card.
@@ -1071,6 +1076,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
         </ul>
       )}
       {pile && <FacePile pile={pile} />}
+      {writing && writing.length > 0 && <WritingLine writers={writing} />}
       {!readonly && about && <AboutDraftChip about={about.about} onRemove={() => { onAboutClear?.(); field()?.focus(); }} />}
       {!readonly && (
         <form ref={form} class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
@@ -1865,9 +1871,18 @@ interface SessionProps {
    * the origin's words, and carried on by Put on a board and Make an app from this.
    */
   trail?: readonly TrailStop[];
+  /**
+   * What's happening (Labs): what I am doing here, in a few words ("writing in Ideas"), or null. App says it on the list of
+   * sessions, so Home's Live now can tell others.
+   */
+  onDoing?: (doing: string | null) => void;
+  /** What's happening (Labs): how many cards the board has, for Live now on Home. */
+  onCards?: (cards: number) => void;
+  /** What's happening (Labs): whether I keep this session's door closed (Knock first), for Live now on Home. */
+  onDoor?: (closed: boolean) => void;
 }
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, onDoing, onCards, onDoor }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
@@ -1995,6 +2010,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // honoured either way, so their ask to knock reaches everyone.
   const door = useDoor(live, signalRoom, me.id, inviteOn && !!room && room.scope.kind !== "personal");
   const [inviting, setInviting] = useState(false);
+  const doorShut = !!door.mine;
+  useEffect(() => { onDoor?.(doorShut); return () => onDoor?.(false); }, [doorShut, onDoor]);
   const loaded = rs.status !== "loading";
   useEffect(() => { if (marksOn && loaded) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, opening.session, board.cards]);
   const stacksNow = useRef<Stacks>(NO_STACKS);
@@ -2779,6 +2796,31 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     }, 0);
   };
   const catchUpShown = catchUpOn && caught !== null && steps.length > 0;
+  // What's happening (Labs, ActivityLine.tsx): Creative's own `labsActivity` setting, followed live. Off, nothing is followed,
+  // nothing is shared beyond what the session already shares, and the header is as it was.
+  const [activityOn, setActivityOn] = useState(() => { try { return activityLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setActivityOn(activityLab(s))); } catch { return undefined; } }, []);
+  const activity = useActivity({ on: activityOn, ready, entries, board, peers, live, me: me.id, veiled });
+  const writers = useMemo(() => (activityOn ? writersOf(rs.peers, me.id) : NO_WRITERS), [activityOn, rs.peers, me.id]);
+  const laneTitle = useCallback((id: string) => LANES[kind].find((l) => l.id === id)?.title, [kind]);
+  const tellDoing = useCallback((at: WritingAt | null) => onDoing?.(doingOf(at, laneTitle) ?? null), [onDoing, laneTitle]);
+  useWritingPresence(activityOn && !rs.readOnly, room, lanesRef, tellDoing);
+  const boardCards = activityOn && ready ? cardIdsOf(board).size : null;
+  useEffect(() => { if (boardCards !== null) onCards?.(boardCards); }, [boardCards, onCards]);
+  useCardWriters(lanesRef, writers.cards);
+  // A happening about a card brings that card into view (its lane first, on a narrow window) and lights it once.
+  const showCard = useCallback((id: string) => {
+    const lane = board.lanes.findIndex((l) => l.cards.some((c) => c.id === id));
+    if (lane < 0) return;
+    if (narrow) showLane(lane);
+    setPulse((p) => ({ id, n: (p?.n ?? 0) + 1 }));
+    setTimeout(() => {
+      const el = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
+      el?.focus({ preventScroll: true });
+      el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+    }, 0);
+  }, [board, narrow, showLane]);
+  const hasCard = useCallback((id: string) => cards.has(id), [cards]);
   // A card this person moves to another lane is followed there, so it does not vanish from sight.
   useEffect(() => {
     if (!narrow || !landed.follow) return;
@@ -3026,6 +3068,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <ScreenPeek session={opening.session} kind={kind} entries={rs.entries} onPart={aboutOpen ? startAbout : undefined} />
         </div>
         <span class="grow" />
+        {room && activityOn && <ActivityLine activity={activity} hues={hues} onShowCard={showCard} hasCard={hasCard} />}
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}
         {room && inviteOn && room.scope.kind !== "personal" && <InviteButton open={inviting} onOpen={() => setInviting(true)} />}
         {room && <StatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
@@ -3189,7 +3232,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 marks={marks} pulse={pulse} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
                 stacks={stacks} stackNames={stackNames} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} revealing={revealing}
-                pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined}
+                pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined} writing={writers.lanes.get(l.lane.id)}
                 about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}
               />
             ))}

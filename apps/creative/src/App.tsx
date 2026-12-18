@@ -21,6 +21,8 @@ import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
 import { Session } from "./Session";
+import { activityLab } from "./activity";
+import { HERE_KEY, WELCOME_SETTING } from "./liveNow";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
 
@@ -68,6 +70,35 @@ export function App() {
   }, [trailOn]);
   const index = useRoom<SessionInfo>(SESSIONS_ROOM, validSession);
   const list = useCollabRoom<SessionInfo, unknown>(index.room);
+  // Live now (Labs, What's happening; liveNow.ts): while a session is open, this window says so in its presence on the list
+  // of sessions (which session, since when, and while I write, where), so Home elsewhere can show the room as live. Off,
+  // nothing is said; presence goes with the window, so nothing is stored.
+  const [activityOn, setActivityOn] = useState(() => { try { return activityLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setActivityOn(activityLab(s))); } catch { return undefined; } }, []);
+  // Welcome home (Labs, first-run stream) has Home's one live area, its "On now" tiles; while it is on, Live now's own band
+  // stays away and its here lines go in those tiles (design-lanes.md, Dec 18).
+  const [welcomeOn, setWelcomeOn] = useState(() => { try { return mini.settings[WELCOME_SETTING] === true; } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setWelcomeOn(s[WELCOME_SETTING] === true)); } catch { return undefined; } }, []);
+  const [doing, setDoing] = useState<string | null>(null);
+  // Knock first: I keep this session's door closed, so Live now asks others to knock.
+  const [doorShut, setDoorShut] = useState(false);
+  const [cards, setCards] = useState<{ session: string; n: number } | null>(null);
+  const hereSince = useRef<{ session: string; since: number }>();
+  const hereSession = activityOn && open && !offer && index.room && open.scope === index.room.scope.key ? open.opening.session : null;
+  useEffect(() => {
+    const room = index.room;
+    if (!room || !hereSession) return;
+    if (hereSince.current?.session !== hereSession) hereSince.current = { session: hereSession, since: Date.now() };
+    const n = cards?.session === hereSession ? cards.n : undefined;
+    const here = { session: hereSession, since: hereSince.current.since, ...(doing ? { doing } : {}), ...(n !== undefined ? { cards: n } : {}), ...(doorShut ? { knock: true } : {}) };
+    try { room.setPresence({ live: { [HERE_KEY]: here } }); } catch { /* a closed room says nothing */ }
+  }, [index.room, hereSession, doing, cards, doorShut]);
+  const countCards = useCallback((n: number) => { const s = open?.opening.session; if (s) setCards((c) => (c?.session === s && c.n === n ? c : { session: s, n })); }, [open?.opening.session]);
+  useEffect(() => {
+    const room = index.room;
+    if (!room || !hereSession) return;
+    return () => { try { room.setPresence({ live: null }); } catch { /* a closed room says nothing */ } };
+  }, [index.room, hereSession]);
   // Identify this mounted list without retaining a closed SDK room in the return cue.
   const listVisit = useMemo(() => ({}), [index.room]);
 
@@ -308,6 +339,9 @@ export function App() {
         ...(origin.back ? { back: origin.back } : {}),
       }}
       trail={kept.length ? kept : undefined}
+      onDoing={activityOn ? setDoing : undefined}
+      onCards={activityOn ? countCards : undefined}
+      onDoor={activityOn ? setDoorShut : undefined}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
       onBack={() => {
         slideOut(document.querySelector("main.creative-app.session"));
@@ -323,7 +357,7 @@ export function App() {
     {offerSheet}
     {startingNow}
     <Home ahead={aheadOn ? <LiveTickets st={ahead} onGo={goLive} listedNow={listedNow} canPlan={!list.readOnly} /> : undefined} aheadSessions={aheadOn ? aheadSessions : undefined}
-      room={index.room} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
+      room={index.room} live={activityOn && !welcomeOn} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
       back={open ? open.opening.session : back?.session} backTo={open ? undefined : back?.to}
       revealCappedReturn={!open && !offer && back?.listVisit === listVisit}
       onOpen={(opening, via) => {
