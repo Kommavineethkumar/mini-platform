@@ -24,6 +24,7 @@ import { borrowPreview, lookOf } from "./borrow";
 import type { Dir } from "./connectorOps";
 import { LANTERN_CARRY, LANTERN_FADE_MS, LANTERN_IDLE_MS, LANTERN_MAX, LANTERN_PEER_MARGIN, LANTERN_PEER_MAX, LANTERN_PEER_STRENGTH, LANTERN_REACH, chase, fadeToward, type Lantern } from "./lantern";
 import { readPalette } from "./palette";
+import { haloAlpha } from "./sketchSince";
 import type { VoteMark } from "./vote";
 import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type Palette, type Scene } from "./render";
 import type { Guide, createSnapper } from "./snap";
@@ -128,6 +129,11 @@ export interface DrawLoopApi {
    * fades over a second and a half. Not with reduced motion, and not in a hidden frame (nobody would see it).
    */
   light(ids: readonly ShapeId[]): void;
+  /**
+   * The board's sketch since you looked (Labs, sketchSince.ts): these shapes are haloed in the accent as `light` outlines them,
+   * held a few seconds and faded; `still` (reduced motion) keeps them outlined, asking for no frames, until `halo([])`.
+   */
+  halo(ids: readonly ShapeId[], still: boolean): void;
   /** Where shapes are drawn away from the doc: my drag or resize in progress, teammates' live drags, and what they hold. */
   moved(): Map<ShapeId, Placed>;
   peers(): readonly CollabPeer[];
@@ -339,6 +345,16 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const t = now();
     for (const id of ids) lights.current.set(id, t);
     invalidate();
+  };
+  const halos = useRef<{ ids: readonly ShapeId[]; t0: number; still: boolean } | null>(null);
+  const halo = (ids: readonly ShapeId[], still: boolean) => { halos.current = ids.length ? { ids: [...ids], t0: now(), still } : null; invalidate(); };
+  /** The shapes haloed now (with the lit ones), and whether the halo is still fading. */
+  const haloNow = (t: number, doc: Layout["doc"], lighted: ReadonlyMap<ShapeId, number> | null) => {
+    const h = halos.current, a = h ? (h.still ? 1 : haloAlpha(t - h.t0)) : 0;
+    if (!h || a <= 0) { halos.current = null; return { lit: lighted, easing: false }; }
+    const out = new Map(lighted ?? []);
+    for (const id of h.ids) if (doc.has(id)) out.set(id, Math.max(out.get(id) ?? 0, a));
+    return { lit: out, easing: !h.still };
   };
   /** The shapes still lit, and how strongly. */
   const lit = (t: number, doc: Layout["doc"]) => {
@@ -685,7 +701,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const gone = ghosts(t, doc), guides = guidesNow(t, m.kind === "idle");
     const look = handleLook(t, m), group = groupBoxNow(t, selRef.current, placed, m.kind === "idle" || m.kind === "editingText");
     const held = liftNow(t, m, doc), flat = printing(), flowing = flat ? { look: null, easing: false } : flowNow(t, m, doc);
-    const lighted = flat ? null : lit(t, doc);
+    const lighted = flat ? null : lit(t, doc), haloed = flat ? { lit: null, easing: false } : haloNow(t, doc, lighted);
     const lighting = flat ? { list: null, easing: false } : lanternNow(t, m, layout, placed, palette.current);
     const docking = flat ? { list: null, easing: false } : portsNow(t, m, layout, shown().zoom);
     const looping = flat ? null : loopsNow(layout);
@@ -745,7 +761,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
       ...(gone.length ? { leaving: gone } : {}),
       ...(settling.size ? { arriving: settling } : {}),
-      ...(lighted?.size ? { lit: lighted } : {}),
+      ...(haloed.lit?.size ? { lit: haloed.lit } : {}),
       ...(fadingIn.size ? { selectionAlpha: fadingIn } : {}),
       ...(growingNow.size ? { growing: growingNow } : {}),
       ...(readout ? { readout } : {}),
@@ -755,7 +771,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || lighted?.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing || focusEasing) invalidate();
+    if (settling.size || lighted?.size || haloed.easing || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing || focusEasing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);
@@ -822,5 +838,5 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     };
   }, []);
 
-  return { invalidate, arrive, leave, rejoin, glide, grow, light, moved, peers, localRect, pinsRef, placePins };
+  return { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, peers, localRect, pinsRef, placePins };
 }
