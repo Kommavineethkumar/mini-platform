@@ -114,6 +114,13 @@
       "default": false
     },
     {
+      "key": "labsTactile",
+      "type": "boolean",
+      "title": "Labs: Cards you can pick up",
+      "description": "Cards on a session's board rest at a slight tilt, like stickers. Picking one up lifts it off the board with a soft shadow under it, and it swings a little with your hand as you carry it; letting go flies it to where it lands, presses it down and lets it settle. A card dropped on another is taken into the pile, and new cards stick on with a little bounce, a bigger one when someone else added them. Only how cards look and move changes; with reduced motion they lie flat and still. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",

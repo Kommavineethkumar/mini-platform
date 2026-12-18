@@ -10,7 +10,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { useFlip } from "@mini/kit";
 
 /** Entrances that move an element while it arrives (styles.css). */
-const ENTRANCES = new Set(["creative-in", "creative-back"]);
+const ENTRANCES = new Set(["creative-in", "creative-back", "creative-stick", "creative-deal"]);
 
 type Held = [Animation, number | null];
 
