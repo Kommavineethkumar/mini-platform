@@ -45,6 +45,29 @@ describe("organization summary", () => {
     s.dispose();
   });
 
+  it.each([
+    { label: "excludes the configured completed column", doneColumn: "reviewed", columnId: "reviewed", count: 0 },
+    { label: "includes a last column that is still open", doneColumn: "reviewed", columnId: "follow-up", count: 1 },
+    { label: "keeps the last-column fallback without a declared completion column", doneColumn: undefined, columnId: "follow-up", count: 0 },
+    { label: "keeps the fallback for a column outside the current board", doneColumn: "not-here", columnId: "follow-up", count: 0 },
+    { label: "keeps a confirmed empty board at zero", doneColumn: "reviewed", columnId: undefined, count: 0 },
+  ])("$label", async ({ doneColumn, columnId, count }) => {
+    const invokeRead = vi.fn<HostApi["invokeRead"]>(async () => ({
+      board: {
+        columns: [{ id: "todo" }, { id: "reviewed" }, { id: "follow-up" }],
+        ...(doneColumn === undefined ? {} : { doneColumn }),
+      },
+      tasks: columnId === undefined ? [] : [{ columnId, due: "2026-11-12" }],
+    }));
+    const s = new Store({ host: host({ invokeRead }), kv, inOrg: () => true, now: () => new Date(2026, 10, 11, 12).getTime() });
+    const data = await s.loadBuiltin("summary");
+    expect(data).toMatchObject({ tasks: { open: count, due: count } });
+    draw(s, data);
+    expect([...root.querySelectorAll(".sum .num")].slice(-2).map((node) => node.textContent)).toEqual([String(count), String(count)]);
+    expect(invokeRead.mock.calls).toEqual([["teamboard.tasks.list.v1", { assignee: "me" }]]);
+    s.dispose();
+  });
+
   it("keeps workspace stats and links when Teamboard is unavailable, and skips the query outside an org", async () => {
     const invokeRead = vi.fn(async () => { throw new Error("not installed"); });
     const h = host({ invokeRead });

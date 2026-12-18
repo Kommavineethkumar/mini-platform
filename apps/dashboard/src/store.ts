@@ -933,7 +933,7 @@ export { appKey };
 export const ANSWER_POLL_MS = 2_000;
 export const ANSWER_WATCH_MS = 3 * 60_000;
 
-/** Teamboard uses its last column as the completed column and local calendar dates for due dates. */
+/** Use the board’s configured completed column, or its last column for legacy responses. */
 function taskPulse(value: unknown, now: number): { open: number; due: number } | null {
   if (!value || typeof value !== "object" || !("tasks" in value) || !Array.isArray(value.tasks) || !("board" in value) || !value.board || typeof value.board !== "object" || !("columns" in value.board) || !Array.isArray(value.board.columns)) return null;
   const columns: unknown[] = value.board.columns;
@@ -941,6 +941,10 @@ function taskPulse(value: unknown, now: number): { open: number; due: number } |
   if (!last || typeof last !== "object" || !("id" in last) || typeof last.id !== "string") return null;
   const until = new Date(now); until.setDate(until.getDate() + 6);
   const date = `${until.getFullYear()}-${String(until.getMonth() + 1).padStart(2, "0")}-${String(until.getDate()).padStart(2, "0")}`;
-  const open = value.tasks.filter((task: unknown) => task && typeof task === "object" && "columnId" in task && typeof task.columnId === "string" && task.columnId !== last.id);
+  const configured = "doneColumn" in value.board ? value.board.doneColumn : undefined;
+  const complete = typeof configured === "string" && configured && columns.some((column) =>
+    column && typeof column === "object" && "id" in column && column.id === configured,
+  ) ? configured : last.id;
+  const open = value.tasks.filter((task: unknown) => task && typeof task === "object" && "columnId" in task && typeof task.columnId === "string" && task.columnId !== complete);
   return { open: open.length, due: open.filter((task: { due?: unknown }) => typeof task.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.due) && task.due <= date).length };
 }
