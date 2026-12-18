@@ -19,6 +19,8 @@ import { AlsoOnMenu, SurfaceStrip } from "../labs/SurfaceStrip";
 import type { Baton } from "../labs/useBaton";
 import type { Surface } from "../labs/useSurface";
 import { Markdown } from "../markdown";
+import type { LiveWindowState } from "../liveWindows";
+import { liveWindowBlock, LiveWindowsContext } from "./LiveWindowBlock";
 import { wordsLine } from "../readingTime";
 import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
@@ -62,7 +64,11 @@ export interface NoteEditorProps {
   rewindLook?: RewindLook; onHideRewind: () => void;
   /** Stain (labs): the Agent's values from web pages in this note, as a line above the text and as marks in the preview. */
   stainHere?: string; stainMarks?: readonly StainMark[];
+  /** Live windows (Labs): each Creative session linked on a line of its own, as last seen. Absent while the lab is off. */
+  liveWindows?: ReadonlyMap<string, LiveWindowState>;
 }
+
+const NO_WINDOWS: ReadonlyMap<string, LiveWindowState> = new Map();
 
 /** Which note the editor shows, as a key that stays the same while the same note is shown. */
 function selKey(sel: Sel): string {
@@ -74,7 +80,7 @@ export function NoteEditor({
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
   back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy, files,
   surface, baton, history, actionItems, handOff, taskTitleCopy, sharedChanges, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
-  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
+  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, liveWindows, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { historyOpen, previewing, toggleHistory } = history;
   const editing = sel.kind !== "none";
@@ -181,7 +187,9 @@ export function NoteEditor({
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
-                  <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} />
+                  <LiveWindowsContext.Provider value={liveWindows ?? NO_WINDOWS}>
+                    <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} block={liveWindows ? liveWindowBlock : undefined} />
+                  </LiveWindowsContext.Provider>
                 </div>
               )}
             </div>
