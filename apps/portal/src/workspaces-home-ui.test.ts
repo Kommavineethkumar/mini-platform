@@ -1040,8 +1040,10 @@ it.each([undefined, "member"] as const)("retains the neutral role while the same
   expect(failed).toBe(true);
 });
 
-it("opens the matching project home from a workspace without confusing same-name projects or launching Team Board", async () => {
-  const teams = ["design", "research"].map(team => ({ ...ws(team, team === "design" ? "Design" : "Research", "member"),
+it.each(["unique", "trusted short names", "internal-ID fallback"] as const)(
+  "opens the matching project home from a workspace without confusing same-name projects or launching Team Board: %s", async mode => {
+  const teams = ([["design", "Design"], ["research", "Research"]] as const).map(([team, name]) => ({ ...ws(team, mode === "unique" ? name : "General",
+    "member", { slug: mode === "internal-ID fallback" ? team : `${team}-team` }),
     projects: [{ id: `acct/${team}-pilot`, name: "Pilot", role: "member" }] }));
   state.workspaces = teams; state.meWorkspaces = teams;
   state.projectRead = async path => {
@@ -1060,7 +1062,8 @@ it("opens the matching project home from a workspace without confusing same-name
   for (const [id, name] of [["design", "Design"], ["research", "Research"]] as const) {
     await act(() => render(h(Handoff, { key: id, workspace: id }), root));
     await findText("New arrival");
-    const home = root.querySelector<HTMLButtonElement>(`button[aria-label="Open Pilot project home in ${name}"]`);
+    const context = { unique: name, "trusted short names": `General (${id}-team)`, "internal-ID fallback": "General" }[mode];
+    const home = root.querySelector<HTMLButtonElement>(`button[aria-label="Open Pilot project home in ${context}"]`);
     expect(home, "The project home, not its membership sheet or board, should be reachable from the project name").not.toBeNull();
     expect(root.querySelector('button[aria-label*="Open New arrival project home"]')).toBeNull();
     expect([...root.querySelectorAll("button")].some(b => b.textContent?.trim() === "Board")).toBe(true);

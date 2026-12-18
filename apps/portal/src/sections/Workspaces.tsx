@@ -164,7 +164,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
                 )}
 
                 <Section title="Projects" right={(s.isAdmin || wsAdmin) && manage ? <Button size="sm" icon="plus" onClick={() => setDlg({ kind: "newProject", ws })}>New project</Button> : undefined}>
-                  <ProjectsList key={JSON.stringify([s.account, s.me.user.id, org, ws.id])} ws={ws} manage={manage} editable={editable} onOpen={(p) => setProjectSheet({ ws, p })} onRename={(p) => setDlg({ kind: "renameProject", ws, p })} onChanged={refresh} />
+                  <ProjectsList key={JSON.stringify([s.account, s.me.user.id, org, ws.id])} ws={ws} workspaceName={workspaceName} manage={manage} editable={editable} onOpen={(p) => setProjectSheet({ ws, p })} onRename={(p) => setDlg({ kind: "renameProject", ws, p })} onChanged={refresh} />
                 </Section>
 
                 <Section title="Members" sub={staffs ? "Workspace admins can manage this workspace." : undefined}>
@@ -305,7 +305,7 @@ function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => vo
   );
 }
 
-function ProjectsList({ ws, manage, editable, onOpen, onRename, onChanged }: { ws: Workspace; manage: boolean; editable: boolean; onOpen: (p: Project) => void; onRename: (p: Project) => void; onChanged: () => Promise<void> | void }) {
+function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, onChanged }: { ws: Workspace; workspaceName: string; manage: boolean; editable: boolean; onOpen: (p: Project) => void; onRename: (p: Project) => void; onChanged: () => Promise<void> | void }) {
   const s = useSession();
   const workspace = bare(ws.id);
   // Project homes resolve from this session's workspace tree. A listed project may arrive before that tree refreshes.
@@ -323,7 +323,7 @@ function ProjectsList({ ws, manage, editable, onOpen, onRename, onChanged }: { w
               <div style={{ flex: "1 1 120px", minWidth: 0 }}>
                 <div class="ell" style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>
                   {homes.has(bare(p.id))
-                    ? <button type="button" class="portal-linkbtn ell" style={{ maxWidth: "100%" }} aria-label={`Open ${p.name} project home in ${ws.name}`}
+                    ? <button type="button" class="portal-linkbtn ell" style={{ maxWidth: "100%" }} aria-label={`Open ${p.name} project home in ${workspaceName}`}
                         onClick={() => s.go("projects", { workspace, project: bare(p.id) })}>{p.name}</button>
                     : p.name}
                 </div>
