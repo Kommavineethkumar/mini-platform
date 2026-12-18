@@ -287,6 +287,15 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
   const tokens = q.split(" ");
   const multiWordEligible = tokens.length >= 2 && tokens.every((w) => w.length >= 3);
   const tailNeedle = q.length >= 4 ? ` ${q}` : "";
+  // a single word that is a keyword of exactly one command ("slow", "lag" for "Record a slow moment") names it
+  const oneWord = tokens.length === 1 && q.length >= 3;
+  let kwHits = 0;
+  // (and no other row has a title word starting with it: "find" belongs to the rows titled "Find …", whatever else lists it)
+  if (oneWord) for (const g of groups) for (const i of g.items) {
+    const n = normalizedOf(i);
+    if (command(i) && n.keywords?.includes(q)) kwHits++;
+    else if (` ${n.titleClean}`.includes(` ${q}`)) kwHits += 2;
+  }
   const rank = (i: PaletteItem): number => {
     const page = i.id.startsWith("page:");
     // an app named in full ("Vault", "Notes") opens the app, not an action that mentions it
@@ -301,6 +310,7 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     if (!page && tailNeedle && t.endsWith(tailNeedle)) return 2;
     // a command named in its own words, in any order ("toggle theme" for "Toggle Light / Dark Appearance", whose
     // keywords say "theme"): every word starts a title word or is one of its keywords, and at least one is in the title
+    if (oneWord && kwHits === 1 && command(i) && n.keywords?.includes(q)) return 2;
     if (!page && multiWordEligible) {
       n.titleWords ??= t.split(/[\s./_\-:]+/).filter(Boolean);
       n.keywordSet ??= new Set(n.keywords ?? []);
