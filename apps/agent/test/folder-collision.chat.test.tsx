@@ -9,6 +9,7 @@ import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { TURN_RAIL_PANE_MIN, TURN_RAIL_SHOWS_AT } from "../src/ui/TurnRail";
 import type { UiState } from "../src/ui/uiState";
+import { CONFIG, REPO, WT, config, seedHost, seedInit } from "./worktreeSeedFixture";
 
 function stub(withGit: boolean) {
   const data = new Map<string, unknown>();
@@ -93,6 +94,76 @@ describe("The folder note in the chat", () => {
     expect(button).toBeDefined();
     await act(async () => { button?.click(); });
     expect(move).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])("uses the saved worktree receipt, not the chat in front (saved: %s)", async (saved) => {
+    const host = seedHost({ files: { [`${REPO}/${CONFIG}`]: config({ share: ["fixture-cache"], setup: "echo fixture-only" }) } });
+    const c = new Controller(host.mini as never, seedInit as never);
+    controllers.push(c);
+    await c.load();
+    await c.createBot("Relay", "Fixture");
+    const rival = c.state.conv?.id;
+    await c.createBot("Scout", "Fixture");
+    const owner = c.state.conv;
+    if (!owner || !rival) throw new Error("Fixture chats not ready");
+    c.set({
+      conv: { ...owner, projectWorkspace: "w1" },
+      convs: c.state.convs.map((chat) => ({ ...chat, projectWorkspace: "w1" })),
+      sessions: { [rival]: { running: true } } as unknown as UiState["sessions"],
+    });
+    await act(() => render(<Chat c={c} />, root));
+    const update = c.store.updateConversation.bind(c.store);
+    let wrote!: () => void;
+    const atWrite = new Promise<void>((resolve) => { wrote = resolve; });
+    let resume!: () => void;
+    const held = new Promise<void>((resolve) => { resume = resolve; });
+    vi.spyOn(c.store, "updateConversation").mockImplementation(async (id, patch) => {
+      if (id !== owner.id || !patch.worktree) return update(id, patch);
+      const receipt = saved ? await update(id, patch) : undefined;
+      wrote();
+      await held;
+      return receipt;
+    });
+    const move = vi.spyOn(c, "moveToWorktree");
+    const button = [...root.querySelectorAll<HTMLButtonElement>("[data-folder-collision] button")].find((b) => b.textContent === "Move to a worktree");
+    if (!button) throw new Error("Worktree move control not present");
+    expect(button.disabled).toBe(false);
+    await act(() => button.click());
+    const finishing = move.mock.results[0]?.value;
+    if (!finishing) throw new Error("The button did not begin a move");
+    try {
+      await atWrite;
+      expect(host.added).toHaveLength(1);
+      expect(host.added[0]?.share).toEqual(["fixture-cache"]);
+      if (saved) {
+        expect((await c.store.getConversation(owner.id))?.worktree?.path).toBe(WT);
+        const newChat = root.querySelector<HTMLButtonElement>('button[aria-label="New chat"]');
+        if (!newChat) throw new Error("New chat control not present");
+        await act(() => newChat.click());
+        expect(c.state.conv).toBeUndefined();
+        const box = root.querySelector("textarea");
+        if (!box) throw new Error("New draft editor not present");
+        await act(() => {
+          box.value = "Leave this newer draft in front";
+          box.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
+    } finally {
+      resume();
+      await act(async () => { await finishing; });
+    }
+    expect(host.started).toEqual([]); // The inline move never opts into setup.
+    if (saved) {
+      expect(c.state.conv).toBeUndefined();
+      expect(root.querySelector("textarea")?.value).toBe("Leave this newer draft in front");
+      expect(c.state.error).toBeUndefined();
+      expect(host.removed).toEqual([]);
+      expect((await c.store.getConversation(owner.id))?.worktree?.path).toBe(WT);
+    } else {
+      expect(host.removed).toEqual([{ repo: REPO, path: WT, deleteBranch: true, force: true }]);
+      expect((await c.store.getConversation(owner.id))?.worktree).toBeUndefined();
+    }
+    expect(await finishing).toBe(saved);
   });
 
   it("warns, and offers no move, while the chat has never been saved", async () => {

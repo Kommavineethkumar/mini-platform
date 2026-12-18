@@ -2778,9 +2778,10 @@ export class Controller {
 
   // ---------------------------------------------------------------- the chat list (H1c)
 
-  private async patchConv(id: string, patch: Parameters<AgentStore["updateConversation"]>[1]) {
+  private async patchConv(id: string, patch: Parameters<AgentStore["updateConversation"]>[1], onStored?: (conv: Conversation) => void) {
     const c = await this.store.withBotLock(id, () => this.store.updateConversation(id, patch), true);
     if (!c) return;
+    onStored?.(c);
     // As stored (a cleared model or scope list is gone), so an older copy of the chat cannot bring the old ones back.
     const edits = Object.fromEntries(BOT_STUDIO_FIELDS.filter((k) => k in patch).map((k) => [k, c[k]])) as BotSettings;
     if (Object.keys(edits).length) this.botEdits.set(id, { ...this.botEdits.get(id), ...edits });
@@ -8275,13 +8276,13 @@ export class Controller {
       }
       // Changed while the folder was made: the chat is not moved and the folder is left as it is, with the line saying where.
       if (!here()) return this.movedAway(info.path);
+      let stored = false;
       try {
-        await this.patchConv(cur.id, { worktree: info });
-        // A chat that was never saved has no stored copy to update: patchConv then does nothing, and the folder would be orphaned.
-        if (this.state.conv?.id !== cur.id || !this.state.conv.worktree) throw new Error(UNSAVED_MOVE_NOTE);
+        await this.patchConv(cur.id, { worktree: info }, (saved) => { stored = saved.worktree?.path === info.path; });
+        if (!stored) throw new Error(UNSAVED_MOVE_NOTE);
       } catch (e) {
-        // The chat does not hold the worktree, so nothing would ever remove it.
-        await this.git().worktreeRemove({ repo: info.repo, path: info.path, deleteBranch: true, force: true }).catch(() => {});
+        // Only clean up a folder no chat holds. A different chat on screen says nothing about what was saved.
+        if (!stored) await this.git().worktreeRemove({ repo: info.repo, path: info.path, deleteBranch: true, force: true }).catch(() => {});
         throw e;
       }
       this.announce();
