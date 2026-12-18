@@ -88,6 +88,22 @@ describe("the note for the desktop's opening from the Dock", () => {
     stop();
     vi.useRealTimers();
   });
+
+  it("on a Mac desktop, turning the switch on asks the desktop to play it from the Dock, not the page", () => {
+    vi.useFakeTimers();
+    const sent: DockNote[] = [];
+    const play = vi.fn(() => true);
+    const stop = startUnfold(memory(), play, (n) => sent.push(n), () => "#123456", () => true);
+    labsKnown.value = true;
+    vi.runAllTimers();
+    expect(sent.at(-1)?.play).toBeUndefined(); // the first read only copies the switch
+    labUnfold.value = true;
+    vi.runAllTimers();
+    expect(play).not.toHaveBeenCalled();
+    expect(sent.at(-1)).toEqual({ type: "window", op: "unfold", on: true, motion: "system", warm: "#123456", play: true });
+    stop();
+    vi.useRealTimers();
+  });
 });
 
 describe("playUnfold", () => {
