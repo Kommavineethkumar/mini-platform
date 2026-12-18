@@ -2297,3 +2297,51 @@ it("distinguishes archived Mail years without adding a control or changing the c
   expect(fake.sent).toEqual([]);
   expect(fake.read).toEqual([]);
 });
+
+it.each(["keyboard", "keyboard and another failure", "newer focus", "pointer", "unfocused activation"] as const)(
+  "keeps the exact Board thread reachable during its initial read retry: %s", async scenario => {
+    seedTeam();
+    const cid = "c3";
+    const confirmed = need(fake.convs.find(row => row.id === cid));
+    confirmed.mine = [{ address: ME, readSeq: 1, unread: 0 }];
+    const get = sdk.mini.messages.get;
+    let settle!: () => void;
+    const reply = new Promise<Awaited<ReturnType<typeof get>>>((resolve, reject) => {
+      settle = () => scenario === "keyboard and another failure" ? reject(new Error("Thread still unavailable")) : resolve(confirmed);
+    });
+    let opens = 0;
+    const reads = vi.spyOn(sdk.mini.messages, "get").mockImplementation(id => {
+      if (id !== cid) return get(id);
+      opens++;
+      return opens === 1 ? Promise.reject(new Error("Thread unavailable")) : reply;
+    });
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await mount(TEAM);
+      await click(need(rows().find(row => row.dataset.conversation === cid)));
+      expect(host.textContent).toContain("Thread unavailable");
+      const log = need(host.querySelector<HTMLDivElement>('[role="log"]'));
+      const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'));
+      const retry = need(btn("Try again"));
+      const keyboard = scenario !== "pointer" && scenario !== "unfocused activation";
+      await focus(keyboard ? retry : search);
+      await act(() => { retry.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: scenario === "pointer" ? 1 : 0 })); });
+      expect(btn("Try again")).toBeUndefined();
+      expect(log.textContent).toContain("Loading messages");
+      expect.soft(document.activeElement === (keyboard ? log : search), "a keyboard retry keeps the exact log reachable").toBe(true);
+      if (scenario === "newer focus") await focus(search);
+      await act(async () => { settle(); await reply.catch(() => {}); });
+      await vi.waitFor(() => {
+        if (scenario === "keyboard and another failure") {
+          expect(host.textContent).toContain("Thread still unavailable");
+          expect(btn("Try again")).toBeTruthy();
+        } else expect(log.textContent).toContain("Dates attached");
+      });
+      expect.soft(document.activeElement === (keyboard && scenario !== "newer focus" ? log : search), "completion never moves newer focus").toBe(true);
+      expect(reads.mock.calls).toEqual([[cid], [cid]]);
+      expect(fake.read).toEqual([]);
+      expect(fake.sent).toEqual([]);
+      expect(fake.created).toEqual([]);
+    } finally { foreground.mockRestore(); reads.mockRestore(); }
+  },
+);

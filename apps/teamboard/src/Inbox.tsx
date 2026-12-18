@@ -765,7 +765,15 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
           ? <IconButton icon="users" label={`Members (${conv.members.length})`} onClick={() => setMembersOpen(true)} haspopup="dialog" />
           : <Button size="sm" icon="users" onClick={() => setMembersOpen(true)} haspopup="dialog">Members</Button>)}
       </header>
-      {status === "error" && <div class="tb-in-note"><ErrorNote error={error} /><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}
+      {status === "error" && <div class="tb-in-note"><ErrorNote error={error} /><Button size="sm" onClick={event => {
+        const button = event.currentTarget;
+        const thread = log.current;
+        // The failure control is removed during Retry. Keep a deliberate keyboard retry in this thread.
+        if (event.detail === 0 && button instanceof HTMLButtonElement && thread?.isConnected &&
+            button.ownerDocument === thread.ownerDocument && button.ownerDocument.hasFocus() &&
+            button.ownerDocument.activeElement === button) thread.focus({ preventScroll: true });
+        setAttempt(n => n + 1);
+      }}>Try again</Button></div>}
       {status === "ready" && member && readMarkFailed && <div class="tb-in-note" role="status">
         Portal did not mark this conversation as read. {!followingLatest && "Scroll to the latest message to retry. "}<Button size="sm" disabled={!followingLatest} onClick={() => void mark(true)}>Retry read mark</Button>
       </div>}
