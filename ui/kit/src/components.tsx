@@ -804,7 +804,7 @@ function topEscapeScope() {
 /** The open scopes that trap Tab, oldest first. Without this one each would pull the focus back inside itself in turn. */
 const trapScopes: object[] = [];
 
-export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; canEscape?: () => boolean; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
+export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; canEscape?: () => boolean; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean; preserveNewerFocus?: boolean } = {}) {
   // A menu's rows are every `menuitem`, `menuitemradio` and `menuitemcheckbox` (a zoom menu of radios, a View menu with a
   // checkbox); a list's rows are its `option`s. A row turned off with `aria-disabled` is still read out but is no stop.
   const row = `${o.items === "option" ? '[role="option"]' : '[role^="menuitem"]'}:not(:disabled)`;
@@ -818,7 +818,12 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       const first = wanted.reduce<HTMLElement | null>((hit, s) => hit ?? el.querySelector<HTMLElement>(s), null) ?? el.querySelector<HTMLElement>(o.menu ? stop : `[autofocus],input,textarea,select,${FOCUSABLE}`);
       (first ?? el).focus({ preventScroll: true });
     }
-    return () => { if (o.restore !== false && prev && document.contains(prev)) prev.focus({ preventScroll: true }); };
+    return () => {
+      if (o.restore === false || !prev || !document.contains(prev)) return;
+      const receiving = document.activeElement;
+      if (o.preserveNewerFocus && receiving?.isConnected && receiving !== document.body && !el?.contains(receiving)) return;
+      prev.focus({ preventScroll: true });
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Keys are heard from the commit that puts the scope on screen (a layout effect). Listening only after the next frame
@@ -939,10 +944,10 @@ export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void 
 const OVERLAY_FIRST = ['.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"]', ".df .btn.primary:not([disabled])", ".df button:not([disabled])"] as const;
 
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, label, alert, class: extra }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, label, alert, preserveNewerFocus, class: extra }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; label?: string; alert?: boolean; /** Leave focus alone if a later surface already took it before this dialog closed. */ preserveNewerFocus?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
-  useFocusScope(ref, { onEscape: onClose, canEscape, trap: true, first: OVERLAY_FIRST });
+  useFocusScope(ref, { onEscape: onClose, canEscape, trap: true, first: OVERLAY_FIRST, preserveNewerFocus });
   useOverlayHold("dialog-backdrop");
   useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.

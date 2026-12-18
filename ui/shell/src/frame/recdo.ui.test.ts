@@ -19,7 +19,8 @@ import {
 import { sidebarEntries } from "../state/sidebar";
 import { stageRequested } from "../state/stageMode";
 import type { SbEntry } from "../state/sidebarModel";
-import { apps, confirmDlg, layout } from "../state/store";
+import { apps, confirmDlg, layout, shortcutsOpen } from "../state/store";
+import { ShortcutsSheet } from "./Overlays";
 import { pressTopbarAction } from "../state/topbarActions";
 import { PALETTE_COMMANDS, handlePaletteDispatch, runCommand } from "./commands";
 import { runAction } from "./paneRun";
@@ -301,6 +302,78 @@ describe("with the lab on", () => {
     expect(recdoShown.peek()).toBe(true);
     expect(recdoError.peek()).toBeNull();
     expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["closed before replying", "escaped before replying", "still open", "same review"])("does not let a delayed save take focus from Keyboard shortcuts (%s)", async (visit) => {
+    let release!: (result: InvokeResponse) => void;
+    const reply = new Promise<InvokeResponse>((resolve) => { release = resolve; });
+    const invoke = vi.fn((_request: InvokeRequest) => reply);
+    const openRecipe = vi.fn();
+    setRecdoDeps({ invoke, announce: vi.fn(), toast: (t) => { toasts.push(t); return 1; }, openRecipe, now: () => clock });
+    const opener = document.body.appendChild(document.createElement("textarea"));
+    opener.setAttribute("aria-label", "Original editor");
+    let newer: HTMLInputElement | null = null;
+    const overlays = () => h("div", {}, h(RecdoMount, {}), shortcutsOpen.value ? h(ShortcutsSheet, {}) : null);
+    try {
+      act(() => { shortcutsOpen.value = false; render(h(overlays, {}), root); });
+      expect(startRecording()).toBe(true);
+      await noteRecdoAction(NOTE_ACTION, { title: "Fixture note" }, "ok");
+      opener.focus();
+      await act(async () => { runCommand(RECDO_STOP); });
+      const field = root.querySelector<HTMLInputElement>("input");
+      if (!field) throw new Error("Missing recipe name");
+      await vi.waitFor(() => expect(document.activeElement).toBe(field));
+      const prepared = recdoDraft.peek();
+      expect(prepared?.steps).toHaveLength(1);
+      const save = byText("Save as recipe");
+      if (!save) throw new Error("Missing Save as recipe");
+      await act(() => { save.focus(); save.click(); save.click(); });
+      expect(invoke).toHaveBeenCalledTimes(1);
+      const request = invoke.mock.calls[0]?.[0];
+      expect(request?.action).toBe("recipes.save.v1");
+      const submitted = validateRecipe((request?.input as { recipe?: unknown } | undefined)?.recipe);
+
+      if (visit === "closed before replying" || visit === "escaped before replying") {
+        if (visit === "escaped before replying") {
+          await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+        } else {
+          const close = root.querySelector<HTMLButtonElement>("[aria-label='Close']");
+          if (!close) throw new Error("Missing Close");
+          await act(() => { close.click(); });
+        }
+        expect(recdoShown.peek()).toBe(false);
+        expect(recdoDraft.peek()).toBe(prepared);
+        await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+      }
+      if (visit === "same review") {
+        field.focus();
+      } else {
+        // The actual shell command for Mod+/ opens its own sheet without waiting for the Recipes review.
+        await act(() => { expect(runCommand("openShortcuts")).toBe(true); });
+        newer = root.querySelector<HTMLInputElement>("input[aria-label='Find a binding']");
+        if (!newer) throw new Error("Missing shortcut editor search");
+        await vi.waitFor(() => expect(document.activeElement).toBe(newer));
+        const search = newer;
+        await act(() => { search.value = "pane"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+      }
+      await act(async () => { release({ status: "ok", invocation: "fixture-save", output: { recipe: { id: submitted.id } } }); await reply; });
+
+      expect(recdoDraft.peek()).toBeNull();
+      expect(root.querySelector("[aria-label='Recorded recipe']")).toBeNull();
+      expect(toasts.at(-1)).toContain("Nothing has run");
+      expect(openRecipe).not.toHaveBeenCalled();
+      expect(invoke).toHaveBeenCalledTimes(1);
+      if (newer) {
+        expect(newer.value).toBe("pane");
+        expect(newer.isConnected).toBe(true);
+      }
+      expect(document.activeElement).toBe(newer ?? opener);
+    } finally {
+      release({ status: "denied", invocation: "fixture-save-finished", error: { code: "denied_by_rule", message: "Fixture finished" } });
+      await reply;
+      await act(() => { shortcutsOpen.value = false; });
+      opener.remove();
+    }
   });
 
   it("a late save keeps a renamed draft open", async () => {
