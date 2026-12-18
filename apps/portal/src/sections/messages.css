@@ -5,6 +5,7 @@
 .msg-list-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-35) var(--sp-35) var(--sp-15); }
 .msg-h1 { margin: 0; flex: 1; font-size: var(--fs-lead); font-weight: 650; }
 .msg-list-tools { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-35) var(--sp-25); }
+.msg-search-row { display: flex; align-items: center; gap: var(--sp-2); }
 .msg-list-tools .inp { width: 100%; min-width: 0; }
 .msg-list-tools .mini-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; }
 .msg-rows { list-style: none; margin: 0; padding: 0 var(--sp-15) var(--sp-3); overflow-y: auto; flex: 1; min-height: 0; }

@@ -1795,3 +1795,124 @@ it("does not search or label Portal Mail by an unconfirmed older reply subject",
   expect(keys()).toEqual(["c3"]);
   expect(world.calls.map(([k]) => k)).toEqual(["conversations", "inbox", "conversations", "inbox", "conversations", "inbox"]);
 });
+
+it("filters Portal Mail by the current person's loaded unread rows and clears without opening anything", async () => {
+  const mail = { ...world.convs[2], last: undefined, head: 1, title: "Design review" };
+  world.convs = [
+    { ...mail, id: "person-unread", lastAt: 3000, mine: [{ address: me, readSeq: 0, unread: 1 }] },
+    { ...mail, id: "read-copy", lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }] },
+    { ...mail, id: "bot-unread", lastAt: 1000, unread: 1, members: ["bot:amy/reader", "user:bea"],
+      mine: [{ address: "bot:amy/reader", readSeq: 0, unread: 1 }] },
+  ];
+  await mount();
+  const search = must(root.querySelector<HTMLInputElement>('input[type=search]'));
+  await act(() => button(/^Mail$/).click());
+  await type(search, "Design review");
+  const keys = () => rows().map(row => row.dataset.conversation);
+  expect(keys()).toEqual(["person-unread", "read-copy", "bot-unread"]);
+  const unread = must(button(/^Unread$/));
+  const calls = world.calls.slice();
+  await act(() => unread.click());
+  expect(unread.getAttribute("aria-pressed")).toBe("true");
+  expect(keys()).toEqual(["person-unread"]);
+  expect(search.value).toBe("Design review");
+  expect(button(/^Mail$/).getAttribute("aria-selected")).toBe("true");
+  await type(search, "Unavailable subject");
+  expect(root.textContent).toContain("No unread in the loaded conversations matching these filters.");
+  const clear = must(button(/^Clear filters$/));
+  await act(() => clear.click());
+  expect(unread.getAttribute("aria-pressed")).toBe("false");
+  expect(search.value).toBe("");
+  expect(button(/^All$/).getAttribute("aria-selected")).toBe("true");
+  expect(keys()).toEqual(["person-unread", "read-copy", "bot-unread"]);
+  expect(world.calls).toEqual(calls);
+});
+
+it("does not present no unread as confirmed when the conversation list refresh fails", async () => {
+  const mail = { ...world.convs[2], last: undefined, head: 1, title: "Archive" };
+  world.convs = [{ ...mail, mine: [{ address: me, readSeq: 1, unread: 0 }] }];
+  await mount();
+  const unread = must(button(/^Unread$/));
+  await act(() => unread.click());
+  expect(root.textContent).toContain("No unread in the loaded");
+  world.listError = new Error("The fixture could not confirm the conversation list");
+  await act(() => emitPortal("portal.resync", { account: "acct", orgId: "org1" }));
+  await vi.waitFor(() => expect(root.textContent).toContain("The fixture could not confirm the conversation list"), { timeout: 1500 });
+  expect(root.textContent).not.toContain("No unread in the loaded");
+  expect(unread.getAttribute("aria-pressed")).toBe("true");
+  expect(world.calls.map(([name]) => name)).toEqual(["conversations", "inbox", "conversations", "inbox"]);
+});
+
+it.each(["no parsed rows", "unknown member count"] as const)(
+  "describes unavailable unread evidence without asserting nothing is unread: %s", async initial => {
+    world.convs = initial === "no parsed rows" ? [] : [{ ...world.convs[2], last: undefined, mine: [], head: 1 }];
+    await mount();
+    const calls = world.calls.slice();
+    const unread = must(button(/^Unread$/));
+    await act(() => unread.click());
+    const expected = initial === "no parsed rows"
+      ? "No conversations loaded to check for unread messages."
+      : "Unread counts are unavailable for some matching conversations.";
+    expect(root.textContent).toContain(expected);
+    expect(root.textContent).not.toContain("No unread in the loaded");
+    expect(root.textContent).not.toContain("No conversations yet");
+    expect(world.calls).toEqual(calls);
+  },
+);
+
+it("retires the local Unread selection on exact actor replacement in the same mounted Messages", async () => {
+  const seed = world.convs[2];
+  const sameThread = (id: string, actor: string, unread: number, lastAt: number) => ({
+    ...seed, id, lastAt, last: undefined, head: 1, members: ["user:amy", "user:bea"],
+    mine: [{ address: `user:${actor}`, readSeq: 1 - unread, unread }],
+  });
+  const list = () => rows().map(row => row.dataset.conversation);
+  const unread = () => must(button(/^Unread$/));
+  const amy = session();
+  const bea = { ...session(), me: { ...amy.me, user: { ...amy.me.user, id: "bea", name: "Bea" } } };
+  world.convs = [sameThread("c3", "amy", 1, 3000), sameThread("other-mail", "amy", 0, 2000)];
+  await mount(amy);
+  await act(() => unread().click());
+  expect(list()).toEqual(["c3"]);
+  world.convs = [sameThread("c3", "bea", 0, 3000), sameThread("other-mail", "bea", 1, 2000)];
+  await mount(bea);
+  expect(unread().getAttribute("aria-pressed")).toBe("false");
+  expect(list()).toEqual(["c3", "other-mail"]);
+  await act(() => unread().click());
+  expect(list()).toEqual(["other-mail"]);
+  world.convs = [sameThread("c3", "amy", 1, 3000), sameThread("other-mail", "amy", 0, 2000)];
+  await mount(amy);
+  expect(unread().getAttribute("aria-pressed")).toBe("false");
+  expect(list()).toEqual(["c3", "other-mail"]);
+  expect(world.calls.map(([name]) => name)).toEqual(["conversations", "inbox", "conversations", "inbox", "conversations", "inbox"]);
+});
+
+it("keeps the exact Mail composer draft when its row leaves Unread after an ordinary read acknowledgement", async () => {
+  const seed = world.convs[2];
+  world.convs = [{ ...seed, head: 1, unread: 1, mine: [{ address: me, readSeq: 0, unread: 1 }] }];
+  world.messages.c3 = [stored("c3", 1, { subject: "Launch notes", body: "Read this original note" })];
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  world.readMark = () => held;
+  const marks = () => world.calls.filter(([name]) => name === "markRead");
+  try {
+    await mount();
+    await act(() => must(button(/^Unread$/)).click());
+    expect(rows()).toHaveLength(1);
+    expect(marks()).toEqual([]);
+    await open(/^Mail: Launch notes/);
+    expect(marks()).toEqual([["markRead", "c3", { seq: 1 }]]);
+    expect(rows()).toHaveLength(1);
+    const body = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    body.focus();
+    await type(body, "Unsent context for this exact Mail thread");
+    const beforeAck = world.calls.slice();
+    await act(() => release());
+    await vi.waitFor(() => expect(rows()).toHaveLength(0));
+    expect(root.querySelector('textarea[aria-label="Message"]')).toBe(body);
+    expect(body.value).toBe("Unsent context for this exact Mail thread");
+    expect(document.activeElement).toBe(body);
+    expect(must(button(/^Unread$/)).getAttribute("aria-pressed")).toBe("true");
+    expect(world.calls).toEqual(beforeAck);
+  } finally { release(); }
+});

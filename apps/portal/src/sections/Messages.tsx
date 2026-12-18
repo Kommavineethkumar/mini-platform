@@ -294,6 +294,21 @@ export function Messages() {
       ? { ...c, last: undefined } : c);
     return filterConversations(current, kind, q, names, me);
   }, [convs, kind, q, names, me, observedHeads]);
+  const [unreadScope, setUnreadScope] = useState<typeof confirmedReads>();
+  const unreadOnly = unreadScope === confirmedReads;
+  const unreadMatches = unreadOnly ? shown.map(c => {
+    const own = c.mine.filter(r => r.address === me);
+    const count = own[0]?.unread;
+    if (own.length === 1 && count !== undefined && Number.isSafeInteger(count) && count >= 0) return { c, count };
+    // A bot-only thread does not carry a person's unread count.
+    if (!own.length && c.mine.length && !c.members.includes(me)) return { c, count: 0 };
+    return { c, count: undefined };
+  }) : [];
+  const displayed = unreadOnly ? unreadMatches.flatMap(({ c, count }) => count && count > 0 ? [c] : []) : shown;
+  const unreadEmpty = !convs.length
+    ? "No conversations loaded to check for unread messages."
+    : unreadMatches.some(({ count }) => count === undefined) ? "Unread counts are unavailable for some matching conversations."
+    : "No unread in the loaded conversations matching these filters.";
   const [creating, setCreating] = useState<ConversationKind | null>(() => (s.nav.params.to ? "dm" : null));
   // A follow-up from My requests (PTL-18) opens a new direct message to that person; the person still checks and sends it.
   const [startTo, setStartTo] = useState(s.nav.params.to ?? "");
@@ -321,6 +336,7 @@ export function Messages() {
     if (event.detail === 0 && doc && doc.activeElement === event.currentTarget && doc.hasFocus()) field.focus();
     setQ("");
     setKind("all");
+    setUnreadScope(undefined);
   };
   const backFocus = useRef<{ doc: Document; scope: typeof confirmedReads; origin?: ListOrigin }>();
   const backToList = (event: MouseEvent) => {
@@ -408,7 +424,11 @@ export function Messages() {
         <Button size="sm" kind="primary" icon="plus" onClick={() => setCreating("dm")}>New</Button>
       </div>
       <div class="msg-list-tools" role="search">
-        <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+        <div class="msg-search-row">
+          <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+          <Button size="sm" kind="ghost" pressed={unreadOnly}
+            onClick={() => setUnreadScope(scope => scope === confirmedReads ? undefined : confirmedReads)}>Unread</Button>
+        </div>
         <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />
       </div>
       {state === "loading" && <p class="msg-note"><Spinner /> Loading your conversations</p>}
@@ -422,17 +442,17 @@ export function Messages() {
           {retryingList ? "Checking mail previews…" : "Retry mail previews"}
         </Button>
       </div>}
-      {state === "ready" && !error && !shown.length && (
-        convs.length
+      {state === "ready" && !error && !displayed.length && (
+        convs.length || unreadOnly
           ? <div class="msg-note">
-            <span role="status">Nothing matches these filters.</span>
+            <span role="status">{unreadOnly ? unreadEmpty : "Nothing matches these filters."}</span>
             <Button size="sm" onClick={clearListFilters}>Clear filters</Button>
           </div>
           : <Empty icon="mail" title="No conversations yet" sub="Message someone in your organisation, start a channel or send mail." action={<Button kind="primary" onClick={() => setCreating("dm")}>Start a conversation</Button>} />
       )}
-      {state === "ready" && shown.length > 0 && (
+      {state === "ready" && displayed.length > 0 && (
         <ul class="msg-rows" onKeyDown={focusConversationByKey}>
-          {shown.map((c) => {
+          {displayed.map((c) => {
             const unread = unreadOf(c, me);
             const title = conversationTitle(c, names, me);
             // A live head can be known before its excerpt arrives, even when a list refresh reports an older head.
