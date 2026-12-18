@@ -1770,6 +1770,36 @@ it.each(["body", "subject"] as const)("waits for composed %s text before sending
   } finally { spy.mockRestore(); }
 });
 
+it("only resolves confirmed Mail mentions using the exact current local member names", async () => {
+  seedTeam();
+  const mail = need(fake.convs.find(c => c.id === "c3"));
+  const name = "Priya Raman";
+  const raw = `Check @{${PRIYA}} before Friday. Keep plain @Priya, reply@example.invalid, @{user:missing}, and @{user:incomplete`;
+  const shown = raw.replace(`@{${PRIYA}}`, `@${name}`);
+  const older = mail.last as { id: string; from: string; seq: number; at: number; subject: string; preview: string };
+  mail.members = [ME, PRIYA, "user:missing"];
+  mail.last = { ...older, preview: raw };
+  const sameTitle = conv({ id: "same-title-mail", kind: "mail", title: "Launch", head: 1, members: [ME],
+    last: { ...older, id: "decoy-m1", preview: raw } });
+  fake.hist.c3 = [msg("c3", 1, PRIYA, raw)];
+  fake.convs.push(sameTitle);
+  await mount(TEAM);
+  const row = need(rows().find(el => el.dataset.conversation === "c3"));
+  const decoy = need(rows().find(el => el.dataset.conversation === "same-title-mail"));
+  expect(row.querySelector(".tb-in-line")?.textContent).toContain(shown);
+  expect(row.getAttribute("aria-label")).toContain(shown);
+  expect(decoy.querySelector(".tb-in-line")?.textContent).toContain(raw);
+  expect(decoy.getAttribute("aria-label")).toContain(raw);
+  const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'));
+  await type(search, "before Friday");
+  expect(rows()).toHaveLength(0); // Preview text is not added to search.
+  await type(search, "");
+  await click(rows().find(el => el.dataset.conversation === "c3"));
+  expect(host.querySelector(`button[aria-label="@${name}: message ${name}"]`)).not.toBeNull();
+  expect(fake.sent).toEqual([]);
+  expect(fake.created).toEqual([]);
+});
+
 it("preserves same-head mail previews on failure and refreshes newer heads without showing old excerpts", async () => {
   seedTeam();
   const first = need(fake.convs[2]);

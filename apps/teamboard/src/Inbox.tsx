@@ -47,6 +47,16 @@ function when(at: number, now = Date.now()): string {
   return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
+/** Match the saved message for members already named in this Inbox. Keep other excerpt text as supplied. */
+function mailPreview(text: string, members: readonly Address[], localNames: ReadonlyMap<Address, string>): string {
+  if (!text.includes("@{")) return text;
+  return segments(text).map(part => {
+    if (!("mention" in part)) return part.text;
+    const name = members.includes(part.mention) ? localNames.get(part.mention) : undefined;
+    return name ? `@${name}` : `@{${part.mention}}`;
+  }).join("");
+}
+
 /** Width of an element, kept current with a ResizeObserver (0 until measured): the view can open in a narrow pane. */
 function useWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
   const [w, setW] = useState(0);
@@ -218,6 +228,11 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   useLayoutEffect(() => () => drafts.close(), [drafts]);
   const msgs = mini.messages;
   const dir = useDirectory(ctx, id);
+  const localNames = useMemo(() => {
+    const scoped = new Map(dir.people.map(person => [person.address, person.name]));
+    scoped.set(me, id.self.name || "You");
+    return scoped;
+  }, [dir.people, me, id.self.name]);
 
   const [convs, setConvs] = useState<InboxRow[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -542,7 +557,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             const localDraft = draftRows.has(c.id);
             const title = conversationTitle(c, names, me);
             const preview = previews[c.id];
-            const line = c.kind === "mail" && c.last && c.last.seq === c.head ? `${whoText(c.last.from, names, me)}: ${c.last.preview}`
+            const line = c.kind === "mail" && c.last && c.last.seq === c.head ? `${whoText(c.last.from, names, me)}: ${mailPreview(c.last.preview, c.members, localNames)}`
               : lastLine(preview?.seq === c.head ? preview : undefined, names, me);
             const remote = c.members.some((a) => addressParts(a)?.host);
             return (
