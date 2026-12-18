@@ -134,7 +134,11 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
         const field = e.currentTarget.elements.namedItem("question");
         if (field instanceof HTMLInputElement) void send(field.value, true);
       }}>
-        <input name="question" class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => { edit.current++; setText(e.currentTarget.value); }} maxLength={4000} />
+        <input name="question" class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => { edit.current++; setText(e.currentTarget.value); }}
+          onKeyDown={(e) => {
+            // A restored draft still needs a fresh Enter, not the repeat of the first press.
+            if (e.key === "Enter" && e.repeat && !e.isComposing && e.keyCode !== 229) e.preventDefault();
+          }} maxLength={4000} />
         <div class="c-bar">
           <div class="chips" role="group" aria-label="Suggestions">
             {SUGGESTIONS.map((s) => <Chip key={s} disabled={preview || busy} onClick={() => void send(s)}>{s}</Chip>)}

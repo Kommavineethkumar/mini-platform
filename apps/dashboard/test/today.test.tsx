@@ -84,6 +84,26 @@ describe("Dashboard Ask the Agent", () => {
     } finally { s.dispose(); }
   });
 
+  it("consumes a repeated Enter on a restored Agent draft, without intercepting a fresh press or composition", async () => {
+    const ask = vi.fn(async () => "cancelled" as const);
+    const s = await mountAsk(ask);
+    const key = (key: string, repeat = false, isComposing = false, keyCode = 0) =>
+      new KeyboardEvent("keydown", { key, repeat, isComposing, keyCode, bubbles: true, cancelable: true });
+    try {
+      await type("Keep the original after cancel");
+      await act(async () => { submit(); await Promise.resolve(); });
+      expect(input().value).toBe("Keep the original after cancel");
+      const held = key("Enter", true);
+      input().dispatchEvent(held);
+      expect(held.defaultPrevented).toBe(true);
+      for (const permitted of [key("Enter"), key("Enter", true, true), key("Enter", true, false, 229), key("a", true)]) {
+        input().dispatchEvent(permitted);
+        expect(permitted.defaultPrevented).toBe(false);
+      }
+      expect(ask.mock.calls).toEqual([["Keep the original after cancel"]]);
+    } finally { s.dispose(); }
+  });
+
   it("asks with the actual current field even if Send comes before repaint", async () => {
     const ask = vi.fn(async () => "cancelled" as const);
     const s = await mountAsk(ask);
