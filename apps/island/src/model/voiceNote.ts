@@ -5,7 +5,7 @@ export type VoiceReadiness = "checking" | "unconfirmed" | LinkStatus;
 
 const WHY: Record<string, string> = {
   no_provider: "No installed app offers Voice here, so the island shows activities only.", disabled: "Voice is turned off, so the island shows activities only.",
-  incompatible: "This version of Voice is not compatible with the Island.", timeout: "Voice is not answering.", crashed: "Voice stopped. Trying again.", stopped: "Voice stopped. Trying again.",
+  incompatible: "This version of Voice is not compatible with the Island.", timeout: "Voice is not answering.", crashed: "The Island lost its connection to Voice.", stopped: "Voice isn’t connected to the Island.",
   refused: "Voice did not accept the Island.", missing_features: "Voice lacks something the Island needs. Update Voice.", no_handler: "Voice is still starting.",
 };
 const QUIET = new Set(["no_provider", "disabled", "no_handler"]);
