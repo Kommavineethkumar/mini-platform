@@ -11057,6 +11057,13 @@
           "default": false
         },
         {
+          "key": "labsCatchMeUp",
+          "type": "boolean",
+          "title": "Labs: Catch me up",
+          "description": "Walk into a session that is already under way, or look away from one for a few minutes, and a short story tells you what you missed and where everyone is now, with Replay to watch the missed minutes back and Take me there to join in. Worked out on this device; nobody else sees that you were away. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsCatchUp",
           "type": "boolean",
           "title": "Labs: Catch up on a session",
