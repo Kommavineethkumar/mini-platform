@@ -18,6 +18,7 @@ import {
 import { draftOf } from "../src/core/blueprints";
 import { changeRequest } from "../src/core/feedback";
 import { readPromptArrival } from "../src/core/handoff";
+import { sketchDiff } from "../src/core/sketchDiff";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
@@ -119,6 +120,48 @@ describe("The sketch against the app", () => {
     expect(sketchNote(r, null)).toBeNull();
     expect(sketchNote(null, [])).toBeNull();
     expect(sketchNote(r, SCREEN.map((p) => ({ kind: p.k, text: p.t })))).toBeNull();
+  });
+
+  it("gives the same answer as the Sketch panel: a part the app gave other words is not missing", () => {
+    const r: SketchRecord = { project: PROJECT, at: 10, title: "Tally sketch", screen: SCREEN };
+    const renamed = [{ kind: "heading" as const, text: "Tally" }, { kind: "field" as const, text: "Name" }, { kind: "button" as const, text: "Add" }, { kind: "button" as const, text: "Download" }, { kind: "field" as const, text: "Due date" }];
+    expect(missingParts(SCREEN, renamed)).toEqual([]);
+    expect(sketchNote(r, renamed)).toBeNull();
+    // Renamed and missing together: the renamed field is in the app; only the parts it has no place for are asked for.
+    const mixed = [{ kind: "heading" as const, text: "Tally" }, { kind: "field" as const, text: "Your name" }, { kind: "button" as const, text: "Add" }];
+    const n = sketchNote(r, mixed);
+    expect(n?.text).toBe("From the sketch: 2 parts aren't in the app yet: Button “Export”, Field “Due date”");
+    expect(n?.ask).toBe(
+      "Add the parts from the sketch that aren't in the app yet, where the sketch has them: a button “Export” after the button “Add”, and a field “Due date” after the button “Export”.",
+    );
+  });
+
+  it("counts repeats: a sketched part paired once, as drawn or renamed, is not asked for twice", () => {
+    const screen: WorkScreen = [{ k: "button", t: "Add" }, { k: "button", t: "Add" }, { k: "button", t: "Add" }];
+    const r: SketchRecord = { project: PROJECT, at: 10, title: "Adds", screen };
+    const app = [{ kind: "button" as const, text: "add" }, { kind: "button" as const, text: "Remove" }];
+    expect(missingParts(screen, app)).toEqual([{ k: "button", t: "Add" }]);
+    expect(sketchNote(r, app)?.text).toBe("From the sketch: 1 part isn't in the app yet: Button “Add”");
+    expect(sketchNote(r, [...app, { kind: "button", text: "Clear" }])).toBeNull();
+  });
+
+  it("agrees with the panel for the same sketch and app", () => {
+    const apps = [
+      [],
+      [{ kind: "heading" as const, text: "Tally" }],
+      [{ kind: "field" as const, text: "Your name" }, { kind: "button" as const, text: "Export" }, { kind: "heading" as const, text: "Count" }],
+      [{ kind: "button" as const, text: "Send" }, { kind: "field" as const, text: "Due date" }, { kind: "field" as const, text: "Name" }, { kind: "button" as const, text: "add" }],
+      SCREEN.map((p) => ({ kind: p.k, text: `${p.t} now` })),
+    ];
+    const r: SketchRecord = { project: PROJECT, at: 10, title: "Tally sketch", screen: SCREEN };
+    for (const parts of apps) {
+      const d = sketchDiff(SCREEN, parts.map((p) => ({ k: p.kind, t: p.text })));
+      const panel = (d?.rows ?? []).flatMap((row) => (row.state === "missing" ? [{ k: row.k, t: row.sketch }] : []));
+      expect(missingParts(SCREEN, parts)).toEqual(panel);
+      const n = sketchNote(r, parts);
+      expect(n ? n.text : null).toBe(panel.length ? sketchNoteText(panel) : null);
+      expect(n?.text.match(/(\d+) parts? (?:is|are)n't/)?.[1] ?? "0").toBe(String(d?.counts.missing ?? 0));
+    }
   });
 });
 

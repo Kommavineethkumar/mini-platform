@@ -614,8 +614,9 @@ selected, **Make an app from this** sends Builder the screen as well as the word
   bottom, the way the Trail chips walk a path; with reduced motion (the Settings choice, else the system's), or in a hidden frame,
   they simply appear. Dismissing the note takes the card with it; the words stay in the box.
 - **After Make it.** The new app keeps the sketch on this device. Once the app is built, its headings, buttons and fields
-  (`partsOf`) are compared with the sketch's, by kind and words, case and the punctuation around them aside, counting repeats.
-  While any sketched part is missing, the notes list has **one** note from the board, "From the sketch: 2 parts aren't in the
+  (`partsOf`) are compared with the sketch's the way the Sketch panel compares them (`core/sketchDiff.ts`, below): by kind and
+  words, case and the punctuation around them aside, counting repeats, then a part the app gave other words in its place counts as
+  in the app, so the note and the panel give one answer. While any sketched part is missing, the notes list has **one** note from the board, "From the sketch: 2 parts aren't in the
   app yet: Button “Export”, Field “Due date”", with its chip opening the board. Its one action is **Add them** (in place of
   Change this), which puts a plain request in the chat box and waits: "Add the parts from the sketch that aren't in the app yet,
   where the sketch has them: a button “Export” after the button “Add”, and a field “Due date” after the button “Export”." Each
