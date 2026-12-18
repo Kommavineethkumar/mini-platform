@@ -6,7 +6,7 @@
 // away and remembered on this device.
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { h, render } from "preact";
+import { h, options, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ContextsTree } from "@mini/types";
 import { LibraryPage } from "../library";
@@ -206,6 +206,79 @@ describe("Library › Apps with the street", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     return install;
   };
+
+  it("does not move focus to a queued shop heading after the keyboard moved to a different pane", async () => {
+    labStreet.value = true;
+    const install = await show();
+    const outside = document.createElement("button");
+    outside.textContent = "Other pane";
+    document.body.append(outside);
+    const before = options.requestAnimationFrame;
+    const pending: (() => void)[] = [];
+    options.requestAnimationFrame = (task) => { pending.push(task); };
+    try {
+      const board = shop("Team board");
+      board.focus();
+      board.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      const heading = must(door().querySelector(".st-door-name"));
+      expect(heading.textContent).toContain("Team board");
+      expect(document.activeElement === board).toBe(true);
+      expect(pending.length).toBeGreaterThan(0);
+
+      outside.focus();
+      for (const task of pending.splice(0)) task();
+      expect(document.activeElement?.textContent).toBe("Other pane");
+      expect(board.getAttribute("aria-expanded")).toBe("true");
+      expect(install).not.toHaveBeenCalled();
+
+      board.focus();
+      key(board, "Enter");
+      expect(document.activeElement === heading).toBe(true);
+    } finally {
+      options.requestAnimationFrame = before;
+      outside.remove();
+    }
+  });
+
+  it("does not reopen a queued door after Plain list and a fresh Walk the street", async () => {
+    labStreet.value = true;
+    const install = await show();
+    const before = options.requestAnimationFrame;
+    const pending: (() => void)[] = [];
+    options.requestAnimationFrame = (task) => { pending.push(task); };
+    try {
+      const board = shop("Team board");
+      board.focus();
+      board.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      const oldHeading = must(door().querySelector(".st-door-name"));
+      expect(pending.length).toBeGreaterThan(0);
+
+      const list = must(button("Plain list"));
+      list.focus();
+      list.click();
+      await Promise.resolve();
+      expect(oldHeading.isConnected).toBe(false);
+      const street = must(button("Walk the street"));
+      street.focus();
+      street.click();
+      await Promise.resolve();
+      for (const task of pending.splice(0)) task();
+      expect(root.querySelector(".st-door")).toBeNull();
+      expect(document.activeElement === street).toBe(true);
+      expect(shop("Team board").getAttribute("aria-expanded")).toBe("false");
+
+      const fresh = shop("Terminal Buddy");
+      fresh.focus();
+      key(fresh, "Enter");
+      expect(document.activeElement === door().querySelector(".st-door-name")).toBe(true);
+      expect(document.activeElement?.textContent).toContain("Terminal Buddy");
+      expect(install).not.toHaveBeenCalled();
+    } finally {
+      options.requestAnimationFrame = before;
+    }
+  });
 
   it("is the usual grid with the lab off", async () => {
     await show();
