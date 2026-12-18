@@ -20,7 +20,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, frameHidden, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -478,6 +478,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     const leaving = !!lost?.from.isConnected && !!lost.from.closest("[data-leaving]");
     if (!lost || (lost.from.isConnected && !leaving)) return;
     const doc = lost.from.ownerDocument;
+    // Done can finish gathering after the shell has parked this Canvas.
+    if (lost.from.matches(".canvas-droplet") && (!doc.hasFocus() || frameHidden(doc))) return;
     const active = doc.activeElement;
     if (active && active !== doc.body && !(leaving && lost.from.contains(active))) return;
     const board = canvasRef.current;

@@ -107,6 +107,47 @@ describe("Hands on the desk in Requests", () => {
     expect(decide).toHaveBeenLastCalledWith(third.id, "allow_once", undefined);
   });
 
+  it.each([false, true])("keeps keyboard focus when a Desktop decision settles without carrying it to another request (moved: %s)", async (moved) => {
+    const desktopCard = (op: string, title: string, expiresAfter: number) => {
+      const r = { ...desktop(op), id: `req_${expiresAfter}`, summary: title, expiresAt: Date.now() + expiresAfter };
+      return { ...r, detail: { ...r.detail, card: cardFromLegacy(r) } };
+    };
+    const first = desktopCard("snapshot", "Read snapshot one", 40_000);
+    const second = desktopCard("snapshot", "Read snapshot two", 50_000);
+    const pressCard = desktopCard("press", "Press the test control", 60_000);
+    let result = [first, second];
+    vi.mocked(api.requests).mockImplementation(async () => result);
+    let finish = () => {};
+    decide.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({}); }));
+    await mount();
+    const detail = () => root.querySelector(".rq-head h2")?.textContent;
+    expect(detail()).toBe(first.summary);
+    const once = must(button("Allow once"), "first snapshot decision");
+    act(() => { once.focus(); });
+    await press("Allow once");
+    expect(decide).toHaveBeenCalledExactlyOnceWith(first.id, "allow_once", undefined);
+    const other = must([...root.querySelectorAll<HTMLButtonElement>("button.row")].find((b) => b.textContent?.includes(second.summary)), "second snapshot row");
+    if (moved) act(() => { other.focus(); });
+    result = [{ ...first, status: "allowed", decision: "allow_once" }, second, pressCard];
+    await act(async () => { finish(); });
+    await flush();
+    await act(async () => { await new Promise(requestAnimationFrame); });
+    expect(detail()).toBe(second.summary);
+    expect(toast).toHaveBeenCalledWith("Allowed once");
+    expect(document.activeElement).toBe(moved ? other : root.querySelector("h1"));
+    expect(decide).toHaveBeenCalledExactlyOnceWith(first.id, "allow_once", undefined);
+
+    const next = must([...root.querySelectorAll<HTMLButtonElement>("button.row")].find((b) => b.textContent?.includes(pressCard.summary)), "press row");
+    act(() => { next.focus(); next.click(); });
+    await flush();
+    expect(detail()).toBe(pressCard.summary);
+    expect(button("More ways to allow")).toBeUndefined();
+    expect(button("Always allow")).toBeUndefined();
+    expect(button("Allow for this task")).toBeUndefined();
+    expect(button("Allow once")).toBeTruthy();
+    expect(decide).toHaveBeenCalledExactlyOnceWith(first.id, "allow_once", undefined);
+  });
+
   it.each([false, true])("keeps keyboard position when a refused Desktop control disappears (moved: %s)", async (moved) => {
     const r = desktop("snapshot");
     vi.mocked(api.requests).mockResolvedValue([{ ...r, detail: { ...r.detail, card: cardFromLegacy(r) } }]);

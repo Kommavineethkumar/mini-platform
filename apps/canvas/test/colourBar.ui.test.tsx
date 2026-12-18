@@ -151,6 +151,33 @@ describe("the colour bar on the board", () => {
     expect(document.activeElement).toBe(more);
   });
 
+  it.each(["foreground", "blurred", "parked"] as const)("hands back Done focus only while Canvas stays in front (%s)", async state => {
+    mocks.labsDroplet = true;
+    await open({ "me1:1": rect({ x: 100, y: 200 }) });
+    await press("pointerdown", 190, 290);
+    await press("pointerup", 190, 290);
+    const done = el.querySelector<HTMLButtonElement>('.canvas-droplet button[title="Done"]');
+    const board = el.querySelector("canvas");
+    if (!done || !board) throw new Error("Missing Done or canvas");
+    const roomFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await act(() => {
+        done.focus();
+        expect(document.activeElement).toBe(done);
+        done.click();
+        if (state === "blurred") roomFocus.mockReturnValue(false);
+        if (state === "parked") document.documentElement.setAttribute("data-frame-hidden", "");
+      });
+      await vi.waitFor(() => expect(el.querySelector(".canvas-droplet")).toBeNull(), { timeout: 2000 });
+      if (state === "foreground") expect(document.activeElement).toBe(board);
+      else expect(document.activeElement).not.toBe(board);
+      expect(fills()).toEqual({ "me1:1": "accent" });
+    } finally {
+      document.documentElement.removeAttribute("data-frame-hidden");
+      roomFocus.mockRestore();
+    }
+  });
+
   it("recolours every selected shape as one step that one Undo takes back", async () => {
     await open({ "me1:1": rect({ x: 100, y: 200 }), "me1:2": rect({ x: 300, y: 200, fill: "ok", stroke: "ok", parent: { id: "root", pos: "W" } }) });
     // A marquee around both.
