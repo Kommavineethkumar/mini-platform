@@ -10,6 +10,12 @@
 // - after you answer it tells you who is with you ("You and Ben picked Coffee"), because a warm-up is about the people;
 // - when the time is up, the result lands on the board as a card in the lane where it belongs, so the warm-up is part of
 //   the session and not a game beside it.
+// Two more games carry the room past the first minute:
+// - Idea sprint: two minutes, as many ideas as the room can find, each one a real card on the board the moment it is
+//   added. A goal sized to the people here ("Can we reach 20?") fills as the ideas come, each dot in its writer's colour,
+//   and the room hears when it is reached;
+// - Pass the pen: the people here in turn, each adding one line to a shared story or plan while the others watch the pen
+//   move from face to face. A turn not taken in 20 seconds passes by itself, so nobody holds the room up.
 // One entry under `WARMUP_ID` holds the warm-up; each person's answer is an entry of its own, under an id made of the
 // warm-up's key and the person, so two people answering at once never collide and answering again changes your answer.
 import type { Card, Entry, Kind, Person } from "./model";
@@ -24,19 +30,28 @@ export function warmupLab(settings: Readonly<Record<string, unknown>> | null | u
 /** The one place in a session that holds its warm-up. */
 export const WARMUP_ID = "warmup";
 
-export const GAMES = ["pair", "poll", "word"] as const;
+export const GAMES = ["pair", "poll", "word", "sprint", "pen"] as const;
 export type Game = (typeof GAMES)[number];
 export const isGame = (x: unknown): x is Game => typeof x === "string" && (GAMES as readonly string[]).includes(x);
-export const GAME_NAME: Record<Game, string> = { pair: "This or that", poll: "Quick poll", word: "One word" };
-export const GAME_ICON: Record<Game, string> = { pair: "columns", poll: "chart", word: "zap" };
+export const GAME_NAME: Record<Game, string> = { pair: "This or that", poll: "Quick poll", word: "One word", sprint: "Idea sprint", pen: "Pass the pen" };
+export const GAME_ICON: Record<Game, string> = { pair: "columns", poll: "chart", word: "zap", sprint: "clock", pen: "edit" };
 /** What each game is, in a few words, under its name in the menu. */
-export const GAME_HINT: Record<Game, string> = { pair: "Two choices, everyone picks a side", poll: "One question, a few answers", word: "Everyone says one word" };
+export const GAME_HINT: Record<Game, string> = {
+  pair: "Two choices, everyone picks a side", poll: "One question, a few answers", word: "Everyone says one word",
+  sprint: "As many ideas as we can in 2 minutes", pen: "Each person adds a line, then passes it on",
+};
 /** How long each game runs, in seconds: long enough for everyone to answer, short enough to stay a warm-up. */
-export const GAME_SECONDS: Record<Game, number> = { pair: 30, poll: 45, word: 60 };
+export const GAME_SECONDS: Record<Game, number> = { pair: 30, poll: 45, word: 60, sprint: 120, pen: 20 };
 /** How many answers each game offers to pick from (One word has none). */
-export const GAME_OPTIONS: Record<Game, { min: number; max: number }> = { pair: { min: 2, max: 2 }, poll: { min: 2, max: 4 }, word: { min: 0, max: 0 } };
+export const GAME_OPTIONS: Record<Game, { min: number; max: number }> = { pair: { min: 2, max: 2 }, poll: { min: 2, max: 4 }, word: { min: 0, max: 0 }, sprint: { min: 0, max: 0 }, pen: { min: 0, max: 0 } };
 
-export const WARM_LIMITS = { ask: 120, option: 40, word: 24 } as const;
+export const WARM_LIMITS = { ask: 120, option: 40, word: 24, line: 100 } as const;
+/** How long each turn of Pass the pen lasts before the pen passes by itself. */
+export const TURN_MS = GAME_SECONDS.pen * 1000;
+/** Pass the pen goes round the people here: two to twelve turns, twice round when there are only two or three people. */
+export const PEN_TURNS = { min: 2, max: 12 } as const;
+/** An idea sprint's goal: five ideas for each person here, from 10 to 100, in steps of 5. */
+export const SPRINT_GOAL = { min: 10, max: 100, each: 5 } as const;
 /** The longest a stored warm-up may run: room for a later version to offer longer ones than this one shows. */
 export const MAX_WARM_MS = 15 * 60_000;
 /** A late answer still counts if it was written this soon after the end: clocks are never quite the same. */
@@ -50,10 +65,15 @@ export const WARM_KEY = /^[a-z0-9]{6,16}$/;
  *  card on the board. Finishing early writes it again with an earlier end. */
 export interface Warmup {
   t: "warmup"; key: string; game: Game; ask: string; options?: string[]; starts: number; ends: number; by: Person; at: number; landed?: true;
+  /** Idea sprint: how many ideas the room is aiming for. */
+  goal?: number;
+  /** Pass the pen: who holds the pen, turn by turn. */
+  turns?: Person[];
 }
-/** One person's answer: the option they picked, or the word they said. */
-export interface WarmAnswer { t: "warm"; key: string; pick?: number; word?: string; by: Person; at: number }
-export const answerId = (key: string, person: string): string => `w:${key}:${person}`;
+/** One person's answer: the option they picked, the word they said, or (Pass the pen) their line for turn `n`. An idea
+ *  sprint has no answers of its own: its ideas are the cards added while it runs, read back in this shape. */
+export interface WarmAnswer { t: "warm"; key: string; pick?: number; word?: string; line?: string; n?: number; by: Person; at: number }
+export const answerId = (key: string, person: string, n?: number): string => (n === undefined ? `w:${key}:${person}` : `w:${key}:${person}:${n}`);
 /** The card a warm-up's result becomes. Made from its key, so two people landing it at once write one card. */
 export const resultCardId = (key: string): string => `warm-${key}`;
 
@@ -65,7 +85,9 @@ const isLine = (x: unknown, max: number): x is string => typeof x === "string" &
 export const foldWord = (s: string): string => s.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
 const onlyKeys = (x: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(x).every((k) => keys.includes(k));
 
-const WARMUP_KEYS = ["t", "key", "game", "ask", "options", "starts", "ends", "by", "at", "landed"];
+const WARMUP_KEYS = ["t", "key", "game", "ask", "options", "starts", "ends", "by", "at", "landed", "goal", "turns"];
+const isPerson = (x: unknown): x is Person => typeof x === "object" && x !== null && typeof (x as Person).id === "string" && (x as Person).id !== "" &&
+  typeof (x as Person).name === "string" && (x as Person).id.length <= 256 && (x as Person).name.length <= 120;
 /** Why a value cannot be stored as a warm-up; null when it can. Only its own keys: nothing else rides along. */
 export function warmupProblem(x: Record<string, unknown>): string | null {
   if (!onlyKeys(x, WARMUP_KEYS) || typeof x.key !== "string" || !WARM_KEY.test(x.key) || !isGame(x.game)) return "The warm-up cannot be read.";
@@ -79,20 +101,27 @@ export function warmupProblem(x: Record<string, unknown>): string | null {
   }
   if (!isTime(x.starts) || !isTime(x.ends) || x.ends <= x.starts || x.ends - x.starts > MAX_WARM_MS) return "The warm-up's times cannot be read.";
   if (x.landed !== undefined && x.landed !== true) return "The warm-up cannot be read.";
+  if ((x.goal !== undefined) !== (x.game === "sprint")) return "The warm-up cannot be read.";
+  if (x.goal !== undefined && (typeof x.goal !== "number" || !Number.isSafeInteger(x.goal) || x.goal < 1 || x.goal > SPRINT_GOAL.max)) return "The sprint's goal cannot be read.";
+  if ((x.turns !== undefined) !== (x.game === "pen")) return "The warm-up cannot be read.";
+  if (x.turns !== undefined && (!Array.isArray(x.turns) || x.turns.length < PEN_TURNS.min || x.turns.length > PEN_TURNS.max || !x.turns.every(isPerson))) return "Pass the pen needs two to twelve turns.";
   return null;
 }
 
 /** Why a value cannot be stored as an answer; null when it can. A pick or a word, never both. */
 export function answerProblem(x: Record<string, unknown>): string | null {
-  if (!onlyKeys(x, ["t", "key", "pick", "word", "by", "at"]) || typeof x.key !== "string" || !WARM_KEY.test(x.key)) return "The answer cannot be read.";
-  if ((x.pick === undefined) === (x.word === undefined)) return "Pick an answer or say a word.";
+  if (!onlyKeys(x, ["t", "key", "pick", "word", "line", "n", "by", "at"]) || typeof x.key !== "string" || !WARM_KEY.test(x.key)) return "The answer cannot be read.";
+  if ([x.pick, x.word, x.line].filter((v) => v !== undefined).length !== 1) return "Pick an answer or say a word.";
+  if ((x.line === undefined) !== (x.n === undefined)) return "The answer cannot be read.";
+  if (x.line !== undefined && !isLine(x.line, WARM_LIMITS.line)) return `Write your line in up to ${WARM_LIMITS.line} characters.`;
+  if (x.n !== undefined && (typeof x.n !== "number" || !Number.isSafeInteger(x.n) || x.n < 0 || x.n >= PEN_TURNS.max)) return "The answer cannot be read.";
   if (x.pick !== undefined && (typeof x.pick !== "number" || !Number.isSafeInteger(x.pick) || x.pick < 0 || x.pick >= GAME_OPTIONS.poll.max)) return "Pick one of the answers.";
   if (x.word !== undefined && !isLine(x.word, WARM_LIMITS.word)) return `Say it in up to ${WARM_LIMITS.word} characters.`;
   return null;
 }
 
 /** Where an answer may be kept: only under its own warm-up's key and the person who gave it. */
-export const answerAt = (id: string, a: { key: string; by: Person }): boolean => id === answerId(a.key, a.by.id);
+export const answerAt = (id: string, a: { key: string; by: Person; n?: number }): boolean => id === answerId(a.key, a.by.id, a.n);
 
 /** The session's warm-up, read from its room: null when there is none. */
 export function warmupOf(entries: Iterable<Entry<{ t: string }>>): Warmup | null {
@@ -101,7 +130,7 @@ export function warmupOf(entries: Iterable<Entry<{ t: string }>>): Warmup | null
 }
 
 /** Whether the warm-up is on at `now`: started and not yet over. */
-export const warmOn = (w: Warmup | null, now: number): w is Warmup => w !== null && w.starts <= now && now < w.ends;
+export const warmOn = (w: Warmup | null, now: number, end = w?.ends ?? 0): w is Warmup => w !== null && w.starts <= now && now < end;
 
 /** The answers to this warm-up, one per person (the latest), in the order they were first given. Answers to an earlier
  *  warm-up, answers kept under someone else's name and picks this warm-up does not offer count for nothing. */
@@ -109,12 +138,73 @@ export function answersOf(entries: Iterable<Entry<{ t: string }>>, w: Warmup | n
   if (w === null) return [];
   const out: WarmAnswer[] = [];
   for (const e of entries) {
+    // An idea sprint's ideas are the cards written while it ran, by anyone, in any lane.
+    if (w.game === "sprint") {
+      const c = e.value as Card;
+      if (c.t === "card" && e.id !== resultCardId(w.key) && c.by && typeof c.text === "string" && c.at >= w.starts && c.at <= w.ends + LATE_MS) out.push({ t: "warm", key: w.key, word: c.text, by: c.by, at: c.at });
+      continue;
+    }
     const a = e.value as WarmAnswer;
     if (a.t !== "warm" || a.key !== w.key || !answerAt(e.id, a) || a.at > w.ends + LATE_MS) continue;
-    if (w.game === "word" ? a.word === undefined : a.pick === undefined || a.pick >= (w.options?.length ?? 0)) continue;
+    if (w.game === "pen") {
+      // A line counts only from the person whose turn it was.
+      if (a.line === undefined || a.n === undefined || w.turns?.[a.n]?.id !== a.by.id) continue;
+    } else if (w.game === "word" ? a.word === undefined : a.pick === undefined || a.pick >= (w.options?.length ?? 0)) continue;
     out.push(a);
   }
   return out.sort((a, b) => a.at - b.at || (a.by.id < b.by.id ? -1 : a.by.id > b.by.id ? 1 : 0));
+}
+
+/** Where Pass the pen stands at `now`: whose turn it is and until when, the lines so far in turn order, the turns that
+ *  passed by themselves, and when the last turn ended (null while turns remain). Each turn starts when the one before
+ *  it ended: at its line, or at its 20 seconds if nobody wrote. */
+export interface PenState { turn: number; holder: Person | null; until: number; lines: (WarmAnswer | null)[]; done: number | null }
+export function penOf(w: Warmup, answers: readonly WarmAnswer[], now: number): PenState {
+  const turns = w.turns ?? [];
+  const lines: (WarmAnswer | null)[] = [];
+  let t = w.starts;
+  for (let n = 0; n < turns.length; n++) {
+    const until = t + TURN_MS;
+    const line = answers.find((a) => a.n === n && a.at >= t - LATE_MS && a.at <= until + LATE_MS && a.at <= now) ?? null;
+    if (line) { lines.push(line); t = Math.max(t, line.at); continue; }
+    if (now < until && now < w.ends) return { turn: n, holder: turns[n] ?? null, until, lines, done: null };
+    lines.push(null);
+    t = until;
+  }
+  return { turn: turns.length, holder: null, until: t, lines, done: Math.min(t, w.ends) };
+}
+
+/** When the warm-up ends: when its time is up, or for Pass the pen when the last turn is over if that is sooner. */
+export function endOf(w: Warmup, answers: readonly WarmAnswer[]): number {
+  if (w.game !== "pen") return w.ends;
+  return penOf(w, answers, Number.POSITIVE_INFINITY).done ?? w.ends;
+}
+
+/** How an idea sprint stands: how many ideas, and how many from each person, the most first. */
+export interface Sprint { total: number; goal: number; people: { person: Person; n: number }[] }
+export function sprintOf(w: Warmup, answers: readonly WarmAnswer[]): Sprint {
+  const by = new Map<string, { person: Person; n: number }>();
+  for (const a of answers) {
+    const p = by.get(a.by.id);
+    if (p) p.n++; else by.set(a.by.id, { person: a.by, n: 1 });
+  }
+  return { total: answers.length, goal: w.goal ?? SPRINT_GOAL.min, people: [...by.values()].sort((a, b) => b.n - a.n) };
+}
+
+/** The goal for a sprint with `people` here. */
+export const sprintGoal = (people: number): number =>
+  Math.min(SPRINT_GOAL.max, Math.max(SPRINT_GOAL.min, Math.ceil((people * SPRINT_GOAL.each) / 5) * 5));
+
+/** Who holds the pen, turn by turn: the starter first, then everyone else here by name, twice round for two or three. */
+export function penTurns(starter: Person, others: readonly Person[]): Person[] {
+  const seen = new Set([starter.id]);
+  const rest = others.filter((p) => {
+    if (seen.has(p.id)) return false;
+    seen.add(p.id);
+    return true;
+  }).sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+  const once = [starter, ...rest].slice(0, PEN_TURNS.max).map((p) => ({ id: p.id, name: p.name }));
+  return once.length <= 3 ? [...once, ...once].slice(0, PEN_TURNS.max) : once;
 }
 
 /** One answer's key, for counting and matching: the pick, or the word folded. */
@@ -190,7 +280,14 @@ export function answeredText(n: number): string {
 export function resultText(w: Warmup, answers: readonly WarmAnswer[]): string {
   const ask = w.ask.trim();
   let body: string;
-  if (w.game === "word") {
+  if (w.game === "sprint") {
+    const s = sprintOf(w, answers);
+    const ideas = plural(s.total, "idea", "ideas");
+    body = s.total === 0 ? "No ideas this time." : `${ideas} from ${plural(s.people.length, "person", "people")}${s.total >= s.goal ? `, goal of ${s.goal} reached` : `, aiming for ${s.goal}`}.`;
+  } else if (w.game === "pen") {
+    const lines = penOf(w, answers, Number.POSITIVE_INFINITY).lines.filter((l): l is WarmAnswer => l !== null);
+    body = lines.length === 0 ? "Nobody wrote a line." : lines.map((l) => l.line?.trim() ?? "").join(" / ");
+  } else if (w.game === "word") {
     const cloud = cloudOf(answers);
     body = cloud.length === 0 ? "Nobody said a word." : cloud.map((c) => (c.n > 1 ? `${c.word} (${c.n})` : c.word)).join(", ");
   } else {
@@ -201,14 +298,15 @@ export function resultText(w: Warmup, answers: readonly WarmAnswer[]): string {
       body = order.map((x) => `${x.o} ${x.n}`).join(", ");
     }
   }
-  const text = `Warm-up · ${ask}${/[?.!:]$/.test(ask) ? "" : ":"} ${body}`;
+  const name = w.game === "sprint" || w.game === "pen" ? GAME_NAME[w.game] : "Warm-up";
+  const text = `${name} · ${ask}${/[?.!:]$/.test(ask) ? "" : ":"} ${body}`;
   return text.length <= 500 ? text : `${text.slice(0, 499)}…`;
 }
 
 /** What the session hears when the warm-up starts. */
 export const startedText = (w: Warmup): string => `A warm-up has started: ${GAME_NAME[w.game]}. ${w.ask.trim()}`;
 /** What the session hears when it ends. */
-export const overText = (w: Warmup, answers: readonly WarmAnswer[]): string => `The warm-up is over. ${resultText(w, answers).replace(/^Warm-up · /, "")}`;
+export const overText = (w: Warmup, answers: readonly WarmAnswer[]): string => `The warm-up is over. ${resultText(w, answers).replace(/^[^·]+ · /, "")}`;
 
 // ---------------------------------------------------------------- making one
 
@@ -226,10 +324,16 @@ export function warmKey(r1: number, r2: number): string {
   return `${part(r1)}${part(r2)}`;
 }
 
-/** A new warm-up of `game`, starting now. Answers are trimmed; empty ones are left out. */
-export function newWarmup(game: Game, ask: string, options: readonly string[], by: Person, now: number, key: string): Warmup {
+/** A new warm-up of `game`, starting now. Answers are trimmed; empty ones are left out. `here` is everyone else in the
+ *  session now: it sizes a sprint's goal and sets who holds the pen. */
+export function newWarmup(game: Game, ask: string, options: readonly string[], by: Person, now: number, key: string, here: readonly Person[] = []): Warmup {
   const w: Warmup = { t: "warmup", key, game, ask: ask.trim(), starts: now, ends: now + GAME_SECONDS[game] * 1000, by, at: now };
   if (GAME_OPTIONS[game].max > 0) w.options = options.map((o) => o.trim()).filter(Boolean);
+  if (game === "sprint") w.goal = sprintGoal(1 + new Set(here.filter((p) => p.id !== by.id).map((p) => p.id)).size);
+  if (game === "pen") {
+    w.turns = penTurns(by, here);
+    w.ends = now + w.turns.length * TURN_MS;
+  }
   return w;
 }
 
@@ -259,6 +363,14 @@ const COMMON: Record<Game, Prompt[]> = {
     { ask: "One word for how you are arriving", options: [] },
     { ask: "One word for your week so far", options: [] },
   ],
+  sprint: [
+    { ask: "Ways to make Mondays better", options: [] },
+    { ask: "Names for this project", options: [] },
+  ],
+  pen: [
+    { ask: "Plan a perfect team day, one line each", options: [] },
+    { ask: "Tell the story of a rainy Tuesday, one line each", options: [] },
+  ],
 };
 
 const FOR_KIND: Record<Kind, Record<Game, Prompt[]>> = {
@@ -266,21 +378,29 @@ const FOR_KIND: Record<Kind, Record<Game, Prompt[]>> = {
     pair: [{ ask: "Short and sharp, or take our time?", options: ["Short and sharp", "Take our time"] }],
     poll: [{ ask: "How much of this meeting do we need?", options: ["All of it", "Half of it", "Just the end", "It could be a message"] }],
     word: [{ ask: "One word for what you want from this meeting", options: [] }],
+    sprint: [{ ask: "Things we could decide today", options: [] }],
+    pen: [{ ask: "Write today's agenda, one line each", options: [] }],
   },
   brainstorm: {
     pair: [{ ask: "Safe bets or wild ideas today?", options: ["Safe bets", "Wild ideas"] }, { ask: "Many ideas or a few good ones?", options: ["Many ideas", "A few good ones"] }],
     poll: [{ ask: "How bold should today's ideas be?", options: ["Safe", "A bit bold", "Very bold", "Anything goes"] }],
     word: [{ ask: "One word for what we want to make", options: [] }],
+    sprint: [{ ask: "Ideas for what we want to make", options: [] }],
+    pen: [{ ask: "Tell the story of our first happy user, one line each", options: [] }],
   },
   build: {
     pair: [{ ask: "Ship today or polish tomorrow?", options: ["Ship today", "Polish tomorrow"] }, { ask: "Small steps or one big leap?", options: ["Small steps", "One big leap"] }],
     poll: [{ ask: "How sure are we about what to build?", options: ["Very sure", "Mostly sure", "Not yet", "No idea"] }],
     word: [{ ask: "One word for what we are building", options: [] }],
+    sprint: [{ ask: "Small things that would make the app better", options: [] }],
+    pen: [{ ask: "Describe the app we are building, one line each", options: [] }],
   },
   review: {
     pair: [{ ask: "Keep it simple or add more?", options: ["Keep it simple", "Add more"] }],
     poll: [{ ask: "Your first feeling about what we are reviewing?", options: ["I love it", "I like it", "Not sure", "Worried"] }],
     word: [{ ask: "One word for your first impression", options: [] }],
+    sprint: [{ ask: "Things that already work well", options: [] }],
+    pen: [{ ask: "Walk through what we are reviewing, one line each", options: [] }],
   },
 };
 

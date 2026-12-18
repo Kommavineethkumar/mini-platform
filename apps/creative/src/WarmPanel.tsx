@@ -7,9 +7,10 @@ import { mini } from "@mini/sdk";
 import { clockText, leftText } from "./round";
 import { LANES, type Kind } from "./model";
 import {
-  answeredText, cloudOf, deal, foldWord, dealProblem, GAME_HINT, GAME_ICON, GAME_NAME, GAME_OPTIONS, GAME_SECONDS, leanOf, namesText,
-  RESULT_LANE, tallyOf, WARM_LIMITS, warmOn, warmupLab, withMe, withMeText, type Game, type WarmAnswer, type Warmup,
+  answeredText, cloudOf, deal, endOf, foldWord, dealProblem, GAME_HINT, GAME_ICON, GAME_NAME, GAME_OPTIONS, GAME_SECONDS, leanOf, namesText,
+  penOf, RESULT_LANE, sprintOf, tallyOf, TURN_MS, WARM_LIMITS, warmOn, warmupLab, withMe, withMeText, type Game, type WarmAnswer, type Warmup,
 } from "./warmup";
+import { LIMITS } from "./model";
 
 /** Creative's `labsWarmups` setting, followed live; off when Creative is not hosted. */
 export function useWarmupLab(): boolean {
@@ -21,12 +22,14 @@ export function useWarmupLab(): boolean {
 /** The longest a timer may wait: a browser fires a longer one at once. */
 const MAX_WAIT = 2 ** 31 - 1;
 
-/** Whether the warm-up is on, drawn again only when it starts or ends: the panel's own clock ticks without the board. */
-export function useWarmLive(w: Warmup | null): boolean {
+/** Whether the warm-up is on, drawn again only when it starts or ends: the panel's own clock ticks without the board.
+ *  Pass the pen ends with its last turn, which its lines can bring sooner than its time. */
+export function useWarmLive(w: Warmup | null, answers: readonly WarmAnswer[] = []): boolean {
   const [, tick] = useState(0);
   const now = Date.now();
-  const live = warmOn(w, now);
-  const next = w === null ? null : now < w.starts ? w.starts : now < w.ends ? w.ends : null;
+  const end = w === null ? 0 : endOf(w, answers);
+  const live = warmOn(w, now, end);
+  const next = w === null ? null : now < w.starts ? w.starts : now < end ? end : null;
   useEffect(() => {
     if (next === null) return;
     const t = setTimeout(() => tick((n) => n + 1), Math.min(MAX_WAIT, Math.max(0, next - Date.now()) + 20));
@@ -77,7 +80,7 @@ export function WarmDeal({ game, kind, onStart, onCancel }: {
       onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onCancel(); } }}>
       <header class="warm-head">
         <span class="warm-badge"><Icon name={GAME_ICON[game]} size={13} />{GAME_NAME[game]}</span>
-        <span class="muted warm-hint">{`${GAME_HINT[game]} · ${GAME_SECONDS[game]} seconds`}</span>
+        <span class="muted warm-hint">{`${GAME_HINT[game]} · ${GAME_SECONDS[game]} seconds${game === "pen" ? " a turn" : ""}`}</span>
         <span class="grow" />
         <IconButton icon="x" label="Cancel the warm-up" onClick={onCancel} />
       </header>
@@ -127,15 +130,22 @@ function Faces({ names }: { names: readonly string[] }) {
   );
 }
 
+/** What a person gives a warm-up: a pick, a word, or their line for a turn of Pass the pen. */
+export type WarmGive = { pick: number } | { word: string } | { line: string; n: number };
+
 /** The live warm-up, and its result once it is over: everyone answers here and sees the room answer as it happens. */
-export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer, onFinish, onLand, onClose }: {
+export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer, onIdea, onFinish, onLand, onClose }: {
   warm: Warmup; answers: readonly WarmAnswer[]; me: string; kind: Kind; canRun: boolean; readonly: boolean;
-  onAnswer: (a: { pick: number } | { word: string }) => void; onFinish: () => void; onLand: () => void; onClose: () => void;
+  onAnswer: (a: WarmGive) => void; onIdea: (text: string) => void; onFinish: () => void; onLand: () => void; onClose: () => void;
 }) {
-  const live = useWarmLive(warm);
+  const live = useWarmLive(warm, answers);
   const now = useNow(live);
-  const total = warm.ends - warm.starts;
-  const left = Math.max(0, warm.ends - now);
+  // Pass the pen's clock is the turn's: each turn has its own 20 seconds.
+  const pen = warm.game === "pen" ? penOf(warm, answers, now) : null;
+  const from = pen && live ? pen.until - TURN_MS : warm.starts;
+  const to = pen && live ? pen.until : endOf(warm, answers);
+  const total = to - from;
+  const left = Math.max(0, to - now);
   const mine = answers.find((a) => a.by.id === me);
   const others = withMe(answers, me);
   const can = live && !readonly;
@@ -151,7 +161,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
     <section class={`warm warm-${warm.game}${live ? " on" : " over"}${left <= 5000 && live ? " last" : ""}`} aria-label={`Warm-up: ${GAME_NAME[warm.game]}`}>
       <header class="warm-head">
         <span class="warm-badge"><Icon name={GAME_ICON[warm.game]} size={13} />{GAME_NAME[warm.game]}</span>
-        <span class="muted warm-count">{live ? answeredText(answers.length) : `Over · ${answeredText(answers.length)}`}</span>
+        <span class="muted warm-count">{live ? countText(warm, answers, pen) : `Over · ${countText(warm, answers, pen)}`}</span>
         <span class="grow" />
         {live && <span class="warm-clock" role="timer" aria-label={leftText(left)} title={leftText(left)}>{clockText(left)}</span>}
         {live && canRun && <Button size="sm" kind="ghost" onClick={onFinish}>Finish now</Button>}
@@ -161,7 +171,9 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
       {warm.game === "pair" && <PairBody warm={warm} answers={answers} mine={mine} can={can} live={live} onAnswer={onAnswer} />}
       {warm.game === "poll" && <PollBody warm={warm} answers={answers} mine={mine} can={can} live={live} onAnswer={onAnswer} />}
       {warm.game === "word" && <WordBody answers={answers} mine={mine} can={can} onAnswer={onAnswer} />}
-      <p class="warm-you muted" aria-live="polite">{withMeText(warm, mine, others)}</p>
+      {warm.game === "sprint" && <SprintBody warm={warm} answers={answers} me={me} can={can} live={live} lane={lane} onIdea={onIdea} />}
+      {pen && <PenBody warm={warm} pen={pen} me={me} can={can} live={live} onAnswer={onAnswer} />}
+      {!pen && warm.game !== "sprint" && <p class="warm-you muted" aria-live="polite">{withMeText(warm, mine, others)}</p>}
       {!live && (
         <p class="warm-landed">
           {warm.landed
@@ -270,6 +282,127 @@ function WordBody({ answers, mine, can, onAnswer }: { answers: readonly WarmAnsw
           ))}
         </ul>
       )}
+    </>
+  );
+}
+
+/** The count beside the game's name: people who answered, ideas so far, or turns taken. */
+function countText(w: Warmup, answers: readonly WarmAnswer[], pen: ReturnType<typeof penOf> | null): string {
+  if (w.game === "sprint") return answers.length === 1 ? "1 idea" : `${answers.length} ideas`;
+  if (pen) return `Turn ${Math.min(pen.turn + 1, w.turns?.length ?? 0)} of ${w.turns?.length ?? 0}`;
+  return answeredText(answers.length);
+}
+
+/** The kit's presence hue for a person: the same person, the same colour, on every device. */
+const hueOf = (id: string): number => [...id].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 997, 7) % 8;
+
+/** Idea sprint: a goal the room fills together, a dot in its writer's colour for each idea, and a field that keeps the
+ *  keyboard so ideas can come one after another. Each idea is a real card on the board the moment it is added. */
+function SprintBody({ warm, answers, me, can, live, lane, onIdea }: {
+  warm: Warmup; answers: readonly WarmAnswer[]; me: string; can: boolean; live: boolean; lane: string; onIdea: (text: string) => void;
+}) {
+  const s = sprintOf(warm, answers);
+  const reached = s.total >= s.goal;
+  const [idea, setIdea] = useState("");
+  const box = useRef<HTMLInputElement | null>(null);
+  // Reaching the goal is a moment: the meter glows once, for everyone at the same time.
+  const [cheer, setCheer] = useState(false);
+  const wasReached = useRef(reached);
+  useEffect(() => {
+    if (reached && !wasReached.current && live) setCheer(true);
+    wasReached.current = reached;
+  }, [reached, live]);
+  const mineN = s.people.find((p) => p.person.id === me)?.n ?? 0;
+  const add = (e: Event) => {
+    e.preventDefault();
+    const text = idea.trim();
+    if (!text) return;
+    onIdea(text);
+    setIdea("");
+    box.current?.focus();
+  };
+  const dots = answers.slice(-s.goal * 2);
+  return (
+    <>
+      <div class={`warm-goal${reached ? " reached" : ""}${cheer ? " cheer" : ""}`} role="img" aria-label={`${s.total} of ${s.goal} ideas`}
+        style={{ "--share": Math.min(1, s.total / s.goal).toFixed(4), "--goal": s.goal } as JSX.CSSProperties} onAnimationEnd={() => setCheer(false)}>
+        <span class="warm-goal-fill" aria-hidden="true" />
+        <span class="warm-goal-dots" aria-hidden="true">
+          {dots.map((a) => <span key={`${a.by.id}-${a.at}-${a.word}`} class="warm-dot" data-peer-hue={hueOf(a.by.id)} />)}
+        </span>
+      </div>
+      <p class="warm-goal-text" aria-live="polite">
+        <span key={s.total} class="warm-goal-n">{s.total}</span>
+        {reached ? ` ${s.total === 1 ? "idea" : "ideas"}. Goal of ${s.goal} reached!` : ` of ${s.goal} ideas. Can we get there?`}
+      </p>
+      {can && (
+        <form class="warm-say" onSubmit={add}>
+          <input class="inp" ref={box} aria-label="An idea" placeholder={`An idea, straight onto ${lane}`} value={idea} maxLength={LIMITS.text} autoComplete="off"
+            onInput={(e) => setIdea(e.currentTarget.value)} />
+          <Button type="submit" kind="primary" size="sm" icon="plus" disabled={!idea.trim()}>Add</Button>
+        </form>
+      )}
+      {s.people.length > 0 && (
+        <ul class="warm-tally" aria-label="Ideas from each person">
+          {s.people.slice(0, 6).map((p) => (
+            <li key={p.person.id} class={p.person.id === me ? "mine" : undefined}>
+              <Avatar name={p.person.name} size={18} />
+              <span>{p.person.id === me ? "You" : p.person.name}</span>
+              <span key={p.n} class="warm-tally-n">{p.n}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!live && mineN > 0 && <p class="warm-you muted">{`You added ${mineN === 1 ? "1 idea" : `${mineN} ideas`}.`}</p>}
+    </>
+  );
+}
+
+/** Pass the pen: the people in turn, the pen moving from face to face, and the lines growing into one piece. Whoever
+ *  holds the pen writes; everyone else watches the line arrive. */
+function PenBody({ warm, pen, me, can, live, onAnswer }: {
+  warm: Warmup; pen: ReturnType<typeof penOf>; me: string; can: boolean; live: boolean; onAnswer: (a: WarmGive) => void;
+}) {
+  const turns = warm.turns ?? [];
+  const mine = live && pen.holder?.id === me;
+  const [line, setLine] = useState("");
+  const box = useRef<HTMLInputElement | null>(null);
+  // The pen arriving with you puts the keyboard in the box.
+  useEffect(() => { if (mine && can) box.current?.focus(); }, [mine, can, pen.turn]);
+  const pass = (e: Event) => {
+    e.preventDefault();
+    const text = line.trim();
+    if (!text || !mine) return;
+    onAnswer({ line: text, n: pen.turn });
+    setLine("");
+  };
+  const next = turns[pen.turn + 1];
+  return (
+    <>
+      <ol class="warm-turns" aria-label="Who holds the pen, in turn" style={{ "--at": Math.min(pen.turn, turns.length - 1), "--count": turns.length } as JSX.CSSProperties}>
+        {turns.map((p, i) => (
+          <li key={i} class={`${i < pen.turn ? (pen.lines[i] ? "done" : "passed") : i === pen.turn && live ? "now" : ""}${p.id === me ? " me" : ""}`}
+            aria-current={i === pen.turn && live ? "step" : undefined} title={p.name}>
+            <Avatar name={p.name} size={22} />
+            <span class="sr-only">{`${p.name}${i < pen.turn ? (pen.lines[i] ? ", wrote a line" : ", passed") : i === pen.turn && live ? ", holds the pen" : ""}`}</span>
+          </li>
+        ))}
+        {live && <span class="warm-pen" aria-hidden="true"><Icon name="edit" size={12} /></span>}
+      </ol>
+      <ol class="warm-lines" aria-label="The lines so far">
+        {pen.lines.map((l, i) => l
+          ? <li key={i} class="warm-line-in"><span>{l.line}</span><span class="muted warm-line-by">{turns[i]?.id === me ? "You" : turns[i]?.name}</span></li>
+          : <li key={i} class="warm-line-skip muted">{`${turns[i]?.name ?? "Someone"} passed`}</li>)}
+        {live && !mine && pen.holder && <li class="warm-line-wait muted" aria-live="polite">{`${pen.holder.name} is writing`}<span class="warm-dots" aria-hidden="true"><i /><i /><i /></span></li>}
+      </ol>
+      {mine && can && (
+        <form class="warm-say" onSubmit={pass}>
+          <input class="inp" ref={box} aria-label="Your line" placeholder={pen.lines.some(Boolean) ? "Carry it on" : "Start it off"} value={line} maxLength={WARM_LIMITS.line} autoComplete="off"
+            onInput={(e) => setLine(e.currentTarget.value)} />
+          <Button type="submit" kind="primary" size="sm" icon="send" disabled={!line.trim()}>{next ? `Pass to ${next.id === me ? "yourself" : next.name}` : "Finish it"}</Button>
+        </form>
+      )}
+      {live && mine && <p class="warm-you" aria-live="polite">You have the pen.</p>}
     </>
   );
 }

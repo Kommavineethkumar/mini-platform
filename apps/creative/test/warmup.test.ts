@@ -2,8 +2,9 @@
 import { describe, expect, it } from "vitest";
 import { validEntry } from "../src/model";
 import {
-  answerId, answerProblem, answersOf, cloudOf, deal, dealProblem, finishedWarm, landedWarm, leanOf, newWarmup, promptsFor, resultCard,
-  resultCardId, resultText, tallyOf, warmKey, warmOn, warmupLab, warmupOf, warmupProblem, WARMUP_ID, withMe, withMeText, type WarmAnswer, type Warmup,
+  answerId, answerProblem, answersOf, cloudOf, deal, dealProblem, endOf, finishedWarm, landedWarm, leanOf, newWarmup, penOf, penTurns, promptsFor, resultCard,
+  resultCardId, resultText, sprintGoal, sprintOf, tallyOf, TURN_MS, warmKey, warmOn, warmupLab, warmupOf, warmupProblem, WARMUP_ID, withMe, withMeText,
+  type WarmAnswer, type Warmup,
 } from "../src/warmup";
 
 const me = { id: "me", name: "Rico" };
@@ -142,5 +143,93 @@ describe("dealing", () => {
     expect(dealProblem("pair", "Coffee or tea?", ["Coffee", ""])).toBe("Give 2 answers to pick from.");
     expect(dealProblem("poll", "", ["A", "B"])).toBe("Ask something in up to 120 characters.");
     expect(dealProblem("poll", "Which?", ["A", "B", "", ""])).toBeNull();
+  });
+});
+
+describe("idea sprint", () => {
+  const sprint: Warmup = { t: "warmup", key: KEY, game: "sprint", ask: "Ways to make Mondays better", goal: 10, starts: 1000, ends: 121_000, by: me, at: 1000 };
+  const card = (id: string, text: string, by: { id: string; name: string }, at: number) => ({ id, value: { t: "card", text, lane: "ideas", by, at } });
+
+  it("counts the cards written while it ran, from anyone, and nothing before it or its own result", () => {
+    const list = [
+      card("c0", "Old idea", ben, 500), card("c1", "Breakfast club", ben, 2000), card("c2", "No meetings", me, 3000),
+      card("c3", "Walk and talk", ben, 4000), card(resultCardId(KEY), "Idea sprint · done", me, 5000), card("c4", "Too late", asha, 200_000),
+    ];
+    const got = answersOf(list, sprint);
+    expect(got.map((a) => a.word)).toEqual(["Breakfast club", "No meetings", "Walk and talk"]);
+    const s = sprintOf(sprint, got);
+    expect(s.total).toBe(3);
+    expect(s.people.map((p) => [p.person.name, p.n])).toEqual([["Ben", 2], ["Rico", 1]]);
+  });
+
+  it("sets a goal the room can reach, five ideas a person, between 10 and 100", () => {
+    expect(sprintGoal(1)).toBe(10);
+    expect(sprintGoal(3)).toBe(15);
+    expect(sprintGoal(8)).toBe(40);
+    expect(sprintGoal(50)).toBe(100);
+    expect(newWarmup("sprint", "Names for this project", [], me, 5000, KEY, [ben, asha, ben]).goal).toBe(15);
+  });
+
+  it("says in the result how many ideas came, from how many people, and whether the goal was reached", () => {
+    const got = answersOf([card("c1", "a", ben, 2000), card("c2", "b", me, 3000)], sprint);
+    expect(resultText(sprint, got)).toBe("Idea sprint · Ways to make Mondays better: 2 ideas from 2 people, aiming for 10.");
+    expect(resultText({ ...sprint, goal: 2 }, got)).toContain("goal of 2 reached");
+    expect(resultText(sprint, [])).toBe("Idea sprint · Ways to make Mondays better: No ideas this time.");
+  });
+
+  it("keeps a goal only on a sprint", () => {
+    expect(warmupProblem(sprint as unknown as Record<string, unknown>)).toBeNull();
+    expect(warmupProblem({ ...sprint, goal: 0 })).not.toBeNull();
+    expect(warmupProblem({ ...sprint, goal: 101 })).not.toBeNull();
+    expect(warmupProblem({ ...sprint, goal: undefined })).not.toBeNull();
+    expect(warmupProblem({ ...pair, goal: 10 })).not.toBeNull();
+  });
+});
+
+describe("pass the pen", () => {
+  const turns = [me, ben, asha];
+  const pen: Warmup = { t: "warmup", key: KEY, game: "pen", ask: "Tell the story of a rainy Tuesday", turns, starts: 1000, ends: 1000 + 3 * TURN_MS, by: me, at: 1000 };
+  const line = (by: { id: string; name: string }, n: number, text: string, at: number) => ({ id: answerId(KEY, by.id, n), value: { t: "warm", key: KEY, line: text, n, by, at } as WarmAnswer });
+
+  it("goes round the starter first, then everyone else by name, twice for a small group", () => {
+    expect(penTurns(me, [ben, asha]).map((p) => p.name)).toEqual(["Rico", "Asha", "Ben", "Rico", "Asha", "Ben"]);
+    const many = ["Dee", "Cy", "Al", "Bo"].map((name) => ({ id: name.toLowerCase(), name }));
+    expect(penTurns(me, [...many, me]).map((p) => p.name)).toEqual(["Rico", "Al", "Bo", "Cy", "Dee"]);
+    const w = newWarmup("pen", "A story", [], me, 0, KEY, [ben]);
+    expect(w.turns?.length).toBe(4);
+    expect(w.ends).toBe(4 * TURN_MS);
+  });
+
+  it("passes the pen as soon as a line comes, and by itself when a turn runs out", () => {
+    const a = [line(me, 0, "It was raining.", 5000).value];
+    let st = penOf(pen, a, 6000);
+    expect(st.turn).toBe(1);
+    expect(st.holder?.name).toBe("Ben");
+    expect(st.until).toBe(5000 + TURN_MS);
+    st = penOf(pen, a, 5000 + TURN_MS + 1);
+    expect(st.turn).toBe(2);
+    expect(st.lines).toEqual([a[0], null]);
+    const all = [...a, line(asha, 2, "Then the sun came out.", 5000 + TURN_MS + 3000).value];
+    expect(endOf(pen, all)).toBe(5000 + TURN_MS + 3000);
+    expect(resultText(pen, all)).toBe("Pass the pen · Tell the story of a rainy Tuesday: It was raining. / Then the sun came out.");
+  });
+
+  it("counts a line only from the person whose turn it was, under that turn's own place", () => {
+    const fake = line(ben, 0, "Not my turn", 2000);
+    expect(answersOf([fake], pen)).toEqual([]);
+    const ok = line(ben, 1, "Ben's line", 2000);
+    expect(answersOf([ok], pen)).toHaveLength(1);
+    expect(validEntry(ok.id, ok.value)).toBeNull();
+    expect(validEntry(answerId(KEY, "ben", 2), ok.value)).not.toBeNull();
+  });
+
+  it("refuses a malformed pen or line", () => {
+    expect(warmupProblem(pen as unknown as Record<string, unknown>)).toBeNull();
+    expect(warmupProblem({ ...pen, turns: [me] })).not.toBeNull();
+    expect(warmupProblem({ ...word, turns })).not.toBeNull();
+    expect(answerProblem({ t: "warm", key: KEY, line: "x", by: me, at: 1 })).not.toBeNull();
+    expect(answerProblem({ t: "warm", key: KEY, line: "x", n: 12, by: me, at: 1 })).not.toBeNull();
+    expect(answerProblem({ t: "warm", key: KEY, line: "x", word: "y", n: 0, by: me, at: 1 })).not.toBeNull();
+    expect(answerProblem({ t: "warm", key: KEY, line: "x".repeat(101), n: 0, by: me, at: 1 })).not.toBeNull();
   });
 });

@@ -842,7 +842,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "warmups",
     name: "Warm-ups",
-    sentence: "Whoever runs a Creative session can start a quick game for everyone: This or that, Quick poll or One word. A prompt for the session is dealt and ready, everyone answers live above the board, and the result goes on the board as a card.",
+    sentence: "Whoever runs a Creative session can start a quick game for everyone: This or that, Quick poll, One word, a timed Idea sprint or Pass the pen. A prompt for the session is dealt and ready, everyone answers live above the board, and the result goes on the board as a card.",
     where: "Creative, in a session's More menu",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsWarmups" },
   },

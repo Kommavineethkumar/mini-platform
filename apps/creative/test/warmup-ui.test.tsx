@@ -168,4 +168,55 @@ describe("warm-ups", () => {
     expect(said()).toBe("A warm-up has started: One word. One word for your week");
     expect(root.querySelector('input[aria-label="Your word"]')).not.toBeNull();
   });
+  it("runs an idea sprint where each idea goes straight onto the board, and the meter fills towards the goal", async () => {
+    const now = Date.now();
+    const room = await open({ labsWarmups: true }, [
+      warmRow({ game: "sprint", ask: "Names for this project", options: undefined, goal: 10, starts: now - 5000, ends: now + 115_000 }),
+      cardRow("i1", "Nimbus", now - 3000, ben), cardRow("i2", "Lantern", now - 2000),
+    ].map((r) => { if (r.id === WARMUP_ID) delete (r.value as { options?: unknown }).options; return r; }));
+    const meter = root.querySelector('.warm-goal[role="img"]');
+    expect(meter?.getAttribute("aria-label")).toBe("2 of 10 ideas");
+    expect(root.querySelectorAll(".warm-dot")).toHaveLength(2);
+    expect(root.querySelector(".warm-tally")?.textContent).toContain("Ben");
+    const box = root.querySelector<HTMLInputElement>('input[aria-label="An idea"]');
+    expect(box).not.toBeNull();
+    await act(() => { if (box) { box.value = "Quarry"; box.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await act(() => { root.querySelector<HTMLFormElement>(".warm-say")?.requestSubmit(); });
+    const wrote = [...room.update.mock.calls, ...room.batch.mock.calls].flat(2) as unknown[];
+    expect(JSON.stringify(wrote)).toContain('"text":"Quarry"');
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("hands the pen to whoever's turn it is, and everyone else sees them writing", async () => {
+    const now = Date.now();
+    const pen = (turns: { id: string; name: string }[]) => {
+      const row = warmRow({ game: "pen", ask: "A rainy Tuesday", turns, starts: now - 2000, ends: now + 78_000 });
+      delete (row.value as { options?: unknown }).options;
+      return row;
+    };
+    const room = await open({ labsWarmups: true }, [pen([by, ben, by, ben])]);
+    expect(root.querySelector(".warm-turns li.now")?.textContent).toContain("Rico, holds the pen");
+    expect(root.querySelector(".warm-you")?.textContent).toBe("You have the pen.");
+    const box = root.querySelector<HTMLInputElement>('input[aria-label="Your line"]');
+    expect(document.activeElement).toBe(box);
+    await act(() => { if (box) { box.value = "It was raining."; box.dispatchEvent(new Event("input", { bubbles: true })); } });
+    const send = [...root.querySelectorAll<HTMLButtonElement>(".warm-say button")].find((b) => b.textContent?.includes("Pass to Ben"));
+    expect(send).not.toBeUndefined();
+    await act(() => { send?.click(); });
+    expect(room.update).toHaveBeenCalledWith(answerId(KEY, "me", 0), expect.objectContaining({ t: "warm", key: KEY, line: "It was raining.", n: 0, by }));
+
+    await act(() => render(null, root));
+    await open({ labsWarmups: true }, [pen([ben, by, ben, by])]);
+    expect(root.querySelector('input[aria-label="Your line"]')).toBeNull();
+    expect(root.querySelector(".warm-line-wait")?.textContent).toContain("Ben is writing");
+  });
+
+  it("offers Pass the pen only when someone else is here", async () => {
+    await open({ labsWarmups: true }, [cardRow("c1", "Hack week", 10)]);
+    await menu("Warm up");
+    const pen = items().find((i) => i.textContent?.includes("Pass the pen"));
+    expect(pen?.textContent).toContain("Needs someone else here");
+    expect(pen?.getAttribute("aria-disabled") === "true" || pen?.hasAttribute("disabled")).toBe(true);
+    expect(items().some((i) => i.textContent?.includes("Idea sprint"))).toBe(true);
+  });
 });

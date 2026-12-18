@@ -53,8 +53,8 @@ import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
 import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
-import { answerId, answersOf, finishedWarm, GAME_HINT, GAME_ICON, GAME_NAME, GAMES, LATE_MS, landedWarm, newWarmup, overText as warmOverText, RESULT_MS, resultCard, resultCardId, startedText, warmKey, warmupOf, WARMUP_ID, type Game, type Warmup } from "./warmup";
-import { useWarmLive, useWarmupLab, WarmDeal, WarmPanel } from "./WarmPanel";
+import { answerId, answersOf, endOf as warmEndOf, finishedWarm, GAME_HINT, GAME_ICON, GAME_NAME, GAMES, LATE_MS, landedWarm, newWarmup, overText as warmOverText, RESULT_LANE, RESULT_MS, resultCard, resultCardId, startedText, warmKey, warmupOf, WARMUP_ID, type Game, type Warmup } from "./warmup";
+import { useWarmLive, useWarmupLab, WarmDeal, WarmPanel, type WarmGive } from "./WarmPanel";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CatchMeUp } from "./CatchMeUpPanel";
@@ -1962,19 +1962,21 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // everyone, its answers one entry per person; when it is over its result goes on the board as a card.
   const warmLabOn = useWarmupLab();
   const warm = useMemo(() => (warmLabOn ? warmupOf(rs.entries) : null), [warmLabOn, rs.entries]);
-  const warmLive = useWarmLive(warm);
   const warmAnswers = useMemo(() => answersOf(rs.entries, warm), [rs.entries, warm]);
+  const warmLive = useWarmLive(warm, warmAnswers);
+  // When it ends: Pass the pen can end before its time, with its last turn.
+  const warmEnd = warm === null ? 0 : warmEndOf(warm, warmAnswers);
   // The game whoever runs the session is dealing, before anyone else sees it; and the result this person put away.
   const [dealing, setDealing] = useState<Game | null>(null);
   const [warmClosed, setWarmClosed] = useState<string | null>(null);
   // An over warm-up's result stays above the board for a while, then goes by itself.
   const [, warmTick] = useState(0);
-  const warmShown = warm !== null && warmClosed !== warm.key && (warmLive || Date.now() < warm.ends + RESULT_MS);
+  const warmShown = warm !== null && warmClosed !== warm.key && (warmLive || Date.now() < warmEnd + RESULT_MS);
   useEffect(() => {
     if (!warm || warmLive || !warmShown) return;
-    const t = setTimeout(() => warmTick((n) => n + 1), Math.max(0, warm.ends + RESULT_MS - Date.now()) + 20);
+    const t = setTimeout(() => warmTick((n) => n + 1), Math.max(0, warmEnd + RESULT_MS - Date.now()) + 20);
     return () => clearTimeout(t);
-  }, [warm, warmLive, warmShown]);
+  }, [warm, warmEnd, warmLive, warmShown]);
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
@@ -2921,15 +2923,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!r) return;
     track(r.update(WARMUP_ID, next)).then(() => retried(WARMUP_ID, WARM_FAILED), failed(WARM_FAILED, WARMUP_ID));
   }, [failed, retried, track]);
+  // Everyone else here now, by name: an idea sprint's goal is sized to them, and Pass the pen goes round them.
+  const warmHere = useMemo(() => peers.filter((p) => p.id && p.id !== me.id).map((p) => ({ id: p.id, name: p.name })), [peers, me.id]);
   const startWarm = useCallback((game: Game, ask: string, options: string[]) => {
     setDealing(null);
-    setWarm(newWarmup(game, ask, options, ctxRef.current.me, Date.now(), warmKey(Math.random(), Math.random())));
-  }, [setWarm]);
+    setWarm(newWarmup(game, ask, options, ctxRef.current.me, Date.now(), warmKey(Math.random(), Math.random()), warmHere));
+  }, [setWarm, warmHere]);
   const finishWarm = useCallback(() => { if (warm) setWarm(finishedWarm(warm, ctxRef.current.me, Date.now())); }, [warm, setWarm]);
-  const answerWarm = useCallback((a: { pick: number } | { word: string }) => {
+  const answerWarm = useCallback((a: WarmGive) => {
     const { room: r, me: self } = ctxRef.current;
     if (!r || !warm) return;
-    const id = answerId(warm.key, self.id);
+    // A line of Pass the pen is kept under its turn, so each line its writer gives is an entry of its own.
+    const id = answerId(warm.key, self.id, "n" in a ? a.n : undefined);
     track(r.update(id, { t: "warm", key: warm.key, ...a, by: self, at: Date.now() }))
       .then(() => retried(id, WARM_ANSWER_FAILED), failed(WARM_ANSWER_FAILED, id));
   }, [warm, failed, retried, track]);
@@ -2946,14 +2951,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // started it, or, if they have gone, a little later by whoever runs the session now.
   const landNow = useRef(landWarm);
   landNow.current = landWarm;
-  const warmOver = warm !== null && !warmLive && Date.now() >= warm.ends;
+  const warmOver = warm !== null && !warmLive && Date.now() >= warmEnd;
   useEffect(() => {
-    if (!ready || !warm || !warmOver || warm.landed || rs.readOnly || Date.now() > warm.ends + RESULT_MS) return;
+    if (!ready || !warm || !warmOver || warm.landed || rs.readOnly || Date.now() > warmEnd + RESULT_MS) return;
     const starter = warm.by.id === me.id;
     if (!starter && !canRun) return;
-    const t = setTimeout(() => landNow.current(), Math.max(0, warm.ends + (starter ? LATE_MS : LATE_MS * 3) - Date.now()));
+    const t = setTimeout(() => landNow.current(), Math.max(0, warmEnd + (starter ? LATE_MS : LATE_MS * 3) - Date.now()));
     return () => clearTimeout(t);
-  }, [ready, warm, warmOver, rs.readOnly, me.id, canRun]);
+  }, [ready, warm, warmEnd, warmOver, rs.readOnly, me.id, canRun]);
   // A warm-up starting or ending is said once to everyone. One already on or over when the board loaded is not news.
   const heardWarm = useRef<{ key: string; live: boolean } | null>(null);
   useEffect(() => {
@@ -3134,7 +3139,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <MenuItem icon="left" onClick={showMenuView("main")}>Back</MenuItem>
           <MenuSep />
           {GAMES.map((g) => (
-            <MenuItem key={g} icon={GAME_ICON[g]} sub={GAME_HINT[g]} onClick={() => { setMenu(null); setDealing(g); }}>{GAME_NAME[g]}</MenuItem>
+            // Pass the pen needs someone to pass it to.
+            g === "pen" && warmHere.length === 0
+              ? <MenuItem key={g} icon={GAME_ICON[g]} sub="Needs someone else here" disabled>{GAME_NAME[g]}</MenuItem>
+              : <MenuItem key={g} icon={GAME_ICON[g]} sub={GAME_HINT[g]} onClick={() => { setMenu(null); setDealing(g); }}>{GAME_NAME[g]}</MenuItem>
           ))}
         </Popover>
       )}
@@ -3244,7 +3252,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
       {room && !loading && warm && warmShown && (
         <WarmPanel key={warm.key} warm={warm} answers={warmAnswers} me={me.id} kind={kind} canRun={canRun} readonly={rs.readOnly}
-          onAnswer={answerWarm} onFinish={finishWarm} onLand={landWarm} onClose={() => setWarmClosed(warm.key)} />
+          onAnswer={answerWarm} onIdea={(text) => add(RESULT_LANE[kind], text)} onFinish={finishWarm} onLand={landWarm} onClose={() => setWarmClosed(warm.key)} />
       )}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />
