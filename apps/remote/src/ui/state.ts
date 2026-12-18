@@ -165,6 +165,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   prefRef.current = pref;
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
+  const pendingPinChanges = useRef<{ appId: string; actionId: string; pinned: boolean }[] | null>(null);
   const viewerScope: FollowSource = snapshot.viewer?.scope === "relay" ? "relay" : "host";
   const scopeRef = useRef<FollowSource>(viewerScope);
   scopeRef.current = viewerScope;
@@ -177,14 +178,25 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     let live = true;
     userTouchedPref.current = false;
     relayPrefHydrated.current = false;
+    const changes: NonNullable<typeof pendingPinChanges.current> = [];
+    pendingPinChanges.current = changes;
     void store.load().then(({ pref: p, pins: q }) => {
       if (!live) return;
       if (!userTouchedPref.current && scopeRef.current === "host" && p !== undefined) {
         setPrefState(normalizePref(p, settings.followActiveByDefault));
       }
-      setPins(normalizePins(q));
+      // Replay explicit choices after the saved map arrives, without overwriting other apps' pins.
+      let next = normalizePins(q);
+      for (const { appId, actionId, pinned } of changes) {
+        try { next = togglePinModel(next, appId, actionId, pinned); }
+        catch (e) { setNotice({ text: e instanceof Error ? e.message : String(e), kind: "err" }); }
+      }
+      pendingPinChanges.current = null;
+      pinsRef.current = next;
+      setPins(next);
+      if (changes.length) void store.savePins(next);
     });
-    return () => { live = false; };
+    return () => { live = false; pendingPinChanges.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store]);
 
@@ -313,9 +325,13 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
 
   const togglePin = useCallback((appId: string, actionId: string, pinned?: boolean) => {
     try {
-      const next = togglePinModel(pinsRef.current, appId, actionId, pinned);
+      const want = pinned ?? !(pinsRef.current[appId] ?? []).includes(actionId);
+      const next = togglePinModel(pinsRef.current, appId, actionId, want);
+      pinsRef.current = next;
       setPins(next);
-      void store.savePins(next);
+      const pending = pendingPinChanges.current;
+      if (pending) pending.push({ appId, actionId, pinned: want });
+      else void store.savePins(next);
     } catch (e) {
       say(e instanceof Error ? e.message : String(e), "err");
     }

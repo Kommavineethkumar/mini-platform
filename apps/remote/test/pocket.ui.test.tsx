@@ -202,6 +202,62 @@ describe("Pocket Mini on the phone remote", () => {
     expect(sent.filter((c) => c.op === "invoke_action")).toHaveLength(1);
   });
 
+
+  it.each([false, true])("keeps an explicit Pocket pin through a held pin load when changing apps (same pin saved: %s)", async (alreadyPinned) => {
+    const mockHistory = stubSearchHistory();
+    const prevWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 480 });
+    const saved = { "dev.mini.terminal": ["terminal.clear.v1"], ...(alreadyPinned ? { "dev.mini.notes": ["notes.sync.v1"] } : {}) };
+    let release!: (value: { pins: unknown }) => void;
+    const pending = new Promise<{ pins: unknown }>(resolve => { release = resolve; });
+    const savePins = vi.fn(async () => {});
+    const heldStore = { load: vi.fn(() => pending), savePref: async () => {}, savePins };
+    const localSource = { ...source, via: "mini" as const };
+    const first = quietSearchSnapshot();
+    const find = () => must($<HTMLInputElement>(".pocket-field"), "search field");
+    const firstRow = () => $(".pocket-row-t")?.textContent;
+    const search = async () => {
+      await click(kk());
+      await click(must(stops().at(-1), "Search stop"));
+      expect(document.activeElement === find()).toBe(true);
+    };
+    try {
+      await act(async () => { render(<RemoteApp source={localSource} store={heldStore} />, host); });
+      await push(first);
+      for (let i = 0; i < 30 && !$(".pocket"); i++) await flush(1);
+      expect($(".remote")?.getAttribute("data-layout")).toBe("mobile");
+      await click(must($('button[aria-label="Pin Sync notes"]'), "pin Notes command"));
+      expect($('button[aria-label="Unpin Sync notes"]')).toBeTruthy();
+      await search();
+      expect(firstRow(), "the optimistic pin is first before device preferences load").toBe("Sync notes");
+
+      const next = { ...first, at: first.at + 1, shell: { ...first.shell, activeAppId: "dev.mini.terminal" } };
+      await push(next);
+      expect($(".pocket-sheet")).toBeNull();
+      expect(kk().getAttribute("aria-label")).toBe("Commands for Terminal");
+      await search();
+      const terminalSearch = find();
+      expect(savePins).not.toHaveBeenCalled();
+      await act(async () => { release({ pins: saved }); await pending; });
+      expect(document.activeElement === terminalSearch).toBe(true);
+      expect(firstRow()).toBe("Clear the terminal screen");
+
+      await push({ ...first, at: next.at + 1 });
+      expect($(".pocket-sheet")).toBeNull();
+      await search();
+      expect(firstRow(), "the explicit pin survives hydration and following back to Notes").toBe("Sync notes");
+      expect($('button[aria-label="Unpin Sync notes"]')).toBeTruthy();
+      expect(savePins).toHaveBeenCalledExactlyOnceWith({ ...saved, "dev.mini.notes": ["notes.sync.v1"] });
+      expect(sent).toEqual([]);
+      expect(localStorage.getItem(POCKET_USE_KEY)).toBeNull();
+    } finally {
+      release({ pins: saved });
+      if (prevWidth) Object.defineProperty(window, "innerWidth", prevWidth);
+      else Reflect.deleteProperty(window, "innerWidth");
+      mockHistory.restore();
+    }
+  });
+
   it.each([false, true])("keeps a Pocket action draft through reconnection (context changes: %s)", async (changed) => {
     const history = stubSearchHistory();
     try {
