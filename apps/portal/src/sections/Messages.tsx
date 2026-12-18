@@ -378,16 +378,20 @@ export function Messages() {
     try { opened(await msgs.create({ kind: "dm", members: [a] })); } catch (e) { toast(explain(e), "error"); }
   };
 
-  const focusAdjacentConversation = (event: KeyboardEvent) => {
+  const focusConversationByKey = (event: KeyboardEvent) => {
+    const key = event.key;
+    const edge = key === "Home" || key === "End";
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey ||
-        event.metaKey || event.shiftKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+        event.metaKey || event.shiftKey || (!edge && key !== "ArrowDown" && key !== "ArrowUp")) return;
     const source = event.target;
     if (!(source instanceof HTMLButtonElement) || !source.matches(".msg-row[data-conversation]") ||
         source.ownerDocument.activeElement !== source || !source.ownerDocument.hasFocus()) return;
-    const row = source.parentElement;
-    if (!row || row.parentElement !== event.currentTarget) return;
-    const neighbor = event.key === "ArrowDown" ? row.nextElementSibling : row.previousElementSibling;
-    const next = neighbor?.querySelector<HTMLButtonElement>("button.msg-row[data-conversation]:not(:disabled)");
+    const row = source.parentElement, list = row?.parentElement;
+    if (!row || !list || list !== event.currentTarget) return;
+    const selector = "button.msg-row[data-conversation]:not(:disabled)";
+    const neighbor = key === "ArrowDown" ? row.nextElementSibling : row.previousElementSibling;
+    const visible = edge ? list.querySelectorAll<HTMLButtonElement>(`:scope > li > ${selector}`) : null;
+    const next = visible ? visible[key === "Home" ? 0 : visible.length - 1] : neighbor?.querySelector<HTMLButtonElement>(selector);
     if (!next) return;
     event.preventDefault();
     next.focus();
@@ -422,7 +426,7 @@ export function Messages() {
           : <Empty icon="mail" title="No conversations yet" sub="Message someone in your organisation, start a channel or send mail." action={<Button kind="primary" onClick={() => setCreating("dm")}>Start a conversation</Button>} />
       )}
       {state === "ready" && shown.length > 0 && (
-        <ul class="msg-rows" onKeyDown={focusAdjacentConversation}>
+        <ul class="msg-rows" onKeyDown={focusConversationByKey}>
           {shown.map((c) => {
             const unread = unreadOf(c, me);
             const title = conversationTitle(c, names, me);

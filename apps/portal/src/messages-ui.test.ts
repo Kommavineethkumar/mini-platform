@@ -1722,3 +1722,42 @@ it("traverses only the visible conversation rows by arrow without opening or cha
   expect(items()).toContain("Only the second conversation has this reply");
   expect(rows().filter(row => row.getAttribute("aria-current") === "true")).toEqual([second]);
 });
+
+it("moves Home and End to the exact ends of the filtered conversation list without opening a thread", async () => {
+  const mail = world.convs[2];
+  world.convs = [
+    { ...mail, id: "outside-query", title: "Another subject", last: undefined, lastAt: 5_000 },
+    { ...mail, id: "first-visible", lastAt: 4_000 },
+    { ...mail, id: "middle-visible", lastAt: 3_000 },
+    { ...mail, id: "last-visible", lastAt: 1_000 },
+    { ...mail, id: "outside-kind", kind: "channel", head: 0, last: undefined, lastAt: 0 },
+  ];
+  const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  try {
+    await mount();
+    await act(() => button(/^Mail$/).click());
+    const input = must(root.querySelector<HTMLInputElement>('input[type=search]'));
+    input.focus();
+    await type(input, "Launch notes");
+    expect(rows().map(row => row.dataset.conversation)).toEqual(["first-visible", "middle-visible", "last-visible"]);
+    const [first, middle, last] = rows();
+    const calls = world.calls.slice();
+    await key(middle, "End");
+    expect(document.activeElement).toBe(input);
+    middle.focus();
+    await key(middle, "Home", { shiftKey: true });
+    await key(middle, "End", { isComposing: true });
+    expect(document.activeElement).toBe(middle);
+    foreground.mockReturnValue(false);
+    await key(middle, "Home");
+    expect(document.activeElement).toBe(middle);
+    foreground.mockReturnValue(true);
+    await key(middle, "Home");
+    expect(document.activeElement).toBe(first);
+    await key(first, "End");
+    expect(document.activeElement).toBe(last);
+    expect(input.value).toBe("Launch notes");
+    expect(rows().some(row => row.hasAttribute("aria-current"))).toBe(false);
+    expect(world.calls).toEqual(calls);
+  } finally { foreground.mockRestore(); }
+});
