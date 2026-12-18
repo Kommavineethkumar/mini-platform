@@ -29427,3 +29427,19 @@ These were synthetic renderer checks. The addenda do not add prompt IDs or imply
 **Task:** Coordinate one backward-compatible paused signal through the existing Focus widget, Dashboard and Recipes consumers. Preserve the established compatibility suffix so older consumers do not fall back to the separate local Session Status action merely to render a view. Do not add calls, timer actions, grants, or scheduler changes.
 
 **Acceptance:** In inert fixtures prove active, paused, idle, failed and older-host responses in both upgrade orders. Dashboard shows Paused; new Recipes does not invent an end for that state. Existing active and idle behavior and private-title handling stay intact. Viewing either consumer issues only its existing read and does not write or start anything. Treat actual routine execution policy as a separate acceptance gate.
+
+## Prompt 3494: Honor explicit exclusions in Builder’s sentence-to-app draft
+
+**Status:** Proposed. In the local Focus blueprint, both “do not notify me” and “without notifications” produced a draft with a notification capability and were shown as requested features. Positive and neutral language used the existing expected labels. No notification or publish happened in the fixture.
+
+**Task:** Treat the two recognized exclusions as unmet requirements unless the draft demonstrably omits notifications. Do not label a positive word inside the exclusion as implemented. Show the mismatch before opening the existing publish review and let the author revise the form or sentence deliberately. Keep ordinary positive, neutral and unsupported phrasing behavior; do not infer other permissions, run any capability, or parse arbitrary English.
+
+**Acceptance:** Check the two exclusions, a positive notification request, and a neutral template before and after edits to the sentence. The display, draft capabilities, and review path must reflect only verified current text. Any unsupported exclusion is clearly marked instead of silently changing a draft or permission. No model, timer, notification, package creation, publication, or access change; keep Builder’s normal compatibility gate.
+
+## Prompt 3495: Preview a connected Notes list with labeled example data
+
+**Status:** Proposed acceptance for the existing connected-data design. Builder Sample can populate the draft’s own example data, but the same preview still refuses the Notes read. That protects real data; it also leaves a no-code author unable to see how a connected list will look.
+
+**Task:** Add one explicitly selected example preview for the exact read-only Notes list action using a Notes-owned inert title-list projection. Label it Example data, not a live read. Never infer a suitable example from a generic output schema, grant access, read local Notes, or make the example available for a different action.
+
+**Acceptance:** Compare Empty and Example in one no-code draft. Valid preview input displays the exact synthetic titles; bad input and a different capability cannot borrow the example. Switching draft or choosing Empty retires it. Confirm no Notes, provider, installation, manifest, permission, storage or publish call, no changed exports, and retain the normal Builder generated-output compatibility gate.
