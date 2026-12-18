@@ -155,13 +155,14 @@ export async function readTalksIn(kv: Pick<Kv, "get"> | undefined): Promise<Talk
 /**
  * What "Talk it over" sends for `frame` on `board` with these cards: a fresh key the first time, else the kept key with the words
  * of the cards new since. `keep` notes the send on this device; call it once the hand-off went. Null without a kv or a board:
- * the talk then starts as a new session, as before.
+ * the talk then starts as a new session, as before. `open` (Where this frame went, FrameWhereMark.tsx) only opens a talk already
+ * kept: nothing is added (`add: []`), though `seeded` still carries every difference for a talk Creative no longer has.
  */
-export async function talkAgainIn(kv: Pick<Kv, "get" | "set"> | undefined, board: string | null, frame: string, cards: readonly TalkCard[], random?: () => number): Promise<{ mark: TalkMark; keep: () => Promise<void> } | null> {
+export async function talkAgainIn(kv: Pick<Kv, "get" | "set"> | undefined, board: string | null, frame: string, cards: readonly TalkCard[], random?: () => number, open = false): Promise<{ mark: TalkMark; keep: () => Promise<void> } | null> {
   if (!kv || !board) return null;
   const was = talkFor(await readTalksIn(kv), board, frame);
   const key = was?.key ?? newSketchKey(random);
-  const fresh = was ? newTalkCards(cards, was.sent) : [...cards];
+  const fresh = was ? (open ? [] : newTalkCards(cards, was.sent)) : [...cards];
   const mark: TalkMark = { v: TALK_AGAIN_V, key, ...(was ? { add: fresh.map((c) => c.text) } : {}) };
   const keep = async () => {
     try {

@@ -95,6 +95,15 @@ export async function keepSketchReviewIn(kv: Pick<Kv, "get" | "set"> | undefined
   try { await kv.set(SKETCH_REVIEWS_KEY, storedSketchReviews(keepSketchReview(readSketchReviews(await kv.get(SKETCH_REVIEWS_KEY)), { sketchKey, session, at }))); } catch { /* the session starts either way */ }
 }
 
+/**
+ * The session the sketch sent with `sketchKey` started on this device, or null: none kept, or the record cannot be read. Where this
+ * frame went (Canvas, docs/design/trail.md): a board that sends the same sketch again with this key opens that session again.
+ */
+export async function reviewSessionIn(kv: Pick<Kv, "get"> | undefined, sketchKey: string): Promise<string | null> {
+  if (!kv || !parseWorkSketchKey(sketchKey)) return null;
+  try { return readSketchReviews(await kv.get(SKETCH_REVIEWS_KEY)).find((e) => e.sketchKey === sketchKey)?.session ?? null; } catch { return null; }
+}
+
 // ------------------------------------------------------------------ the sessions from a Builder app
 
 /**

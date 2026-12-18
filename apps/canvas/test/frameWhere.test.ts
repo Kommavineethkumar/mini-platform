@@ -1,0 +1,125 @@
+// Where this frame went (Trail, Labs; src/frameWhere.ts): the pure part. Which places a frame made into an app has gone to, as this
+// device knows them, in their one order (the app, the review of the sketch, the talk, the saved sketch), each with its name and
+// state in words and at most one action; and when the made mark opens the panel at all (only when the frame went somewhere besides
+// the app). Also the review's name kept with the device's record (sketchReview.ts) and Open the talk adding nothing (talkAgain.ts).
+import { describe, expect, it } from "vitest";
+import {
+  APP_STATE, frameWhere, KEPT_NAME, madeWords, REVIEW_NAME, REVIEW_STATE, TALK_NAME, TALK_STATE, talkState, WHERE_TITLE, whereLabel, whereOpens,
+  type FrameWhereInput,
+} from "../src/frameWhere";
+import { keepSketchReview, readSketchReviews, reviewTitle, sketchReviewEntry, storedSketchReviews, type SketchReview } from "../src/sketchReview";
+import { readTalks, storedTalks, talkAgainIn, TALKS_KEY } from "../src/talkAgain";
+import type { TalkCard } from "../src/talkOver";
+
+const all: FrameWhereInput = { app: "Tally", project: "p1", review: { title: "Sign-up idea" }, talked: true, kept: "Keeps 4 of 6 sketched parts" };
+const brief = (rows: ReturnType<typeof frameWhere>) => rows.map((r) => [r.place, r.app, r.name, r.state, r.action?.label ?? null]);
+
+describe("the rows", () => {
+  it("lists every place this device knows, always in one order, each with its app, name, state and one action", () => {
+    expect(brief(frameWhere(all))).toEqual([
+      ["app", "builder", "Tally", APP_STATE, "Open"],
+      ["review", "creative", "Sign-up idea", REVIEW_STATE, "Open"],
+      ["talk", "creative", TALK_NAME, TALK_STATE, "Open the talk"],
+      ["kept", "canvas", KEPT_NAME, "Keeps 4 of 6 sketched parts", "Compare"],
+    ]);
+    expect(frameWhere(all).map((r) => r.action?.act)).toEqual(["open-app", "open-review", "open-talk", "compare"]);
+    // Each action is named for what it does, so four "Open"s never read alike.
+    expect(frameWhere(all).map((r) => r.action?.title)).toEqual([
+      "Open Tally in Builder", "Open the review in Creative", "Open the talk in Creative", "Compare the saved sketch with this frame",
+    ]);
+  });
+
+  it("has no empty rows: only the places this device knows, the app always first", () => {
+    expect(brief(frameWhere({ app: "Tally", project: "p1" }))).toEqual([["app", "builder", "Tally", APP_STATE, "Open"]]);
+    expect(frameWhere({ app: "Tally", project: "p1", talked: true }).map((r) => r.place)).toEqual(["app", "talk"]);
+    expect(frameWhere({ app: "Tally", review: {}, kept: "Keeps 1 of 2 sketched parts" }).map((r) => r.place)).toEqual(["app", "review", "kept"]);
+    expect(frameWhere({ app: "Tally", review: null, talked: false, kept: null }).map((r) => r.place)).toEqual(["app"]);
+  });
+
+  it("where this device does not know the app's project, the app's row is words with no action, as the mark is", () => {
+    const [app] = frameWhere({ ...all, project: undefined });
+    expect(app).toEqual({ place: "app", app: "builder", name: "Tally", state: APP_STATE, action: null });
+  });
+
+  it("names a review kept without a name in plain words", () => {
+    expect(frameWhere({ app: "Tally", review: {} })[1]?.name).toBe(REVIEW_NAME);
+    expect(frameWhere({ app: "Tally", review: { title: "  " } })[1]?.name).toBe(REVIEW_NAME);
+  });
+
+  it("says how the talk is going once Creative said so, and drops a talk that was never started", () => {
+    expect(frameWhere({ ...all, going: { state: "started", cards: 5, done: 3 } })[2]?.state).toBe("3 of 5 cards done");
+    expect(frameWhere({ ...all, going: { state: "started", cards: 5, done: 5 } })[2]?.state).toBe("All 5 cards done");
+    expect(frameWhere({ ...all, going: { state: "started", cards: 1, done: 0 } })[2]?.state).toBe("0 of 1 card done");
+    for (const g of [{ state: "started" }, { state: "started", cards: 0, done: 0 }, { state: "absent" }, null, undefined] as FrameWhereInput["going"][]) {
+      expect(talkState(g)).toBe(TALK_STATE);
+    }
+    expect(frameWhere({ ...all, going: { state: "none" } }).map((r) => r.place)).toEqual(["app", "review", "kept"]);
+  });
+
+  it("carries words only: no ids, people or votes", () => {
+    const text = JSON.stringify(frameWhere({ ...all, going: { state: "started", cards: 5, done: 3 } }).map(({ name, state, action }) => [name, state, action?.label, action?.title]));
+    expect(text).not.toMatch(/p1|f:1|[a-z0-9]{16}/);
+  });
+});
+
+describe("when the mark opens the panel", () => {
+  it("only when the frame went somewhere besides the app: a review or a talk known here", () => {
+    expect(whereOpens({ review: {} })).toBe(true);
+    expect(whereOpens({ talked: true })).toBe(true);
+    // One place (the app), and the saved sketch already said beside the mark: the mark stays as it was.
+    expect(whereOpens({})).toBe(false);
+    expect(whereOpens({ review: null, talked: false })).toBe(false);
+  });
+
+  it("says so in its name; the panel has one plain name", () => {
+    expect(madeWords("Tally")).toBe("Made in Builder · Tally");
+    expect(whereLabel("Tally")).toBe("Made in Builder · Tally, see where this frame went");
+    expect(WHERE_TITLE).toBe("Where this frame went");
+  });
+});
+
+describe("the review's name on this device", () => {
+  const r = (o: Partial<SketchReview> = {}): SketchReview => ({ board: "b1", frame: "f:1", sketchKey: "a1b2c3d4e5f6g7h8", at: 1, ...o });
+
+  it("is kept as one line of at most 120 characters, and read strictly", () => {
+    expect(reviewTitle("  Sign-up\n idea ")).toBe("Sign-up idea");
+    expect(reviewTitle("   ")).toBeUndefined();
+    expect(reviewTitle(undefined)).toBeUndefined();
+    expect(reviewTitle("x".repeat(200))).toHaveLength(120);
+    const list = keepSketchReview([], r({ title: "  Sign-up\nidea" }));
+    expect(list).toEqual([r({ title: "Sign-up idea" })]);
+    expect(readSketchReviews(storedSketchReviews(list))).toEqual(list);
+    // Entries kept before names were kept read as before; a bad name drops the entry, as any field off the rules does.
+    expect(readSketchReviews({ v: 1, reviews: [r()] })).toEqual([r()]);
+    expect(readSketchReviews({ v: 1, reviews: [{ ...r(), title: "" }, { ...r({ frame: "f:2" }), title: 7 }, { ...r({ frame: "f:3" }), title: "a\nb" }] })).toEqual([]);
+    expect(readSketchReviews({ v: 1, reviews: [{ ...r(), by: "Asha" }] })).toEqual([]);
+    // A name with no words is simply not kept.
+    expect(keepSketchReview([], r({ title: " " }))).toEqual([r()]);
+  });
+
+  it("is found by board and frame", () => {
+    const list = [r({ title: "One" }), r({ frame: "f:2", title: "Two" })];
+    expect(sketchReviewEntry(list, "b1", "f:2")?.title).toBe("Two");
+    expect(sketchReviewEntry(list, "b2", "f:2")).toBeNull();
+    expect(sketchReviewEntry(list, null, "f:1")).toBeNull();
+  });
+});
+
+describe("Open the talk adds nothing", () => {
+  const card = (text: string): TalkCard => ({ text, part: { k: "field", t: "Name" } });
+  const kv = () => {
+    const store = new Map<string, unknown>();
+    return { store, get: async <T,>(k: string) => store.get(k) as T | undefined, set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); } };
+  };
+
+  it("sends the kept key with `add: []` and keeps what was sent as it was, even with new differences", async () => {
+    const k = kv();
+    k.store.set(TALKS_KEY, storedTalks([{ board: "b1", frame: "f:1", key: "abcdefgh12345678", sent: ["One"], at: 1 }]));
+    const opened = await talkAgainIn(k, "b1", "f:1", [card("One"), card("Two")], undefined, true);
+    expect(opened?.mark).toEqual({ v: 1, key: "abcdefgh12345678", add: [] });
+    await opened?.keep();
+    expect(readTalks(k.store.get(TALKS_KEY))[0]?.sent).toEqual(["One"]);
+    // Without `open`, the new difference is added, as Pick the talk up again does.
+    expect((await talkAgainIn(k, "b1", "f:1", [card("One"), card("Two")]))?.mark.add).toEqual(["Two"]);
+  });
+});
