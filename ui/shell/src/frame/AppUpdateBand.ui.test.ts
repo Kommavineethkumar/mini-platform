@@ -80,6 +80,34 @@ describe("the icon and its sheet", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])("reaches every update action with Tab without trapping it (release link: %s)", (hasLink) => {
+    act(() => { appUpdate.value = status(true, hasLink ? {} : { url: "http://example.invalid/r" }); });
+    act(() => render(h(AppUpdateBand, {}), root));
+    const opener = icon();
+    if (!opener) throw new Error("Missing update details button");
+    opener.focus();
+    act(() => { opener.click(); });
+    const press = (key: string, shiftKey = false) => act(() => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(button("Later"));
+    press("Tab");
+    expect(document.activeElement).toBe(button("Details"));
+    if (hasLink) {
+      press("Tab");
+      expect(document.activeElement).toBe(button("Open release page"));
+      press("Tab", true);
+      expect(document.activeElement).toBe(button("Details"));
+    }
+    press("Tab", true);
+    expect(document.activeElement).toBe(button("Later"));
+    press("Tab", true);
+    expect(sheet()).toBeNull();
+    expect(opener.getAttribute("aria-expanded")).toBe("false");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(openCore).not.toHaveBeenCalled();
+  });
+
   it("Later closes the sheet and keeps the icon", () => {
     act(() => { appUpdate.value = status(true); });
     act(() => render(h(AppUpdateBand, {}), root));

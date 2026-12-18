@@ -55,11 +55,13 @@ export function AppUpdateBand() {
             <div style={{ fontWeight: "var(--fw-semibold)" }}>Mini {next.version}</div>
             {facts && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{facts}</div>}
             <div style={{ fontSize: "var(--fs-sm)" }}>{APP_UPDATE_HOW}</div>
-            <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <Button size="sm" kind="ghost" onClick={close}>Later</Button>
-              <Button size="sm" onClick={() => { close(); void openCore("settings", "", { section: "about" }); }}>Details</Button>
-              {page && <a class="btn primary sm" href={page} target="_blank" rel="noopener noreferrer" onClick={close}>Open release page</a>}
-            </div>
+            <fieldset aria-label="Update actions" style={{ minWidth: 0, margin: 0, padding: 0, border: 0 }}>
+              <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", flexWrap: "wrap" }}>
+                <Button size="sm" kind="ghost" onClick={close}>Later</Button>
+                <Button size="sm" onClick={() => { close(); void openCore("settings", "", { section: "about" }); }}>Details</Button>
+                {page && <a class="btn primary sm" href={page} target="_blank" rel="noopener noreferrer" onClick={close}>Open release page</a>}
+              </div>
+            </fieldset>
           </div>
         </Popover>
       )}
