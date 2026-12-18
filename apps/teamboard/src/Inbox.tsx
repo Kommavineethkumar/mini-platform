@@ -927,6 +927,8 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
   };
   const onKey = (e: KeyboardEvent) => {
     if (composing.current.size || e.isComposing || e.keyCode === 229) return;
+    // Alt/Option+Enter is not the composer's plain Enter action.
+    if (e.key === "Enter" && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) return;
     if (options.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
       const chosen = options[active];

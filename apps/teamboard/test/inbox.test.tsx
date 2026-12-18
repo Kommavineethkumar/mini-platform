@@ -1604,6 +1604,32 @@ it("keeps the next conversation and its draft when an earlier channel leave sett
   } finally { spy.mockRestore(); }
 });
 
+it.each(["draft", "mention menu"] as const)("keeps Alt+Enter from acting as plain Enter in a Board reply: %s", async scenario => {
+  seedTeam();
+  await mount(TEAM);
+  await click(rows().find(row => row.dataset.conversation === "c2"));
+  const box = need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+  await focus(box);
+  const wording = scenario === "mention menu" ? "For @Pri" : "A private draft";
+  await type(box, wording);
+  expect(box.getAttribute("aria-expanded")).toBe(scenario === "mention menu" ? "true" : "false");
+  const alt = new KeyboardEvent("keydown", { key:"Enter", altKey:true, bubbles:true, cancelable:true });
+  await act(() => { box.dispatchEvent(alt); });
+  await flush();
+  expect.soft(alt.defaultPrevented).toBe(false);
+  expect.soft(box.value).toBe(wording);
+  expect(fake.sent).toEqual([]);
+  if (scenario === "mention menu") {
+    await key(box, "Enter");
+    await flush();
+    expect(box.value).toBe("For @Priya Raman ");
+    expect(fake.sent).toEqual([]);
+  }
+  await key(box, "Enter");
+  await flush();
+  expect(fake.sent).toEqual([{ conversation:"c2", body:scenario === "mention menu" ? "For @{user:usr_priya}" : wording }]);
+});
+
 it.each(["body", "subject"] as const)("waits for composed %s text before sending an existing Inbox reply", async field => {
   seedTeam();
   const send = vi.fn();
