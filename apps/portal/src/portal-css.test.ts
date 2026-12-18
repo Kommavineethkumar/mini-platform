@@ -86,3 +86,10 @@ it("keeps the thread mention picker and its existing identity labels within the 
   expect(popup).toContain("min-width: min(200px, 100%)");
   expect(address).toContain("overflow-wrap: anywhere");
 });
+
+it("wraps only a confirmed message history location when the reader is narrow", () => {
+  const messages = readFileSync(new URL("./sections/messages.css", import.meta.url), "utf8");
+  const location = messages.match(/^\.msg-thread-title > \.muted\.ell\[title\]\s*\{([^}]*)\}/m)?.[1] ?? "";
+  expect(location).toContain("white-space: normal");
+  expect(location).toContain("overflow-wrap: anywhere");
+});
