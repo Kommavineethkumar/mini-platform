@@ -141,6 +141,15 @@ describe("Put on a board, arriving in Canvas", () => {
     expect(host.querySelector(".toast-wrap:not([data-leaving]) .handoff-notice")).toBeNull();
   });
 
+  it("describes the source session on the keyboard return action", async () => {
+    await mount();
+    await viewParams(sending());
+    const back = must(button("Open in Creative"), "return action");
+    const sourceId = must(back.getAttribute("aria-describedby"), "source description");
+    expect(document.getElementById(sourceId)?.textContent).toBe("From Creative: Offsite ideas");
+    expect(mocks.openView).not.toHaveBeenCalled();
+  });
+
   it("opens the session it came from on Open in Creative, with only the params Creative opens it with", async () => {
     await mount();
     await viewParams(sending());

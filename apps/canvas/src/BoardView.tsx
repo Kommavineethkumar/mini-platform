@@ -9,7 +9,7 @@ import { SpotlightNote } from "./SpotlightNote";
 import { RollCall } from "./RollList";
 import { HopNote } from "./HopNote";
 import { Component, Fragment, type ComponentChildren, type JSX, type RefObject } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
 import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
 import type { BoardBotsView } from "./useBoardBots";
 import type { BoardHistory } from "./useBoardHistory";
@@ -1009,14 +1009,15 @@ export function BoardView(p: BoardViewProps): JSX.Element {
  * said how. Drawn as the kit's toast is, with a second button.
  */
 function ArrivalNotice({ text, sub, icon, back, trail, onUndo, onBack, onDismiss }: { text: string; sub: string; icon: string; back?: string; trail?: ComponentChildren; onUndo?: () => void; onBack?: () => void; onDismiss?: () => void }) {
+  const sourceId = useId();
   return (
     <div role="status" class="mini-toast handoff-notice">
       <span class="ti"><Icon name={icon} size={15} /></span>
       {/* Trail (Labs): the whole path the work took, in place of "From X: title"; its chips are the ways back. */}
-      {trail ? <span class="tt handoff-trail"><span class="sr-only">{text}</span>{trail}<span class="ts">{sub}</span></span> : <span class="tt">{text}<span class="ts">{sub}</span></span>}
+      {trail ? <span class="tt handoff-trail"><span class="sr-only">{text}</span>{trail}<span class="ts">{sub}</span></span> : <span class="tt"><span id={sourceId}>{text}</span><span class="ts">{sub}</span></span>}
       <span class="ta">
         <Button size="sm" onClick={onUndo}>Undo</Button>
-        {back && onBack && <Button size="sm" kind="ghost" onClick={onBack}>{back}</Button>}
+        {back && onBack && <Button size="sm" kind="ghost" describedBy={trail ? undefined : sourceId} onClick={onBack}>{back}</Button>}
       </span>
       {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}
     </div>
