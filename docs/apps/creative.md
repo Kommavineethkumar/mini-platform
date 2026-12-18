@@ -204,6 +204,8 @@ Sessions starting within 12 hours (up to three) show under `Starting soon`, each
 
 Below the start form sits a deck of templates: `Quick retro`, `Wild ideas`, `Weekly check-in`, `Pick what to build`, `Name it` and `Show and tell`. Each one is a small stack of the cards it starts with, which fans out when you point at it or move to it with the keyboard. One press starts the session (with the typed title, or the template's name and today's date) and puts those cards in their lanes, with `Quick retro: 3 cards to get you going. Change or remove any of them.` A line under the deck says who will see the new session. Under reduced motion nothing drifts, breathes or fans.
 
+Pressing a tile opens its session out of the tile itself, as a row on Home does (Hop in, `hop.ts`); under reduced motion the session simply appears.
+
 The idea comes from Vinny's own "Apps made together" prototype, whose home feed greets you, shows who is building and offers live rooms to hop into. Mini takes it to Creative's own sessions and goes further with templates that show their first cards before you pick one.
 
 ### Labs: Live sessions from the Schedule

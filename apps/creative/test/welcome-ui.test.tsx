@@ -7,6 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Home } from "../src/Home";
+import { takeHop } from "../src/hop";
 import { TEMPLATES } from "../src/welcome";
 import type { Entry, SessionInfo } from "../src/model";
 import type { Room } from "../src/rooms";
@@ -139,6 +140,27 @@ describe("welcome home on Home", () => {
     expect(tile?.textContent).toContain("2 people inside");
     expect(tile?.querySelector(".here-test")?.textContent).toBe("Old ideas here");
     expect(root.querySelectorAll('[data-session="old"]').length).toBe(1);
+  });
+
+  it("opens a tile's session out of the tile itself (Hop in), and keeps nothing under reduced motion", async () => {
+    fx.settings = { labsWelcome: true };
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 80, left: 12, width: 240, height: 120, right: 252, bottom: 200, x: 12, y: 80, toJSON: () => ({}) } as DOMRect);
+    try {
+      document.documentElement.setAttribute("data-motion", "full");
+      const onOpen = await home([entry("a", "Standup", { starts: NOW - 60_000, ends: NOW + 600_000 }), entry("soon", "Planning", { starts: NOW + 25 * 60_000, ends: NOW + 85 * 60_000 })]);
+      await act(() => { root.querySelector<HTMLButtonElement>('.live-tile[data-session="a"] button')?.click(); });
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(takeHop()).toMatchObject({ top: 80, left: 12, width: 240, height: 120 });
+      await act(() => { root.querySelector<HTMLButtonElement>('.soon-tile[data-session="soon"] button')?.click(); });
+      expect(takeHop()).toMatchObject({ width: 240 });
+      document.documentElement.setAttribute("data-motion", "reduced");
+      await act(() => { root.querySelector<HTMLButtonElement>('.live-tile[data-session="a"] button')?.click(); });
+      expect(onOpen).toHaveBeenCalledTimes(3);
+      expect(takeHop()).toBeNull();
+    } finally {
+      takeHop();
+      document.documentElement.removeAttribute("data-motion");
+    }
   });
 
   it("follows the switch live", async () => {
