@@ -180,6 +180,8 @@ export interface MemorySheetState {
   tidying?: boolean;
   /** The note the sheet was opened at (a row from Notes' shelf): shown on its tab and brought into view. */
   focus?: string;
+  /** Which open request owns this automatic note selection. */
+  focusVisit?: number;
 }
 
 /** The open bot's responsibilities: Recipes routines that send it a message on a schedule. */

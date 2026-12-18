@@ -4195,9 +4195,9 @@ export class Controller {
    * that lists it and brings it into view. Only a note id of the engine's shape is taken.
    */
   async openMemory(focus?: string) {
-    this.memoryVisit++;
+    const visit = ++this.memoryVisit;
     const id = keptMemoryParam({ memory: focus });
-    this.set({ memory: { ...this.state.memory, open: true, loading: true, readFailed: undefined, error: undefined, notice: undefined, focus: id } });
+    this.set({ memory: { ...this.state.memory, open: true, loading: true, readFailed: undefined, error: undefined, notice: undefined, focus: id, focusVisit: id ? visit : undefined } });
     await this.loadMemory();
   }
 
@@ -4212,7 +4212,7 @@ export class Controller {
   closeMemory() {
     this.memoryVisit++;
     this.memoryRead = undefined;
-    this.set({ memory: { ...this.state.memory, open: false, focus: undefined } });
+    this.set({ memory: { ...this.state.memory, open: false, focus: undefined, focusVisit: undefined } });
   }
 
   async retryMemoryRead() {

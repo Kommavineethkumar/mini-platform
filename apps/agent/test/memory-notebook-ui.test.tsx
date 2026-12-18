@@ -388,4 +388,78 @@ describe("the Notebook tab", () => {
     await click([...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.startsWith("Items")));
     expect(root.textContent).toContain("Struck out: not used");
   });
+
+  it.each(["keyboard choice", "let the note open"] as const)("keeps a delayed note detail from replacing a newer Memory tab (%s)", async (choice) => {
+    const settings = { labsNotebook: true };
+    const memoryItem = item({ id: "fixture_note", text: "A fictional detail", author: "person", source: { kind: "sheet", at: T0 } });
+    const onCommand = new Set<(command: { name: string; args: unknown }) => void>();
+    const writes = vi.fn(async () => {});
+    const read = vi.fn(async () => undefined);
+    const mini = {
+      settings,
+      context: { workspace: "fixture-workspace" },
+      on: (name: string, fn: (command: { name: string; args: unknown }) => void) => {
+        if (name === "command") onCommand.add(fn);
+        return () => { onCommand.delete(fn); };
+      },
+      kv: { get: read, set: writes, delete: writes },
+      cap: async () => ({}),
+      ui: { setTitle() {}, island() {}, openView() {} },
+    };
+    const c = new Controller(mini as never, { settings, token: "fixture", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: mini.context, theme: "light" } as never);
+    const View = () => {
+      const s = useCtl(c);
+      return s.memory.open ? <MemorySheet c={c} s={s} /> : null;
+    };
+    type Reply = Awaited<ReturnType<Controller["memory"]["sheet"]>>;
+    const reply: Reply = { items: [memoryItem], others: [], files: [], commits: [] };
+    const engine = await c.memory.ready();
+    let finish: (answer: Reply) => void = () => {};
+    const pending = new Promise<Reply>((resolve) => { finish = resolve; });
+    const sheet = vi.spyOn(engine, "sheet").mockResolvedValue(reply).mockReturnValueOnce(pending);
+    const open = vi.spyOn(c, "openMemory");
+    const off = c.watchHandoffs();
+    const handoff = () => {
+      for (const handler of onCommand) handler({ name: "view.params", args: { params: { memory: memoryItem.id } } });
+    };
+    try {
+      await show(<View />);
+      await act(() => handoff());
+      expect(open).toHaveBeenCalledExactlyOnceWith(memoryItem.id);
+      await vi.waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
+      expect(tab("Notebook")?.getAttribute("aria-selected")).toBe("true");
+      expect(c.state.memory.loading).toBe(true);
+
+      if (choice === "keyboard choice") {
+        const notebook = must(tab("Notebook"), "open Notebook tab");
+        await act(() => {
+          notebook.focus();
+          notebook.dispatchEvent(new KeyboardEvent("keydown", { key: "End", cancelable: true, bubbles: true }));
+        });
+        await vi.waitFor(() => expect(document.activeElement).toBe(tab("Episodes")));
+        expect(tab("Episodes")?.getAttribute("aria-selected")).toBe("true");
+      }
+
+      await act(async () => { finish(reply); await open.mock.results[0]?.value; });
+      expect(c.state.memory.items.map((row) => row.text)).toEqual(["A fictional detail"]);
+      if (choice === "keyboard choice") {
+        expect(tab("Episodes")?.getAttribute("aria-selected")).toBe("true");
+        expect(root.textContent).toContain("No finished tasks");
+        expect(document.activeElement).toBe(tab("Episodes"));
+        expect(root.querySelector('input[placeholder="I prefer short answers"]')).toBeNull();
+
+        // A genuinely new request for the same saved row remains honored.
+        await act(async () => { handoff(); await open.mock.results[1]?.value; });
+      }
+      expect(tab("Items · 1")?.getAttribute("aria-selected")).toBe("true");
+      expect(root.querySelector(".mem-item.focus")?.textContent).toContain(memoryItem.text);
+      expect(writes).not.toHaveBeenCalled();
+    } finally {
+      finish(reply);
+      off();
+      c.dispose();
+      sheet.mockRestore();
+      open.mockRestore();
+    }
+  });
 });

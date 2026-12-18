@@ -295,6 +295,8 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   // Notebook (labs): with the lab on, the sheet opens on the notebook.
   const notebookOn = readSettings(c.mini.settings).labsNotebook;
   const [tab, setTab] = useState<Tab>(notebookOn ? "notebook" : "items");
+  const pickedIn = useRef<number>();
+  const pickTab = (next: Tab) => { pickedIn.current = m.focusVisit; setTab(next); };
   const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
   const [note, setNote] = useState("");
   const noteText = useRef("");
@@ -344,13 +346,13 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   useEffect(() => {
     if (!notebookOn && tab === "notebook") setTab("items");
   }, [notebookOn, tab]);
-  // Opened at a note (a row from Notes' shelf): the tab that lists it, all kinds shown.
+  // Opened at a note (a row from Notes' shelf): the tab that lists it, unless the person already chose a tab for this visit.
   const focusItem = m.focus && available ? m.items.find((i) => i.id === m.focus) : undefined;
   useEffect(() => {
-    if (!focusItem) return;
+    if (!focusItem || (m.focusVisit !== undefined && pickedIn.current === m.focusVisit)) return;
     setTab(focusTab(focusItem));
     setKind("all");
-  }, [focusItem?.id]);
+  }, [focusItem?.id, m.focusVisit]);
   if (!m.open) return null;
   const cfg = readSettings(c.mini.settings);
   const off = !cfg.memory;
@@ -428,7 +430,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       {off && <div class="muted" style={{ fontSize: textPx(12.5) }}>Memory is off in the Agent's settings, so the agent does not see these and cannot change them.</div>}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <Tabs<Tab> label="Memory" value={tab} onChange={setTab} items={views.filter((v) => v.shown || v.value === tab)} />
+          <Tabs<Tab> label="Memory" value={tab} onChange={pickTab} items={views.filter((v) => v.shown || v.value === tab)} />
         </div>
         {moreViews.length > 0 && (
           <IconButton icon="more" size={14} label="More memory views" haspopup="menu" expanded={!!moreAt}
@@ -439,7 +441,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         )}
         {moreAt && (
           <Popover x={moreAt.x} y={moreAt.y} width={MORE_VIEWS_WIDTH} label="More memory views" onClose={() => setMoreAt(null)}>
-            {moreViews.map((v) => <MenuItem key={v.value} onClick={() => { setMoreAt(null); setTab(v.value); }}>{v.label}</MenuItem>)}
+            {moreViews.map((v) => <MenuItem key={v.value} onClick={() => { setMoreAt(null); pickTab(v.value); }}>{v.label}</MenuItem>)}
           </Popover>
         )}
       </div>
