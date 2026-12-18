@@ -8,11 +8,10 @@ import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
 import { BandLeft, STOP_DELAY_MS } from "./BrowserBand";
 import { bindShellHooks, handleNativePageFocus } from "../state/menusCore";
-import { apps, focusedId, layout, sidebarCollapsed, winW } from "../state/store";
+import { apps, focusedId, layout, sidebarCollapsed, toasts, winW } from "../state/store";
 import { entries, lensFor, sidebarEntries, sidebarLayoutEntries } from "../state/sidebar";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { PASTE_MAX_SHELL, addressPalette, addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
-import { toasts } from "../state/store";
 import { PILL_ICON_ONLY, parseToolbarState } from "@mini/types/toolbar";
 import { backdropHeld, occlusionReasons } from "../state/occlusion";
 import { readFileSync } from "node:fs";
@@ -1654,6 +1653,7 @@ it("does not present an unrelated cold toolbar while the narrow stage is still u
   expect(calls("toolbar.commit")).toEqual([]);
   measureStage();
   expect(must(q('[data-testid="band-pill"] .bb-t')).textContent).toBe("browser-b.invalid");
+});
 // ------------------------------------------------------------------ address gestures: Shift+Return, Paste and go, Copy link
 describe("address gestures", () => {
   const PASTE_FAIL = "Mini could not read the clipboard. Paste into the address field yourself.";
