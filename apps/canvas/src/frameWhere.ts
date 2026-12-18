@@ -16,7 +16,8 @@
 // Say only what was confirmed (docs/design/trail.md): each state says where it comes from. The app's "Made from this frame" is
 // what Builder told this board when it made the app (the frame's own mark); "Sketch sent for review" is what this device did; the
 // talk's state is Creative's answer for this opening only, in the kit's shared words (trailSaid.ts), and "Creative review not
-// confirmed" while there is none; the saved sketch is the board's own.
+// confirmed" while there is none; the saved sketch is the board's own. A talk known only from the key the frame carries on the board
+// (The talk travels with the board) is listed the same way: the key says which talk, never how it is going.
 //
 // Words only: the app's name, the review's name as it was offered, counts. No people, ids or votes.
 import type { WorkTalk } from "@mini/sdk";
@@ -56,7 +57,7 @@ export interface FrameWhereInput {
   project?: string;
   /** The frame was sent for review from this device; `title` is the name it was offered under, when kept. */
   review?: { title?: string } | null;
-  /** The frame was talked over from this device. */
+  /** The frame has a talk known here: talked over from this device, or carrying a talk's key on the board (talkAgain.ts `talkHere`). */
   talked?: boolean;
   /** What Creative said about the talk when the panel opened; null or absent while waiting or with no answer. */
   going?: WorkTalk | null;

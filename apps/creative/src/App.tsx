@@ -16,7 +16,7 @@ import { arrivalOutline, arrivalScreen, keepArrivalOutline } from "./sessionInSt
 import { arrivalSketch, keepSketch } from "./sketchSession";
 import { arrivalSketchKey, keepSketchReviewIn, reviewSessionIn } from "./reviewFollows";
 import { arrivalSeeds, type SeedCard } from "./talkOver";
-import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionIn, type TalkArrival } from "./talkAgain";
+import { arrivalTalk, keepTalkIn, listTalkOn, seedsToAdd, talkKeyOf, talkSessionHere, type TalkArrival } from "./talkAgain";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
@@ -162,7 +162,9 @@ export function App() {
     if (list.readOnly || sameSession(have, sent.opening)) return;
     const { session, ...rest } = sent.opening;
     // Listing the session is a convenience: when it cannot be written the session itself still opens, so say nothing.
-    room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now() }).catch(() => undefined);
+    // The talk travels with the board (talkAgain.ts): a listing's talk key stays with it.
+    const talk = talkKeyOf(have);
+    room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now(), ...(talk ? { talk } : {}) }).catch(() => undefined);
   }, [sent, index.room, list.status, list.readOnly]);
 
   // An invite opens the session the list knows by that id, as it is listed; one the list does not have is said on Home.
@@ -194,7 +196,8 @@ export function App() {
     setOfferBusy(true); setOfferFailed(undefined);
     try {
       const session = newSessionId(Date.now(), Math.random());
-      await room.update(session, { title: o.title, kind: o.kind, by: room.scope.self ?? ME, at: Date.now() });
+      // The talk travels with the board (Labs, talkAgain.ts): a talk's session is listed with its key, so every device finds it.
+      await room.update(session, { title: o.title, kind: o.kind, by: room.scope.self ?? ME, at: Date.now(), ...(trailOnNow.current && h.talk ? { talk: h.talk.key } : {}) });
       setStarted((m) => new Map(m).set(session, { from: APP_NAME[h.from], title: h.title, ...(h.back ? { back: h.back } : {}), cards: o.cards, ...(trailOnNow.current && o.seeds?.length ? { seeds: o.seeds } : {}) }));
       // Trail (Labs): the session keeps the path the work came by. Kept on this device; the session starts either way.
       const trail = h.trail;
@@ -224,10 +227,13 @@ export function App() {
     const room = index.room, h = offer, t = h?.talk;
     if (!h || !t || t.checked || !room || list.status === "loading") return;
     let live = true;
-    void talkSessionIn(mini.kv, t.key).then((session) => {
+    // The talk travels with the board: the session listed with the key (the earliest), else the one this device's record names,
+    // which then gets the key on its listing so other devices find it too.
+    void talkSessionHere(mini.kv, t.key, room.entries()).then((session) => {
       const info = session ? room.get(session)?.value : undefined;
       if (!live) return;
       if (!session || !info || mini.collab.scope().key !== room.scope.key) { setOffer({ ...h, talk: { ...t, checked: true } }); return; }
+      void listTalkOn(room, session, t.key);
       const seeds = seedsToAdd(h.seeds, t.add);
       setStarted((m) => new Map(m).set(session, { from: APP_NAME[h.from], title: h.title, ...(h.back ? { back: h.back } : {}), cards: [], ...(seeds.length ? { seeds } : {}) }));
       setOffer(null);
@@ -260,7 +266,7 @@ export function App() {
   useServeSessionHere(trailOn);
   // Feedback comes home (Labs, Trail): the cards of a review session a Builder app started go back to that app over
   // `work.feedback.creative` (feedbackLink.ts), read without joining the session. Off, nothing answers.
-  useServeSessionFeedback(trailOn, () => ({ collab: mini.collab, kv: mini.kv, listed: (s) => index.room?.get(s)?.value }));
+  useServeSessionFeedback(trailOn, () => ({ collab: mini.collab, kv: mini.kv, listed: (s) => index.room?.get(s)?.value, sessions: () => index.room?.entries() ?? [] }));
   // New cards from the session (Labs, Trail; cardsLink.ts): a board made from a session asks for the cards added since.
   useServeSessionCards(trailOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
   const offerHere = useStopsHere(offerTrail, trailOn);

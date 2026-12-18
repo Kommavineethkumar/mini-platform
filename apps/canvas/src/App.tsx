@@ -126,7 +126,7 @@ import { heldSketch } from "./sketchMade";
 import { keepSketchReviewIn, newSketchKey, sketchReviewIn } from "./sketchReview";
 import { keptCompare } from "./sketchKept";
 import { toCreativeTalk, type TalkCard } from "./talkOver";
-import { talkAgainIn } from "./talkAgain";
+import { frameTalkKey, markTalkInRoom, talkAgainIn } from "./talkAgain";
 import { useTalkAsk } from "./talkGoing";
 import { madeInOf, madeInOps, markInRoom } from "./madeIn";
 import {
@@ -2007,7 +2007,9 @@ export function App() {
     const reviewed = !talk && screen?.length && onlyFrame && one !== undefined ? { board: boardKey(roomRef.current), frame: one } : null;
     const sketchKey = !reviewed ? null : to === "creative" && !again ? newSketchKey() : (await sketchReviewIn(kvApi(), reviewed.board, reviewed.frame)) ?? (again ? newSketchKey() : null);
     // Pick the talk up again (Labs, talkAgain.ts): a frame talked over before carries its talk's key, so Creative opens that session.
-    const talkAgain = talk ? await talkAgainIn(kvApi(), boardKey(roomRef.current), talk.frame, talk.cards, undefined, talk.open) : null;
+    // The talk travels with the board: the key the frame carries on the board wins over this device's record.
+    const talkRoom = roomRef.current;
+    const talkAgain = talk ? await talkAgainIn(kvApi(), boardKey(talkRoom), talk.frame, talk.cards, undefined, talk.open, frameTalkKey(layout.doc.get(talk.frame))) : null;
     const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen, sketchKey)
       : talk ? toCreativeTalk(outline, handoffId(), Date.now(), back, screen, talk.cards, talkAgain?.mark) : toCreative(outline, handoffId(), Date.now(), back, screen, sketchKey);
     const params = trailRef.current ? withTrail(made, await trailOfSelection(sel)) : made;
@@ -2019,7 +2021,7 @@ export function App() {
     });
     if (current() && !sent.ok) setToast(sent.message);
     if (sent.ok && to === "creative" && reviewed?.board && sketchKey) void keepSketchReviewIn(kvApi(), { board: reviewed.board, frame: reviewed.frame, sketchKey, at: Date.now(), title: outline.title });
-    if (sent.ok && talkAgain) void talkAgain.keep();
+    if (sent.ok && talkAgain) { void talkAgain.keep(); if (talk && roomRef.current === talkRoom) void markTalkInRoom(talkRoom, talk.frame, talkAgain.mark.key); }
   };
   /** Trail (Labs): the path the selected shapes came by, when they (or a frame they sit in) arrived from another app. */
   const trailOfSelection = async (sel: readonly ShapeId[]): Promise<TrailStop[]> => {

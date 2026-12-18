@@ -23,10 +23,22 @@
 // (a review's Works well, a build's Done, a brainstorm's Decided; a meeting has none), or marked "Changed in Builder". Counts
 // only, never words, names, ids, votes or people.
 //
-// Pure, but for `talkSessionIn` and `keepTalkIn`, which are handed this device's kv.
+// The talk travels with the board (docs/design/trail.md "The talk travels with the board"): the record above is only this device's,
+// so another device that opened the same talk ("Open the talk" on the board, Builder's Open) could not find the session. Now the
+// session carries the talk's key in the list of sessions this workspace shares (`talk` on the session's listing, model.ts): the
+// key alone, no card words, no person. A talk's session is found by that listing first, falling back to this device's record:
+//
+// - one rule for two sessions with the same key (two people started it before the list synced): the earliest listed one, by
+//   when it was made, then by its id, the same answer on every device; nothing starts a third;
+// - a session found only by this device's record (started before the key was listed) gets the key on its listing when it is
+//   opened again here, so other devices find it from then on;
+// - only a session still listed in this workspace counts, as before.
+//
+// Pure, but for `talkSessionIn`, `talkSessionHere` and `keepTalkIn`, which are handed this device's kv, and `listTalkOn`, which
+// is handed the list's room.
 import type { Kv } from "@mini/sdk";
 import { HANDOFF_KEY } from "./handoff";
-import { laneOf, SESSION_ID, validItem, type Card, type Kind } from "./model";
+import { laneOf, sessionProblem, SESSION_ID, validItem, type Card, type Kind, type SessionInfo } from "./model";
 import { SEED_LIMITS, type SeedCard } from "./talkOver";
 
 export const TALKS_KEY = "mini.creative.talks.v1";
@@ -139,6 +151,60 @@ export async function talkSessionIn(kv: Pick<Kv, "get"> | undefined, key: string
 export async function keepTalkIn(kv: Pick<Kv, "get" | "set"> | undefined, key: string, session: string, at: number = Date.now()): Promise<void> {
   if (!kv || !KEY.test(key) || !SESSION_ID.test(session)) return;
   try { await kv.set(TALKS_KEY, storedTalks(keepTalk(readTalks(await kv.get(TALKS_KEY)), { key, session, at }))); } catch { /* the next talk starts a new session */ }
+}
+
+// ------------------------------------------------------------------ which session a talk started, in the list of sessions
+
+/** A listed session's talk key (`talk`), read strictly: 16 letters and digits. Null otherwise. */
+export function talkKeyOf(info: unknown): string | null {
+  const t = rec(info)?.talk;
+  return typeof t === "string" && KEY.test(t) ? t : null;
+}
+
+/** A listing as read from the list's room: a valid session id and a valid session, or null. */
+function listedAt(e: { id: string; value: unknown }): number | null {
+  if (!SESSION_ID.test(e.id) || sessionProblem(e.value) !== null) return null;
+  return (e.value as SessionInfo).at;
+}
+
+/** Earliest first: when the session was made, then its id. */
+const earlier = (a: { id: string; at: number }, b: { id: string; at: number } | null): boolean => !b || a.at < b.at || (a.at === b.at && a.id < b.id);
+
+/**
+ * The session a talk is in, as this device can tell: the earliest of those listed with its key and the one this device's record
+ * names, counting only sessions still listed in `sessions` (the list's room as read). Null when there is none.
+ */
+export function talkSessionOf(key: string, mine: string | null, sessions: Iterable<{ id: string; value: unknown }>): string | null {
+  if (!KEY.test(key)) return null;
+  let best: { id: string; at: number } | null = null;
+  for (const e of sessions) {
+    const at = listedAt(e);
+    if (at === null || (talkKeyOf(e.value) !== key && e.id !== mine)) continue;
+    if (earlier({ id: e.id, at }, best)) best = { id: e.id, at };
+  }
+  return best?.id ?? null;
+}
+
+/** `talkSessionOf` with this device's record read from its kv (none when it cannot be read). */
+export async function talkSessionHere(kv: Pick<Kv, "get"> | undefined, key: string, sessions: Iterable<{ id: string; value: unknown }>): Promise<string | null> {
+  return talkSessionOf(key, await talkSessionIn(kv, key), sessions);
+}
+
+/** The list's room as `listTalkOn` uses it. */
+export interface TalkListRoom {
+  readonly readOnly: boolean;
+  get(id: string): { value: SessionInfo } | undefined;
+  patch(id: string, fields: Partial<SessionInfo>, base: SessionInfo): Promise<unknown>;
+}
+
+/**
+ * Put the talk's key on a listed session that carries none (one found only by this device's record), so every device that lists it
+ * finds it. Merged with any other change to the listing; quiet when it cannot be written (the record here still finds it).
+ */
+export async function listTalkOn(room: TalkListRoom | null | undefined, session: string, key: string): Promise<boolean> {
+  const info = room?.get(session)?.value;
+  if (!room || room.readOnly || !info || !KEY.test(key) || "talk" in info || sessionProblem(info) !== null) return false;
+  try { await room.patch(session, { talk: key }, info); return true; } catch { return false; }
 }
 
 // ------------------------------------------------------------------ how the talk is going

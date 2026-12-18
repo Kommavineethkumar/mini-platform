@@ -95,8 +95,13 @@ export const LIMITS = { title: 120, text: 500, name: 120, id: 256 } as const;
 
 export interface Person { id: string; name: string }
 
-/** A session as the list knows it. `starts` and `ends` are there when it came from an event on the Schedule. */
-export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Person; at: number }
+/**
+ * A session as the list knows it. `starts` and `ends` are there when it came from an event on the Schedule. `talk` is there when
+ * the session was started by "Talk it over" on a board (Trail, Labs: "The talk travels with the board", talkAgain.ts): the talk's
+ * opaque key alone, so any device that lists the session finds it by that key. Read strictly (`talkKeyOf`); a malformed one is read
+ * as none and the session stands. A build that does not know it keeps it.
+ */
+export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Person; at: number; talk?: string }
 
 /**
  * The one optional label a card can carry: a small fixed set whose words suit every kind of session. A card written

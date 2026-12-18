@@ -15,7 +15,8 @@
 // The board remembers the sketch (sketchKept.ts, KeptLine.tsx): a frame that keeps its parts as drawn, and no longer shows exactly
 // them, has one quiet line beside the mark, "Keeps 4 of 6 sketched parts", which opens the sketch and the app part for part.
 // Pick the talk up again (talkAgain.ts): the frames talked over in Creative on this device are read with the book, so that list
-// can open the same talk, and ask Creative how it is going when the list opens (talkGoing.ts).
+// can open the same talk, and ask Creative how it is going when the list opens (talkGoing.ts). The talk travels with the board:
+// a frame that carries a talk's key on the board has that talk on every device, ahead of this device's record (`talkHere`).
 // Where this frame went (frameWhere.ts, FrameWhereMark.tsx): the frames sent for review from this device are read with the book too.
 // Once this device knows the frame went somewhere besides the app (a review or a talk), the mark opens one panel listing every
 // place in order (the app, the review, the talk, the saved sketch); otherwise it is exactly as above. The kept line stays.
@@ -29,7 +30,7 @@ import { KeptLine } from "./KeptLine";
 import { madeMarks, onMade, type MadeMark } from "./sketchMade";
 import { keptCompare, type KeptCompare } from "./sketchKept";
 import { readBook, TRAIL_BOOK_KEY } from "./trail";
-import { onTalked, readTalksIn, talkFor, type TalkRecord } from "./talkAgain";
+import { frameTalkKey, onTalked, readTalksIn, talkFor, talkHere, type TalkHere, type TalkRecord } from "./talkAgain";
 import { FrameWhereMark } from "./FrameWhereMark";
 import { madeWords, whereOpens, type WhereAct } from "./frameWhere";
 import { onSketchReviewKept, readSketchReviewsIn, sketchReviewEntry, type SketchReview } from "./sketchReview";
@@ -40,7 +41,7 @@ export { madeWords };
 export const madeLabel = (app: string): string => `${madeWords(app)}, open it in Builder`;
 
 /** A mark as shown: with the kept sketch against the frame now, when there is something to say (sketchKept.ts). */
-export type ShownMark = MadeMark & { kept?: KeptCompare; talked?: TalkRecord; review?: { title?: string } };
+export type ShownMark = MadeMark & { kept?: KeptCompare; talked?: TalkHere; review?: { title?: string } };
 
 /**
  * The frames on `board` that apps were made from, read from Trail's book on this device: when the lab is on, when the board
@@ -84,7 +85,7 @@ export function useMadeMarks(on: boolean, kv: Kv | undefined, board: string | nu
     if (!on) return [];
     if (!book) return null;
     return madeMarks(book, board, doc).map((m) => {
-      const kept = keptCompare(doc, m.frame), talked = talkFor(talks, board, m.frame), sent = sketchReviewEntry(reviews, board, m.frame);
+      const kept = keptCompare(doc, m.frame), talked = talkHere(talkFor(talks, board, m.frame), frameTalkKey(doc.get(m.frame))), sent = sketchReviewEntry(reviews, board, m.frame);
       return { ...m, ...(kept ? { kept } : {}), ...(talked ? { talked } : {}), ...(sent ? { review: sent.title ? { title: sent.title } : {} } : {}) };
     });
   }, [on, book, board, doc, talks, reviews]);

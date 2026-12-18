@@ -33,7 +33,7 @@ import { answersOf, askSession, questionId } from "./askLink";
 import { updateSession } from "./sessionInStep";
 import { checkBack, openRoomEntries, openRoomOf, roomSettled } from "./trail";
 import { followSketch, readLinkedBook } from "./reviewFollows";
-import { talkProgress, talkSessionIn } from "./talkAgain";
+import { talkProgress, talkSessionHere, talkSessionIn } from "./talkAgain";
 
 /** At most this many sessions from one app are read for one answer, the newest. */
 export const FEEDBACK_SESSIONS = 3;
@@ -75,6 +75,8 @@ export interface SessionFeedbackPane {
   kv: Kv | undefined;
   /** A session as the list of sessions has it in this workspace, or undefined when it is not listed here. */
   listed: (session: string) => SessionInfo | undefined;
+  /** The list of sessions as read now (its room's entries), to find a talk's session by the key its listing carries; left out: none. */
+  sessions?: () => Iterable<{ id: string; value: unknown }>;
   /** The entries of a session's room when a session screen has it open; else null. */
   openEntries?: (session: string) => { id: string; value: unknown }[] | null;
   /** Closing the loop: the room of a session a session screen has open, to mark a card in; else undefined. */
@@ -191,15 +193,17 @@ export async function markSessionNote(a: FeedbackAnswer, pane: SessionFeedbackPa
 // ------------------------------------------------------------------ how the talk is going
 
 /**
- * How the talk with this key is going (`talk`, 1.6): not started when this device has no session for the key, or that session is
- * not listed in this workspace now; else started, with the counts of `talkProgress` when its room could be read (the one a session
- * screen has open, or one opened just to read, with presence off, and closed after). Null without a device record to read. 1.8:
+ * How the talk with this key is going (`talk`, 1.6): not started when no session listed in this workspace now carries the key and
+ * this device's record names none that still is (The talk travels with the board, talkAgain.ts `talkSessionOf`); else started,
+ * with the counts of `talkProgress` when its room could be read (the one a session screen has open, or one opened just to read,
+ * with presence off, and closed after). Null with neither the list nor a device record to read. 1.8:
  * with `back`, a started talk also says the session's way back, as Creative's own rule (`checkBack`) reads it.
  */
 export async function readTalkStatus(key: string, pane: SessionFeedbackPane, o: { back?: boolean } = {}): Promise<WorkTalkAnswer | null> {
   const { collab, kv } = pane;
-  if (!kv) return null;
-  const session = await talkSessionIn(kv, key);
+  if (!kv && !pane.sessions) return null;
+  // The talk travels with the board (talkAgain.ts): the session listed with the key, else the one this device's record names.
+  const session = pane.sessions ? await talkSessionHere(kv, key, pane.sessions()) : await talkSessionIn(kv, key);
   const info = session ? pane.listed(session) : undefined;
   if (!session || !info) return { started: false };
   const b = o.back ? checkBack("creative", { session, title: info.title, kind: info.kind }) : undefined;

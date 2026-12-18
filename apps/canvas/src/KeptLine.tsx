@@ -7,7 +7,9 @@
 // Talk over the differences (talkOver.ts): when there are differences to talk about, the panel ends with one quiet action, "Talk it
 // over", which closes it and starts a Creative review session about the frame with one card per difference.
 // Pick the talk up again (talkAgain.ts): once the frame was talked over here, the action becomes "Open the talk", or "Add 2 new
-// differences" when this frame now differs in ways not sent before. Either opens the same session in Creative.
+// differences" when this frame now differs in ways not sent before. Either opens the same session in Creative. The talk travels
+// with the board: a talk this device knows only from the key the frame carries offers "Open the talk", since what was sent is
+// kept only on the device that sent it.
 // How the talk is going (talkGoing.ts): opening the list asks Creative once how that talk is going, and the quiet line above the
 // action says only what Creative confirmed (Say only what was confirmed, trail.md): "Review started in Creative · 3 of 5 cards
 // done", "Review started in Creative" with nothing to count, else "Creative review not confirmed" (no answer yet, or none at all).
@@ -18,7 +20,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Popover } from "@mini/kit";
 import type { WorkTalk } from "@mini/sdk";
 import type { KeptCompare, KeptRow } from "./sketchKept";
-import { talkAction, talkActionLabel, talkActionTitle, type TalkRecord } from "./talkAgain";
+import { talkAction, talkActionLabel, talkActionTitle, type TalkHere } from "./talkAgain";
 import { talkedLine } from "./talkGoing";
 import "./sketchKept.css";
 
@@ -48,7 +50,7 @@ function Rows({ rows, label }: { rows: readonly KeptRow[]; label: string }) {
 }
 
 /** The line beside a made mark, and the panel it opens. */
-export function KeptLine({ kept, onTalk, talked, ask, openRef }: { kept: KeptCompare; onTalk?: () => void; talked?: TalkRecord | null; ask?: () => Promise<WorkTalk>; openRef?: MutableRef<(() => void) | null> }) {
+export function KeptLine({ kept, onTalk, talked, ask, openRef }: { kept: KeptCompare; onTalk?: () => void; talked?: TalkHere | null; ask?: () => Promise<WorkTalk>; openRef?: MutableRef<(() => void) | null> }) {
   const [at, setAt] = useState<{ x: number; y: number; w: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const talkLimitId = useId();
