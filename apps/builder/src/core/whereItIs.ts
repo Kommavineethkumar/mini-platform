@@ -21,6 +21,11 @@
 // that talk right now (`talk-live`, work.feedback 1.10), by the key Canvas gave. With 1 or more the talk's row says "Live in
 // Creative · 3 here" under its state (`liveOn`); with no one there, no answer, or a talk not confirmed now, it says nothing more.
 //
+// Live in the review too: an app made from a sketch that was reviewed in Creative keeps that sketch's key (core/reviewFollows.ts).
+// While the sheet is open, Builder asks Creative how many are in that review now (`review-live`, work.feedback 1.11) with the key and
+// the session its review row names (`reviewLiveAt`), so Creative counts only when the sketch's review is that row's session (a later
+// Get feedback makes a newer session the row's). The row then says "Live in Creative · 2 here" under its state, as the talk's does.
+//
 // Pure: which places, the words of each row, and which action.
 import { TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, trailCardsDone } from "@mini/kit";
 import { workTalkLiveHere, type WorkBoardUpdate, type WorkFeedback, type WorkFeedbackApp, type WorkTalk, type WorkTalkKey, type WorkTalkLive } from "@mini/sdk";
@@ -154,6 +159,8 @@ export interface TalkAsker {
   talk?(key: string, o?: { back?: boolean }): Promise<WorkTalk>;
   /** Live across apps (work.feedback 1.10): how many are in the talk now; only a Creative that says `talk-live` is asked. */
   talkLive?(key: string): Promise<WorkTalkLive>;
+  /** Live in the review too (work.feedback 1.11): how many are in the sketch's review now; only a Creative that says `review-live` is asked. */
+  reviewLive?(sketch: string, session?: string): Promise<WorkTalkLive>;
 }
 
 /**
@@ -182,9 +189,40 @@ export async function askTalkLive(s: TalkAsker, key: string): Promise<number | n
   return workTalkLiveHere(await s.talkLive(key).catch((): WorkTalkLive => ({ state: "absent" })));
 }
 
-/** The count a row shows under its state: only on the talk's row, and only a whole number of 1 or more. */
-export function liveOn(p: Pick<WherePlace, "kind">, here: unknown): number | null {
-  return p.kind === "talk" && typeof here === "number" && Number.isInteger(here) && here >= 1 ? here : null;
+/**
+ * Live in the review too: how many people Creative says are in the review the sketch with this key was sent to, right now, when it
+ * is the session the review row names; a whole number of 1 or more, else null (never "nobody is there").
+ */
+export async function askReviewLive(s: TalkAsker, sketch: string, session: string): Promise<number | null> {
+  if (!s.reviewLive) return null;
+  return workTalkLiveHere(await s.reviewLive(sketch, session).catch((): WorkTalkLive => ({ state: "absent" })));
+}
+
+/**
+ * The sketch's key to ask about its review by: only for the app's own sketch, one reviewed in Creative before it was built, once
+ * Creative was told the app was made from it (`reviewTold`). Null otherwise.
+ */
+export function reviewKeyOf(sketch: Pick<SketchRecord, "project" | "review" | "reviewTold"> | null | undefined, project: string | null | undefined): string | null {
+  return project && sketch?.project === project && sketch.reviewTold ? sketch.review?.sketchKey ?? null : null;
+}
+
+/**
+ * Which review to ask about: the sketch's key and the session the review row names now (its way back, from Creative's latest
+ * answer). Null with no key, or no review row with a way back to say it on.
+ */
+export function reviewLiveAt(places: readonly Pick<WherePlace, "kind" | "back">[], sketch: string | null | undefined): { sketch: string; session: string } | null {
+  const back = places.find((p) => p.kind === "session")?.back;
+  return sketch && back?.app === "creative" ? { sketch, session: back.params.session } : null;
+}
+
+const count = (n: unknown): number | null => (typeof n === "number" && Number.isInteger(n) && n >= 1 ? n : null);
+
+/**
+ * The count a row shows under its state, only a whole number of 1 or more: the talk's row its talk's (`here`), the review session's
+ * row its review's (`review`, Live in the review too); no other row.
+ */
+export function liveOn(p: Pick<WherePlace, "kind">, here: unknown, review?: unknown): number | null {
+  return p.kind === "talk" ? count(here) : p.kind === "session" ? count(review) : null;
 }
 
 const isSketchNote = (n: HomeNote): boolean => { const k = noteOf(n.key); return !!k && isSketchNoteId(k.id); };

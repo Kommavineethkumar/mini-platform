@@ -158,10 +158,10 @@ at most three presence colours and never a name or id. No provider, `down`, an e
 
 ## `work.feedback`: a frame link for what people said about work Builder sent out
 
-Status: v1.10, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
+Status: v1.11, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
 shapes and parsers are `@mini/sdk` `workFeedback.ts`. Canvas provides `work.feedback.canvas`, Creative `work.feedback.creative`
 (one id per provider, as for `work.here`); Builder consumes both, `optional`, Canvas consumes `work.feedback.creative`,
-`optional`, for 1.6's `talk` and 1.10's `talk-live`, and Creative consumes `work.feedback.canvas`, `optional`, for 1.7's `boards`. One call, `notes` with `{ project }`; the answer is
+`optional`, for 1.6's `talk`, 1.10's `talk-live` and 1.11's `review-live`, and Creative consumes `work.feedback.canvas`, `optional`, for 1.7's `boards`. One call, `notes` with `{ project }`; the answer is
 `{ notes: [{ id, text, part?, at, resolved?, answered?, answers? }], place: { title, back } }`, text only, at most 50 notes and 8 KB.
 Providers read their own stored rooms with presence off, so nobody is put in a room to be asked; a slow read answers with the
 last answer. No provider, `down`, an error or a timeout all read as nothing came back.
@@ -182,7 +182,7 @@ being cut or joined). Creative puts it in the newest review session started from
 (`fromApp: { app: "builder", at, ask: true }`) and answers `{ ok: true, id }`, `id` an opaque hash of that card, or `{ ok: false }`
 for no such session, a view-only or ended one, or three questions there still without an answer. A note that answers it (a card
 right under it in its lane, or stacked on it) comes back from `notes` with `answers: <that id>`; the question itself never does.
-Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.10.0` with `answered`, `update`, `ask`,
+Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.11.0` with `answered`, `update`, `ask`,
 `screen`, `made`, `boards`, `talk-key`, `talk-board`; 1.9's `talk-board` with exactly `{ key }` answers which board holds the frame
 that talk is about, `{ ok: true, board: { name, back } }`, `{ ok: true }` or `{ ok: false }`, asked by Creative's "Where this session is"):
 it opens one comment thread with no author (`fromApp: { app: "builder", at, ask: true }`) on that project's newest arrival on the
@@ -267,6 +267,17 @@ separate read-only call rather than a flag on `talk`, because `talk` reads the s
 a mark is on screen (every 30 s, on focus, never while hidden). With no count, the asker shows nothing more and never says nobody
 is there ("Live across apps" in [design/trail.md](design/trail.md)). Only the talk key travels out and only the count comes back:
 no names, ids, colours or presence entries.
+1.11 (Creative feature `review-live`; both manifests and the catalog say `1.11.0`, Creative's list ending in `talk-live`,
+`review-live`) says the same of the review a sketch was sent to before it was built. Canvas (the frame's made mark and Where this
+frame went's review row) calls `review-live` on Creative with exactly `{ sketch }`, the sketch's 16-letter key it sent the review
+with; Builder (the review session's row in "Where this app is") with exactly `{ sketch, session }`, the key kept with the app's
+sketch and the session its row names from Creative's own `notes` answer (`parseWorkFeedbackReviewLiveAsk`), only when Creative lists
+`review-live`. Creative answers as for `talk-live`, read by the same `parseWorkFeedbackTalkLive`: a count only from the session this
+device's record started with that key, still listed, open here, whose kept sketch carries the same key; with `session`, only when it
+is that session; else `{ ok: true }`. A call of its own, not a second shape of `talk-live`, because the two keys name different
+things in different records, so each has its feature ("Live across apps", "Live in the review too", in
+[design/trail.md](design/trail.md)). Only the sketch's key (and, from Builder, a session id Creative gave it) travels out; only the
+count comes back.
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
 ## `work.cards`: a frame link for the cards a session has now

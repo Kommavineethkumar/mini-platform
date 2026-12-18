@@ -4,7 +4,7 @@
 // the app). Also the review's name kept with the device's record (sketchReview.ts) and Open the talk adding nothing (talkAgain.ts).
 import { describe, expect, it } from "vitest";
 import {
-  APP_STATE, frameWhere, KEPT_NAME, madeWords, REVIEW_NAME, REVIEW_STATE, liveOf, TALK_NAME, talkState, WHERE_TITLE, whereLabel, whereOpens,
+  APP_STATE, frameWhere, KEPT_NAME, madeWords, REVIEW_NAME, REVIEW_STATE, liveOf, reviewLiveOf, TALK_NAME, talkLiveOf, talkState, WHERE_TITLE, whereLabel, whereOpens,
   type FrameWhereInput,
 } from "../src/frameWhere";
 import { keepSketchReview, readSketchReviews, reviewTitle, sketchReviewEntry, storedSketchReviews, type SketchReview } from "../src/sketchReview";
@@ -88,6 +88,37 @@ describe("live across apps: who is in the talk now, as a count only", () => {
     expect(whereLabel("Tally", 1)).toBe("Made in Builder · Tally, Live in Creative · 1 here, see where this frame went");
     for (const n of [0, null, undefined]) expect(whereLabel("Tally", n)).toBe("Made in Builder · Tally, see where this frame went");
     expect(whereLabel("Tally", 0)).not.toMatch(/no one|nobody/i);
+  });
+});
+
+describe("live in the review too: who is in the review of the sketch now, as a count only", () => {
+  it("the review's row carries its own count, only a whole number of one or more, and the talk's row its own", () => {
+    expect(frameWhere({ ...all, reviewLive: 2 })[1]).toMatchObject({ place: "review", live: 2 });
+    for (const reviewLive of [0, -1, 1.5, Number.NaN, null, undefined]) expect(frameWhere({ ...all, reviewLive })[1]).not.toHaveProperty("live");
+    // Both live: each row says its own, nothing else does.
+    const both = frameWhere({ ...all, live: 3, reviewLive: 2 });
+    expect(both.filter((r) => r.live !== undefined).map((r) => [r.place, r.live])).toEqual([["review", 2], ["talk", 3]]);
+    // No review sent from here: nothing to carry a count.
+    expect(frameWhere({ ...all, review: null, reviewLive: 2 }).some((r) => r.live !== undefined)).toBe(false);
+  });
+
+  it("the mark shows one count: the talk's when people are in it, else the review's; never 0 or no answer", () => {
+    expect(liveOf({ talked: true, live: 3, review: {}, reviewLive: 2 })).toBe(3);
+    expect(liveOf({ talked: true, live: 0, review: {}, reviewLive: 2 })).toBe(2);
+    expect(liveOf({ talked: true, live: null, review: {}, reviewLive: 2 })).toBe(2);
+    // The talk Creative said was never started is no place; the review still is.
+    expect(liveOf({ talked: true, live: 3, going: { state: "none" }, review: {}, reviewLive: 2 })).toBe(2);
+    expect(liveOf({ review: { title: "Sign-up idea" }, reviewLive: 1 })).toBe(1);
+    expect(liveOf({ review: null, reviewLive: 4 })).toBeNull();
+    for (const reviewLive of [0, null, undefined, 1.5]) expect(liveOf({ review: {}, reviewLive })).toBeNull();
+    expect(talkLiveOf({ talked: true, live: 3 })).toBe(3);
+    expect(reviewLiveOf({ review: {}, reviewLive: 3 })).toBe(3);
+    expect(reviewLiveOf({ review: undefined, reviewLive: 3 })).toBeNull();
+  });
+
+  it("the sketch's key travels with the review only to ask: it is never a row's words", () => {
+    const text = JSON.stringify(frameWhere({ ...all, review: { title: "Sign-up idea", key: "abcdefgh12345678" }, reviewLive: 2 }).map(({ name, state, action }) => [name, state, action?.label, action?.title]));
+    expect(text).not.toContain("abcdefgh12345678");
   });
 });
 

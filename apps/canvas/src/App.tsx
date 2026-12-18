@@ -128,7 +128,7 @@ import { keepSketchReviewIn, newSketchKey, sketchReviewIn } from "./sketchReview
 import { keptCompare } from "./sketchKept";
 import { toCreativeTalk, type TalkCard } from "./talkOver";
 import { frameTalkKey, markTalkInRoom, talkAgainIn } from "./talkAgain";
-import { useTalkAsk, useTalkLive } from "./talkGoing";
+import { useReviewLive, useTalkAsk, useTalkLive } from "./talkGoing";
 import { madeInOf, madeInOps, markInRoom } from "./madeIn";
 import {
   arrivalCardIds, bringInPlan, broughtText, broughtWhere, keepSessionCards, litOnArrival, newCards, newsText, readSessionCards, restoreSessionCards, SESSION_CARDS_KEY,
@@ -538,6 +538,8 @@ export function App() {
   const askTalk = useTalkAsk(trailOn);
   // Live across apps (Labs, talkGoing.ts): a frame's mark asks Creative how many are in its talk now, while it is on screen.
   const askLive = useTalkLive(trailOn);
+  // Live in the review too (Labs, talkGoing.ts): and how many are in the review its sketch was sent to, by the sketch's key.
+  const askReviewLive = useReviewLive(trailOn);
   // Study from Reader (studyArrival.ts): the ways back to the passages, kept on this device, for the selected nodes.
   const studyBook = useStudyLinks(kv, room ? `${room.scope.key}|${copyBoard ?? ""}` : null);
   const studyHere = studyWays(studyBook, room ? `${room.scope.key}|${copyBoard ?? ""}` : null, store.current.doc, selection);
@@ -2345,7 +2347,7 @@ export function App() {
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       madeMarks={<>
         {trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })}
-          talk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards }); }} askTalk={askTalk} askLive={askLive}
+          talk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards }); }} askTalk={askTalk} askLive={askLive} askReviewLive={askReviewLive}
           openReview={(frame) => void sendSelection("creative", undefined, frame as ShapeId)}
           openTalk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards, open: true }); }} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} open={openInReader} />

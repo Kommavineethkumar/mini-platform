@@ -20,6 +20,8 @@
 // Live across apps (docs/design/trail.md "Live across apps"): `useTalkLive` asks Creative, by the same key, how many people are in
 // the talk's session right now (`talk-live`, work.feedback 1.10). The frame's mark asks it while it is on screen (FrameWhereMark.tsx,
 // the kit's `useTrailLive`): a count of 1 or more is "Live in Creative · 3 here"; anything else says nothing.
+// Live in the review too: `useReviewLive` asks the same of the review the frame's sketch was sent to, by the sketch's key
+// (`review-live`, 1.11), for the review's row and, when the talk has nobody in it, the mark.
 import { useEffect, useMemo } from "preact/hooks";
 import { TRAIL_REVIEW_NOT_CONFIRMED, trailCardsDone, trailReviewGoing } from "@mini/kit";
 import { mini, workFeedbackSource, workTalkLiveHere, type MiniLink, type WorkTalk } from "@mini/sdk";
@@ -53,4 +55,14 @@ export function useTalkLive(on: boolean): ((key: string) => Promise<number | nul
   const source = useMemo(() => { const link = linkApi(); return on && link ? workFeedbackSource(link) : null; }, [on]);
   useEffect(() => () => source?.rest(), [source]);
   return useMemo(() => (source ? (key: string) => source.talkLive(key).then(workTalkLiveHere, () => null) : undefined), [source]);
+}
+
+/**
+ * Ask Creative how many people are in the review a sketch was sent to, right now, by the sketch's key, while the lab is on: a count of
+ * 1 or more, else null. Undefined when off or on a host without links. Only the sketch's key goes to Creative; only a count comes back.
+ */
+export function useReviewLive(on: boolean): ((sketch: string) => Promise<number | null>) | undefined {
+  const source = useMemo(() => { const link = linkApi(); return on && link ? workFeedbackSource(link) : null; }, [on]);
+  useEffect(() => () => source?.rest(), [source]);
+  return useMemo(() => (source ? (sketch: string) => source.reviewLive(sketch).then(workTalkLiveHere, () => null) : undefined), [source]);
 }

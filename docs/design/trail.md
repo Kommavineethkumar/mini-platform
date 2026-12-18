@@ -1623,14 +1623,19 @@ Code: `ui/kit/src/trailLeave.ts` (`trailSendOff`) and `trailLeave.css`; `ui/kit/
 
 Part of the same lab (each app's `labsTrail`), with no switch of its own and no new Labs entry. The place that started a talk in
 Creative (Canvas's made mark under the frame, Builder's "Where this app is") said how the talk was going, but not whether anyone
-was in it. Now it says so, quietly, while it can be seen: a small dot in Creative's tint and "Live in Creative · 3 here".
+was in it. Now it says so, quietly, while it can be seen: a small dot in Creative's tint and "Live in Creative · 3 here". The review
+the sketch had before it was built says the same, on its own row (Live in the review too, below).
 
 - **What shows.** On Canvas, the frame's made mark gains the dot and "3 here" after "Made in Builder · Tally", and its name reads
   "Made in Builder · Tally, Live in Creative · 3 here, see where this frame went"; in Where this frame went the talk's row says
   "Live in Creative · 3 here" under how the talk is going. In Builder, the talk's row in Where this app is says the same under its
   state. One person is "1 here". The words are the kit's (`trailLiveHere`, `trailLiveShort` in `trailSaid.ts`), so both apps say it
-  the same way. Only the talk's row has it: Canvas's review row is a review of the sketch, and this device does not keep that
-  session's key with the mark (Not covered).
+  the same way.
+- **Live in the review too.** The review of the sketch ("Sketch sent for review" in Where this frame went; the review session's row
+  in Where this app is, once the review followed the sketch into the app) says it the same way, under its own state: "Live in
+  Creative · 2 here". Each row says its own count. The mark has room for one dot and one count, never two: it shows the talk's when
+  people are in the talk (the newer conversation, about the frame as it is now), else the review's, and its name says that one
+  count in the same words; the panel's rows say which place each is.
 - **A count only.** Never a name, face, colour, id, card or vote: who is there is the session's business; the board and the app only
   learn that the talk is live, and how many. The count is one per person, however many windows or devices they have: by their id,
   or by their connection when a peer has none. The person on the device Creative answers from counts while their session screen is
@@ -1649,6 +1654,16 @@ was in it. Now it says so, quietly, while it can be seen: a small dot in Creativ
   appears. The dot is a border, so it keeps its shape in forced colours (CanvasText). The words carry the meaning, never the colour
   alone. It is not a live region: a count that changes every half a minute would talk over the person; it is read when reached, in
   the mark's name or the row.
+- **How the review is asked.** By the sketch's key, the 16 random letters and digits Canvas sent the sketch for review with (The
+  review follows the sketch into the app), which already says nothing about the board, the frame or anyone. Canvas keeps it with
+  the frame on this device (`mini.canvas.sketchreviews.v1`), and the mark now carries it from that record to the ask (never shown);
+  Builder keeps it with the app's sketch (`review` in `mini.builder.sketches.v1`) and asks only once Creative was told the app was
+  made from it (`reviewTold`). Creative finds the session as Where this frame went's Open does, by this device's record
+  (`mini.creative.sketchreviews.v1`), only while it is listed in this workspace, and counts only when that session's room is open
+  here and its kept sketch carries the same key, so a key alone reaches nothing else. Builder's review row names the newest session
+  from the app, which is the sketch's review only until a later "Get feedback in a session" starts another, so Builder adds the
+  session its row names (from Creative's own `notes` answer) and Creative counts only when the sketch's review is that session;
+  otherwise it cannot see, and the row says nothing more.
 - **How it travels.** `work.feedback.creative` 1.10, feature `talk-live`: Canvas and Builder call `talk-live` with exactly `{ key }`,
   the talk's 16-letter key (Builder has it from Canvas's `talk-key`, 1.8). Creative answers `{ ok: true, here }`, `here` a whole
   number 0 to 999, `{ ok: true }` when it cannot tell, or `{ ok: false }`; read strictly on both sides (`parseWorkFeedbackTalkLiveAsk`,
@@ -1656,19 +1671,28 @@ was in it. Now it says so, quietly, while it can be seen: a small dot in Creativ
   number is rounded and clamped before it goes. A separate call, not a flag on 1.6's `talk`: `talk` reads the session's cards (opening
   its room with presence off when it is not open), which is too much to repeat every half a minute; `talk-live` only looks at a room
   already open, so it is cheap. Only a Creative that lists `talk-live` is asked; an older one keeps the line away.
+  The review's count is `work.feedback.creative` 1.11, feature `review-live`: Canvas calls `review-live` with exactly `{ sketch }`,
+  Builder with exactly `{ sketch, session }`; the answer is `talk-live`'s, read by the same parser (`parseWorkFeedbackReviewLiveAsk`,
+  `parseWorkFeedbackTalkLive`). A call of its own rather than `talk-live` taking a second shape: a talk's key and a sketch's key
+  name different things found in different records, and a Creative that answers one need not answer the other, so each has its
+  feature and an older Creative (1.10) keeps the review's line away while still answering the talk's.
 - **Lab off.** Canvas or Builder with `labsTrail` off asks nothing; Creative with it off serves nothing, so nothing shows.
 
-Not covered: the review row (Where this frame went's "Sketch sent for review") has no live line; the made mark does not keep that
-session's key. Nobody watched it in a running Mini.
+Not covered: a review sent from another device (Canvas keeps the sketch's key on the device that sent it, and Creative's record of
+which session the key started is that device's too), so its line shows only where the review was sent from and is open. Nobody
+watched it in a running Mini.
 
 Code: `ui/kit/src/trailLive.tsx` (`useTrailLive`, `TrailLive`) and `trailLive.css`, `trailSaid.ts` (`trailLiveHere`, `trailLiveShort`);
-`sdk/js/src/workFeedback.ts` (1.10, `talkLive` on the consumer, `workTalkLiveHere`); `apps/creative/src/talkAgain.ts`
-(`talkLiveCount`) and `feedbackLink.ts` (`readTalkLive`, served as `talk-live`); `apps/canvas/src/talkGoing.ts` (`useTalkLive`),
-`frameWhere.ts` (`liveOf`, `whereLabel`), `FrameWhereMark.tsx`, `frameWhere.css`, `MadeMark.tsx` and `App.tsx`;
-`apps/builder/src/core/whereItIs.ts` (`askTalkLive`, `liveOn`), `ui/talkHome.ts`, `ui/WhereItIs.tsx`, `WhereItIs.css` and `ui/App.tsx`.
-Tests: `ui/kit/src/trailLive.test.tsx`, `trailSaid.test.ts`; `sdk/js/test/workFeedback.test.ts`; `apps/creative/test/talkLive.test.tsx`;
+`sdk/js/src/workFeedback.ts` (1.10, `talkLive` on the consumer, `workTalkLiveHere`; 1.11, `reviewLive`,
+`parseWorkFeedbackReviewLiveAsk`); `apps/creative/src/talkAgain.ts` (`talkLiveCount`) and `feedbackLink.ts` (`readTalkLive`, served
+as `talk-live`; `readReviewLive`, served as `review-live`); `apps/canvas/src/talkGoing.ts` (`useTalkLive`, `useReviewLive`),
+`frameWhere.ts` (`liveOf`, `talkLiveOf`, `reviewLiveOf`, `whereLabel`), `FrameWhereMark.tsx`, `frameWhere.css`, `MadeMark.tsx` and
+`App.tsx`; `apps/builder/src/core/whereItIs.ts` (`askTalkLive`, `askReviewLive`, `reviewKeyOf`, `reviewLiveAt`, `liveOn`),
+`ui/talkHome.ts`, `ui/reviewHome.ts` (`useReviewLive`), `ui/WhereItIs.tsx`, `WhereItIs.css` and `ui/App.tsx`.
+Tests: `ui/kit/src/trailLive.test.tsx`, `trailSaid.test.ts`; `sdk/js/test/workFeedback.test.ts`; `apps/creative/test/talkLive.test.tsx`,
+`reviewLive.test.tsx`;
 `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx`; `apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`; and
-`ui/shell/src/state/trailEndToEnd.test.ts` (both passes, and its privacy check over the answers).
+`ui/shell/src/state/trailEndToEnd.test.ts` (both passes, steps 6c and 6d, and its privacy check over the answers).
 
 ## Choices
 

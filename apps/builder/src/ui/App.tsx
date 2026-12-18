@@ -70,7 +70,7 @@ import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
 import { appPlace, backArrived, promptArrived, promptBox, workScreen } from "./trailArrive";
 import { useSketchBook, useSketchNotes, useTellMade } from "./sketchHome";
-import { useTellReviewMade } from "./reviewHome";
+import { useReviewLive, useTellReviewMade } from "./reviewHome";
 import { useWhereItIs } from "./WhereItIs";
 import { useTalkHere } from "./talkHome";
 import { useSketchBeside } from "./SketchBeside";
@@ -1454,6 +1454,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const placesOn = trailLab && working && !atStart;
   // The talk in Where this app is (ui/talkHome.ts): a talk in Creative about the frame this app was made from.
   const talkHere = useTalkHere(placesOn, draft.projectId, sketchFor(sketches.book, draft.projectId), host.feedback?.source);
+  // Live in the review too (ui/reviewHome.ts): who is in the review the app's sketch had, asked while the sheet is open.
+  const reviewLive = useReviewLive(placesOn, draft.projectId, sketchFor(sketches.book, draft.projectId), host.feedback?.source);
   const placesNow = useMemo(() => (placesOn ? wherePlaces({
     board: { sent: boardInStep.sentTo.includes("canvas"), behind: boardInStep.to.includes("canvas"), answer: feedbackHome.answers.canvas },
     session: { sent: boardInStep.sentTo.includes("creative"), behind: boardInStep.to.includes("creative"), answer: feedbackHome.answers.creative },
@@ -1463,7 +1465,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [notesFrom, setNotesFrom] = useState<(NotesFrom & { at: number; project: string | null | undefined }) | null>(null);
   const whereIs = useWhereItIs({ on: placesOn, name: activeTitle, places: placesNow, busy: boardInStep.busy,
     onUpdate: (to) => boardInStep.update(to).then((r) => r?.[to]), onOpen: (b) => { void openBack(b, setSendNote); }, onShow: talkHere.ask,
-    ...(talkHere.live ? { live: talkHere.live, onActive: host.feedback?.onActive } : {}),
+    ...(talkHere.live ? { live: talkHere.live } : {}), ...(reviewLive ? { reviewLive } : {}),
+    ...(talkHere.live || reviewLive ? { onActive: host.feedback?.onActive } : {}),
     onNotes: (kind, name) => setNotesFrom((f) => ({ kind, name, at: (f?.at ?? 0) + 1, project: draft.projectId })) });
   // The sketch beside the app (Labs, Trail; ui/SketchBeside.tsx): an app made from a sketch shows it, part for part, beside the preview.
   const sketchBeside = useSketchBeside({ on: placesOn, sketch: sketchFor(sketches.book, draft.projectId)?.screen, parts: parts0, project: draft.projectId,
