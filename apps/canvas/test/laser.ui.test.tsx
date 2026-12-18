@@ -82,6 +82,18 @@ describe("a trail on this machine", () => {
     expect(t.rings).toHaveLength(1);
     expect(prune(t, RING_MS - 1)).toBe(true);
     expect(prune(t, RING_MS)).toBe(false);
+    expect(ingest(t, { s: 1, from: 0, pts: [], ring: ["a"] }, RING_MS + 1)).toBe(false);
+    expect(t.rings).toHaveLength(0);
+    expect(ingest(t, { s: 2, from: 0, pts: [], ring: ["b"] }, RING_MS + 2)).toBe(true);
+    expect(t.rings.map((r) => r.ids)).toEqual([["b"]]);
+  });
+
+  it("does not ring an older loop when a newer stroke has already drawn points", () => {
+    const t = emptyTrail();
+    expect(ingest(t, { s: 2, from: 0, pts: [[0, 0]] }, 100)).toBe(true);
+    expect(ingest(t, { s: 1, from: 0, pts: [], ring: ["a"] }, 110)).toBe(false);
+    expect(ingest(t, { s: 2, from: 0, pts: [[0, 0]], ring: ["b"] }, 120)).toBe(true);
+    expect(t.rings.map((r) => r.ids)).toEqual([["b"]]);
   });
 });
 
@@ -140,6 +152,25 @@ describe("the laser layer", () => {
     flush();
     expect(host.querySelector("svg")).toBeNull();
     expect(frames).toHaveLength(0); // no frame loop once nothing shows
+  });
+
+  it("does not re-light an old peer ring while its presence still carries the same stroke", () => {
+    const handle: { current: LaserHandle | null } = { current: null };
+    const peer = { id: "p1", session: "one", hue: 11, live: { laser: { s: 1, from: 0, pts: [], ring: ["a"] } } };
+    const show = () => act(() => {
+      render(<LaserLayer peers={[peer]} selfHue={0} vp={{ x: 0, y: 0, zoom: 1 }} boundsOf={() => ({ x: 0, y: 0, w: 10, h: 10 })} handle={handle} now={() => clock} />, host);
+    });
+    show();
+    expect(host.querySelectorAll(".laser-ring")).toHaveLength(1);
+    clock = RING_MS + 1;
+    flush();
+    expect(host.querySelector(".laser-ring")).toBeNull();
+    expect(frames).toHaveLength(0);
+    show();
+    expect(host.querySelector(".laser-ring")).toBeNull();
+    peer.live.laser = { ...peer.live.laser, s: 2 };
+    show();
+    expect(host.querySelectorAll(".laser-ring")).toHaveLength(1);
   });
 
   it("shows my own trail and my rings from what I send", () => {
