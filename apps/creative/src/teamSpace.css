@@ -1,0 +1,152 @@
+/* Team space (Labs): the team's own page over Creative's Home. Calm by default: the only things that move on their
+   own are the kind tiles drifting in the banner, a soft breath on what is going right now, and the pulse growing in
+   once when the page opens. All of it holds still under reduced motion. */
+
+.creative-app.team-space {
+  position: fixed; inset: 0; z-index: 3; /* style-ok: the team page covers Home inside Creative's own frame; kit sheets and menus still sit above it */
+  overflow-y: auto; overscroll-behavior: contain; --team-measure: 112ch;
+  animation: team-in var(--dur-slow) var(--ease) both;
+}
+@keyframes team-in { from { opacity: 0; transform: translateX(var(--sp-6)); } to { opacity: 1; transform: none; } }
+.creative-app.team-space .team-bar { position: sticky; top: 0; z-index: 1; /* style-ok: the bar stays above the page as it scrolls */ background: var(--ground); }
+.creative-app .team-kicker { font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; }
+.creative-app.team-space > section, .creative-app.team-space > .team-nudge, .creative-app.team-space > .team-grid, .creative-app.team-space > .mini-empty { box-sizing: border-box; max-width: var(--team-measure); }
+
+/* ---------------------------------------------------------------- banner */
+.creative-app .team-hero {
+  display: flex; align-items: center; gap: var(--sp-5); margin: var(--sp-3); padding: var(--sp-5) var(--sp-4);
+  border-radius: var(--c-card-r, var(--r-xl)); overflow: hidden;
+  background: linear-gradient(120deg, var(--agent-wash), var(--progress-wash) 55%, var(--ok-wash));
+}
+.creative-app .team-tiles { flex: none; display: grid; grid-template-columns: repeat(2, 40px); gap: var(--sp-25); }
+.creative-app .team-tiles > li {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-lg);
+  background: var(--raised); color: var(--k-ink); box-shadow: var(--card-shadow);
+  --tilt: calc((var(--i) - 1.5) * 5deg);
+  transform: rotate(var(--tilt));
+  animation: team-drift var(--dur-loop-slow) var(--ease-in-out) infinite alternate;
+  animation-delay: calc(var(--i) * var(--dur-slow) * -2);
+}
+@keyframes team-drift { from { transform: translateY(0) rotate(var(--tilt)); } to { transform: translateY(-4px) rotate(calc(var(--tilt) * -0.6)); } }
+.creative-app .team-hero-words { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-app .team-hero-kicker { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-app .team-hero-lead { font-size: var(--fs-head); font-weight: 650; letter-spacing: var(--track-head); line-height: var(--lh-tight); text-wrap: balance; }
+
+/* Something is going right now: a red dot that breathes, as Home's live mark does. */
+.creative-app .team-live-dot { position: relative; flex: none; display: inline-block; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--danger); }
+.creative-app .team-live-dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: inherit; animation: team-breathe var(--dur-loop) var(--ease) infinite; }
+@keyframes team-breathe { from { opacity: .55; transform: scale(1); } to { opacity: 0; transform: scale(2.6); } }
+.creative-app .team-open .team-live-dot { margin-inline-start: var(--sp-05); }
+
+/* ---------------------------------------------------------------- nudge */
+.creative-app .team-nudge {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); margin: 0 var(--sp-3) var(--sp-3); padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--c-card-r, var(--r-lg)); background: var(--k-wash); color: var(--k-ink);
+  animation: team-rise var(--dur-slow) var(--ease) both;
+}
+.creative-app .team-nudge p { flex: 1; min-width: 12em; }
+
+/* ---------------------------------------------------------------- the page's two columns */
+.creative-app .team-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 19rem); gap: var(--sp-5); padding: 0 var(--sp-3) var(--sp-6); }
+@media (max-width: 720px) { .creative-app .team-grid { grid-template-columns: minmax(0, 1fr); } }
+.creative-app .team-main, .creative-app .team-side { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-5); }
+.creative-app .team-section h2 { margin-bottom: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.creative-app .team-quiet { font-size: var(--fs-sm); }
+.creative-app .team-row-words { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.creative-app .team-row-words strong { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .team-row-words .muted { font-size: var(--fs-sm); }
+
+@keyframes team-rise { from { opacity: 0; transform: translateY(var(--sp-1)); } to { opacity: 1; transform: none; } }
+
+/* Going now: each session a band in its kind's colour, with a dot that breathes slowly while people write in it. */
+.creative-app .team-going { display: flex; flex-direction: column; gap: var(--sp-2); }
+.creative-app .team-going > li {
+  display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3);
+  border-radius: var(--c-card-r, var(--r-lg)); border-inline-start: 3px solid var(--k); background: var(--k-wash);
+  animation: team-rise var(--dur-slow) var(--ease) both; animation-delay: calc(var(--i) * var(--t-stagger) * 4);
+}
+.creative-app .team-going-dot { position: relative; flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--k); }
+.creative-app .team-going-dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: inherit; animation: team-breathe var(--dur-loop-slow) var(--ease) infinite; }
+
+/* Coming up: plain rows. */
+.creative-app .team-list { display: flex; flex-direction: column; }
+.creative-app .team-row {
+  display: flex; align-items: center; gap: var(--sp-25); width: 100%; min-height: var(--row); padding: var(--sp-15) var(--sp-2);
+  border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+.creative-app .team-row:hover { background: var(--sel); }
+.creative-app .team-row:focus-visible, .creative-app .team-card:focus-visible, .creative-app .team-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Made together lately: small cards that lift a little under the pointer. */
+.creative-app .team-lately { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: var(--sp-2); }
+.creative-app .team-lately > li { animation: team-rise var(--dur-slow) var(--ease) both; animation-delay: calc(var(--i) * var(--t-stagger) * 4); }
+.creative-app .team-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); width: 100%; height: 100%; padding: var(--sp-3);
+  border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); color: inherit; font: inherit; text-align: start; cursor: pointer;
+  transition: transform var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease);
+}
+.creative-app .team-card:hover { transform: translateY(-1px); box-shadow: var(--card-shadow); }
+.creative-app .team-card strong { max-width: 100%; font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .team-card .muted { font-size: var(--fs-sm); }
+.creative-app .team-card .team-faces { margin-top: auto; padding-top: var(--sp-1); }
+.creative-app .team-card-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-md); background: var(--k-wash); color: var(--k-ink); }
+
+/* ---------------------------------------------------------------- faces */
+.creative-app .team-faces { flex: none; display: inline-flex; align-items: center; padding-inline-start: var(--sp-1); }
+.creative-app .team-faces-row { display: inline-flex; align-items: center; }
+.creative-app .team-faces-row > .team-face { margin-inline-start: calc(var(--sp-1) * -1); }
+.creative-app .team-faces-more { margin-inline-start: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); }
+.creative-app .team-face { position: relative; }
+/* Here now: a small dot at the face's corner, and the words "Here now" beside it, never the dot alone. */
+.creative-app .team-face[data-here]::after {
+  content: ""; position: absolute; right: -1px; bottom: -1px; width: 7px; height: 7px; border-radius: var(--r-round);
+  background: var(--ok); outline: 2px solid var(--ground);
+}
+
+/* ---------------------------------------------------------------- pulse */
+/* Four weeks, a bar a day. Height says how lively the day was (colour only repeats it); the sentence under it says it in
+   words. The bars grow in once, left to right, as the page opens; today's bar breathes while something is going. */
+.creative-app .pulse-bars { display: grid; grid-template-columns: repeat(28, minmax(0, 1fr)); align-items: end; gap: var(--sp-05); height: 56px; }
+.creative-app .pulse-bars > li {
+  height: 10%; border-radius: var(--r-2xs); background: var(--hair2, var(--hair));
+  transform-origin: bottom; animation: team-grow var(--dur-slow) var(--ease-pop) both; animation-delay: calc(var(--i) * var(--t-stagger));
+}
+.creative-app .pulse-bars > li:nth-child(7n) { margin-inline-end: var(--sp-05); }
+.creative-app .pulse-bars > li[data-level="1"] { height: 30%; background: var(--agent); opacity: .4; }
+.creative-app .pulse-bars > li[data-level="2"] { height: 52%; background: var(--agent); opacity: .6; }
+.creative-app .pulse-bars > li[data-level="3"] { height: 76%; background: var(--agent); opacity: .8; }
+.creative-app .pulse-bars > li[data-level="4"] { height: 100%; background: var(--agent); }
+.creative-app .pulse-bars > li[data-today] { outline: 1px solid var(--agent); outline-offset: 1px; }
+.creative-app .pulse-bars[data-going] > li[data-today] { animation: team-grow var(--dur-slow) var(--ease-pop) both, team-today var(--dur-loop-slow) var(--ease-in-out) infinite alternate; }
+@keyframes team-grow { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes team-today { to { filter: brightness(1.25); } }
+.creative-app .pulse-axis { display: flex; justify-content: space-between; margin: var(--sp-1) 0 var(--sp-2); font-size: var(--fs-micro); }
+.creative-app .team-pulse p:last-child { font-size: var(--fs-sm); }
+
+/* ---------------------------------------------------------------- around the team */
+.creative-app .team-people { display: flex; flex-direction: column; gap: var(--sp-25); }
+.creative-app .team-people > li { display: flex; align-items: center; gap: var(--sp-25); }
+.creative-app .team-people .team-row-words .muted { white-space: normal; }
+.creative-app .team-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
+.creative-app .team-link:hover { color: var(--ink); }
+
+/* ---------------------------------------------------------------- still */
+@media (prefers-reduced-motion: reduce) {
+  .creative-app.team-space, .creative-app .team-tiles > li, .creative-app .team-live-dot::after, .creative-app .team-going-dot::after, .creative-app .team-nudge,
+  .creative-app .team-going > li, .creative-app .team-lately > li, .creative-app .pulse-bars > li, .creative-app .pulse-bars[data-going] > li[data-today] { animation: none; }
+  .creative-app .team-card { transition: none; }
+  .creative-app .team-card:hover { transform: none; }
+}
+:root[data-motion="reduced"] .creative-app.team-space, :root[data-motion="reduced"] .creative-app .team-tiles > li, :root[data-motion="reduced"] .creative-app .team-live-dot::after,
+:root[data-motion="reduced"] .creative-app .team-going-dot::after, :root[data-motion="reduced"] .creative-app .team-nudge, :root[data-motion="reduced"] .creative-app .team-going > li,
+:root[data-motion="reduced"] .creative-app .team-lately > li, :root[data-motion="reduced"] .creative-app .pulse-bars > li,
+:root[data-motion="reduced"] .creative-app .pulse-bars[data-going] > li[data-today] { animation: none; }
+:root[data-motion="reduced"] .creative-app .team-card { transition: none; }
+:root[data-motion="reduced"] .creative-app .team-card:hover { transform: none; }
+
+@media (forced-colors: active) {
+  .creative-app .team-tiles > li, .creative-app .team-going > li, .creative-app .team-card { border: 1px solid CanvasText; }
+  .creative-app .pulse-bars > li { forced-color-adjust: none; background: GrayText; opacity: 1; }
+  .creative-app .pulse-bars > li:not([data-level="0"]) { background: CanvasText; }
+  .creative-app .team-live-dot, .creative-app .team-going-dot, .creative-app .team-face[data-here]::after { forced-color-adjust: none; background: Highlight; }
+}
