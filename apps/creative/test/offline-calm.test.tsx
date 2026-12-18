@@ -147,6 +147,25 @@ it("shows Reconnecting after a short delay at the top of the board, then Back on
   expect(said()).toBe("");
 });
 
+it("says in the open Recap when the shared room is offline without calling its contents current", async () => {
+  const room = await openLive();
+  const recap = root.querySelector("section.recap");
+  const open = recap?.querySelector<HTMLButtonElement>(".recap-toggle");
+  if (!recap || !open) throw new Error("Missing Recap");
+  await act(() => open.click());
+  expect(recap.textContent).toContain("Hack week");
+  expect(recap.querySelector('[role="note"]')).toBeNull();
+  await act(() => room.setStatus("offline"));
+  expect(recap.querySelector('[role="note"]')?.textContent).toBe("Offline. This recap may not include teammates’ latest changes.");
+  expect(recap.querySelector(".recap-cols")?.textContent).not.toContain("Offline. This recap may not include teammates’ latest changes.");
+  expect(recap.textContent).toContain("Hack week");
+  await act(() => room.setStatus("live"));
+  expect(recap.querySelector('[role="note"]')).toBeNull();
+  expect(recap.textContent).toContain("Hack week");
+  expect(recap.textContent).not.toMatch(/up to date/i);
+  expect(room.update).not.toHaveBeenCalled();
+});
+
 it("shows nothing for a drop shorter than the delay", async () => {
   const room = await openLive();
   await act(() => { room.setStatus("offline"); });
