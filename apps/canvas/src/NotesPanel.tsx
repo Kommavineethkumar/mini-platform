@@ -20,7 +20,7 @@ export interface NotesPanelProps {
   /** Keep these notes for `frame`: the owner writes one undo step, or nothing when they are unchanged. */
   onSave(frame: string, text: string): void;
   onCopy(): void;
-  onClose(): void;
+  onClose(source: HTMLElement | null): void;
   /** Changes each time the panel is asked for again while open: the field takes the focus. */
   ask: number;
 }
@@ -49,18 +49,18 @@ export function NotesPanel({ frame, frameName, notes, deck, readOnly, onSave, on
     if (!el || !doc || frameHidden(doc)) return;
     el.focus({ preventScroll: true });
   }, [ask, frame !== null]);
-  const close = () => { flush(); onClose(); };
+  const close = (source: EventTarget | null) => { flush(); onClose(source instanceof HTMLElement ? source : null); };
   const onKey = (e: KeyboardEvent) => {
     // The board's keys never see a letter typed here.
     e.stopPropagation();
-    if (e.key === "Escape") { e.preventDefault(); close(); }
+    if (e.key === "Escape") { e.preventDefault(); close(e.target); }
   };
   const said = sayingSeconds(draft.text);
   return (
-    <aside class="notes-panel" aria-label="Speaker notes" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>
+    <aside class="notes-panel" aria-label="Speaker notes" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(e.target); } }}>
       <header class="notes-panel-head">
         <span class="notes-panel-title"><Icon name="note" size={14} /><span>{frame ? frameName : "Speaker notes"}</span></span>
-        <button type="button" class="ib notes-panel-close" aria-label="Close speaker notes" title="Close (Escape)" onClick={close}><Icon name="x" size={13} /></button>
+        <button type="button" class="ib notes-panel-close" aria-label="Close speaker notes" title="Close (Escape)" onClick={(e) => close(e.currentTarget)}><Icon name="x" size={13} /></button>
       </header>
       {frame ? (
         <textarea

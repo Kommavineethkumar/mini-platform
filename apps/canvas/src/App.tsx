@@ -1461,7 +1461,7 @@ export function App() {
   // Speaker notes (useSpeakerNotes.tsx, Labs): notes written for each slide, read by the presenter alone.
   const speakerNotes = useSpeakerNotes({
     on: speakerNotesOn, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection,
-    layout: () => store.current, frameName, commit: (ops) => commit(ops), copyTarget: readableCopyTarget, say: sayDone,
+    layout: () => store.current, frameName, canvas: () => canvasRef.current, commit: (ops) => commit(ops), copyTarget: readableCopyTarget, say: sayDone,
   });
   // Describe a diagram (diagram.tsx, Labs): ask the person's model for a diagram, preview it, insert or refine in place.
   const diagram = useDiagram({

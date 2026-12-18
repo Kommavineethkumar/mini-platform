@@ -5,10 +5,13 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { commands } from "../src/commands";
 import { applyOp, type BoxShape, type Doc, type Shape, type ShapeId, validShape } from "../src/model";
 import { NotesPanel } from "../src/NotesPanel";
 import { PresenterNotes } from "../src/PresenterNotes";
 import { PresentMode } from "../src/PresentMode";
+import { Layout } from "../src/spatial";
+import { useSpeakerNotes } from "../src/useSpeakerNotes";
 import {
   aboutWords, cleanNotes, clock, deckNotes, deckWords, NOTES_MAX, NOTES_SHOWN_KEY, notesFrame, notesOf, notesScript, paceOf,
   sayingSeconds, setNotesOps, speakerNotesLab, wordCount,
@@ -177,6 +180,84 @@ describe("Speaker notes: the panel", () => {
   it("shows notes but does not change them on a board this person can only view", () => {
     panel({ onSave: vi.fn(), notes: "Read me", readOnly: true });
     expect(field().readOnly).toBe(true);
+  });
+});
+
+describe("Speaker notes: return to the board", () => {
+  let el: HTMLElement;
+  beforeEach(() => {
+    el = document.createElement("div");
+    document.body.append(el);
+    vi.useFakeTimers();
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  });
+  afterEach(() => { act(() => render(null, el)); el.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  const doc = board(), layout = new Layout(doc);
+  const setup = (readOnly: boolean) => {
+    const commit = vi.fn(() => true);
+    const sameBoard = vi.fn(() => true);
+    function Board() {
+      const notes = useSpeakerNotes({
+        on: true, ready: true, readOnly, selection: [F1], layout: () => layout, frameName: () => "Frame",
+        canvas: () => el.querySelector("canvas"), commit, copyTarget: () => sameBoard, say: () => {},
+      });
+      return <><canvas tabIndex={0} /><button type="button">Toolbar</button>{notes.panel}</>;
+    }
+    act(() => render(<Board />, el));
+    act(() => {
+      void must(commands.list().find((c) => c.id === "notes.open")).run({ selection: [F1], readOnly, doc, presenting: false });
+      vi.runOnlyPendingTimers();
+    });
+    const field = must(el.querySelector("textarea")), button = must(el.querySelector<HTMLButtonElement>(".notes-panel-close"));
+    return { field, button, canvas: must(el.querySelector("canvas")), toolbar: must(el.querySelector("button")), commit, sameBoard };
+  };
+
+  it("returns to the editable board after the focused Close button leaves", () => {
+    const { field, button, canvas, commit } = setup(false);
+    button.focus();
+    act(() => button.click());
+    expect(field.isConnected).toBe(false);
+    expect(document.activeElement).toBe(canvas);
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("returns to the view-only board on Escape from its saved notes", () => {
+    const { field, canvas, commit } = setup(true);
+    field.focus();
+    act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(field.isConnected).toBe(false);
+    expect(document.activeElement).toBe(canvas);
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("leaves newer toolbar focus in place when closing the panel", () => {
+    const { field, button, toolbar, commit } = setup(true);
+    toolbar.focus();
+    act(() => button.click());
+    expect(field.isConnected).toBe(false);
+    expect(document.activeElement).toBe(toolbar);
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("does not move a parked document's local focus onto its board", () => {
+    const { field, button, commit } = setup(true);
+    button.focus();
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    act(() => button.click());
+    expect(field.isConnected).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("does not return to a board that retired while the panel closed", () => {
+    const { field, button, commit, sameBoard } = setup(true);
+    button.focus();
+    sameBoard.mockReturnValueOnce(true).mockReturnValue(false);
+    act(() => button.click());
+    expect(field.isConnected).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+    expect(commit).not.toHaveBeenCalled();
   });
 });
 

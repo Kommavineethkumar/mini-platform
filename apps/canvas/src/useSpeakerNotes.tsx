@@ -3,8 +3,9 @@
 // order, and while presenting the notes show to the presenter alone (PresentMode.tsx with PresenterNotes.tsx). While
 // the switch is off none of this is offered, nothing is drawn, and presenting is as before; notes already on the board
 // are kept as they are.
+import { frameHidden } from "@mini/kit";
 import type { VNode } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { commands, type CommandContext } from "./commands";
 import { textOf, type DocOp, type ShapeId } from "./model";
 import { copyText } from "./navigation";
@@ -21,6 +22,7 @@ export interface SpeakerNotesHost {
   selection: readonly ShapeId[];
   layout: () => Layout;
   frameName: (id: ShapeId) => string;
+  canvas: () => HTMLCanvasElement | null;
   commit: (ops: DocOp[]) => boolean;
   /** Where a clipboard write may still land when it settles; null when there is no board. */
   copyTarget: () => (() => boolean) | null;
@@ -39,6 +41,25 @@ export function useSpeakerNotes(host: SpeakerNotesHost): SpeakerNotes {
   live.current = host;
   // Open, and how many times it was asked for since (the field takes the focus each time).
   const [open, setOpen] = useState<{ ask: number } | null>(null);
+  const focusAfterClose = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (open) return;
+    const restore = focusAfterClose.current;
+    focusAfterClose.current = null;
+    restore?.();
+  }, [open]);
+  const close = (source: HTMLElement | null) => {
+    const h = live.current, target = h.canvas(), doc = source?.ownerDocument, sameBoard = h.copyTarget();
+    // The focused control is about to leave. Only its deliberate close may return focus to the same readable board.
+    focusAfterClose.current = source && target && doc && doc === target.ownerDocument &&
+      doc.activeElement === source && doc.hasFocus() && !frameHidden(doc) && sameBoard?.() ? () => {
+        if (!source.isConnected && doc.activeElement === doc.body && doc.hasFocus() && !frameHidden(doc) &&
+            sameBoard() && live.current.canvas() === target && target.isConnected && !target.hidden) {
+          target.focus({ preventScroll: true });
+        }
+      } : null;
+    setOpen(null);
+  };
   const name = (id: ShapeId): string => textOf(live.current.layout().doc.get(id))?.trim() || live.current.frameName(id);
   const slides = (): ShapeId[] => { const l = live.current.layout(); return slideOrder(l.doc, l.tree); };
   const seq = useRef(0);
@@ -71,7 +92,7 @@ export function useSpeakerNotes(host: SpeakerNotesHost): SpeakerNotes {
   const panel = open ? (
     <NotesPanel
       frame={frame} frameName={frame ? name(frame) : ""} notes={notesOf(l.doc, frame)} deck={deckWords(deckNotes(l.doc, slideOrder(l.doc, l.tree)))}
-      readOnly={host.readOnly} ask={open.ask} onCopy={copy} onClose={() => setOpen(null)}
+      readOnly={host.readOnly} ask={open.ask} onCopy={copy} onClose={close}
       onSave={(id, text) => { const h = live.current; if (!h.readOnly) { const ops = setNotesOps(h.layout().doc, id as ShapeId, text); if (ops.length) h.commit(ops); } }}
     />
   ) : null;
