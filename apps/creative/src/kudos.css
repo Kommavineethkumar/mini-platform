@@ -93,3 +93,27 @@
 .kd-wall .kd-note { transition: transform var(--dur-base) var(--ease); }
 .kd-wall .kd-note:hover { transform: rotate(0deg) translateY(-2px); }
 @media (prefers-reduced-motion: reduce) { .kd-wall .kd-note:hover { transform: rotate(var(--kd-tilt, 0deg)); } }
+
+/* The wall on Home: a header with whose kudos and who thanked you most, notes a little larger, and the new ones pinned on. */
+.kd-wallhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.kd-givers { display: inline-flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.kd-faces { display: inline-flex; }
+.kd-faces .kd-face + .kd-face { margin-left: calc(var(--sp-1) * -1); box-shadow: 0 0 0 2px var(--pop); } /* style-ok: ring that separates stacked faces */
+.kd-wall-big { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-4); } /* style-ok: note column width */
+.kd-wall-big > li { display: flex; flex-direction: column; gap: var(--sp-1); }
+.kd-open {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: 0 var(--sp-1);
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: default;
+}
+.kd-open:hover { color: var(--ink); }
+.kd-open:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.kd-new .kd-note { animation: kd-pin var(--dur-enter) var(--ease) both; animation-delay: calc(var(--kd-i, 0) * var(--t-stagger) * 2 + var(--dur-fast)); }
+.kd-new .kd-note::after { content: ""; position: absolute; top: calc(var(--sp-1) * -1); left: 50%; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-pill); background: var(--kd-c); transform: translateX(-50%); }
+@keyframes kd-pin {
+  from { opacity: 0; transform: translateY(calc(var(--sp-4) * -1)) rotate(calc(var(--kd-tilt, 0deg) - 5deg)) scale(1.06); }
+  60% { opacity: 1; transform: translateY(var(--sp-05)) rotate(calc(var(--kd-tilt, 0deg) + 1deg)) scale(.99); }
+  to { opacity: 1; transform: rotate(var(--kd-tilt, 0deg)); }
+}
+@media (prefers-reduced-motion: reduce) { .kd-new .kd-note { animation: none; } }
+:root[data-motion="reduced"] .kd-new .kd-note { animation-name: kd-fade; }
+@keyframes kd-fade { from { opacity: 0; } to { opacity: 1; } }

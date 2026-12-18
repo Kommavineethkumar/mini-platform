@@ -200,3 +200,46 @@ export function thankable(here: readonly Person[], writers: readonly Person[], m
   for (const p of [...here, ...writers]) if (p.id && p.id !== me && p.name.trim() && !out.has(p.id)) out.set(p.id, p);
   return [...out.values()];
 }
+
+/** The wall's one line about you: how many came in the last 30 days, and the stamp you are thanked with most. */
+export function wallLine(toMe: readonly Entry<Kudos>[], now: number): string {
+  if (toMe.length === 0) return "Nobody has thanked you yet. When someone does, in any session, it is kept here.";
+  const month = thisMonth(toMe, now);
+  const counts = new Map<Stamp, number>();
+  for (const { value } of toMe) counts.set(value.stamp, (counts.get(value.stamp) ?? 0) + 1);
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || STAMPS.indexOf(a[0]) - STAMPS.indexOf(b[0]))[0]?.[0] ?? "thanks";
+  const recent = month === 0 ? "None in the last 30 days" : `${kudosCount(month)} in the last 30 days`;
+  return `${kudosCount(toMe.length)} in all. ${recent}. Most often: ${STAMP_TEXT[top]}.`;
+}
+
+/** Who thanked you most, most first (ties by who thanked you first), at most `max` people: the faces at the top of the wall. */
+export function thankedBy(toMe: readonly Entry<Kudos>[], max = 3): Person[] {
+  const by = new Map<string, { person: Person; count: number; first: number }>();
+  for (const { value: k } of toMe) {
+    const c = by.get(k.by.id) ?? { person: k.by, count: 0, first: k.at };
+    c.count++;
+    c.first = Math.min(c.first, k.at);
+    by.set(k.by.id, c);
+  }
+  return [...by.values()].sort((a, b) => b.count - a.count || a.first - b.first).slice(0, max).map((c) => c.person);
+}
+
+/** Where this device keeps when you last looked at your wall, per person: the notes after that are new. */
+export const WALL_SEEN_KEY = "creative.kudos.seen";
+export function wallSeen(me: string): number {
+  try {
+    const raw = JSON.parse(localStorage.getItem(WALL_SEEN_KEY) ?? "{}") as unknown;
+    const at = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>)[me] : undefined;
+    return isTime(at) ? at : 0;
+  } catch { return 0; /* storage is off or not ours: everything reads as seen once opened */ }
+}
+export function markWallSeen(me: string, at: number): void {
+  try {
+    const raw = JSON.parse(localStorage.getItem(WALL_SEEN_KEY) ?? "{}") as unknown;
+    const kept: Record<string, number> = isRecord(raw) ? Object.fromEntries(Object.entries(raw).filter(([, v]) => isTime(v))) as Record<string, number> : {};
+    kept[me] = at;
+    localStorage.setItem(WALL_SEEN_KEY, JSON.stringify(kept));
+  } catch { /* no storage: the wall just shows nothing as new */ }
+}
+/** How many notes to you came in after `seen`. */
+export const newSince = (toMe: readonly Entry<Kudos>[], seen: number): number => toMe.filter((e) => e.value.at > seen).length;
