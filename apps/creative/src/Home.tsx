@@ -1,4 +1,5 @@
 // The sessions of this workspace or project, and the form that starts a new one.
+import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
@@ -205,9 +206,13 @@ export interface HomeProps {
   backTo?: "title";
   /** A return from an exact row opened from this same list, not an offer from another app. */
   revealCappedReturn?: boolean;
+  /** Live sessions from the Schedule (Labs, LiveTickets.tsx): the tickets shown above the list. */
+  ahead?: ComponentChildren;
+  /** Sessions a ticket already shows, left out of "Coming up" so one session is not shown twice. */
+  aheadSessions?: ReadonlySet<string>;
 }
 
-export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn }: HomeProps) {
+export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
   // Launch cards (Labs): the workspace's Launches shelf, under the sessions.
@@ -548,6 +553,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       ))}
 
       {!room && !error && <p class="hint"><Spinner /> Opening…</p>}
+      {ahead}
       {searchable && (
         <search ref={searchBox} class="session-search"
           onKeyDown={(e) => {
@@ -576,7 +582,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       )}
       <div ref={lists} class="session-lists">
         {section("On now", list.now, true)}
-        {section("Coming up", list.next)}
+        {section("Coming up", aheadSessions ? list.next.filter((r) => !aheadSessions.has(r.session)) : list.next)}
         {section("Earlier", list.earlier)}
       </div>
       {launchOn && room && <LaunchShelf onOpen={(o) => onOpen(o)} />}
