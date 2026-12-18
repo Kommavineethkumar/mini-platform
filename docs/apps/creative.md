@@ -244,6 +244,26 @@ On a phone held in one hand the top of the screen is the hardest to reach, and t
 
 The dock rises in once, the lane's name slides in from the side the lane came from, and the dock steps down out of the way while you write or edit a card or carry one, coming back when you are done. Every target is at least 44 px. Under reduced motion nothing moves; in forced colours the dock and its dots are outlined. In a right-to-left language the arrows turn round.
 
+### Labs: Lively motion in Creative
+
+Off by default. Turn it on in Settings › Labs (`Lively motion in Creative`) or in Creative's own settings.
+
+Creative has grown many small animations, each tuned on its own. This switch gives them one feel. Every movement is one of nine moments, and each moment's curve is drawn from a real spring rather than a hand-picked curve:
+
+- **Arrive:** a new card, a person joining, the stage opening. One soft bounce.
+- **Settle:** a lane, a slot or the recap easing into place. No bounce.
+- **Leave:** something going away. Quick and plain, so the eye moves on.
+- **Lift and drop:** a card picked up tilts a touch and grows; a pin or a ticket dropped lands with a clear bounce.
+- **Nudge:** a pin or a vote meter waggles once to ask for a look.
+- **Cheer:** a vote, a reaction or being caught up pops a little more than anything else.
+- **Glide and follow:** things that travel or track a pointer, with no bounce.
+
+Lists that arrive together come in one after another, on one shared step, and never take longer than the cap however long the list is. Floating reactions in Playful sessions now last exactly as long as the reaction does, so a love mark is no longer cut short.
+
+Under reduced motion nothing travels, grows or turns: the moments become short fades and loops stop. With Mini's motion turned off, nothing animates. A hidden window stops its loops.
+
+For contributors: the moments are `--cr-<moment>-dur` and `--cr-<moment>-ease` on `:root`, always defined. With the switch off they equal the kit's own timings, so using them changes nothing until it is on. In script, `crMotion(moment)` gives the timing for the current motion level and `crAnimate(el, frames, moment)` plays a Web Animation that drops movement under reduced motion. Distances (`--cr-rise`, `--cr-pop-from`, `--cr-nudge-by`, `--cr-lift-scale`) go to nothing under reduced motion, so a keyframe built on them is safe without its own reduced rule.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -350,5 +370,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Live sessions from the Schedule (Labs) | `apps/creative/src/liveAhead.ts` (reading Schedule's answer, warmth, answers, nudges), `LiveTickets.tsx`, `liveAhead.css`, `App.tsx`, `Home.tsx`; Schedule's side: `apps/schedule/src/liveAhead.ts` (action `schedule.live.upcoming.v1`), `planLive.ts` |
 | Life on the lane tabs (Labs) | `apps/creative/src/laneLife.ts` (who is in each lane, what is new, words), `LaneLifeWatch.tsx` (follows the board and the live session), `laneLife.css`, `LaneSwitch.tsx` (draws it in each tab), `Session.tsx` |
 | Within thumb reach (Labs) | `apps/creative/src/thumbReach.ts` (what the dock offers, dots, slide side), `ThumbDock.tsx` (draws it, Raise hand), `thumbDock.css`, `Session.tsx` |
+| Lively motion in Creative (Labs) | `apps/creative/src/motion.ts` (the springs, `crMotion`, `crAnimate`, the switch), `motion.css` (the `--cr-*` moments, reduced motion), `motionAlign.css` (existing animations on the shared moments) |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |
