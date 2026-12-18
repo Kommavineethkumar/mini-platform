@@ -92,6 +92,19 @@ describe("pickClosedWindow", () => {
     const none = pickClosedWindow(entries, ctx(tabs, { ...owned("a", "other"), ...owned("b", "other") }));
     expect(none).toMatchObject({ found: false, reason: "elsewhere" });
   });
+  it("a_garbage_record_alone_says_there_is_nothing_to_reopen", () => {
+    const garbage = (instance: string, raw: unknown): WindowEntry => ({ instance, record: parseWindowRecord(raw), raw });
+    const entries = [garbage("g1", "nonsense"), garbage("g2", { v: 2, at: NOW, front: "a", held: ["a"] }), garbage("g3", { v: 1, at: "x", front: "a", held: ["a"] }), garbage("g4", null)];
+    expect(pickClosedWindow(entries, ctx(tabs))).toEqual({ found: false, reason: "none", drop: [] });
+  });
+  it("a_garbage_record_beside_a_valid_one_does_not_change_the_message", () => {
+    const garbage: WindowEntry = { instance: "g", record: parseWindowRecord({ v: 9 }), raw: { v: 9 } };
+    const valid = [entry("w", rec("a", ["a", "b"]))];
+    const elsewhere = { ...owned("a", "other"), ...owned("b", "other") };
+    expect(pickClosedWindow([garbage, ...valid], ctx(tabs, elsewhere))).toMatchObject({ found: false, reason: "elsewhere", drop: ["w"] });
+    expect(pickClosedWindow([garbage, ...valid], ctx(tabs))).toMatchObject({ found: true, tabId: "a" });
+    expect(pickClosedWindow([garbage, ...valid], ctx([]))).toMatchObject({ found: false, reason: "none" });
+  });
   it("takes a tab the closed window itself held a moment ago, and ignores an owner that stopped refreshing", () => {
     expect(pickClosedWindow([entry("w", rec("a"))], ctx(tabs, owned("a", "w"))).found).toBe(true);
     expect(pickClosedWindow([entry("w", rec("a"))], ctx(tabs, owned("a", "other", NOW - 9000))).found).toBe(true);
