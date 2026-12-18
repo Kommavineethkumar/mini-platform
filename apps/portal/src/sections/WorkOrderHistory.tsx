@@ -556,8 +556,10 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
   const incoming = receiving && viewer && timeline?.incomingAssignmentOffer?.nomineeId === viewer ? timeline.incomingAssignmentOffer : undefined;
   const outgoing = receiving && viewer && timeline?.outgoingAssignmentOffer?.proposedBy === viewer ? timeline.outgoingAssignmentOffer : undefined;
   const recoveryWorkspace = receiving && timeline?.canRecoverAssignmentOffer && !assignment?.canCheckNominee ? mini.context?.workspace : undefined;
+  const counterparty = receiving ? order.from.name : order.to.name;
   return <section aria-label="Work order timeline">
     <h3>{order.objective}</h3>
+    {timeline && counterparty.trim() && <p class="muted">{receiving ? "From" : "To"} {counterparty}</p>}
     {order.acceptanceHold?.scope === "new_acceptance_only" && <p>Acceptance held for goal review. Running work is not affected.</p>}
     <p class="muted">Work order <code>{order.id}</code></p>
     {dispatchNotice && <p role="status">{dispatchNotice}</p>}
