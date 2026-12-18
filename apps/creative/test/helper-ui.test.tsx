@@ -185,6 +185,13 @@ describe("session helper", () => {
     expect(strip()!.dataset.under).toBeUndefined();
   });
 
+  it("says what came of a prompt, live", async () => {
+    const t = Date.now() - 60_000;
+    const prompt: Row = { id: "hn:p", value: { t: "helpnote", kind: "prompt", why: "quiet", text: "What would a newcomer notice first?", by, at: t } };
+    await open({ labsHelper: true }, [cardRow("a", "Old card", t - 1000), helperRow(), prompt, cardRow("b", "Signs at the door", t + 1000, ben)]);
+    expect(strip()!.querySelector(".helper-since")!.textContent).toBe("1 card since, from Ben");
+  });
+
   it("leaves with its notes when sent away", async () => {
     const note: Row = { id: "hn:x", value: { t: "helpnote", kind: "sum", why: "asked", text: "Three cards.", by, at: 5 } };
     const room = await open({ labsHelper: true }, [...alike(1), helperRow(), note]);

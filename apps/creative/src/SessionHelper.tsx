@@ -7,7 +7,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact
 import { BotAvatar, Button, IconButton, MenuItem, MenuSep, Popover, motionLevel, type BotAvatarState } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import {
-  agoText, askedNoteId, earlierLabel, earlierOf, eventNoteId, groupsOf, groupsText, helperLab, HELPER_ID, lastActivity, laneNames, notesOf, oldNotes,
+  agoText, askedNoteId, earlierLabel, earlierOf, sinceOf, sinceText, eventNoteId, groupsOf, groupsText, helperLab, HELPER_ID, lastActivity, laneNames, notesOf, oldNotes,
   otherSide, PHASE_SAID, promptText, quietDue, quietKey, sumText, whyText, writerOf,
   type HelperIn, type HelperMode, type HelperNote, type NoteGroup, type NoteKind, type NoteWhy, type PhaseEnd,
 } from "./helper";
@@ -281,7 +281,7 @@ export function SessionHelper(p: SessionHelperProps) {
           <span class="muted">{shown ? ` · ${whyText(shown.value)} · ${agoText(shown.value.at, now)}` : thinking ? " · Thinking" : ""}</span>
         </p>
         {thinking ? <p class="helper-thinking muted" aria-hidden="true"><span /><span /><span /></p>
-          : shown ? <NoteView key={shown.id} note={shown.value} fresh={fresh} board={board} stacks={readOnly ? undefined : p.stacks} room={room} me={me} track={track} failed={failed} said={said} />
+          : shown ? <NoteView key={shown.id} note={shown.value} fresh={fresh} board={board} roundOn={roundOn} stacks={readOnly ? undefined : p.stacks} room={room} me={me} track={track} failed={failed} said={said} />
           : <p class="helper-idle muted">{idleLine}</p>}
       </div>
       <span class="helper-actions">
@@ -327,6 +327,30 @@ export function SessionHelper(p: SessionHelperProps) {
   );
 }
 
+/**
+ * Under a prompt, what came of it, live: the count of cards written since ticks up as people write, with who wrote them.
+ * The helper's face gives a small nod each time the count grows, on every screen.
+ */
+function SinceLine({ board, at, round }: { board: Board; at: number; round: boolean }) {
+  const since = useMemo(() => sinceOf(board, at), [board, at]);
+  const was = useRef(since.n);
+  const [bump, setBump] = useState(0);
+  useEffect(() => {
+    if (since.n > was.current) {
+      setBump((b) => b + 1);
+      const face = document.querySelector<HTMLElement>(".creative-app .helper-strip .helper-face");
+      if (face && motionLevel() === "full") { face.classList.remove("helper-nod"); void face.offsetWidth; face.classList.add("helper-nod"); }
+    }
+    was.current = since.n;
+  }, [since.n]);
+  const text = sinceText(since, round);
+  return (
+    <p class="helper-since" aria-live="polite">
+      {text ? <span key={bump} class={bump > 0 ? "helper-since-tick" : undefined}>{text}</span> : <span class="muted">No cards yet since this prompt</span>}
+    </p>
+  );
+}
+
 /** Words that unfold one at a time, when the note is new to this screen. */
 function Unfold({ text, fresh }: { text: string; fresh: boolean }) {
   if (!fresh) return <>{text}</>;
@@ -340,8 +364,8 @@ function Unfold({ text, fresh }: { text: string; fresh: boolean }) {
   );
 }
 
-function NoteView({ note, fresh, board, stacks, room, me, track, failed, said }: {
-  note: HelperNote; fresh: boolean; board: Board; stacks?: Stacks | undefined; room: Room<Item>; me: Person;
+function NoteView({ note, fresh, board, roundOn, stacks, room, me, track, failed, said }: {
+  note: HelperNote; fresh: boolean; board: Board; roundOn: boolean; stacks?: Stacks | undefined; room: Room<Item>; me: Person;
   track: <T>(p: Promise<T>) => Promise<T>; failed: (what: string) => (e: unknown) => void; said: (text: string) => void;
 }) {
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
@@ -380,6 +404,7 @@ function NoteView({ note, fresh, board, stacks, room, me, track, failed, said }:
   return (
     <div class={`helper-note ${note.kind}${fresh ? " fresh" : ""}`}>
       <p class="helper-text"><Unfold text={note.text} fresh={fresh} /></p>
+      {note.kind === "prompt" && <SinceLine board={board} at={note.at} round={roundOn} />}
       {note.asks && note.asks.length > 0 && (
         <ol class="helper-asks">
           {note.asks.map((q, i) => <li key={q} style={{ "--ai": String(i) } as JSX.CSSProperties}>{q}</li>)}

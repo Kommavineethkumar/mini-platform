@@ -41,6 +41,31 @@ export function notesOf(entries: Iterable<Entry<Item>>): Entry<HelperNote>[] {
   return out.sort((a, b) => b.value.at - a.value.at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 }
 
+/** What came of a prompt: the cards written after it, and by whom. */
+export interface Since { n: number; names: string[] }
+
+/** The cards written after `at`, and the people who wrote them (people only, in the order they first wrote). */
+export function sinceOf(board: Board, at: number): Since {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const cards = board.lanes.flatMap((l) => l.cards).filter((c) => c.card.at > at).sort((a, b) => a.card.at - b.card.at);
+  for (const c of cards) {
+    const by = c.card.by;
+    if (by && !seen.has(by.id)) { seen.add(by.id); names.push(by.name); }
+  }
+  return { n: cards.length, names };
+}
+
+/** The line under a prompt once people write: "2 cards since, from Ben and Rico". Names stay out during a round. */
+export function sinceText(s: Since, round: boolean): string {
+  if (s.n === 0) return "";
+  const cards = s.n === 1 ? "1 card since" : `${s.n} cards since`;
+  if (round || s.names.length === 0) return cards;
+  const shown = s.names.slice(0, 2);
+  const more = s.names.length - shown.length;
+  return `${cards}, from ${more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(" and ")}`;
+}
+
 /** The notes under the one on show, newest first: what "Earlier" opens. With nothing on show, every note is earlier. */
 export function earlierOf<T extends { id: string }>(notes: readonly T[], shownId: string | null): T[] {
   return notes.filter((n) => n.id !== shownId);
