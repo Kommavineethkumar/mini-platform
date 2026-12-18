@@ -59,6 +59,9 @@ import { AboutChip, AboutDraftChip } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
+import { FIND_LABEL } from "./find";
+import { findKeys, openFind, SessionFind, useFindLab } from "./SessionFind";
+import "./find.css";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -1882,6 +1885,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [doorway, setDoorway] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Pour (Labs): Creative's own `labsPour` setting; on, the hovering Add menu sits at the top of the board (SessionPour.tsx).
   const pourOn = usePourSwitch();
+  // Find on the board (Labs, SessionFind.tsx): Creative's own `labsFind` setting; on, Mod+F finds cards, words and people.
+  const findOn = useFindLab();
   useEffect(() => { try { return mini.on("settings", (s) => setDoorway(doorwayLab(s))); } catch { return undefined; } }, []);
   // Light up (Labs): Creative's own `labsLightUp` setting, followed live. Dimming the cards without votes is this
   // screen's view only; nobody else's board changes.
@@ -2995,6 +3000,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             ? <MenuItem icon="check" onClick={() => { setMenu(null); finishRound(); }}>Finish the writing round</MenuItem>
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
+          {findOn && board.cards > 0 && <MenuItem icon="search" shortcut={findKeys()} onClick={() => { setMenu(null); setTimeout(openFind, 0); }}>{FIND_LABEL}</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -3074,6 +3080,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {pourOn && room && !loading && !rs.readOnly && (
             <SessionPour lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
               dragged={() => { const d = draggingRef.current; return d ? cards.get(d.id) ?? null : null; }} />
+          )}
+          {findOn && room && !loading && board.cards > 0 && (
+            <SessionFind board={board} stacks={stacks} openStacks={openStacks} onStackToggle={onStackToggle} lanesRef={lanesRef} narrow={narrow} showLane={showLane}
+              here={hues} onShow={running && canShow ? act.show : undefined} say={setSaid} />
           )}
           {narrow && !loading && (
             <LaneSwitch
