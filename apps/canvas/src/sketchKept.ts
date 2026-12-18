@@ -15,6 +15,7 @@
 import { compareWorkScreens, type WorkCompareRow, type WorkScreenCompare } from "@mini/sdk";
 import { isBox, readSketched, type Doc, type Shape, type ShapeId, type SketchedKind, type SketchedPart } from "./model";
 import { framedParts } from "./sketchMade";
+import { talkCards, type TalkCard } from "./talkOver";
 
 /** The parts a frame keeps as its sketch: only a frame's, and only when they read (a malformed field is read as none). */
 export function sketchedOf(s: Shape | undefined): SketchedPart[] | undefined {
@@ -46,6 +47,8 @@ export interface KeptCompare {
   /** The parts only in the current frame, in its order. */
   added: KeptRow[];
   counts: WorkScreenCompare["counts"];
+  /** Talk over the differences (talkOver.ts): one card per difference, at most 12, for "Talk it over". */
+  talk: TalkCard[];
 }
 
 const parts = (n: number) => (n === 1 ? "1 part" : `${n} parts`);
@@ -95,5 +98,6 @@ export function keptCompare(doc: Doc, frame: ShapeId): KeptCompare | null {
     line: keptLine(c), summary: keptSummary(c), counts: c,
     sketch: d.rows.filter((r) => r.state !== "added").map(keptRow),
     added: d.rows.filter((r) => r.state === "added").map(keptRow),
+    talk: talkCards(d.rows),
   };
 }

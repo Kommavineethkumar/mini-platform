@@ -24,3 +24,5 @@
 .sketch-kept-words { color: var(--ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .sketch-kept-meta { color: var(--muted); font-size: var(--fs-meta); }
 @media print { .canvas-app .sketch-kept { display: none; } }
+/* Talk over the differences (talkOver.ts): the panel's one quiet action, under a hairline. */
+.sketch-kept-act { display: flex; justify-content: flex-start; padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
