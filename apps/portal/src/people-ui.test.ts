@@ -312,6 +312,65 @@ it("does not present previous People list matches under a changed search", async
   }
 });
 
+it("distinguishes two otherwise identical compact People rows using their existing addresses", async () => {
+  const { SessionProvider } = await import("./session");
+  const { People } = await import("./sections/People");
+  const session = {
+    account: "compact-people", role: "member", isAdmin: false,
+    org: { id: "acct/org1", name: "Acme", role: "member", workspaces: [] },
+    me: { user: { id: "reader", name: "Reader", email: "reader@acme.test" }, orgs: [] },
+    people: [], nav: { section: "people", params: {} }, nameOf: (id: string) => id,
+  } as unknown as Session;
+  const visible = { name: "Dana Reid", title: "Design reviewer", role: "member", status: "active", joinedAt: 1 };
+  const east = { ...visible, userId: "east-dana", email: "dana@east.acme.test" };
+  const west = { ...visible, userId: "west-dana", email: "dana@west.acme.test" };
+  const other = { ...visible, name: "Another teammate", userId: "other", email: "other@acme.test" };
+  const separateRole = { ...visible, role: "admin", name: "Unambiguous", userId: "admin", email: "admin@acme.test" };
+  const separateTitle = { ...visible, title: "Engineer", name: "Unambiguous", userId: "engineer", email: "engineer@acme.test" };
+  const removed = { ...visible, status: "removed", name: "Another teammate", userId: "removed", email: "removed@acme.test" };
+  const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 810));
+  let finishSearch!: (people: typeof other[]) => void;
+  const searchReply = new Promise<typeof other[]>(resolve => { finishSearch = resolve; });
+  calls.members.mockReset()
+    .mockResolvedValueOnce([east, west, other, separateRole, separateTitle, removed])
+    .mockReturnValueOnce(searchReply);
+  calls.directory.mockReset().mockResolvedValue([]);
+  try {
+    await act(() => render(h(SessionProvider, { session }, h(People, {})), root));
+    await vi.waitFor(() => expect(root.querySelectorAll('table[aria-label="People"] tbody tr')).toHaveLength(5));
+    const rows = [...root.querySelectorAll('table[aria-label="People"] tbody tr')];
+    expect(root.querySelectorAll('table[aria-label="People"] th')).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain(east.email);
+    expect(rows[0]?.textContent).not.toContain(west.email);
+    expect(rows[1]?.textContent).toContain(west.email);
+    expect(rows[1]?.textContent).not.toContain(east.email);
+    for (const row of rows.slice(2)) expect(row.textContent).not.toContain("@acme.test");
+    expect(rows[0]?.textContent).toContain("Design reviewer");
+    expect(rows[1]?.textContent).toContain("Design reviewer");
+    expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }]]);
+    const search = root.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!search) throw new Error("Missing People search");
+    await act(() => { search.value = "Another"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.textContent).not.toContain(east.email);
+    expect(root.textContent).not.toContain(west.email);
+    await vi.waitFor(() => expect(calls.members).toHaveBeenCalledTimes(2));
+    await act(async () => { finishSearch([other]); await searchReply; });
+    expect(root.querySelector('table[aria-label="People"] tbody')?.textContent).toContain(other.name);
+    expect(root.textContent).not.toContain(east.email);
+    expect(root.textContent).not.toContain(west.email);
+    expect(root.textContent).not.toContain(other.email);
+    expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }], ["org1", { q: "Another", role: "" }]]);
+    expect(calls.directory).toHaveBeenCalledExactlyOnceWith("org1");
+    expect(calls.patch).toEqual([]);
+    expect(calls.staffing).toEqual([]);
+  } finally {
+    finishSearch([]);
+    measure.mockRestore();
+    calls.members.mockReset();
+    calls.directory.mockReset().mockResolvedValue([]);
+  }
+});
+
 it.each(["empty", "removed-only"] as const)("does not present a cached %s People List as a current result", async kind => {
   const { SessionProvider } = await import("./session");
   const { People } = await import("./sections/People");

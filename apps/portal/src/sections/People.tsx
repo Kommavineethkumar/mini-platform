@@ -88,6 +88,18 @@ export function People() {
   // In a narrow pane the list keeps the person (with their title) and the role, so nothing scrolls sideways.
   const [boxRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < 600;
+  const compactIdentity = (m: Member) => JSON.stringify([m.name?.trim(), m.title?.trim(), m.role]);
+  const compactAddresses = new Map<string, Set<string>>();
+  if (narrow && !guest && !res.loading && !res.error) {
+    // Only a current loaded collision needs the same address already shown on a wide list.
+    for (const person of visible) {
+      if (!person.name?.trim() || !person.title?.trim() || !person.email?.trim()) continue;
+      const key = compactIdentity(person);
+      const addresses = compactAddresses.get(key);
+      if (addresses) addresses.add(person.email);
+      else compactAddresses.set(key, new Set([person.email]));
+    }
+  }
   // The network loads only while it is open, and follows task and membership changes one reload at a time.
   const net = useResource(() => fetchNetwork(org), [org], view !== "network" || guest);
   const netEmpty = (data: NetworkData | null | undefined) => !data || (data.people.length === 0 && data.bots.length === 0);
@@ -171,7 +183,13 @@ export function People() {
         <Async res={visibleList} isEmpty={() => visible.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No people yet"} sub={q || role ? "Try a different search or role." : "People appear here once they join."} />}>
           {() => (
             <Table rows={visible} label="People" onRowClick={hasChart ? (m) => setOpenId(m.userId) : undefined} columns={[
-              { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={narrow ? m.title || m.email : m.email} /> },
+              { key: "who", title: "Person", render: (m) => {
+                const addresses = compactAddresses.get(compactIdentity(m));
+                const sub = addresses?.has(m.email) && addresses.size > 1
+                  ? <>{m.title}<span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere" }}>{m.email}</span></>
+                  : narrow ? m.title || m.email : m.email;
+                return <Who name={m.name || m.email} sub={sub} />;
+              } },
               ...(hasChart && !narrow ? [{ key: "title", title: "Title", render: (m: Member) => m.title ? <span class="ell">{m.title}</span> : <span class="faint">—</span> },
                 { key: "manager", title: "Reports to", width: 150, render: (m: Member) => m.managerUserId ? <span class="ell">{s.nameOf(m.managerUserId)}</span> : <span class="faint">—</span> }] : []),
               { key: "role", title: "Role", width: narrow ? 90 : 120, render: (m) => ROLE_LABEL[m.role as keyof typeof ROLE_LABEL] ?? m.role },
