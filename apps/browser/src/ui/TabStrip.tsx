@@ -90,8 +90,14 @@ export const TabStrip = memo(function TabStrip() {
   useLayoutEffect(() => {
     if (!menuMore || !focusRevealed.current) return;
     focusRevealed.current = false;
-    firstRevealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-  }, [menuMore]);
+    const first = firstRevealed.current?.querySelector<HTMLElement>('[role="menuitem"]');
+    if (!first) return;
+    const owner = first.closest<HTMLElement>('[role="menu"]');
+    const ignoreHeldEnter = (e: KeyboardEvent) => { if (e.key === "Enter" && e.repeat) e.preventDefault(); };
+    owner?.addEventListener("keydown", ignoreHeldEnter);
+    first.focus();
+    return () => owner?.removeEventListener("keydown", ignoreHeldEnter);
+  }, [menu, menuMore]);
   const openMenu = useCallback((next: StripMenu) => {
     activeMenu.current = next;
     setMenuMore(false);

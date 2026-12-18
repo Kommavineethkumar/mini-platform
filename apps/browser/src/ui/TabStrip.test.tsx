@@ -26,7 +26,7 @@ vi.mock("../pages", () => ({ audible, tabMuteStatus: muteStatus, owners, setTabM
 vi.mock("../sidebar", () => ({ handleSidebarCommand }));
 vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), startTabDrag: vi.fn() }));
 vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));
-vi.mock("../tabActions", () => ({ activate, closeTab: vi.fn(), newTab: vi.fn() }));
+vi.mock("../tabActions", () => ({ activate, closeTab: vi.fn(), newTab: vi.fn(), useOcclusion: vi.fn() }));
 vi.mock("../askPulse", () => ({ askingLines }));
 vi.mock("../closeUndo", () => ({ closeTabWithUndo }));
 const { TabStrip } = await import("./TabStrip");
@@ -464,6 +464,41 @@ describe("TabStrip options", () => {
     expect(handleSidebarCommand).toHaveBeenCalledExactlyOnceWith("sidebar.action", { id: "b", action: "splitTab" });
     await act(() => { openOptions("b"); });
     expect(optionNames()).toContain("More…");
+  });
+
+  it("waits for a fresh Enter to choose a tab option revealed by More", async () => {
+    const before = { tabs: [tab("a"), tab("b")], groups: [] };
+    tabs.value = before;
+    activeTab.value = before.tabs[0];
+    await show();
+    const key = async (el: HTMLElement, init: KeyboardEventInit = {}) => {
+      const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init });
+      await act(() => { el.dispatchEvent(e); });
+      return e.defaultPrevented;
+    };
+    const target = chip("b");
+    target.focus();
+    expect(await key(target, { key: "F10", shiftKey: true })).toBe(true);
+    await act(() => { option("More…").click(); });
+    const rename = option("Rename tab…");
+    const dialog = () => document.querySelector('[role="dialog"][aria-label="Rename tab"]');
+    expect(document.activeElement).toBe(rename);
+    expect(await key(rename, { repeat: true })).toBe(true);
+    expect(option("Rename tab…")).toBe(rename);
+    expect(dialog()).toBeNull();
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try { expect(await key(outside, { repeat: true })).toBe(false); }
+    finally { outside.remove(); }
+    expect(await key(rename)).toBe(false);
+    await act(() => { rename.click(); });
+    expect(dialog()?.querySelector("input")?.value).toBe("B");
+    await act(() => { must(dialog()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')).click(); });
+    await act(() => { openOptions("a"); });
+    expect(await key(option("More…"), { repeat: true })).toBe(false);
+    expect(tabs.peek()).toBe(before);
+    expect(activate).not.toHaveBeenCalled();
+    expect(handleSidebarCommand).not.toHaveBeenCalled();
   });
 
   it("keeps Mute tab among the daily rows while the tab is making sound", async () => {
