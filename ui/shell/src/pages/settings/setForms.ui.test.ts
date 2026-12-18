@@ -181,12 +181,21 @@ describe("Typed Fields focused synthetic form", () => {
   const part = { name: "Demo settings", rows: ["templates", "autosave"], at: 1 };
   let fallbackFetch: ReturnType<typeof vi.fn<typeof fetch>>;
   let savedSettings: Record<string, unknown>;
+  let templateDefault: unknown;
+  const effectiveSettings = () => ({
+    ...savedSettings,
+    templates: savedSettings.templates === undefined ? templateDefault ?? null : savedSettings.templates,
+  });
   let oldTyped = false;
   let oldTouch = false;
   const mockedSave = vi.fn(async (app: string, values: Record<string, unknown>) => {
     expect(app).toBe(id);
-    savedSettings = { ...savedSettings, ...values };
-    return savedSettings;
+    // Mirror the Host contract: null removes an override; reads then fall back to the manifest.
+    for (const [key, value] of Object.entries(values)) {
+      if (value === null) delete savedSettings[key];
+      else savedSettings[key] = value;
+    }
+    return effectiveSettings();
   });
 
   beforeEach(() => {
@@ -195,16 +204,17 @@ describe("Typed Fields focused synthetic form", () => {
     labTouch.value = false;
     labTypedFields.value = false;
     savedSettings = { templates: { weekly: false }, autosave: 15 };
+    templateDefault = undefined;
     mockedSave.mockClear();
     fallbackFetch = vi.fn(globalThis.fetch);
     vi.stubGlobal("fetch", fallbackFetch);
     vi.spyOn(api, "iconUrl").mockReturnValue(undefined as never); // No icon URL for the fake app.
     vi.spyOn(api, "app").mockImplementation(async () => ({
       id, version: "1.0.0", scope: { kind: "workspace", id: "test-workspace" }, source: "local",
-      enabled: true, required: true, grants: [], settings: { ...savedSettings },
+      enabled: true, required: true, grants: [], settings: effectiveSettings(),
       manifest: { id, name: "Fictional app", version: "1.0.0", publisher: { name: "Fixture" },
         actions: [], views: [], capabilities: [], settings: [
-          { key: "templates", type: "json", title: "Templates" },
+          { key: "templates", type: "json", title: "Templates", default: templateDefault },
           { key: "autosave", type: "number", title: "Autosave seconds", min: 2, max: 60 },
         ],
       },
@@ -262,7 +272,7 @@ describe("Typed Fields focused synthetic form", () => {
     await vi.waitFor(() => expect(number().value).toBe("15"));
     input(number(), "25");
     await pressSave();
-    expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith(id, { templates: { weekly: false }, autosave: 25 });
+    expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith(id, { autosave: 25 });
 
     savedSettings = { templates: { weekly: true }, autosave: 30 };
     await act(async () => { render(view(id, workspace("second")), root); });
@@ -281,7 +291,7 @@ describe("Typed Fields focused synthetic form", () => {
     expect(save().disabled).toBe(false);
 
     await pressSave();
-    expect(api.saveSettings).toHaveBeenLastCalledWith(id, { templates: { weekly: true }, autosave: 35 });
+    expect(api.saveSettings).toHaveBeenLastCalledWith(id, { autosave: 35 });
     await vi.waitFor(() => expect(save().disabled).toBe(true));
     expect(toast).toHaveBeenCalledExactlyOnceWith("Settings saved");
   });
@@ -352,6 +362,72 @@ describe("Typed Fields focused synthetic form", () => {
     expect(jsonError()).toBeNull();
     expect(rangeError()).toBeNull();
     expect(forbidden).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, { weekly: true }, { weekly: false }])("clears the JSON override and reopens the effective value (default: %j)", async (fallback) => {
+    templateDefault = fallback;
+    await mount(true);
+    await vi.waitFor(() => expect(JSON.parse(box().value)).toEqual({ weekly: false }));
+    expect(jsonRow().textContent).toContain("Leave blank to reset this setting.");
+    input(box(), "");
+    await pressSave();
+    expect(mockedSave).toHaveBeenCalledExactlyOnceWith(id, { templates: null, autosave: 15 });
+    expect(savedSettings).not.toHaveProperty("templates");
+    const expected = fallback === undefined ? "" : JSON.stringify(fallback, null, 2);
+    await vi.waitFor(() => {
+      expect(box().value).toBe(expected);
+      expect(save().disabled).toBe(true);
+    });
+    input(number(), "18");
+    await pressSave();
+    expect(mockedSave).toHaveBeenLastCalledWith(id, { autosave: 18 });
+    expect(savedSettings).not.toHaveProperty("templates");
+    await act(() => { render(null, root); });
+    await mount(true);
+    await vi.waitFor(() => {
+      expect(number().value).toBe("18");
+      expect(box().value).toBe(expected);
+    });
+  });
+
+  it("does not reset for a typed literal null, but saves valid JSON including nested null", async () => {
+    templateDefault = { weekly: true };
+    await mount(true);
+    await vi.waitFor(() => expect(JSON.parse(box().value)).toEqual({ weekly: false }));
+    input(box(), " null ");
+    expect(jsonError()?.textContent).toBe("This setting cannot store JSON null. Leave it blank to reset.");
+    expect(box().getAttribute("aria-invalid")).toBe("true");
+    await pressSave();
+    expect(mockedSave).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(savedSettings.templates).toEqual({ weekly: false });
+
+    input(box(), '{"weekly":null}');
+    expect(jsonError()).toBeNull();
+    await pressSave();
+    expect(mockedSave).toHaveBeenCalledExactlyOnceWith(id, { templates: { weekly: null }, autosave: 15 });
+    await act(() => { render(null, root); });
+    await mount(true);
+    await vi.waitFor(() => expect(JSON.parse(box().value)).toEqual({ weekly: null }));
+  });
+
+  it("does not replace a newer JSON draft when a reset receipt arrives in the current view", async () => {
+    templateDefault = { weekly: false };
+    const oldSave = delayedSave();
+    await mount(true);
+    await vi.waitFor(() => expect(JSON.parse(box().value)).toEqual({ weekly: false }));
+    input(box(), "");
+    await pressSave();
+    expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith(id, { templates: null, autosave: 15 });
+    delete savedSettings.templates;
+    input(box(), '{"newer":true}');
+    await act(async () => { oldSave.resolve(effectiveSettings()); });
+    await vi.waitFor(() => expect(save().disabled).toBe(false));
+    expect(box().value).toBe('{"newer":true}');
+    expect(savedSettings).not.toHaveProperty("templates");
+    await pressSave();
+    expect(api.saveSettings).toHaveBeenCalledTimes(2);
+    expect(api.saveSettings).toHaveBeenLastCalledWith(id, { templates: { newer: true }, autosave: 15 });
   });
 
   it("preserves an untouched JSON setting when another field is saved with the Lab off", async () => {

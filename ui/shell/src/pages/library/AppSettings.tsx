@@ -282,8 +282,8 @@ export function AppSettings(props: {
   const doSave = async () => {
     const current = () => liveSettings.current === settingsVisit && labTypedFields.peek() === typed;
     if (!readyToSave || !current() || pendingApps.current.has(a.id)) return;
-    // A plain field stringifies its value for display. Don't write that lossy string back for an untouched JSON setting.
-    const fields = typed ? defs : defs.filter((d) => !isJsonDef(d) || values[d.key] !== saved[d.key]);
+    // Unedited JSON is not part of this save; the plain field may also stringify it lossily.
+    const fields = defs.filter((d) => !isJsonDef(d) || values[d.key] !== saved[d.key]);
     const { payload, errors: errs } = (typed ? typedBuildSettings : buildSettings)(fields, values);
     setErrors(errs);
     if (Object.keys(errs).length) return;
@@ -291,9 +291,22 @@ export function AppSettings(props: {
     setBusyApps(new Set(pendingApps.current));
     setSaveFailure(undefined);
     try {
-      await api.saveSettings(a.id, payload);
+      const receipt = await api.saveSettings(a.id, payload);
       if (!current()) return;
-      setSaved(values);
+      const resetFields = typed ? fields.filter((d) => isJsonDef(d) && payload[d.key] === null) : [];
+      if (resetFields.length) {
+        // A reset may leave the effective Host settings unchanged, so the reload alone need not hydrate it.
+        const returned = receipt && typeof receipt === "object" && !Array.isArray(receipt) ? receipt as Record<string, unknown> : undefined;
+        const reset = typedInitialValues(resetFields, returned);
+        setValues((draft) => {
+          const next = { ...draft };
+          for (const [key, value] of Object.entries(reset)) {
+            if (draft[key] === values[key]) next[key] = value;
+          }
+          return next;
+        });
+        setSaved({ ...values, ...reset });
+      } else setSaved(values);
       props.toast("Settings saved");
       void app.reload();
     } catch (error) {
@@ -503,12 +516,12 @@ export function SettingField({ def, value, error, first, typed, marked, onChange
   marked?: boolean; onChange: (v: string | boolean) => void }) {
   const title = marked ? <><span class="set-part-dot app-part-mark" aria-hidden="true" />{def.title}</> : def.title;
   if (typed && isJsonDef(def)) {
-    // Save checks this same parse error; the warning always follows the current draft.
+    // Save checks the same text and reset rules; the warning always follows the current draft.
     const shown = jsonError(String(value));
     return (
       <div>
         <SettingRow first={first} title={title} sub={def.description ?? "JSON"} control={
-          <div style={{ width: 260 }}><TextArea ariaLabel={def.title} mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div>} />
+          <div style={{ width: 260 }}><TextArea ariaLabel={def.title} hint="Leave blank to reset this setting." mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div>} />
         {shown && <div role="alert" data-testid="json-error" class="hint" style={{ color: "var(--danger-ink)", marginTop: "calc(-1 * var(--sp-2))", paddingBottom: "var(--sp-2)" }}>{shown}</div>}
       </div>
     );
