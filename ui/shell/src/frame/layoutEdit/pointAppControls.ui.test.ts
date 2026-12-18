@@ -15,6 +15,8 @@ import { pointPhase, pointUndo, resetPointForTests, startPointing } from "./poin
 import { resetPointFrameForTests } from "./pointFrame";
 import { GUARD_WORDS, HELD_SETTINGS, appControlKind, appPartValues, controlValue, heldReason, heldWords, resetPointAppControlsForTests, valueWords } from "./pointAppControls";
 import PointOverlay from "./PointOverlay";
+import { PointHost } from "./LayoutEditHost";
+import { POINT_COMMAND, POINT_COMMANDS } from "./pointCommands";
 
 vi.mock("../../api/client", async (orig) => {
   const m = await orig<typeof import("../../api/client")>();
@@ -487,5 +489,78 @@ describe("held settings in the panel", () => {
     labPointLive.value = false;
     const panel = await openAppPart(BROWSER);
     expect(panel.querySelector("[data-point-held]")).toBeNull();
+  });
+});
+
+describe("the Agent's pointing visit needs the Point Lab", () => {
+  const posted = (type: string) => sent(win).filter((m) => m.type === type);
+  const begin = () => act(() => { must(POINT_COMMANDS[POINT_COMMAND])(); });
+  const ready = async () => {
+    await vi.waitFor(() => expect(q(".pt")).not.toBeNull());
+    await flush();
+  };
+
+  it.each(["pointer", "keyboard"] as const)("does not accept a previous Agent %s reply after the Point Lab is restored", async (via) => {
+    setup(AGENT);
+    act(() => { route.value = ""; render(h(PointHost, {}), root); });
+    const previousRoute = route.value;
+    const current = must(PARTS[AGENT]);
+    const old = { ...current, id: "previous-tools", label: "Previous message tools" };
+    const askType = via === "pointer" ? "point.at" : "point.list";
+    const lastAsk = () => must(posted(askType).at(-1));
+    const take = (seq: unknown, part: unknown) => say(win, via === "pointer"
+      ? { type: "point.part", seq, part }
+      : { type: "point.parts", seq, parts: [part] });
+
+    begin();
+    await ready();
+    if (via === "pointer") pointerAt("pointermove", 340, 120);
+    const before = lastAsk();
+    const count = posted(askType).length;
+
+    act(() => { labPoint.value = false; });
+    await vi.waitFor(() => expect(pointPhase.value).toBe("off"));
+    begin();
+    await flush();
+    expect(q(".pt")).toBeNull();
+    expect(posted(askType)).toHaveLength(count);
+    expect(route.value).toBe(previousRoute);
+    expect(labPointLive.value).toBe(true);
+
+    act(() => { labPoint.value = true; });
+    await flush();
+    expect(q(".pt")).toBeNull(); // restoring a preference does not itself start Pointing
+    begin();
+    await ready();
+    if (via === "pointer") pointerAt("pointermove", 340, 120);
+    const fresh = lastAsk();
+    expect(fresh.seq).not.toBe(before.seq);
+
+    take(before.seq, old);
+    await flush();
+    if (via === "pointer") expect(q(".pt-tag")?.textContent).not.toContain("Previous message tools");
+    else expect(q(".pt-map")?.getAttribute("data-parts")).toBe("1");
+    expect(route.value).toBe(previousRoute);
+
+    // A reply to an earlier ask from this visit still counts while a newer ask is pending.
+    if (via === "pointer") pointerAt("pointermove", 341, 121);
+    else key("Tab");
+    expect(lastAsk().seq).not.toBe(fresh.seq);
+    take(fresh.seq, current);
+    await flush();
+    if (via === "pointer") pointerAt("pointerdown", 341, 121);
+    else { key("Tab"); key("Enter"); }
+    await flush();
+    const panel = must(q<HTMLElement>('.pt-panel[data-point-app="dev.mini.agent"]'));
+    expect(panel.textContent).toContain("Message box toolbar settings");
+    expect(panel.querySelector("select, [role='switch']")).toBeNull();
+    expect(panel.querySelector('[data-point-held="agent"]')).not.toBeNull();
+    expect(route.value).toBe(previousRoute);
+    act(() => { must(panel.querySelector<HTMLButtonElement>('button[data-point-setting="defaultMode"]')).click(); });
+    expect(route.value).toBe(`library/app/${AGENT}`);
+    expect(settingsMock).not.toHaveBeenCalled();
+    expect(saveMock).not.toHaveBeenCalled();
+    expect(stored.defaultMode).toBe("ask");
+    expect(labPointLive.value).toBe(true);
   });
 });
