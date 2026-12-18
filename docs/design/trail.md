@@ -1045,7 +1045,7 @@ picks the first talk up.
   40, one per board and frame, `sent` the words of every card sent for the talk (at most 48, the newest last), noted once the
   hand-off went. Creative keeps `mini.creative.talks.v1`: `{ v: 1, talks: [{ key, session, at }] }`, the newest 40. Both are read
   strictly: another version, an unknown key or a field off the rules drops the entry. Words and keys only; nothing new travels to
-  other people.
+  other people. (The talk travels with the board, below, now also puts the key alone on the frame and on the session's listing.)
 - **Read strictly.** `talk` is exactly `{ v: 1, key }` or `{ v: 1, key, add }`, the key 16 letters and digits, `add` at most 12
   lines of words of at most 500 characters; anything else is no talk (a new session, never a refusal). Only from Canvas, only for a
   review, only with the lab on.
@@ -1403,6 +1403,54 @@ Code: `ui/kit/src/trailSaid.ts`; `apps/canvas/src/talkGoing.ts` (`talkedLine`), 
 `ask.test.tsx`, and `ui/shell/src/state/trailEndToEnd.test.ts` (the main pass checks the strip's sent and confirmed words; the "other
 app not there" pass, its not-confirmed words).
 
+## The talk travels with the board
+
+Part of the same lab (Canvas, Creative and Builder `labsTrail`), with no switch of its own and no new Labs entry. Pick the talk up
+again kept its link per device: Canvas noted board and frame against the talk key (`mini.canvas.talks.v1`), Creative noted the key
+against the session (`mini.creative.talks.v1`). A collaborator on another device saw no talk, pressed **Talk it over** again and
+started a second session; "Open the talk" or Builder's Open on another device could not find the session. Now the two ends of the
+link live on what the board and the list of sessions already sync to everyone in the workspace.
+
+- **On the board.** A made frame talked over in Creative carries `talk: { key }` (model.ts), the opaque 16-letter key and nothing
+  else: no card words, no session, no person, no time. It is written straight into the board's room, merged like the made mark and
+  not a step of Undo, once the hand-off went, and only when the frame carries no talk yet, so the first key the board holds stays.
+  Only a frame takes it; a copy of the frame (Duplicate, Pour, history, a copy of the board) leaves it off, with the made mark.
+  Read strictly (`frameTalkKey`): anything but exactly `{ key }` is no talk, and never makes the board refuse the frame.
+- **In the list of sessions.** A session started from a talk is listed with `talk: "<key>"` beside its title and kind (Creative's
+  `sessions` room, the one Home lists), read strictly (`talkKeyOf`). A session found only by this device's record (started before
+  this) gets the key on its listing when it is opened again here, merged, so other devices find it from then on.
+- **Read in this order.** Canvas: the key the frame carries on the board, else this device's record (`talkHere`). Creative: the
+  session listed with the key, else the one this device's record names, only while it is listed here (`talkSessionOf`). This holds
+  for the list's action, Where this frame went, `talk {key}` (How the talk is going), `talk-back`, the hand-off's `talk.key`, and
+  Canvas's `talk-key` answer to Builder, which reads the frame's key from the shared board open here or, as the comments are, from
+  its room opened just to read with presence off. So Builder's talk row now shows on the device that made the app even when the
+  talk was started on another one.
+- **Two keys.** When two people pressed Talk it over before the board synced, the board's key wins: the frame holds one key (the
+  room settles two first writes at once the same way for everyone), and a device whose own record names another key follows the
+  board's; its session stays listed in Creative. When two sessions are listed with one key (two people started the same talk before
+  the list synced), the earliest listed one, by when it was made and then its id, is the talk on every device. Nothing starts a
+  third: a press always sends the key the board holds.
+- **What stays on this device, and why.** The words of the cards sent for a talk (`sent`, used for "Add 2 new differences") stay in
+  `mini.canvas.talks.v1`. Putting them on the board would copy the talk's card words to everyone on the board, and Creative's
+  `talk` answer is counts only, so "new" cannot be worked out from the session's cards without sending card words back across apps.
+  So a device that knows the talk only from the board cannot tell which differences were sent: its action is **Open the talk**, which
+  adds nothing (a card people took out of the session never comes back), and pressing it notes the differences the frame shows then
+  as seen, so one that turns up later reads as "Add 1 new difference" there too. The device that sent the cards still offers any it
+  did not send. `seeded` still carries every difference, so a Creative that cannot find the session offers them all.
+- **Say only what was confirmed.** A key on the board is what the board says, not Creative's word: the list's line and the talk row
+  in Where this frame went still come only from Creative's answer for that opening ("Review started in Creative · 3 of 5 cards done"),
+  and say "Creative review not confirmed" when there is none. A talk Creative says was never started is still no place.
+- **Lab off.** Canvas with its lab off shows no talk and writes no key; Creative with it off lists no key and reads none. An older
+  build ignores both fields and goes on using its device record.
+
+Code: `apps/canvas/src/talkAgain.ts` (`frameTalkKey`, `talkHere`, `talkAction`, `talkAgainIn`, `markTalkInRoom`, `talkOps`,
+`madeFramesFor`, `talkKeyFor`, `readTalkKeyIn`), `talk` and `FrameTalk` in `model.ts`, `withoutMadeIn` in `madeIn.ts`, `talkBoardsOf`
+in `feedbackLink.ts`, `MadeMark.tsx`, `KeptLine.tsx` and `sendSelection` in `App.tsx`; `apps/creative/src/talkAgain.ts` (`talkKeyOf`,
+`talkSessionOf`, `talkSessionHere`, `listTalkOn`), `talk` on `SessionInfo` in `model.ts`, `readTalkStatus` (`sessions`) in
+`feedbackLink.ts` and `App.tsx` (the listing, the reopen, the served pane). Tests: `apps/canvas/test/talkTravels.test.tsx`,
+`apps/creative/test/talkTravels.test.tsx`, and step 5b of `ui/shell/src/state/trailEndToEnd.test.ts` (a second device with kv of
+its own on the same board and list of sessions).
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -1435,7 +1483,7 @@ built); `apps/canvas/src/sketchReview.ts`, `apps/creative/src/reviewFollows.ts`,
 `ui/reviewHome.ts` (The review follows the sketch into the app); `sdk/js/src/workScreenCompare.ts` and
 `apps/creative/src/peekCompare.ts` (What the app changed from the sketch); `apps/canvas/src/sketchKept.ts`, `KeptLine.tsx` and
 `sketchKept.css` (The board remembers the sketch); `apps/canvas/src/talkOver.ts` and `apps/creative/src/talkOver.ts` (Talk over the
-differences); `apps/canvas/src/talkAgain.ts` and `apps/creative/src/talkAgain.ts` (Pick the talk up again);
+differences); `apps/canvas/src/talkAgain.ts` and `apps/creative/src/talkAgain.ts` (Pick the talk up again, and The talk travels with the board);
 `apps/canvas/src/talkGoing.ts` with `readTalkStatus` in `apps/creative/src/feedbackLink.ts` (How the talk is going);
 `apps/canvas/src/frameWhere.ts`, `FrameWhereMark.tsx` and `frameWhere.css` with `reviewSessionIn` in `apps/creative/src/reviewFollows.ts` (Where this
 frame went); `apps/creative/src/sessionWhere.ts`, `SessionWhereChip.tsx` and `SessionWhereChip.css`, with `apps/canvas/src/sessionBoards.ts`
@@ -1468,11 +1516,12 @@ frame went `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx` and `
 session is `apps/creative/test/sessionWhere.test.ts`, `sessionWhere-ui.test.tsx`, `apps/canvas/test/sessionBoards.test.tsx` and
 `sdk/js/test/workFeedback.test.ts`; for Update from the session `apps/canvas/test/sessionUpdate.test.tsx` and the two Where this
 session is tests in Creative; for The talk in Where this app is `apps/canvas/test/talkKey.test.ts`, the Where this app is and How
-the talk is going tests and `sdk/js/test/workFeedback.test.ts`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
+the talk is going tests and `sdk/js/test/workFeedback.test.ts`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`; for The talk travels with the board `apps/canvas/test/talkTravels.test.tsx` and
+`apps/creative/test/talkTravels.test.tsx`.
 
 End to end: `ui/shell/src/state/trailEndToEnd.test.ts` walks the whole chain once with the three apps together: a frame drawn as a
 screen to Builder, the sketch reviewed before it's built, the review following it into the app, the board kept in step (and what it
-kept), Talk it over twice, how the talk is going, the talk in Builder's Where this app is (and opening it), where the session is, and
+kept), Talk it over twice, the talk on a second device (The talk travels with the board), how the talk is going, the talk in Builder's Where this app is (and opening it), where the session is, and
 Update from the session. A second pass runs the asking side with nobody serving the link and checks that each app's rows say
 "Creative review not confirmed" or "Canvas board not confirmed" in the same words, and that nothing claims the other app's state
 (Say only what was confirmed). Each app's real link and pure code

@@ -28,9 +28,30 @@
 // for a frame it keeps as that app's sketch on this device (sketchMade.ts: Trail's book files it under `madeKey(board, project)`),
 // the newest such talk; never which board or frame, or anything about anyone. Builder then asks Creative how that talk is going.
 //
-// Pure, but for `talkAgainIn`, `readTalksIn` and `readTalkKeyIn`, which are handed this device's kv, and the `onTalked` signal.
+// The talk travels with the board (docs/design/trail.md "The talk travels with the board"): the device record above is only this
+// device's, so a person on another device saw no talk, pressed Talk it over again and started a second session. Now the frame
+// itself carries the talk's key, `talk: { key }` on the board (model.ts), which the board syncs to everyone on it: the key alone,
+// no card words, no session, no person. Canvas reads the frame's key first and falls back to the device record:
+//
+// - The board's key wins. When the frame names a key, that is the talk, on every device; a device record with another key (two
+//   people pressed Talk it over before the board synced) is left behind, and its session stays in Creative's list. The key is
+//   written on the frame only when it carries none yet, so the first key the board holds stays; two first writes at once are
+//   settled by the board's own room, the same answer for everyone. Nothing ever starts a third talk.
+// - What was sent stays on this device. `sent` (the card words) is never put on the board. A device that knows the talk only from
+//   the board cannot tell which differences were sent, so it offers "Open the talk" and adds nothing (nothing people took out of
+//   the session comes back); opening it there notes the differences the frame shows then as seen, so a difference that turns up
+//   later reads as new on that device too. The device that sent them still offers "Add N new differences" for any not sent.
+// - A key on the board is what the board says, not a confirmation from Creative: the line in the list still comes only from
+//   Creative's answer to `talk {key}` (talkGoing.ts), "Creative review not confirmed" when there is none.
+// - Builder's `talk-key` answers from the frame's key too (`talkKeyFor` with the board read), so Where this app is finds a talk
+//   started on another device.
+//
+// Pure, but for `talkAgainIn`, `readTalksIn`, `readTalkKeyIn` and `markTalkInRoom`, which are handed this device's kv or the
+// board's room, and the `onTalked` signal.
 import { TRAIL_REVIEW_STARTED, type TrailEntry } from "@mini/kit";
 import type { Kv, WorkTalkKeyAnswer } from "@mini/sdk";
+import type { CanvasRoom } from "./collab";
+import { isBox, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
 import { madeKey } from "./sketchMade";
 import { newSketchKey } from "./sketchReview";
 import { TALK_LABEL, type TalkCard } from "./talkOver";
@@ -98,6 +119,27 @@ export function keepTalk(list: readonly TalkRecord[], r: TalkRecord): TalkRecord
 }
 export const storedTalks = (list: readonly TalkRecord[]) => ({ v: 1 as const, talks: [...list] });
 
+/** A frame's talk as this device knows it: its key, and the words this device sent for it, or null when only the board names it. */
+export interface TalkHere { key: string; sent: string[] | null }
+
+/** The talk key a frame carries on the board (`talk: { key }`), read strictly: only a frame's, exactly `{ key }`. Null otherwise. */
+export function frameTalkKey(s: Shape | undefined): string | null {
+  if (!isBox(s) || s.kind !== "frame") return null;
+  const t = rec((s as { talk?: unknown }).talk);
+  if (!t || Object.keys(t).length !== 1 || typeof t.key !== "string" || !KEY.test(t.key)) return null;
+  return t.key;
+}
+
+/**
+ * The frame's talk: the board's key when the frame carries one (the words sent only when this device sent them for that very key),
+ * else this device's record. Null when neither names a talk.
+ */
+export function talkHere(mine: TalkRecord | null | undefined, onBoard: string | null | undefined): TalkHere | null {
+  const board = onBoard && KEY.test(onBoard) ? onBoard : null;
+  if (board) return { key: board, sent: mine?.key === board ? [...mine.sent] : null };
+  return mine ? { key: mine.key, sent: [...mine.sent] } : null;
+}
+
 /** The frame's talk on this board, or null. */
 export function talkFor(list: readonly TalkRecord[], board: string | null | undefined, frame: string | null | undefined): TalkRecord | null {
   if (!board || !frame) return null;
@@ -121,8 +163,10 @@ export function newTalkCards(cards: readonly TalkCard[], sent: readonly string[]
  * The action in the list: start a talk when the frame has none here (only with differences to talk over), open it again when
  * nothing new differs, or add just the new differences. Null when there is nothing to offer.
  */
-export function talkAction(cards: readonly TalkCard[], talked: TalkRecord | null | undefined): TalkAction | null {
+export function talkAction(cards: readonly TalkCard[], talked: Pick<TalkHere, "sent"> | null | undefined): TalkAction | null {
   if (!talked) return cards.length ? { kind: "start" } : null;
+  // Known only from the board: what was sent is not known here, so open the talk and add nothing.
+  if (talked.sent === null) return { kind: "open" };
   const fresh = newTalkCards(cards, talked.sent);
   return fresh.length ? { kind: "add", cards: fresh } : { kind: "open" };
 }
@@ -161,22 +205,26 @@ export async function readTalksIn(kv: Pick<Kv, "get"> | undefined): Promise<Talk
 }
 
 /**
- * What "Talk it over" sends for `frame` on `board` with these cards: a fresh key the first time, else the kept key with the words
- * of the cards new since. `keep` notes the send on this device; call it once the hand-off went. Null without a kv or a board:
- * the talk then starts as a new session, as before. `open` (Where this frame went, FrameWhereMark.tsx) only opens a talk already
- * kept: nothing is added (`add: []`), though `seeded` still carries every difference for a talk Creative no longer has.
+ * What "Talk it over" sends for `frame` on `board` with these cards: a fresh key the first time, else the talk's key with the words
+ * of the cards new since. `onBoard` is the key the frame carries on the board (`frameTalkKey`), which wins over this device's record
+ * (`talkHere`); with it alone nothing is added. `keep` notes the send on this device; call it once the hand-off went (and put the key
+ * on the frame, `markTalkInRoom`). Null without a kv or a board: the talk then starts as a new session, as before. `open` (Where
+ * this frame went, FrameWhereMark.tsx) only opens a talk already known: nothing is added (`add: []`), though `seeded` still carries
+ * every difference for a talk Creative no longer has.
  */
-export async function talkAgainIn(kv: Pick<Kv, "get" | "set"> | undefined, board: string | null, frame: string, cards: readonly TalkCard[], random?: () => number, open = false): Promise<{ mark: TalkMark; keep: () => Promise<void> } | null> {
+export async function talkAgainIn(kv: Pick<Kv, "get" | "set"> | undefined, board: string | null, frame: string, cards: readonly TalkCard[], random?: () => number, open = false, onBoard: string | null = null): Promise<{ mark: TalkMark; keep: () => Promise<void> } | null> {
   if (!kv || !board) return null;
-  const was = talkFor(await readTalksIn(kv), board, frame);
+  const was = talkHere(talkFor(await readTalksIn(kv), board, frame), onBoard);
   const key = was?.key ?? newSketchKey(random);
-  const fresh = was ? (open ? [] : newTalkCards(cards, was.sent)) : [...cards];
+  const fresh = was ? (open || was.sent === null ? [] : newTalkCards(cards, was.sent)) : [...cards];
   const mark: TalkMark = { v: TALK_AGAIN_V, key, ...(was ? { add: fresh.map((c) => c.text) } : {}) };
   const keep = async () => {
     try {
       const now = await readTalksIn(kv);
       const still = talkFor(now, board, frame);
-      const sent = sentAfter(still?.key === key ? still.sent : was?.sent ?? [], fresh);
+      // Known only from the board: the differences the frame shows now count as seen in the talk from here on.
+      const base = still?.key === key ? still.sent : was?.sent ?? (was ? cards.map((c) => c.text) : []);
+      const sent = sentAfter(base, fresh);
       await kv.set(TALKS_KEY, storedTalks(keepTalk(now, { board, frame, key, sent, at: Date.now() })));
     } catch { return; /* the next talk starts a new session */ }
     for (const fn of [...listeners]) fn();
@@ -186,28 +234,79 @@ export async function talkAgainIn(kv: Pick<Kv, "get" | "set"> | undefined, board
 
 // ------------------------------------------------------------------ the talk in Where this app is
 
+/** The frames this device keeps as the sketch of Builder app `project`: each board's one frame (`madeKey(board, project)`), when. */
+export function madeFramesFor(book: readonly TrailEntry[], project: string): { board: string; frame: string; at: number }[] {
+  const out: { board: string; frame: string; at: number }[] = [];
+  const tail = madeKey("", project);
+  for (const e of book) {
+    if (!e.key.endsWith(tail)) continue;
+    const board = e.key.slice(0, e.key.length - tail.length), frame = e.ids?.[0], last = e.trail.at(-1);
+    if (!board || e.key !== madeKey(board, project) || !frame || last?.from !== "builder" || last.back?.project !== project) continue;
+    out.push({ board, frame, at: last.at });
+  }
+  return out;
+}
+
 /**
- * The key of the newest talk about a frame this device keeps as the sketch of Builder app `project`: a talk on a board whose book
- * files that very frame under `madeKey(board, project)` (one frame per app and board). Null when there is none.
+ * The key of the newest talk about a frame this device keeps as the sketch of Builder app `project`: a frame whose board this
+ * device's book files under `madeKey(board, project)` (one frame per app and board). Each frame's talk is the key it carries on the
+ * board when `onBoard` can read it (the board's key wins, `talkHere`), else this device's record. Newest by this device's talk,
+ * else by when the app was made. Null when there is none.
  */
-export function talkKeyFor(book: readonly TrailEntry[], talks: readonly TalkRecord[], project: string): string | null {
-  let best: TalkRecord | null = null;
-  for (const t of talks) {
-    const made = book.find((e) => e.key === madeKey(t.board, project));
-    const last = made?.trail.at(-1);
-    if (made?.ids?.[0] !== t.frame || last?.from !== "builder" || last.back?.project !== project) continue;
-    if (!best || t.at >= best.at) best = t;
+export function talkKeyFor(book: readonly TrailEntry[], talks: readonly TalkRecord[], project: string, onBoard?: (board: string, frame: string) => string | null): string | null {
+  let best: { key: string; at: number } | null = null;
+  for (const m of madeFramesFor(book, project)) {
+    const mine = talkFor(talks, m.board, m.frame);
+    const here = talkHere(mine, onBoard?.(m.board, m.frame) ?? null);
+    if (!here) continue;
+    const at = mine?.key === here.key ? mine.at : m.at;
+    if (!best || at >= best.at) best = { key: here.key, at };
   }
   return best?.key ?? null;
 }
 
-/** `talk-key` on `work.feedback.canvas` (1.8): `{ key }`, `{}` when there is no talk, null when this device cannot be read. */
-export async function readTalkKeyIn(kv: Pick<Kv, "get"> | undefined, project: string): Promise<WorkTalkKeyAnswer | null> {
+/**
+ * `talk-key` on `work.feedback.canvas` (1.8): `{ key }`, `{}` when there is no talk, null when this device cannot be read. `boards`
+ * reads the board a frame is on, for the key it carries (null when that board cannot be read here: this device's record answers).
+ */
+export async function readTalkKeyIn(kv: Pick<Kv, "get"> | undefined, project: string, boards?: (board: string) => Promise<((frame: string) => string | null) | null>): Promise<WorkTalkKeyAnswer | null> {
   if (!kv) return null;
   try {
-    const key = talkKeyFor(readBook(await kv.get(TRAIL_BOOK_KEY)), readTalks(await kv.get(TALKS_KEY)), project);
+    const book = readBook(await kv.get(TRAIL_BOOK_KEY));
+    const read = new Map<string, ((frame: string) => string | null) | null>();
+    for (const m of boards ? madeFramesFor(book, project) : []) {
+      if (!read.has(m.board)) read.set(m.board, await boards?.(m.board).catch(() => null) ?? null);
+    }
+    const key = talkKeyFor(book, readTalks(await kv.get(TALKS_KEY)), project, (board, frame) => read.get(board)?.(frame) ?? null);
     return key ? { key } : {};
   } catch {
     return null;
   }
+}
+
+// ------------------------------------------------------------------ the talk on the board
+
+/**
+ * Put the talk's key on `frame` in the board's `room`, over the frame as stored and merged with whatever else changed there (not a
+ * step of Undo, as the made mark is written, madeIn.ts): only on a live board this person can write to, only on a frame, and only
+ * when the frame carries no talk yet, so the first key the board holds stays. True when the frame carries this key now.
+ */
+export async function markTalkInRoom(room: Pick<CanvasRoom, "get" | "batch" | "status" | "readOnly"> | null | undefined, frame: string, key: string): Promise<boolean> {
+  if (!room || !KEY.test(key)) return false;
+  const seen = room.get(frame);
+  if (room.status !== "live" || room.readOnly || !seen || seen.pending || !isBox(seen.value) || seen.value.kind !== "frame") return false;
+  if ("talk" in seen.value) return frameTalkKey(seen.value) === key;
+  try {
+    await room.batch([{ op: "set", id: frame, value: { ...seen.value, talk: { key } } as Shape, base: seen.value }]);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+/** The op that puts the talk's key on `frame` in `doc` when it carries none (the same rule as `markTalkInRoom`), or none. */
+export function talkOps(doc: Doc, frame: ShapeId, key: string): DocOp[] {
+  const s = doc.get(frame);
+  if (!KEY.test(key) || !isBox(s) || s.kind !== "frame" || "talk" in s) return [];
+  return [{ op: "update", id: frame, patch: { talk: { key } } as Partial<Shape> }];
 }

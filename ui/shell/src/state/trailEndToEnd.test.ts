@@ -11,6 +11,8 @@
 //   3. The review follows the sketch into the app: Builder tells Creative `made`; the session's cards come home to Builder.
 //   4. Builder tells Canvas `made` and Updates: the frame is kept in step, it remembers the sketch, and `keptCompare` says how.
 //   5. Talk it over (`toCreativeTalk`), then again: the same key, only the new difference in `add`.
+//   5b. The talk travels with the board: the frame carries the key, so another device (kv of its own, the same board and list of
+//       sessions) opens the same session, adds nothing, and its second press reuses the key; Builder's `talk-key` reads it too.
 //   6. How the talk is going: Canvas asks Creative `talk {key}` and gets counts.
 //   6b. The talk in Where this app is: Builder asks Canvas `talkKey {project}`, then Creative `talk {key, back: true}`, and its
 //       "Where this app is" panel lists the talk, whose Open opens that session in Creative.
@@ -32,7 +34,7 @@ import { makeLink, parseLinkMessage } from "@mini/sdk/link";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 import { LinkBroker, type BrokerApp, type BrokerFrame } from "./islandLink";
 // Canvas
-import { arrivalsFrom, readBoardFeedback, markBoardNote, sessionBoardsPane, type BoardFeedbackPane } from "../../../../apps/canvas/src/feedbackLink";
+import { arrivalsFrom, readBoardFeedback, markBoardNote, sessionBoardsPane, talkBoardsOf, type BoardFeedbackPane } from "../../../../apps/canvas/src/feedbackLink";
 import {
   arrivalOps, handoffId as canvasHandoffId, readBoardArrival, selectionOutline, sendTo as canvasSendTo, toBuilder as canvasToBuilder,
   toCreative as canvasToCreative, type CanvasBack,
@@ -50,7 +52,7 @@ import { keptCompare } from "../../../../apps/canvas/src/sketchKept";
 import { keepMade } from "../../../../apps/canvas/src/sketchMade";
 import { selectionScreen } from "../../../../apps/canvas/src/sketchToApp";
 import { Layout } from "../../../../apps/canvas/src/spatial";
-import { readTalkKeyIn, talkAgainIn } from "../../../../apps/canvas/src/talkAgain";
+import { frameTalkKey, readTalkKeyIn, talkAgainIn, talkOps, TALKS_KEY as CANVAS_TALKS_KEY } from "../../../../apps/canvas/src/talkAgain";
 import { talkedLine } from "../../../../apps/canvas/src/talkGoing";
 import { toCreativeTalk } from "../../../../apps/canvas/src/talkOver";
 import { boardTrail, keepArrival, readBook as readCanvasBook, TRAIL_BOOK_KEY as CANVAS_TRAIL_BOOK } from "../../../../apps/canvas/src/trail";
@@ -65,7 +67,7 @@ import { arrivalSketchKey, followSketch, keepSketchReviewIn as creativeKeepSketc
 import { updateSession } from "../../../../apps/creative/src/sessionInStep";
 import { boardsAfter, sessionFacts, sessionWhere, type SessionBoard } from "../../../../apps/creative/src/sessionWhere";
 import { arrivalSketch, keepSketch as creativeKeepSketch, keptSketch } from "../../../../apps/creative/src/sketchSession";
-import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionIn, unseenSeeds } from "../../../../apps/creative/src/talkAgain";
+import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionHere, talkSessionIn, unseenSeeds } from "../../../../apps/creative/src/talkAgain";
 import { arrivalSeeds, type SeedCard } from "../../../../apps/creative/src/talkOver";
 import { openRoomEntries, openRoomOf, readBook as readCreativeBook, sessionTrail, TRAIL_BOOK_KEY as CREATIVE_TRAIL_BOOK } from "../../../../apps/creative/src/trail";
 // Builder
@@ -276,7 +278,7 @@ describe("Trail, end to end", () => {
         asking++;
         try { return await readSessionBoards(session, sessionBoardsPane(canvasPane(), canvasCards), until); } finally { if (--asking === 0) canvasCards.rest(); }
       },
-      talkKey: (project) => readTalkKeyIn(canvasPane().kv, project),
+      talkKey: (project) => readTalkKeyIn(canvasPane().kv, project, talkBoardsOf(canvasPane())),
     }));
 
     // Creative: a shared workspace with Asha in it, the sessions listed in its index.
@@ -303,8 +305,9 @@ describe("Trail, end to end", () => {
     // App.tsx `startOffered`, around the same pure functions: list the session, keep its sketch, key, talk and path.
     const startSession = async (params: unknown, title: string, kind: Kind): Promise<string> => {
       const session = newSessionId(Date.now(), Math.random());
-      sessions.set(session, { title, kind, by: ASHA, at: Date.now() });
       const sketch = arrivalSketch(params), sketchKey = sketch ? arrivalSketchKey(params) : null, talk = arrivalTalk(params);
+      // The talk travels with the board: a talk's session is listed with its key.
+      sessions.set(session, { title, kind, by: ASHA, at: Date.now(), ...(talk ? { talk: talk.key } : {}) });
       const h = (params as { handoff: { title: string } }).handoff;
       if (sketch) await creativeKeepSketch(creativeRooms.collab, session, h.title, sketch, Date.now(), sketchKey);
       if (sketch && sketchKey) await creativeKeepSketchReview(creativeKv, sketchKey, session);
@@ -321,7 +324,8 @@ describe("Trail, end to end", () => {
       return fresh;
     };
     // `useServeSessionFeedback` (apps/creative/src/feedbackLink.ts) and `useServeSessionCards` (cardsLink.ts), as written there.
-    const creativePane = () => ({ collab: creativeRooms.collab, kv: creativeKv, listed });
+    const sessionRows = () => [...sessions].map(([id, value]) => ({ id, value }));
+    const creativePane = () => ({ collab: creativeRooms.collab, kv: creativeKv, listed, sessions: sessionRows });
     served.push(serveWorkFeedback(creativeLink, "creative", {
       notes: (project) => readSessionFeedback(project, { ...creativePane(), openEntries: openRoomEntries }),
       answered: (a) => markSessionNote(a, { ...creativePane(), openRoom: openRoomOf }),
@@ -450,12 +454,15 @@ describe("Trail, end to end", () => {
     expect(talkCards1.map((c) => c.text)).toEqual([
       "Sketch said “Add”, this frame says “Add item”", "Not in this frame now: the field “Due date”", "Only in this frame: the button “Export”",
     ]);
-    const talk1 = await talkAgainIn(canvasKv, boardKey, F, talkCards1);
+    const talk1 = await talkAgainIn(canvasKv, boardKey, F, talkCards1, undefined, false, frameTalkKey(doc.get(F)));
     if (!talk1) throw new Error("Canvas makes a talk");
     expect(talk1.mark.add).toBeUndefined();
     const nowScreen = selectionScreen(layout(), [F]);
     expect(await canvasSendTo("creative", toCreativeTalk(outline, canvasHandoffId(), Date.now(), back, nowScreen, talkCards1, talk1.mark), host)).toEqual({ ok: true });
     await talk1.keep();
+    // App.tsx `sendSelection`, around the same pure rule (`markTalkInRoom`): the frame carries the talk's key on the board.
+    commit(talkOps(doc, F, talk1.mark.key));
+    expect(frameTalkKey(doc.get(F))).toBe(talk1.mark.key);
     const talkParams1 = lastOpened("dev.mini.creative");
     const t1 = arrivalTalk(talkParams1);
     expect(t1).toEqual({ key: talk1.mark.key });
@@ -468,7 +475,7 @@ describe("Trail, end to end", () => {
     expect(await builder.update("prj_tally", canvasOutline(grown), "canvas", screenOf(grown))).toEqual({ state: "updated", added: 1, gone: 0 });
     const talkCards2 = keptCompare(doc, F)?.talk ?? [];
     expect(talkCards2).toHaveLength(4);
-    const talk2 = await talkAgainIn(canvasKv, boardKey, F, talkCards2);
+    const talk2 = await talkAgainIn(canvasKv, boardKey, F, talkCards2, undefined, false, frameTalkKey(doc.get(F)));
     expect(talk2?.mark).toEqual({ v: 1, key: talk1.mark.key, add: ["Only in this frame: the button “Share”"] });
     if (!talk2) throw new Error("Canvas picks the talk up");
     expect(await canvasSendTo("creative", toCreativeTalk(outline, canvasHandoffId(), Date.now(), back, selectionScreen(layout(), [F]), talkCards2, talk2.mark), host)).toEqual({ ok: true });
@@ -481,9 +488,36 @@ describe("Trail, end to end", () => {
     expect(toAdd).toEqual([{ text: "Only in this frame: the button “Share”", about: { k: "button", t: "Share" } }]);
     expect(seed(talkSession, toAdd)).toHaveLength(1);
     // Pressed again with nothing new: the same key, nothing to add, and the session gets nothing twice.
-    const talk3 = await talkAgainIn(canvasKv, boardKey, F, talkCards2);
+    const talk3 = await talkAgainIn(canvasKv, boardKey, F, talkCards2, undefined, false, frameTalkKey(doc.get(F)));
     expect(talk3?.mark).toEqual({ v: 1, key: talk1.mark.key, add: [] });
     expect(seed(talkSession, seedsToAdd(arrivalSeeds(talkParams2), talk3?.mark.add))).toEqual([]);
+
+    // ---------------------------------------------------------------- 5b. the talk travels with the board
+
+    // Another person's device: the same board and the same list of sessions, but Canvas and Creative there have kv of their own,
+    // with no record of the talk. The frame's key on the board names the talk; Open sends it, adding nothing.
+    const canvasKvB = memoryKv(), creativeKvB = memoryKv();
+    const onB = await talkAgainIn(canvasKvB, boardKey, F, talkCards2, undefined, false, frameTalkKey(doc.get(F)));
+    expect(onB?.mark).toEqual({ v: 1, key: talk1.mark.key, add: [] });
+    if (!onB) throw new Error("device B finds the talk");
+    expect(await canvasSendTo("creative", toCreativeTalk(outline, canvasHandoffId(), Date.now(), back, selectionScreen(layout(), [F]), talkCards2, onB.mark), host)).toEqual({ ok: true });
+    await onB.keep();
+    // Creative on device B (App.tsx): the session listed with that key opens; no start sheet, no second session.
+    const tB = arrivalTalk(lastOpened("dev.mini.creative"));
+    expect(await talkSessionIn(creativeKvB, tB?.key ?? "")).toBeNull();
+    expect(await talkSessionHere(creativeKvB, tB?.key ?? "", sessionRows())).toBe(talkSession);
+    expect(seed(talkSession, seedsToAdd(arrivalSeeds(lastOpened("dev.mini.creative")), tB?.add))).toEqual([]);
+    // How the talk is going, asked on device B, is Creative's answer there.
+    expect(await readTalkStatus(talk1.mark.key, { collab: creativeRooms.collab, kv: creativeKvB, listed, sessions: sessionRows })).toMatchObject({ started: true, cards: 4 });
+    // A second press on device B reuses the key: still the same talk, nothing to add, the card words kept on B only.
+    const onB2 = await talkAgainIn(canvasKvB, boardKey, F, talkCards2, undefined, false, frameTalkKey(doc.get(F)));
+    expect(onB2?.mark).toEqual({ v: 1, key: talk1.mark.key, add: [] });
+    expect(sessions.size).toBe(2);
+    // Builder's talk row on a device whose Canvas never talked it over: the frame's key on the board answers `talk-key`.
+    const bookOnly = memoryKv();
+    await bookOnly.set(CANVAS_TRAIL_BOOK, await canvasKv.get(CANVAS_TRAIL_BOOK));
+    expect(await bookOnly.get(CANVAS_TALKS_KEY)).toBeUndefined();
+    expect(await readTalkKeyIn(bookOnly, "prj_tally", talkBoardsOf(canvasPane()))).toEqual({ key: talk1.mark.key });
 
     // ---------------------------------------------------------------- 6. how the talk is going
 
