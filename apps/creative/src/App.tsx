@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini, type WorkOutline, type WorkScreen } from "@mini/sdk";
 import { keepTrail, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useCollabRoom, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
-import { newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
+import { listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
 import { StartOffer } from "./StartOffer";
 import { readBook, sessionTrail, TRAIL_BOOK_KEY, trailLab, useServeSessionHere, useStopsHere } from "./trail";
@@ -18,6 +18,8 @@ import { arrivalSketchKey, keepSketchReviewIn, reviewSessionIn } from "./reviewF
 import { arrivalSeeds, type SeedCard } from "./talkOver";
 import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionIn, type TalkArrival } from "./talkAgain";
 import { ME, SessionScope, useRoom } from "./rooms";
+import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
+import type { Ahead } from "./liveAhead";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
 
@@ -244,6 +246,21 @@ export function App() {
       onBack={offer.back ? () => { const b = offer.back; if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
   );
 
+  // Live sessions from the Schedule (Labs, LiveTickets.tsx): tickets on the list, and a "starting now" bar over any screen.
+  // "Go in" opens the session the way Schedule's own Join in Mini does, so the session's waiting room is the same.
+  const aheadOn = useLiveAheadLab();
+  const ahead = useLiveAhead(aheadOn);
+  const goLive = (a: Ahead) => {
+    let scope: string | undefined;
+    try { scope = mini.collab.scope().key; } catch { scope = undefined; }
+    if (!scope) return;
+    const next = { opening: a.opening, scope, from: "home" as const };
+    setOffer(null); setOpen(next); setSent(next); setRefused(false);
+  };
+  const listedNow = useMemo(() => aheadOn ? new Set(listSessions(list.entries, now).now.map((r) => r.session)) : new Set<string>(), [aheadOn, list.entries, now]);
+  const aheadSessions = useMemo(() => new Set(ahead.aheads.map((a) => a.opening.session)), [ahead.aheads]);
+  const startingNow = <StartingNow st={ahead} inSession={open && !offer ? open.opening.session : undefined} onGo={goLive} />;
+
   // The title the list holds now, so a rename shows on the session screen as soon as it is written.
   const listed = open ? list.entries.find((e) => e.id === open.opening.session)?.value : undefined;
   const title = listed?.title ?? open?.opening.title;
@@ -261,7 +278,7 @@ export function App() {
 
   const origin = open ? started.get(open.opening.session) : undefined;
   const kept = trailOn && open ? trailFor(book, open.opening.session) : [];
-  if (open && opening && !offer) return <SessionScope.Provider value={open.scope}>
+  if (open && opening && !offer) return <>{startingNow}<SessionScope.Provider value={open.scope}>
     <Session key={open.opening.session} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
@@ -277,11 +294,13 @@ export function App() {
         setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined, listVisit: returnedVisit });
         setOpen(null);
       }} />
-  </SessionScope.Provider>;
+  </SessionScope.Provider></>;
   return (
     <>
     {offerSheet}
-    <Home room={index.room} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
+    {startingNow}
+    <Home ahead={aheadOn ? <LiveTickets st={ahead} onGo={goLive} listedNow={listedNow} canPlan={!list.readOnly} /> : undefined} aheadSessions={aheadOn ? aheadSessions : undefined}
+      room={index.room} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
       back={open ? open.opening.session : back?.session} backTo={open ? undefined : back?.to}
       revealCappedReturn={!open && !offer && back?.listVisit === listVisit}
       onOpen={(opening, via) => {
