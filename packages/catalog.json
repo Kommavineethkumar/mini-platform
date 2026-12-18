@@ -11106,6 +11106,13 @@
           "default": false
         },
         {
+          "key": "labsHelper",
+          "type": "boolean",
+          "title": "Labs: Session helper",
+          "description": "The session helper in a Creative session: anyone who can write invites it from More, and it keeps a line above the board, marked as a bot. Ask it to find cards that say the same thing and name the theme (with a press to stack them when Card stacks is on), sum up where the session stands, argue the other side of a card with a few questions, or give the room a prompt. Riding along, it offers a prompt when the room goes quiet and sums up when the writing round ends, the votes are shown or the session ends. It works from the cards on each device with no model and nothing sent anywhere, never says hidden vote counts, and reads no cards during a writing round. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",
