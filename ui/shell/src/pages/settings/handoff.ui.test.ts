@@ -80,3 +80,54 @@ describe("Settings › Hand-off", () => {
     expect(props.navigate).toHaveBeenCalledWith("settings", { section: "labs", row: "lab-cairn" });
   });
 });
+
+const paired = () => root.querySelector('[data-setting="paired-devices"]');
+const pairedState = () => paired()?.querySelector('[role="status"]')?.textContent;
+const openHandoff = async () => {
+  act(() => render(h(Handoff, props), root));
+  await settle();
+};
+
+it("separates a pending or failed paired-device check from a confirmed empty list", async () => {
+  const read = vi.mocked(api.relayDevices);
+  let refuse: (error: Error) => void = () => {};
+  const pending = new Promise<Awaited<ReturnType<typeof api.relayDevices>>>((_done, reject) => { refuse = reject; });
+  read.mockReturnValueOnce(pending).mockResolvedValueOnce({ devices: [] });
+  props.navigate.mockClear();
+  await openHandoff();
+  const waiting = pairedState();
+  const waitingText = paired()?.textContent;
+  await act(async () => { refuse(new Error("fixture pairing inventory problem")); await pending.catch(() => {}); });
+  await settle();
+  expect({ waiting, waitingSaysEmpty: waitingText?.includes("No paired devices"),
+    failed: pairedState(), failedSaysEmpty: paired()?.textContent?.includes("No paired devices") }).toEqual({
+    waiting: "Checking paired devices…", waitingSaysEmpty: false,
+    failed: "Mini couldn’t check paired devices.", failedSaysEmpty: false,
+  });
+  expect(paired()?.textContent).not.toContain("fixture pairing inventory problem");
+  expect(byText("button", "Pair one in Mini Relay")).toBeUndefined();
+  await act(async () => { window.dispatchEvent(new Event("online")); window.dispatchEvent(new Event("focus")); });
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(props.navigate).not.toHaveBeenCalled();
+  act(() => { byText("button", "Open Mini Relay")?.click(); });
+  expect(props.navigate).toHaveBeenCalledExactlyOnceWith("settings", { section: "relay" });
+  expect(read).toHaveBeenCalledTimes(1);
+
+  act(() => render(null, root));
+  await openHandoff();
+  expect(pairedState()).toBe("No paired devices.");
+  expect(byText("button", "Pair one in Mini Relay")).toBeDefined();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(api.forgetRelayDevice).not.toHaveBeenCalled();
+  expect(api.saveCoreSettings).not.toHaveBeenCalled();
+});
+
+it("does not label an incomplete paired-device reply as empty", async () => {
+  vi.mocked(api.relayDevices).mockResolvedValueOnce({} as Awaited<ReturnType<typeof api.relayDevices>>);
+  await openHandoff();
+  expect(paired()?.textContent).not.toContain("No paired devices");
+  expect(pairedState()).toBe("Mini couldn’t check paired devices.");
+  expect(byText("button", "Pair one in Mini Relay")).toBeUndefined();
+  expect(api.relayDevices).toHaveBeenCalledTimes(1);
+  expect(api.forgetRelayDevice).not.toHaveBeenCalled();
+});

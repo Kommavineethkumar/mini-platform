@@ -63,18 +63,22 @@ export function Handoff(props: PageProps) {
 
 /** Mini Relay's remembered devices: the devices that could hold a stone once stones travel. Forgetting one cuts it off. */
 function PairedDevices({ navigate }: { navigate: PageProps["navigate"] }) {
-  const load = useLoad(() => api.relayDevices().catch(() => ({ devices: [] })), []);
+  // Keep this read quiet on failure, without treating a failed check as a verified empty list.
+  const load = useLoad(() => api.relayDevices().catch(() => null), []);
   const action = useAction();
-  const devices = load.data?.devices ?? [];
+  const devices = Array.isArray(load.data?.devices) ? load.data.devices : undefined;
   const revoke = (id: string) => action.run(async () => { await api.forgetRelayDevice(id); await load.reload(); });
   return (
     <Section title="Paired devices" sub="Devices paired with this computer through Mini Relay. Revoking one means it must pair again before it can reach this computer. Until it next connects, it keeps what it already had.">
       <ErrorNote error={action.error} />
       <SettingGroup id="paired-devices">
-        {devices.length ? devices.map((d) => (
+        {devices?.length ? devices.map((d) => (
           <Setting key={d.id} title={d.label || "Unnamed device"} sub={`${d.scope === "full" ? "Full access" : "Read only"} · holds no stones · last used ${new Date(d.lastUsedAt).toLocaleString()}`}
             control={<Button disabled={action.busy} onClick={() => void revoke(d.id)}>Revoke {d.label || "device"}</Button>} />
-        )) : <div class="hint" style={{ padding: "var(--sp-2) var(--sp-3)" }}>No paired devices. <Button onClick={() => navigate("settings", { section: "relay" })}>Pair one in Mini Relay</Button></div>}
+        )) : <div class="hint" style={{ padding: "var(--sp-2) var(--sp-3)" }}>
+          <span role="status">{devices ? "No paired devices." : load.loading ? "Checking paired devices…" : "Mini couldn’t check paired devices."}</span>{" "}
+          <Button onClick={() => navigate("settings", { section: "relay" })}>{devices ? "Pair one in Mini Relay" : "Open Mini Relay"}</Button>
+        </div>}
       </SettingGroup>
     </Section>
   );
