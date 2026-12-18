@@ -32,14 +32,15 @@ interface GripDrag { y: number; h: number; to: number; raf: number; grip: HTMLEl
  */
 function showDrag(d: GripDrag) {
   d.raf = 0;
-  d.grip.setAttribute("aria-valuenow", String(d.to));
-  if (d.main) d.main.style.setProperty("--bdock-h", `${shownHeight(d.to, winH.peek())}px`);
+  const visible = shownHeight(d.to, winH.peek());
+  d.grip.setAttribute("aria-valuenow", String(visible));
+  if (d.main) d.main.style.setProperty("--bdock-h", `${visible}px`);
   else sizeBandDock(d.to, false);
 }
 
 /** After a drag, the values the next render would write (it writes nothing when they did not change). */
 function showSettled(d: GripDrag) {
-  d.grip.setAttribute("aria-valuenow", String(bandDock.peek()?.height ?? BAND_DOCK_H));
+  d.grip.setAttribute("aria-valuenow", String(shownHeight(bandDock.peek()?.height ?? BAND_DOCK_H, winH.peek())));
   const shown = bandDockHeight();
   if (!d.main) return;
   if (shown) d.main.style.setProperty("--bdock-h", `${shown}px`);
@@ -49,6 +50,7 @@ function showSettled(d: GripDrag) {
 /** The strip's lower edge: drag it, or focus it and use the arrow keys, to make the docked view taller or shorter. */
 function BandDockGrip({ height }: { height: number }) {
   const drag = useRef<GripDrag | null>(null);
+  const viewport = winH.value;
   const end = (commit: boolean) => {
     const d = drag.current;
     if (!d) return;
@@ -67,8 +69,8 @@ function BandDockGrip({ height }: { height: number }) {
       aria-orientation="horizontal"
       aria-label="Resize docked view"
       aria-valuemin={BAND_DOCK_MIN_H}
-      aria-valuemax={BAND_DOCK_MAX_H}
-      aria-valuenow={height}
+      aria-valuemax={shownHeight(BAND_DOCK_MAX_H, viewport)}
+      aria-valuenow={shownHeight(height, viewport)}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.preventDefault();
@@ -86,10 +88,14 @@ function BandDockGrip({ height }: { height: number }) {
       onPointerUp={() => end(true)}
       onPointerCancel={() => end(false)}
       onKeyDown={(e) => {
-        const to = e.key === "ArrowDown" ? height + BAND_DOCK_STEP : e.key === "ArrowUp" ? height - BAND_DOCK_STEP : e.key === "Home" ? BAND_DOCK_MIN_H : e.key === "End" ? BAND_DOCK_MAX_H : null;
+        const viewport = winH.peek();
+        const visible = shownHeight(height, viewport);
+        const to = e.key === "ArrowDown" ? visible + BAND_DOCK_STEP : e.key === "ArrowUp" ? visible - BAND_DOCK_STEP : e.key === "Home" ? BAND_DOCK_MIN_H : e.key === "End" ? BAND_DOCK_MAX_H : null;
         if (to === null) return;
         e.preventDefault();
-        sizeBandDock(to);
+        // A press at a visible limit should not overwrite a taller remembered dock.
+        const next = shownHeight(clampBandDockHeight(to), viewport);
+        if (next !== visible) sizeBandDock(next);
       }}
       onDblClick={() => sizeBandDock(BAND_DOCK_H)}
     />
