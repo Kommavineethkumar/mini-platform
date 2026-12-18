@@ -5,6 +5,7 @@ import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { stackId, stackNameId } from "../src/model";
 import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown>, setLive: undefined as unknown }));
@@ -31,6 +32,7 @@ const by = { id: "me", name: "Rico" };
 type Row = { id: string; value: unknown };
 const cardRow = (id: string, text: string, at: number, lane = "ideas"): Row => ({ id, value: { t: "card", text, lane, by, at } });
 const entries = (): Row[] => [cardRow("c1", "Hack week", 10), cardRow("c2", "Hackathon in spring", 20), cardRow("c3", "Book club", 30)];
+const more = (): Row[] => [cardRow("c4", "Book swap at lunch", 40), cardRow("c5", "Ship log", 50)];
 
 function fakeRoom(list: Row[], peers: unknown[]) {
   const status: CollabStatus = "live";
@@ -79,9 +81,9 @@ afterEach(async () => {
   fx.settings = {};
 });
 
-async function open(settings: Record<string, unknown>, peers: unknown[]) {
+async function open(settings: Record<string, unknown>, peers: unknown[], list = entries()) {
   fx.settings = settings;
-  const room = fakeRoom(entries(), peers);
+  const room = fakeRoom(list, peers);
   fx.room = room;
   await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
@@ -133,5 +135,67 @@ describe("sort together", () => {
     expect(fx.setLive).toHaveBeenCalledWith({ hold: { card: "c3" } });
     await act(() => { book?.dispatchEvent(new Event("dragend", { bubbles: true, cancelable: true })); });
     expect(fx.setLive).toHaveBeenLastCalledWith(null);
+  });
+});
+
+const named = (name: string) => [...document.querySelectorAll<HTMLElement>("button")].find(b => b.getAttribute("aria-label") === name);
+const row = (text: string) => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(i => i.textContent?.trim() === text);
+const click = (el: Element | null | undefined) => act(async () => { expect(el, "element to click").toBeTruthy(); (el as HTMLElement).click(); });
+
+describe("find groups", () => {
+  it("is not offered while Sort together is off", async () => {
+    await open({ labsStacks: true }, [], [...entries(), ...more()]);
+    await click(named("More"));
+    expect(row("Find groups")).toBeUndefined();
+  });
+
+  it("offers the groups the board sees, with names, and makes one in a single write", async () => {
+    const room = await open({ labsSortTogether: true }, [], [...entries(), ...more()]);
+    await click(named("More"));
+    await click(row("Find groups"));
+    const tray = root.querySelector<HTMLElement>(".find-groups");
+    expect(tray?.textContent).toContain("2 groups found");
+    expect(document.activeElement).toBe(tray);
+    const names = [...root.querySelectorAll<HTMLInputElement>("input.find-group-name")].map(i => i.value);
+    expect(names).toEqual(["Hack", "Book"]);
+
+    // Rename the first, then group it.
+    const field = root.querySelector<HTMLInputElement>("input.find-group-name");
+    await act(() => { if (field) { field.value = "Hack days"; field.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await click(named("Group 2 cards as Hack days"));
+    expect(room.batch).toHaveBeenCalledWith([
+      { op: "set", id: stackId("c2"), value: expect.objectContaining({ t: "stack", card: "c2", onto: "c1" }) },
+      { op: "set", id: stackNameId("c1"), value: expect.objectContaining({ t: "stackname", card: "c1", name: "Hack days" }) },
+    ]);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(root.textContent).toContain("Grouped 2 cards as Hack days");
+    // One Undo takes the whole step back: the stack link goes, and the name with it.
+    room.batch.mockClear();
+    await click([...root.querySelectorAll<HTMLElement>("button")].find(b => b.textContent === "Undo"));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(room.batch).toHaveBeenCalledWith([{ op: "del", id: stackId("c2") }, { op: "del", id: stackNameId("c1") }]);
+  });
+
+  it("groups everything at once with Group all, and closes with Escape", async () => {
+    const room = await open({ labsSortTogether: true }, [], [...entries(), ...more()]);
+    await click(named("More"));
+    await click(row("Find groups"));
+    await click([...root.querySelectorAll<HTMLElement>(".find-groups button")].find(b => b.textContent === "Group all"));
+    const ops = ((room.batch.mock.calls as unknown[][])[0]?.[0] ?? []) as { id: string }[];
+    expect(ops.map(o => o.id)).toEqual([stackId("c2"), stackNameId("c1"), stackId("c4"), stackNameId("c3")]);
+    const tray = root.querySelector<HTMLElement>(".find-groups");
+    await act(() => { tray?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(root.querySelector(".find-groups")).toBeNull();
+  });
+
+  it("ties a group's cards together on the board while it is in view", async () => {
+    await open({ labsSortTogether: true }, [], [...entries(), ...more()]);
+    await click(named("More"));
+    await click(row("Find groups"));
+    const first = root.querySelector<HTMLElement>(".find-group");
+    await act(() => { first?.dispatchEvent(new Event("focusin", { bubbles: true })); });
+    expect(root.querySelectorAll(".gather-layer .gather-ring")).toHaveLength(2);
+    expect(root.querySelectorAll(".gather-layer .gather-thread")).toHaveLength(1);
+    expect(root.querySelector(".gather-ring.top")).not.toBeNull();
   });
 });

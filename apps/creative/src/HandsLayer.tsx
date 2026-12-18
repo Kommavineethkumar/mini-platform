@@ -54,7 +54,7 @@ export function useMyHold(on: boolean, live: LiveExtra | null, lanes: { current:
   }, [on, live, lanes, dragging]);
 }
 
-interface Box { left: number; top: number; width: number; height: number }
+export interface Box { left: number; top: number; width: number; height: number }
 interface Placed { hand: Hand; home: Box | null; onto: Box | null; at: { x: number; y: number } | null }
 interface Settle { key: string; top: string; hue: number; box: Box | null }
 
@@ -68,7 +68,7 @@ const samePlaced = (a: readonly Placed[], b: readonly Placed[]) =>
   });
 
 /** A card's box within the board, or null when the card is not drawn (in a closed stack, a hidden lane, off the board). */
-function boxOf(board: HTMLElement, origin: DOMRect, card: string): Box | null {
+export function cardBox(board: HTMLElement, origin: DOMRect, card: string): Box | null {
   const el = [...board.querySelectorAll<HTMLElement>(".card[data-card]")].find((c) => c.dataset.card === card);
   if (!el || el.closest("[hidden]")) return null;
   const r = el.getBoundingClientRect();
@@ -118,7 +118,7 @@ export function HandsLayer({ peers, meId, lanes, onBoard, textOf, topOf }: Hands
           const r = lane.getBoundingClientRect();
           if (r.width > 0) at = { x: r.left - origin.left + h.x * r.width, y: r.top - origin.top + h.y * r.height };
         }
-        return { hand, home: boxOf(board, origin, h.card), onto: h.onto ? boxOf(board, origin, h.onto) : null, at };
+        return { hand, home: cardBox(board, origin, h.card), onto: h.onto ? cardBox(board, origin, h.onto) : null, at };
       });
       setPlaced((was) => (samePlaced(was, next) ? was : next));
     };
@@ -157,7 +157,7 @@ export function HandsLayer({ peers, meId, lanes, onBoard, textOf, topOf }: Hands
       if (top !== null) {
         const key = `${w.hand.key}\u0001${w.hand.hold.card}\u0001${now}`;
         const board = lanes.current;
-        const box = board ? boxOf(board, board.getBoundingClientRect(), top) : null;
+        const box = board ? cardBox(board, board.getBoundingClientRect(), top) : null;
         if (motionLevel() === "full") {
           setSettles((was) => [...was, { key, top, hue: w.hand.hue, box }]);
           const t = setTimeout(() => { settleTimers.current.delete(t); setSettles((was) => was.filter((s) => s.key !== key)); }, SETTLE_MS);

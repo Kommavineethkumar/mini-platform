@@ -834,7 +834,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "sorttogether",
     name: "Sort together",
-    sentence: "In a Creative session you see other people's hands as they sort: a card someone is dragging glides across the board in their colour with their name, its place stays outlined, and the card it is about to stack with is ringed. Card stacks come with it.",
+    sentence: "In a Creative session you see other people's hands as they sort: a card someone is dragging glides across the board in their colour with their name, its place stays outlined, and the card it is about to stack with is ringed. Find groups, in the session's More menu, offers the groups the board sees, named, and gathers each into a stack with one press. Card stacks come with it.",
     where: "Creative, on a session's board",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsSortTogether" },
   },
