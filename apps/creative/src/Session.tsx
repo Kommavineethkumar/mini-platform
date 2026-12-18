@@ -1878,9 +1878,11 @@ interface SessionProps {
   onDoing?: (doing: string | null) => void;
   /** What's happening (Labs): how many cards the board has, for Live now on Home. */
   onCards?: (cards: number) => void;
+  /** What's happening (Labs): whether I keep this session's door closed (Knock first), for Live now on Home. */
+  onDoor?: (closed: boolean) => void;
 }
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, onDoing, onCards }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, onDoing, onCards, onDoor }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
@@ -2008,6 +2010,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // honoured either way, so their ask to knock reaches everyone.
   const door = useDoor(live, signalRoom, me.id, inviteOn && !!room && room.scope.kind !== "personal");
   const [inviting, setInviting] = useState(false);
+  const doorShut = !!door.mine;
+  useEffect(() => { onDoor?.(doorShut); return () => onDoor?.(false); }, [doorShut, onDoor]);
   const loaded = rs.status !== "loading";
   useEffect(() => { if (marksOn && loaded) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, opening.session, board.cards]);
   const stacksNow = useRef<Stacks>(NO_STACKS);

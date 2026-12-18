@@ -78,7 +78,7 @@ export function LiveNow({ rooms, rows, now, onOpen }: {
                 <span class="live-room-since muted">{KIND_LABEL[row.kind]} · {going === "just now" ? "started just now" : going}</span>
               </div>
               <HereLine room={room} />
-              <Button kind="primary" size="sm" class="live-room-go" label={`Hop in to ${row.title}`} onClick={(e: MouseEvent) => { hopFrom((e.currentTarget as HTMLElement).closest(".live-room")); onOpen(row); }}>Hop in</Button>
+              <Button kind="primary" size="sm" class="live-room-go" label={room.knock ? `Knock at ${row.title}` : `Hop in to ${row.title}`} onClick={(e: MouseEvent) => { hopFrom((e.currentTarget as HTMLElement).closest(".live-room")); onOpen(row); }}>{room.knock ? "Knock" : "Hop in"}</Button>
             </li>
           );
         })}

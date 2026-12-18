@@ -70,3 +70,16 @@ it("draws nothing when only I am in a session", async () => {
   await act(() => render(<Home room={room} state={mine} error={null} now={NOW} onOpen={() => {}} live />, root));
   expect(root.querySelector(".live-now")).toBeNull();
 });
+
+it("reads Knock rather than Hop in when someone keeps the session's door closed", async () => {
+  const shut = { ...state, peers: [{ id: "k", name: "Kenji", hue: 2, live: { here: { session: "a", since: NOW - 60_000, knock: true } } }] } as unknown as CollabRoomState<SessionInfo, unknown>;
+  await act(() => render(<Home room={room} state={shut} error={null} now={NOW} onOpen={() => {}} live />, root));
+  const go = root.querySelector('[data-live-session="a"] .live-room-go') as HTMLButtonElement;
+  expect(go.textContent).toBe("Knock");
+  expect(go.getAttribute("aria-label")).toBe("Knock at Launch party");
+});
+
+it("also skips a session a Schedule ticket already shows", async () => {
+  await act(() => render(<Home room={room} state={state} error={null} now={NOW} onOpen={() => {}} live aheadSessions={new Set(["a"])} />, root));
+  expect(root.querySelector(".live-now")).toBeNull();
+});

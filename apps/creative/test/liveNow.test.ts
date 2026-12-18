@@ -65,3 +65,15 @@ it("says what I am doing in a few words, never a card's text", () => {
   expect(doingOf({ card: "c1" }, title)).toBe("changing a card");
   expect(doingOf(null, title)).toBeUndefined();
 });
+
+it("marks a session whose door someone keeps closed, and only for a true knock", () => {
+  expect(hereOf({ live: { here: { session: "s1", since: NOW, knock: true } } })?.knock).toBe(true);
+  expect(hereOf({ live: { here: { session: "s1", since: NOW, knock: "yes" } } })).toEqual({ session: "s1", since: NOW });
+  const rooms = liveRooms([
+    { id: "k", name: "Kenji", hue: 2, live: { here: { session: "s1", since: NOW, knock: true } } },
+    { id: "a", name: "Ana", hue: 3, ...here("s1", NOW) },
+    { id: "m", name: "Mia", hue: 4, ...here("s2", NOW) },
+  ], "me", known, NOW);
+  expect(rooms.find((r) => r.session === "s1")?.knock).toBe(true);
+  expect(rooms.find((r) => r.session === "s2")?.knock).toBeUndefined();
+});

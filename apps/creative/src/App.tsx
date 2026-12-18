@@ -80,6 +80,8 @@ export function App() {
   const [welcomeOn, setWelcomeOn] = useState(() => { try { return mini.settings[WELCOME_SETTING] === true; } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setWelcomeOn(s[WELCOME_SETTING] === true)); } catch { return undefined; } }, []);
   const [doing, setDoing] = useState<string | null>(null);
+  // Knock first: I keep this session's door closed, so Live now asks others to knock.
+  const [doorShut, setDoorShut] = useState(false);
   const [cards, setCards] = useState<{ session: string; n: number } | null>(null);
   const hereSince = useRef<{ session: string; since: number }>();
   const hereSession = activityOn && open && !offer && index.room && open.scope === index.room.scope.key ? open.opening.session : null;
@@ -88,9 +90,9 @@ export function App() {
     if (!room || !hereSession) return;
     if (hereSince.current?.session !== hereSession) hereSince.current = { session: hereSession, since: Date.now() };
     const n = cards?.session === hereSession ? cards.n : undefined;
-    const here = { session: hereSession, since: hereSince.current.since, ...(doing ? { doing } : {}), ...(n !== undefined ? { cards: n } : {}) };
+    const here = { session: hereSession, since: hereSince.current.since, ...(doing ? { doing } : {}), ...(n !== undefined ? { cards: n } : {}), ...(doorShut ? { knock: true } : {}) };
     try { room.setPresence({ live: { [HERE_KEY]: here } }); } catch { /* a closed room says nothing */ }
-  }, [index.room, hereSession, doing, cards]);
+  }, [index.room, hereSession, doing, cards, doorShut]);
   const countCards = useCallback((n: number) => { const s = open?.opening.session; if (s) setCards((c) => (c?.session === s && c.n === n ? c : { session: s, n })); }, [open?.opening.session]);
   useEffect(() => {
     const room = index.room;
@@ -339,6 +341,7 @@ export function App() {
       trail={kept.length ? kept : undefined}
       onDoing={activityOn ? setDoing : undefined}
       onCards={activityOn ? countCards : undefined}
+      onDoor={activityOn ? setDoorShut : undefined}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
       onBack={() => {
         slideOut(document.querySelector("main.creative-app.session"));

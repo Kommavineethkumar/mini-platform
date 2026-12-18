@@ -19,7 +19,8 @@ export const DOING_MAX = 48;
 /** Cards counted at most: a number past this is not a board anyone keeps. */
 export const CARDS_MAX = 10_000;
 
-export interface Here { session: string; since: number; doing?: string; cards?: number }
+/** `knock`: the person keeps the session's door closed (Knock first), so others knock rather than walk in. */
+export interface Here { session: string; since: number; doing?: string; cards?: number; knock?: true }
 
 /** What a peer on the list of sessions says about where they are, or null when it says nothing readable. */
 export function hereOf(peer: { live?: unknown }): Here | null {
@@ -27,17 +28,18 @@ export function hereOf(peer: { live?: unknown }): Here | null {
   if (!live || typeof live !== "object") return null;
   const h = (live as Record<string, unknown>)[HERE_KEY];
   if (!h || typeof h !== "object") return null;
-  const { session, since, doing, cards } = h as Record<string, unknown>;
+  const { session, since, doing, cards, knock } = h as Record<string, unknown>;
   if (typeof session !== "string" || session.length === 0 || session.length > 80) return null;
   if (typeof since !== "number" || !Number.isFinite(since)) return null;
   const d = typeof doing === "string" ? doing.trim().slice(0, DOING_MAX) : "";
   const n = typeof cards === "number" && Number.isInteger(cards) && cards >= 0 && cards <= CARDS_MAX ? cards : undefined;
-  return { session, since, ...(d ? { doing: d } : {}), ...(n !== undefined ? { cards: n } : {}) };
+  return { session, since, ...(d ? { doing: d } : {}), ...(n !== undefined ? { cards: n } : {}), ...(knock === true ? { knock: true as const } : {}) };
 }
 
 export interface InRoom extends Person { hue: number; since: number; doing?: string; cards?: number }
 /** `cards`: how many cards the board has, the most anyone in it says (someone just in may not have them all yet). */
-export interface LiveRoom { session: string; since: number; people: InRoom[]; cards?: number }
+/** `knock`: someone in it keeps its door closed, so the way in is a knock. */
+export interface LiveRoom { session: string; since: number; people: InRoom[]; cards?: number; knock?: true }
 
 /**
  * The sessions people are in right now, from the peers on the list: me left out, each person once per session (their
@@ -45,6 +47,7 @@ export interface LiveRoom { session: string; since: number; people: InRoom[]; ca
  */
 export function liveRooms(peers: readonly { id: string; name: string; hue: number; live?: unknown }[], me: string, known: ReadonlySet<string>, now = Date.now()): LiveRoom[] {
   const rooms = new Map<string, Map<string, InRoom>>();
+  const knocks = new Set<string>();
   for (const p of peers) {
     if (!p.id || p.id === me) continue;
     const h = hereOf(p);
@@ -57,13 +60,14 @@ export function liveRooms(peers: readonly { id: string; name: string; hue: numbe
     }
     const person = people.get(p.id);
     if (person && h.cards !== undefined && (person.cards === undefined || h.cards > person.cards)) person.cards = h.cards;
+    if (h.knock) knocks.add(h.session);
     rooms.set(h.session, people);
   }
   const out: LiveRoom[] = [];
   for (const [session, people] of rooms) {
     const list = [...people.values()].sort((a, b) => a.since - b.since || a.name.localeCompare(b.name));
     const counts = list.flatMap((p) => (p.cards === undefined ? [] : [p.cards]));
-    out.push({ session, since: list[0]?.since ?? now, people: list, ...(counts.length ? { cards: Math.max(...counts) } : {}) });
+    out.push({ session, since: list[0]?.since ?? now, people: list, ...(counts.length ? { cards: Math.max(...counts) } : {}), ...(knocks.has(session) ? { knock: true as const } : {}) });
   }
   return out.sort((a, b) => b.people.length - a.people.length || a.since - b.since || a.session.localeCompare(b.session));
 }
