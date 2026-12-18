@@ -170,7 +170,7 @@ describe("waves", () => {
     // Ben's answer reads as a wave back, with no button, so nobody waves for ever.
     r.set([{ id: "ben", name: "Ben", hue: 2, live: { [PLAY_KEY]: { wave: { to: "me", at: 3 } } } }]);
     const texts = () => [...root.querySelectorAll(".play-note-text")].map((e) => e.textContent);
-    expect(texts()).toContain("Ben waved back");
+    expect(texts()).toContain("You and Ben high-fived");
     expect([...root.querySelectorAll(".play-note-act")].map((b) => b.textContent)).not.toContain("Wave back");
     // Someone who arrives once I have settled gets a hello.
     act(() => { vi.advanceTimersByTime(SETTLE_MS + 10); });

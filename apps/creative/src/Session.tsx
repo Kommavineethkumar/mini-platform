@@ -25,6 +25,7 @@ import { recapFileName, saveText } from "./saveFile";
 import { copyText, explain, ME, sessionPeople, SessionScope, useRoom, type Room } from "./rooms";
 import { ReactionFloat } from "./liveSignals";
 import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
+import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
@@ -1910,6 +1911,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const roundLabOn = useRoundLab();
   // Playful sessions (Labs, PlayLayer.tsx): reactions from where people are, combos, a chorus, and waves.
   const playOn = usePlayLab();
+  // Who is here for the board's group moments (PlayMore.tsx): everyone's id, me included, and their colours (mine null).
+  const hereIds = useMemo(() => [...new Set([me.id, ...peers.map((p) => p.id)])], [peers, me.id]);
+  const hereHues = useMemo(() => hereIds.map((id) => (id === me.id ? null : peers.find((p) => p.id === id)?.hue ?? null)), [hereIds, peers, me.id]);
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
@@ -2973,6 +2977,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {live && playOn && peers.some((p) => p.id !== me.id) && (
             <MenuItem icon="hand" onClick={() => { setMenu(null); sendWave(live, null); }}>Wave at everyone</MenuItem>
           )}
+          {live && playOn && peers.some((p) => p.id !== me.id) && (
+            <MenuItem icon="send" onClick={() => { setMenu(null); setTimeout(() => openSay(live), 0); }}>Say something</MenuItem>
+          )}
           {live && (
             <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>
           )}
@@ -3086,6 +3093,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             ))}
             {live && <ReactionFloatM live={live} floats={!playOn} />}
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
+            {room && live && playOn && <PlaySays live={live} room={room} me={me.id} host={lanesRef} />}
           </div>
           {showPeople && live && (
             <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
@@ -3109,6 +3117,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {room && live && playOn && <PlayTray live={live} room={room} me={me.id} />}
+      {room && live && playOn && <PlaySayBox live={live} />}
+      {room && playOn && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room} />}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>

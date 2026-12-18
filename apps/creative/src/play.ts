@@ -7,7 +7,8 @@
 //     and pressing the same one again counts up on the mark in the air ("×3") instead of piling marks up;
 //   - when three people (or everyone, in a pair) send the same reaction within a breath, the marks become one Chorus;
 //   - a wave goes to one person or to everyone, and a person who has just come in can be waved hello in one press.
-//     A wave that answers yours says "waved back" and offers nothing more, so two people never wave in a loop.
+//     A wave that answers yours is a high five ("You and Ben high-fived") and offers nothing more, so two people never
+//     wave in a loop.
 // Nothing here is stored. Waves travel in presence under PLAY_KEY and are gone when the wave is; the session's own
 // reactions are the SDK live layer's. It stays calm: never more than a few marks, nothing takes the keyboard, and under
 // reduced motion the marks keep still and say what happened in a line.
@@ -128,7 +129,7 @@ export function waveSaid(from: string, wave: Wave, me: string, now: number, mine
   const name = from.trim() || "Someone";
   if (wave.to !== null && wave.to !== me) return null;
   const back = mineAt !== null && now - mineAt <= BACK_MS && now >= mineAt;
-  if (back) return { text: `${name} waved back`, back: true };
+  if (back) return { text: fiveText(name), back: true };
   return { text: wave.to === null ? `${name} waved at everyone` : `${name} waved at you`, back: false };
 }
 
@@ -140,4 +141,78 @@ export function wavedText(toName: string | null): string {
 /** What I see when someone comes in: "Asha is here". */
 export function hereText(name: string): string {
   return `${name.trim() || "Someone"} is here`;
+}
+
+// ---------------------------------------------------------------- high fives
+
+/** A wave back that answers mine reads as a high five: "You and Ben high-fived". */
+export function fiveText(name: string): string {
+  return `You and ${name.trim() || "someone"} high-fived`;
+}
+
+// ---------------------------------------------------------------- saying something at a card
+
+/** What this window shares under SAY_KEY: a short note at a card, or that I am writing one. */
+export const SAY_KEY = "creative.say";
+/** How long a note stays up once it is said. */
+export const SAY_MS = 7000;
+/** How long "writing…" dots stay up after the last key, in case the writer walks away mid-word. */
+export const TYPING_MS = 8000;
+/** The longest note, in characters. */
+export const SAY_MAX = 80;
+
+/** A note at a card (`card` null: at the board), or, with `text` null, dots that say I am writing one. */
+export interface Say { text: string | null; card: string | null; at: number }
+
+/** A note as it may be shown: one line, no control characters, at most SAY_MAX characters. Empty when nothing is left. */
+export function cleanSay(text: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this removes.
+  const one = text.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
+  return [...one].slice(0, SAY_MAX).join("");
+}
+
+/** A peer's note, when their presence carries a well-formed one. */
+export function sayOf(live: Readonly<Record<string, unknown>> | null | undefined): Say | null {
+  const s = live?.[SAY_KEY];
+  if (!s || typeof s !== "object") return null;
+  const { text, card, at } = s as { text?: unknown; card?: unknown; at?: unknown };
+  if (typeof at !== "number" || !Number.isFinite(at)) return null;
+  if (!(card === null || (typeof card === "string" && card.length > 0 && card.length <= 256))) return null;
+  if (text === null) return { text: null, card, at };
+  if (typeof text !== "string") return null;
+  const t = cleanSay(text);
+  return t ? { text: t, card, at } : null;
+}
+
+// ---------------------------------------------------------------- group moments
+
+/** Card counts the board celebrates when it reaches them. */
+export const MOMENT_COUNTS = [10, 25, 50, 100] as const;
+/** How long a moment's line stays up. */
+export const MOMENT_MS = 3600;
+
+/** What the board knows that moments are made of. */
+export interface MomentFacts {
+  cards: number;
+  /** Who here has written a card, and who here has voted, by person id. */
+  wrote: ReadonlySet<string>;
+  voted: ReadonlySet<string>;
+  /** The people here now, by id, me included. */
+  here: readonly string[];
+  /** While votes are hidden, "everyone has voted" is not said. */
+  veiled: boolean;
+}
+export interface Moment { id: string; text: string }
+
+/** The moments true of the board now, biggest news first. Each has a stable id, so it is celebrated once. */
+export function momentsOf(f: MomentFacts): Moment[] {
+  const out: Moment[] = [];
+  const n = f.here.length;
+  if (n >= 2 && f.here.every((id) => f.voted.has(id)) && !f.veiled) out.push({ id: "everyone-voted", text: n === 2 ? "You've both voted" : `Everyone's voted: all ${n} of you` });
+  if (n >= 2 && f.here.every((id) => f.wrote.has(id))) out.push({ id: "everyone-wrote", text: n === 2 ? "You've both added a card" : `Everyone's in: all ${n} of you have added a card` });
+  for (let i = MOMENT_COUNTS.length - 1; i >= 0; i--) {
+    const c = MOMENT_COUNTS[i] as number;
+    if (f.cards >= c) { out.push({ id: `cards-${c}`, text: `${c} cards on the board` }); break; }
+  }
+  return out;
 }

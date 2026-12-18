@@ -816,8 +816,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "play",
     name: "Playful sessions",
-    sentence: "In a live Creative session, reactions rise from the card each person is looking at, each kind moving its own way, and quick repeats count up on one mark. When several people send the same reaction together it becomes a chorus. You can wave at everyone, and a small note at the foot of the screen says who waved or just arrived, with Wave back or Wave hello.",
-    where: "Creative, in a live session (More › Wave at everyone)",
+    sentence: "In a live Creative session, reactions rise from the card each person is looking at, each kind moving its own way, and quick repeats count up on one mark. When several people send the same reaction together it becomes a chorus. You can wave at everyone or say a short line at the card you are on, two waves that answer each other are a high five, and the board celebrates when everyone has added a card or voted.",
+    where: "Creative, in a live session (More › Wave at everyone, Say something)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsPlay" },
   },
   // The helper beside the builders in Vinny's "Apps made together" prototype, taken into a Creative session as a bot the

@@ -1,7 +1,7 @@
 // Playful sessions (Labs, play.ts): the words and the rules behind combos, the chorus and waves.
 import { describe, expect, it } from "vitest";
 import {
-  BACK_MS, CHORUS_MS, chorusNeed, chorusOf, chorusText, comboText, driftOf, hereText, PLAY_KEY, playLab, waveOf, waveSaid,
+  cleanSay, fiveText, momentsOf, SAY_KEY, SAY_MAX, sayOf, BACK_MS, CHORUS_MS, chorusNeed, chorusOf, chorusText, comboText, driftOf, hereText, PLAY_KEY, playLab, waveOf, waveSaid,
   wavedText, type Heard,
 } from "../src/play";
 
@@ -64,7 +64,7 @@ describe("waves", () => {
     expect(waveSaid("Ben", { to: null, at: 1 }, "me", 1000, null)).toEqual({ text: "Ben waved at everyone", back: false });
     expect(waveSaid("Ben", { to: "me", at: 1 }, "me", 1000, null)).toEqual({ text: "Ben waved at you", back: false });
     expect(waveSaid("Ben", { to: "asha", at: 1 }, "me", 1000, null)).toBeNull();
-    expect(waveSaid("Ben", { to: "me", at: 1 }, "me", 1000, 500)).toEqual({ text: "Ben waved back", back: true });
+    expect(waveSaid("Ben", { to: "me", at: 1 }, "me", 1000, 500)).toEqual({ text: "You and Ben high-fived", back: true });
     expect(waveSaid("Ben", { to: "me", at: 1 }, "me", 500 + BACK_MS + 1, 500)?.back).toBe(false);
     expect(waveSaid("  ", { to: null, at: 1 }, "me", 1000, null)?.text).toBe("Someone waved at everyone");
   });
@@ -73,5 +73,45 @@ describe("waves", () => {
     expect(wavedText("Ben")).toBe("You waved at Ben");
     expect(hereText("Asha")).toBe("Asha is here");
     expect(hereText("")).toBe("Someone is here");
+  });
+});
+
+describe("saying something at a card", () => {
+  it("keeps a note to one plain line of at most 80 characters", () => {
+    expect(cleanSay("  hello\n\tthere  ")).toBe("hello there");
+    expect(cleanSay("a\u202eb\u0007c")).toBe("a b c");
+    expect([...cleanSay("x".repeat(200))]).toHaveLength(SAY_MAX);
+    expect(cleanSay("   ")).toBe("");
+  });
+  it("reads a peer's note or writing dots, and nothing malformed", () => {
+    expect(sayOf({ [SAY_KEY]: { text: "Love this", card: "c1", at: 3 } })).toEqual({ text: "Love this", card: "c1", at: 3 });
+    expect(sayOf({ [SAY_KEY]: { text: null, card: null, at: 3 } })).toEqual({ text: null, card: null, at: 3 });
+    expect(sayOf({ [SAY_KEY]: { text: "   ", card: null, at: 3 } })).toBeNull();
+    expect(sayOf({ [SAY_KEY]: { text: 4, card: null, at: 3 } })).toBeNull();
+    expect(sayOf({ [SAY_KEY]: { text: "hi", card: 5, at: 3 } })).toBeNull();
+    expect(sayOf({ [SAY_KEY]: { text: "hi", card: null } })).toBeNull();
+    expect(sayOf(undefined)).toBeNull();
+  });
+  it("calls a wave that answers mine a high five", () => {
+    expect(fiveText("Ben")).toBe("You and Ben high-fived");
+  });
+});
+
+describe("group moments", () => {
+  const base = { cards: 3, wrote: new Set<string>(), voted: new Set<string>(), here: ["me", "ben", "asha"], veiled: false };
+  it("celebrates everyone adding a card and everyone voting, only with two or more here", () => {
+    expect(momentsOf({ ...base, wrote: new Set(["me", "ben", "asha"]) }).map((m) => m.text)).toEqual(["Everyone's in: all 3 of you have added a card"]);
+    expect(momentsOf({ ...base, voted: new Set(["me", "ben", "asha"]) }).map((m) => m.id)).toEqual(["everyone-voted"]);
+    expect(momentsOf({ ...base, here: ["me", "ben"], wrote: new Set(["me", "ben"]) })[0]?.text).toBe("You've both added a card");
+    expect(momentsOf({ ...base, here: ["me"], wrote: new Set(["me"]) })).toEqual([]);
+    expect(momentsOf({ ...base, wrote: new Set(["me", "ben"]) })).toEqual([]);
+  });
+  it("does not say everyone voted while the votes are hidden", () => {
+    expect(momentsOf({ ...base, voted: new Set(["me", "ben", "asha"]), veiled: true })).toEqual([]);
+  });
+  it("marks the biggest card count reached", () => {
+    expect(momentsOf({ ...base, cards: 9 })).toEqual([]);
+    expect(momentsOf({ ...base, cards: 10 })).toEqual([{ id: "cards-10", text: "10 cards on the board" }]);
+    expect(momentsOf({ ...base, cards: 57 })[0]?.id).toBe("cards-50");
   });
 });

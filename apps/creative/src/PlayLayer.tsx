@@ -184,7 +184,7 @@ export function PlayAir({ live, host }: { live: LiveSession; host: RefObject<HTM
 
 // ---------------------------------------------------------------- the tray of notes
 
-interface Note { key: string; text: string; glyph: "wave" | "here" | "sent"; hue: number | null; act?: { label: string; to: string; name: string }; until: number }
+interface Note { key: string; text: string; glyph: "wave" | "here" | "sent" | "five"; hue: number | null; act?: { label: string; to: string; name: string }; until: number }
 
 const NOTE_MS = WAVE_MS;
 const SENT_MS = 2400;
@@ -243,7 +243,7 @@ export function PlayTray({ live, room, me }: { live: LiveSession; room: PlayRoom
         const s = waveSaid(p.name, w, me, now, mineAt(live, p.id));
         if (!s) continue;
         add({
-          key: `wave:${p.id}`, text: s.text, glyph: "wave", hue: p.hue, until: now + NOTE_MS,
+          key: `wave:${p.id}`, text: s.text, glyph: s.back ? "five" : "wave", hue: p.hue, until: now + NOTE_MS,
           act: s.back ? undefined : { label: "Wave back", to: p.id, name: p.name },
         });
         say(s.text);
@@ -279,7 +279,9 @@ export function PlayTray({ live, room, me }: { live: LiveSession; room: PlayRoom
           {notes.map((n) => (
             <li key={n.key} class="play-note" data-glyph={n.glyph}>
               <span class="play-note-hand" data-peer-hue={n.hue === null ? undefined : peerHue(n.hue)} data-me={n.hue === null ? "" : undefined} aria-hidden="true">
-                <span key={n.until} class="play-note-wave">👋</span>
+                {n.glyph === "five"
+                  ? <span key={n.until} class="play-note-five"><i>✋</i><i>✋</i></span>
+                  : <span key={n.until} class="play-note-wave">👋</span>}
               </span>
               <span class="play-note-text">{n.text}</span>
               {n.act && <button type="button" class="play-note-act" onClick={press(n)}>{n.act.label}</button>}
