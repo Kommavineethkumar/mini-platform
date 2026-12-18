@@ -171,6 +171,20 @@ Under reduced motion nothing moves: the board's still line says who reacted, a c
 
 The idea comes from Vinny's live-building prototype, "Apps made together", where people wave, react and see each other at work; Creative takes it further by putting each reaction where its sender is and letting the room answer together.
 
+### Labs: Zoom and board map
+
+Off by default. Turn it on in Settings › Labs (`Zoom and board map`) or in Creative's own settings. It changes how you move around a session's board on a window wide enough for the lanes side by side; on a narrow window, where one lane shows at a time, the board is as before. Nothing new is saved to the board, and nobody else's view moves.
+
+The lanes stop scrolling one by one: the whole board is one plane that scrolls together. Pinch on a trackpad, or hold Ctrl (⌘ on a Mac) and scroll, to zoom at the pointer, from 30% to 200%. Drag any empty part of the board (between cards, a lane's title, the space under its cards) to move it; a quick drag throws it and it slides to a stop. The middle mouse button drags from anywhere. Double-click empty board to see the whole board at once, and again to go back to 100% where you clicked. Cards keep every press, drag and key they have without the lab, at any zoom. Zoomed out, the lane titles grow back so they stay readable.
+
+A small pill at the bottom left zooms out (`−`), says the zoom and goes back to 100% when pressed, zooms in (`+`), fits the whole board (`Fit`), and shows or hides the map. The same keys work outside a field: `−`, `+` (or `=`), `0` for 100% and Shift+1 for the whole board. The status line says the new zoom (`Zoom 80%`).
+
+While some of the board is out of view, a map rises in at the bottom right: the lanes, every card, the part of the board on screen, a dot in each person's colour on the card they are looking at, and a soft glow, breathing slowly, where things have just happened. A card glows when it is added, edited, moved, labelled or voted on, and while people are looking at it; the glow cools over a minute or two. Press the map to glide there, or drag on it to move the view as you go. Under the map, a face for each person on the board (up to five) flies to the card they are looking at, and `Busiest` flies to the warmest part of the board. Long trips rise a little in the middle, so the board passes under you, and on arrival a ring blooms around the card in that person's colour; the status line says where you are (`Ben is looking at: Ship on Friday`, `Busiest spot: …`). Whether the map shows is kept on this device.
+
+Under reduced motion nothing glides or breathes: the board jumps to where it goes and the map is still. Under forced colours, the part on screen and the arrival ring use the system highlight.
+
+The idea comes from Vinny's live-building prototype, "Apps made together", where the whole build is in view with everyone on it. Mini takes it further with a map that shows where the room's attention is, not only where people are, and a way to go there in one press.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -270,5 +284,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Session marks (Labs) | `apps/creative/src/marks.ts` (the glyph field, `litCount`, `markWhen`, what is kept per session), `SessionMark.tsx`, `Home.tsx`, `Session.tsx`, `styles.css` |
 | Writing round (Labs) | `apps/creative/src/round.ts` (the round entry, which cards are face down, piles, counts and words), `RoundBar.tsx`, `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, on or off on this device), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
+| Zoom and board map (Labs) | `apps/creative/src/boardMap.ts` (zoom steps, fit, heat that cools, the busiest spot, flights), `BoardZoom.tsx`, `BoardZoom.css`, `Session.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |
