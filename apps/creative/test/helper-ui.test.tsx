@@ -149,6 +149,23 @@ describe("session helper", () => {
     expect(words).toContain("Give us a prompt");
   });
 
+  it("keeps earlier notes as a stack under the line, and fans them out on a press", async () => {
+    const n1: Row = { id: "hn:a", value: { t: "helpnote", kind: "sum", why: "asked", text: "Two cards so far.", by: ben, at: Date.now() - 120_000 } };
+    const n2: Row = { id: "hn:b", value: { t: "helpnote", kind: "prompt", why: "quiet", text: "What would a newcomer notice first?", by, at: Date.now() } };
+    await open({ labsHelper: true }, [...alike(1), helperRow(), n1, n2]);
+    expect(strip()!.dataset.under).toBe("1");
+    expect(strip()!.textContent).toContain("What would a newcomer notice first?");
+    const toggle = strip()!.querySelector<HTMLButtonElement>(".helper-earlier-toggle")!;
+    expect(toggle.textContent).toBe("1 earlier note");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await press(toggle);
+    const list = strip()!.querySelector('ol[aria-label="Earlier notes"]')!;
+    expect(list.textContent).toContain("Ben asked");
+    expect(list.textContent).toContain("Two cards so far.");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(strip()!.dataset.under).toBeUndefined();
+  });
+
   it("leaves with its notes when sent away", async () => {
     const note: Row = { id: "hn:x", value: { t: "helpnote", kind: "sum", why: "asked", text: "Three cards.", by, at: 5 } };
     const room = await open({ labsHelper: true }, [...alike(1), helperRow(), note]);

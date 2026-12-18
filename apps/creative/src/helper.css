@@ -22,6 +22,35 @@
 .creative-app .helper-note.prompt .helper-text { font-size: var(--fs-md, var(--fs-sm)); font-weight: var(--fw-medium); }
 .creative-app .helper-actions { display: inline-flex; align-items: center; gap: var(--sp-05); }
 
+/* Earlier notes lie as a stack of thin sheets under the line, one or two edges showing; "Earlier" fans them out below,
+   each sliding out from behind the one above it. */
+.creative-app .helper-strip[data-under="1"], .creative-app .helper-strip[data-under="2"] { margin-bottom: var(--sp-1); }
+.creative-app .helper-strip[data-under="1"]::after, .creative-app .helper-strip[data-under="2"]::after,
+.creative-app .helper-strip[data-under="2"]::before {
+  content: ""; position: absolute; top: 100%; height: var(--sp-05); border-radius: 0 0 var(--r-sm) var(--r-sm); pointer-events: none;
+  background: color-mix(in srgb, var(--agent-wash) 80%, var(--raised)); box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--agent-line) 45%, transparent); /* style-ok: the hairline edge of a sheet, not an elevation */
+  animation: creative-helper-sheet var(--dur-enter) var(--ease) both;
+}
+.creative-app .helper-strip::after { left: var(--sp-2); right: var(--sp-2); }
+.creative-app .helper-strip[data-under="2"]::before { left: var(--sp-4); right: var(--sp-4); translate: 0 var(--sp-05); opacity: .7; }
+.creative-app .helper-earlier-toggle {
+  padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-pill); background: none; color: var(--agent-ink); font: inherit; font-size: var(--fs-meta);
+  cursor: pointer; white-space: nowrap; transition: background var(--dur-fast) var(--ease);
+}
+.creative-app .helper-earlier-toggle:hover { background: var(--agent-wash); }
+.creative-app .helper-earlier-toggle:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }
+.creative-app .helper-earlier {
+  grid-column: 1 / -1; margin: 0; padding: var(--sp-1) 0 0 calc(var(--sp-3) + var(--sp-6)); list-style: none;
+  display: flex; flex-direction: column; gap: var(--sp-2); border-top: 1px solid color-mix(in srgb, var(--agent-line) 40%, transparent);
+}
+.creative-app .helper-earlier > li {
+  display: flex; flex-direction: column; gap: var(--sp-05); transform-origin: top center;
+  animation: creative-helper-fan var(--dur-enter) var(--ease-pop) both; animation-delay: min(calc(var(--ei, 0) * var(--dur-fast) / 2), var(--dur-slow));
+}
+.creative-app .helper-earlier-why { font-size: var(--fs-meta); }
+.creative-app .helper-earlier-text { color: var(--ink); line-height: var(--lh); text-wrap: pretty; }
+.creative-app .helper-earlier-asks { font-size: var(--fs-meta); line-height: var(--lh); }
+
 /* Thinking: three dots in the agent colour, breathing one after another. */
 .creative-app .helper-thinking { margin: 0; display: inline-flex; gap: var(--sp-1); align-items: center; height: var(--lh-px, 1.4em); }
 .creative-app .helper-thinking > span { width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--agent); opacity: .35; animation: creative-helper-breathe var(--dur-loop) var(--ease-in-out) infinite; }
@@ -56,18 +85,23 @@
 @keyframes creative-helper-in { from { opacity: 0; translate: 0 -6px; } to { opacity: 1; translate: none; } }
 @keyframes creative-helper-breathe { 0%, 100% { opacity: .3; scale: .8; } 50% { opacity: 1; scale: 1; } }
 @keyframes creative-helper-word { from { opacity: 0; translate: 0 4px; filter: blur(2px); } to { opacity: 1; translate: none; filter: none; } }
+@keyframes creative-helper-sheet { from { opacity: 0; scale: 1 0; } to { opacity: 1; scale: none; } }
+@keyframes creative-helper-fan { from { opacity: 0; translate: 0 calc(-1 * var(--sp-3)); scale: .97; } to { opacity: 1; translate: none; scale: none; } }
 @keyframes creative-helper-lean { from { scale: 1; } 50% { scale: 1.02; } to { scale: 1; } }
 
 :root[data-motion="reduced"] .creative-app .helper-strip, :root[data-motion="reduced"] .creative-app .helper-word, :root[data-motion="reduced"] .creative-app .helper-note.fresh li,
-:root[data-motion="reduced"] .creative-app .card.helper-lit, :root[data-motion="reduced"] .creative-app .helper-thinking > span,
+:root[data-motion="reduced"] .creative-app .card.helper-lit, :root[data-motion="reduced"] .creative-app .helper-strip .helper-earlier > li,
+:root[data-motion="reduced"] .creative-app .helper-strip::before, :root[data-motion="reduced"] .creative-app .helper-strip::after, :root[data-motion="reduced"] .creative-app .helper-thinking > span,
 :root[data-frame-hidden] .creative-app .helper-thinking > span { animation: none; }
 :root[data-motion="reduced"] .creative-app .helper-thinking > span { opacity: .7; }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .creative-app .helper-strip, :root:not([data-motion="full"]) .creative-app .helper-word, :root:not([data-motion="full"]) .creative-app .helper-note.fresh li,
-  :root:not([data-motion="full"]) .creative-app .card.helper-lit, :root:not([data-motion="full"]) .creative-app .helper-thinking > span { animation: none; }
+  :root:not([data-motion="full"]) .creative-app .card.helper-lit, :root:not([data-motion="full"]) .creative-app .helper-strip .helper-earlier > li,
+  :root:not([data-motion="full"]) .creative-app .helper-strip::before, :root:not([data-motion="full"]) .creative-app .helper-strip::after, :root:not([data-motion="full"]) .creative-app .helper-thinking > span { animation: none; }
 }
 @media (forced-colors: active) {
   .creative-app .helper-strip { border: 1px solid CanvasText; }
-  .creative-app .helper-chip { border: 1px solid ButtonText; }
+  .creative-app .helper-chip, .creative-app .helper-earlier-toggle { border: 1px solid ButtonText; }
+  .creative-app .helper-strip::before, .creative-app .helper-strip::after { background: CanvasText; }
   .creative-app .card.helper-lit { outline: 2px solid Highlight; }
 }
