@@ -17,6 +17,8 @@
    "Updating…" and its cursor waits. */
 .bd-where-act[aria-disabled="true"] { opacity: var(--op-disabled); cursor: default; }
 .bd-where-act[data-busy] { cursor: progress; }
+/* Live across apps: "Live in Creative · 3 here" under the talk's state, in the same muted meta words; the kit draws the dot. */
+.bd-where-live { max-width: 100%; color: var(--muted); font-size: var(--fs-meta); }
 /* What the row's Update did, in the same meta words; one that did not work in the warning ink, its words saying so too. */
 .bd-where-said { color: var(--ink); font-size: var(--fs-meta); }
 .bd-where-said[data-ok="false"] { color: var(--warn-ink); }
@@ -29,7 +31,7 @@
 /* Forced colours (Windows High Contrast): the marks and words take the system's colours, a waiting Update reads as GrayText rather
    than by opacity alone, and a row's result that did not work keeps its words (colour is never the only sign). */
 @media (forced-colors: active) {
-  .bd-where-mark, .bd-where-state, .bd-where-head { color: CanvasText; }
+  .bd-where-mark, .bd-where-state, .bd-where-head, .bd-where-live { color: CanvasText; }
   .bd-where-act[aria-disabled="true"] { opacity: 1; color: GrayText; }
   .bd-where-said, .bd-where-said[data-ok="false"] { color: CanvasText; }
 }

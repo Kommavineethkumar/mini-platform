@@ -1565,6 +1565,23 @@
   ":root[data-frame-hidden] [data-trail-leaving]{animation: none;}",
   "@media (forced-colors: active){.mini-trail-leave-ring{outline-color: Highlight;box-shadow: none;}}"
  ],
+ "trailLive.css": [
+  ".mini-trail-live{--trail-tint: var(--accent);}",
+  ".mini-trail-live[data-app=\"canvas\"]{--trail-tint: var(--peer-6, var(--accent));}",
+  ".mini-trail-live[data-app=\"creative\"]{--trail-tint: var(--peer-3, var(--accent));}",
+  ".mini-trail-live[data-app=\"builder\"]{--trail-tint: var(--peer-1, var(--accent));}",
+  ".mini-trail-live{display: inline-flex;align-items: center;gap: var(--sp-1);min-width: 0;color: inherit;font-variant-numeric: tabular-nums;white-space: nowrap;}",
+  ".mini-trail-live-words{overflow: hidden;text-overflow: ellipsis;}",
+  ".mini-trail-live-dot{position: relative;flex: none;width: 0;height: 0;border: 3px solid var(--trail-tint);border-radius: var(--r-round);animation: mini-settle var(--dur-settle) var(--ease-settle) backwards;}",
+  ".mini-trail-live-dot::after{content: \"\";position: absolute;inset: -6px;border: 1.5px solid var(--trail-tint);border-radius: var(--r-round);opacity: 0;animation: mini-trail-live-ring var(--dur-loop-slow) var(--ease-settle) var(--dur-settle) backwards;}",
+  "@keyframes mini-trail-live-ring{0%{opacity: .7;transform: scale(.4);}}",
+  "@keyframes mini-trail-live-ring{100%{opacity: 0;transform: scale(1.4);}}",
+  ":root[data-motion=\"reduced\"] .mini-trail-live-dot, :root[data-motion=\"reduced\"] .mini-trail-live-dot::after{animation: none;}",
+  "@media (prefers-reduced-motion: reduce){:root:not([data-motion=\"full\"]) .mini-trail-live-dot, :root:not([data-motion=\"full\"]) .mini-trail-live-dot::after{animation: none;}}",
+  ":root[data-motion-off] .mini-trail-live-dot, :root[data-motion-off] .mini-trail-live-dot::after{animation: none;}",
+  ":root[data-frame-hidden] .mini-trail-live-dot, :root[data-frame-hidden] .mini-trail-live-dot::after, :root[data-frame=\"hidden\"] .mini-trail-live-dot, :root[data-frame=\"hidden\"] .mini-trail-live-dot::after{animation: none;}",
+  "@media (forced-colors: active){.mini-trail-live-dot, .mini-trail-live-dot::after{border-color: CanvasText;}}"
+ ],
  "widgets.css": [
   ".wg, .wg-themed{--wg-fill: var(--wgl-fill, var(--mat-thin));--wg-fill-solid: var(--wgl-fill-solid, var(--raised));--wg-filter: var(--wgl-filter, var(--mat-thin-filter));--wg-rim: var(--wgl-rim, inset 0 1px 0 var(--highlight), inset 0 0 0 .5px var(--hair2));--wg-shadow: var(--wgl-shadow, var(--card-shadow));--wg-specular: var(--wgl-specular, none);--wg-ink: var(--wgl-ink, var(--ink));--wg-ink-2: var(--wgl-ink-2, var(--ink2));--wg-ink-3: var(--wgl-ink-3, var(--muted));--wg-accent: var(--wgl-accent, #e4501c);--wg-on-accent: var(--wgl-on-accent, #fff);--wg-hair: var(--wgl-hair, var(--hair));--wg-chip: var(--wgl-chip, var(--fill2));--wg-pane: var(--wgl-pane, var(--fill));--wg-pane-rim: var(--wgl-pane-rim, inset 0 0 0 .5px var(--hair));--wg-solid-pane: var(--wgl-solid-pane, var(--raised));--wg-solid-ink: var(--wgl-solid-ink, var(--ink));--wg-solid-ink-2: var(--wgl-solid-ink-2, var(--muted));--wg-solid-hair: var(--wgl-solid-hair, var(--hair));--wg-radius: var(--wgl-radius, 24px);--wg-radius-s: var(--wgl-radius-s, 20px);--wg-radius-pane: var(--wgl-radius-pane, 15px);}",
   ".dark :is(.wg, .wg-themed)[data-wmode=\"auto\"], :is(.wg, .wg-themed)[data-wmode=\"dark\"]{--wg-fill: var(--wgd-fill, var(--mat-thin));--wg-fill-solid: var(--wgd-fill-solid, var(--raised));--wg-filter: var(--wgd-filter, var(--mat-thin-filter));--wg-rim: var(--wgd-rim, inset 0 1px 0 rgba(255,255,255,.09), inset 0 0 0 1px var(--hair));--wg-shadow: var(--wgd-shadow, var(--card-shadow));--wg-specular: var(--wgd-specular, none);--wg-ink: var(--wgd-ink, var(--ink));--wg-ink-2: var(--wgd-ink-2, var(--ink2));--wg-ink-3: var(--wgd-ink-3, var(--muted));--wg-accent: var(--wgd-accent, #ff6a33);--wg-on-accent: var(--wgd-on-accent, #fff);--wg-hair: var(--wgd-hair, var(--hair));--wg-chip: var(--wgd-chip, var(--fill2));--wg-pane: var(--wgd-pane, var(--fill));--wg-pane-rim: var(--wgd-pane-rim, inset 0 0 0 1px var(--hair));--wg-solid-pane: var(--wgd-solid-pane, #0b0b0d);--wg-solid-ink: var(--wgd-solid-ink, var(--ink));--wg-solid-ink-2: var(--wgd-solid-ink-2, var(--muted));--wg-solid-hair: var(--wgd-solid-hair, var(--hair));--wg-radius: var(--wgd-radius, 24px);--wg-radius-s: var(--wgd-radius-s, 20px);--wg-radius-pane: var(--wgd-radius-pane, 15px);}",

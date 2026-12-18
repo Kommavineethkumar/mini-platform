@@ -13,7 +13,7 @@ import { useWhereItIs, type UseWhereItIs } from "../src/ui/WhereItIs";
 import { wherePlaces, type NotesFrom, type WherePlace } from "../src/core/whereItIs";
 import type { SketchRecord } from "../src/core/arrivedSketch";
 import { useTalkHere, type TalkSource } from "../src/ui/talkHome";
-import type { WorkTalk, WorkTalkKey } from "@mini/sdk";
+import type { WorkTalk, WorkTalkKey, WorkTalkLive } from "@mini/sdk";
 import type { HomeNote } from "../src/core/feedback";
 
 const PLACES: WherePlace[] = [
@@ -422,10 +422,12 @@ describe("The talk in Where this app is", () => {
   const SKETCH: SketchRecord = { project: "p1", at: 5, title: "Tally sketch", screen: [{ k: "button", t: "Add" }], back: { go: "f9:1" }, told: true };
   /** A feedback link whose answers the test sets, counting what it was asked and when it rested. */
   function link(k: WorkTalkKey = { state: "known", key: KEY }, t: WorkTalk = { state: "started", cards: 4, done: 1, back: TALK_BACK }) {
-    const now = { k, t, asked: [] as unknown[], rested: 0, hold: null as null | Promise<void> };
+    const now = { k, t, asked: [] as unknown[], rested: 0, hold: null as null | Promise<void>, live: null as WorkTalkLive | null };
     const source = (): TalkSource => ({
       talkKey: async (p) => { now.asked.push(["talkKey", p]); if (now.hold) await now.hold; return now.k; },
       talk: async (key, o) => { now.asked.push(["talk", key, o]); return now.t; },
+      // Live across apps: only a Creative that says `talk-live` has it (`now.live` set).
+      ...(now.live ? { talkLive: async (key: string) => { now.asked.push(["talkLive", key]); return now.live ?? { state: "absent" as const }; } } : {}),
       rest: () => { now.rested++; },
     });
     return { now, source };
@@ -435,7 +437,7 @@ describe("The talk in Where this app is", () => {
     const project = o.project ?? "p1";
     const talk = useTalkHere(o.on ?? true, project, o.sketch === undefined ? SKETCH : o.sketch, o.source);
     const places = wherePlaces({ board: { sent: false, behind: false, answer: null }, session: { sent: false, behind: false, answer: null }, talk: talk.talk, sketch: o.sketch === undefined ? SKETCH : o.sketch, notes: [], questions: [] });
-    const where = useWhereItIs({ on: o.on ?? true, name: "Tally", places, onUpdate: vi.fn(), onOpen: o.onOpen ?? vi.fn(), onShow: talk.ask });
+    const where = useWhereItIs({ on: o.on ?? true, name: "Tally", places, onUpdate: vi.fn(), onOpen: o.onOpen ?? vi.fn(), onShow: talk.ask, ...(talk.live ? { live: talk.live } : {}) });
     return h("div", null, h(Trail, { stops: [], here: { app: "Builder", title: "Tally", ...(where.chip ? { open: where.chip } : {}) } }), where.sheet);
   }
   const drawTalk = async (o: TalkHarness) => { await act(async () => { render(h(TalkApp, o), root); }); await flush(); };
@@ -526,6 +528,60 @@ describe("The talk in Where this app is", () => {
       expect(l.now.asked).toEqual([]);
       act(() => { render(null, root); });
     }
+  });
+
+  it("live across apps: while the panel is open, the talk's row says how many are in it now, as a count only", async () => {
+    const l = link();
+    l.now.live = { state: "known", here: 3 };
+    await drawTalk({ source: l.source });
+    // Nothing is asked about who is there until the panel opens.
+    expect(l.now.asked.filter((a) => (a as unknown[])[0] === "talkLive")).toEqual([]);
+    await open();
+    await flush();
+    expect(l.now.asked.filter((a) => (a as unknown[])[0] === "talkLive")).toEqual([["talkLive", KEY]]);
+    const talk = rows()[0];
+    const line = talk?.querySelector<HTMLElement>(".mini-trail-live");
+    expect(line?.textContent).toBe("Live in Creative · 3 here");
+    expect(line?.dataset.app).toBe("creative");
+    expect(line?.querySelector(".mini-trail-live-dot")?.getAttribute("aria-hidden")).toBe("true");
+    // The state stays as it was; the line sits under it, and no live region reads each answer out.
+    expect(talk?.querySelector(".bd-where-state")?.textContent).toBe("1 of 4 cards done");
+    expect(line?.closest("[aria-live], [role=status]")).toBeNull();
+    // Only the talk's row carries it.
+    expect(document.querySelectorAll(".mini-trail-live")).toHaveLength(1);
+    // Every ask rests the link after.
+    expect(l.now.rested).toBeGreaterThanOrEqual(3);
+    // Closed, the panel asks no more.
+    await act(async () => { chip()?.click(); });
+    await flush();
+    expect(panel()).toBeNull();
+    const asked = l.now.asked.length;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await flush();
+    expect(l.now.asked.length).toBe(asked);
+  });
+
+  it("live across apps: no one there, nothing seen, an older Creative or a talk not confirmed now says nothing more", async () => {
+    for (const live of [{ state: "known", here: 0 }, { state: "unseen" }, { state: "absent" }, null] as (WorkTalkLive | null)[]) {
+      const l = link();
+      l.now.live = live;
+      await drawTalk({ source: l.source });
+      await open();
+      await flush();
+      expect(rows()[0]?.getAttribute("data-place")).toBe("talk");
+      expect(document.querySelector(".mini-trail-live")).toBeNull();
+      expect(panel()?.textContent).not.toMatch(/no one|nobody|0 here/i);
+      act(() => { render(null, root); });
+    }
+    // Canvas went away: the talk is kept, not confirmed now, so Creative is not asked who is in it.
+    const l = link();
+    l.now.live = { state: "known", here: 2 };
+    await drawTalk({ source: l.source });
+    l.now.k = { state: "absent" };
+    await open();
+    await flush();
+    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Creative review not confirmed");
+    expect(document.querySelector(".mini-trail-live")).toBeNull();
   });
 
   it("an answer to an earlier ask, or for another app, is dropped", async () => {

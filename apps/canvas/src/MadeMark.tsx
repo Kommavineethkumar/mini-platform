@@ -103,6 +103,8 @@ export interface MadeMarksProps {
   talk?: (frame: string) => void;
   /** How the talk is going (talkGoing.ts): ask Creative by the talk's key; left out with the lab off or no link. */
   askTalk?: (key: string) => Promise<WorkTalk>;
+  /** Live across apps (talkGoing.ts `useTalkLive`): ask Creative how many are in the talk now; left out with the lab off or no link. */
+  askLive?: (key: string) => Promise<number | null>;
   /** Where this frame went: open the review the frame's sketch had in Creative. */
   openReview?: (frame: string) => void;
   /** Where this frame went: open the frame's talk in Creative, adding nothing. */
@@ -110,7 +112,7 @@ export interface MadeMarksProps {
 }
 
 /** The layer of marks over the board. Nothing at all when no frame here was made into an app. */
-export function MadeMarks({ marks: read, layer, place, open, talk, askTalk, openReview, openTalk }: MadeMarksProps) {
+export function MadeMarks({ marks: read, layer, place, open, talk, askTalk, askLive, openReview, openTalk }: MadeMarksProps) {
   // Compare in Where this frame went opens the frame's kept list in its place (KeptLine.tsx `openRef`).
   const keptOpen = useRef(new Map<string, MutableRef<(() => void) | null>>());
   const keptRef = (frame: string) => {
@@ -149,7 +151,8 @@ export function MadeMarks({ marks: read, layer, place, open, talk, askTalk, open
           <div key={m.frame} class="pin-at" data-frame={m.frame}>
             {where
               ? <FrameWhereMark where={{ app: m.app, project, review: openReview ? m.review : null, talked: !!(openTalk && m.talked), kept: m.kept?.line ?? null }}
-                ask={askTalk && talkKey ? () => askTalk(talkKey) : undefined} onAct={act} arriving={arriving.has(m.frame)} />
+                ask={askTalk && talkKey ? () => askTalk(talkKey) : undefined} onAct={act} arriving={arriving.has(m.frame)}
+                live={askLive && talkKey ? { key: talkKey, ask: askLive } : undefined} />
               : project
               ? <button type="button" class="made-mark" aria-label={madeLabel(m.app)} title="Open it in Builder" {...arrive} onClick={() => open(project)}>{inside}</button>
               // Made where this device was not told: the same pill, as words only.

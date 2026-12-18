@@ -1463,6 +1463,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [notesFrom, setNotesFrom] = useState<(NotesFrom & { at: number; project: string | null | undefined }) | null>(null);
   const whereIs = useWhereItIs({ on: placesOn, name: activeTitle, places: placesNow, busy: boardInStep.busy,
     onUpdate: (to) => boardInStep.update(to).then((r) => r?.[to]), onOpen: (b) => { void openBack(b, setSendNote); }, onShow: talkHere.ask,
+    ...(talkHere.live ? { live: talkHere.live, onActive: host.feedback?.onActive } : {}),
     onNotes: (kind, name) => setNotesFrom((f) => ({ kind, name, at: (f?.at ?? 0) + 1, project: draft.projectId })) });
   // The sketch beside the app (Labs, Trail; ui/SketchBeside.tsx): an app made from a sketch shows it, part for part, beside the preview.
   const sketchBeside = useSketchBeside({ on: placesOn, sketch: sketchFor(sketches.book, draft.projectId)?.screen, parts: parts0, project: draft.projectId,

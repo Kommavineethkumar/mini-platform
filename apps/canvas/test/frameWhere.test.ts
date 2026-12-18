@@ -4,7 +4,7 @@
 // the app). Also the review's name kept with the device's record (sketchReview.ts) and Open the talk adding nothing (talkAgain.ts).
 import { describe, expect, it } from "vitest";
 import {
-  APP_STATE, frameWhere, KEPT_NAME, madeWords, REVIEW_NAME, REVIEW_STATE, TALK_NAME, talkState, WHERE_TITLE, whereLabel, whereOpens,
+  APP_STATE, frameWhere, KEPT_NAME, madeWords, REVIEW_NAME, REVIEW_STATE, liveOf, TALK_NAME, talkState, WHERE_TITLE, whereLabel, whereOpens,
   type FrameWhereInput,
 } from "../src/frameWhere";
 import { keepSketchReview, readSketchReviews, reviewTitle, sketchReviewEntry, storedSketchReviews, type SketchReview } from "../src/sketchReview";
@@ -61,6 +61,33 @@ describe("the rows", () => {
   it("carries words only: no ids, people or votes", () => {
     const text = JSON.stringify(frameWhere({ ...all, going: { state: "started", cards: 5, done: 3 } }).map(({ name, state, action }) => [name, state, action?.label, action?.title]));
     expect(text).not.toMatch(/p1|f:1|[a-z0-9]{16}/);
+  });
+});
+
+describe("live across apps: who is in the talk now, as a count only", () => {
+  it("the talk's row carries the count Creative gave, only a whole number of one or more", () => {
+    expect(frameWhere({ ...all, live: 3 })[2]).toMatchObject({ place: "talk", live: 3 });
+    for (const live of [0, -1, 1.5, Number.NaN, null, undefined]) expect(frameWhere({ ...all, live })[2]).not.toHaveProperty("live");
+    // Only the talk: the other rows never carry it.
+    expect(frameWhere({ ...all, live: 3 }).filter((r) => r.live !== undefined).map((r) => r.place)).toEqual(["talk"]);
+    // A talk Creative said was never started is not a place, so it has no count to show either.
+    expect(frameWhere({ ...all, live: 3, going: { state: "none" } }).some((r) => r.live !== undefined)).toBe(false);
+  });
+
+  it("the mark's count is shown only for a talk known here, and never for 0 or no answer", () => {
+    expect(liveOf({ talked: true, live: 1 })).toBe(1);
+    expect(liveOf({ talked: true, live: 3, going: { state: "started", cards: 2, done: 1 } })).toBe(3);
+    expect(liveOf({ talked: false, live: 3 })).toBeNull();
+    expect(liveOf({ talked: true, live: 3, going: { state: "none" } })).toBeNull();
+    expect(liveOf({ talked: true, live: 0 })).toBeNull();
+    expect(liveOf({ talked: true, live: null })).toBeNull();
+  });
+
+  it("the mark's name says it too, and says nothing about anyone when there is no count", () => {
+    expect(whereLabel("Tally", 3)).toBe("Made in Builder · Tally, Live in Creative · 3 here, see where this frame went");
+    expect(whereLabel("Tally", 1)).toBe("Made in Builder · Tally, Live in Creative · 1 here, see where this frame went");
+    for (const n of [0, null, undefined]) expect(whereLabel("Tally", n)).toBe("Made in Builder · Tally, see where this frame went");
+    expect(whereLabel("Tally", 0)).not.toMatch(/no one|nobody/i);
   });
 });
 

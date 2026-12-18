@@ -3,7 +3,7 @@
 // from.
 import { describe, expect, it } from "vitest";
 import { TRAIL_BOARD_NOT_CONFIRMED, TRAIL_REVIEW_NOT_CONFIRMED } from "@mini/kit";
-import type { WorkFeedback, WorkTalk, WorkTalkKey } from "@mini/sdk";
+import type { WorkFeedback, WorkTalk, WorkTalkKey, WorkTalkLive } from "@mini/sdk";
 import type { AskedQuestion } from "../src/core/ask";
 import { sketchNoteKey, type SketchRecord } from "../src/core/arrivedSketch";
 import type { HomeNote } from "../src/core/feedback";
@@ -11,7 +11,7 @@ import {
   actionWords, BOARD_NAME, inStepPlace, notesPerPlace, sentState, SESSION_NAME, SHOWS_OLDER, SHOWS_THIS, SKETCHED_HERE, waitingPerPlace,
   waitingWords, whereLabel, wherePlaces, WHERE_TITLE, type WhereInput,
   notesFrom, notesFromLabel, notesFromLine, placeOfNote, rowUpdated, SHOW_ALL_NOTES, stateParts, updatingLabel,
-  askTalk, TALK_NAME, TALK_NOT_CONFIRMED, TALK_OPEN_LABEL, TALK_STARTED, talkAfter, talkOf, talkState, WHERE_ORDER,
+  askTalk, askTalkLive, liveOn, TALK_NAME, TALK_NOT_CONFIRMED, TALK_OPEN_LABEL, TALK_STARTED, talkAfter, talkOf, talkState, WHERE_ORDER,
 } from "../src/core/whereItIs";
 
 const BOARD: WorkFeedback = { notes: [], place: { title: "Launch board", back: { go: "f1:3" } } };
@@ -263,5 +263,37 @@ describe("The talk in Where this app is", () => {
     expect(await askTalk(ask({ state: "known", key: KEY }, { state: "absent" }), "p1")).toBeUndefined();
     expect(await askTalk({}, "p1")).toBeUndefined();
     expect(await askTalk({ talkKey: () => Promise.reject(new Error("gone")), talk: async () => started }, "p1")).toBeUndefined();
+  });
+
+  it("hands the talk's key to whoever asked, only when Canvas named one", async () => {
+    const seen: string[] = [];
+    const ask = (k: WorkTalkKey) => ({ talkKey: async () => k, talk: async (): Promise<WorkTalk> => ({ state: "started" }) });
+    await askTalk(ask({ state: "known", key: KEY }), "p1", (k) => seen.push(k));
+    await askTalk(ask({ state: "none" }), "p1", (k) => seen.push(k));
+    await askTalk(ask({ state: "absent" }), "p1", (k) => seen.push(k));
+    expect(seen).toEqual([KEY]);
+  });
+});
+
+describe("Live across apps: who is in the talk now, as a count only", () => {
+  const KEY = "a1b2c3d4e5f6g7h8";
+  it("asks Creative by the talk's key alone; a count of 1 or more, else nothing", async () => {
+    const calls: unknown[] = [];
+    const live = (a: WorkTalkLive | Promise<WorkTalkLive>) => ({ talkLive: async (key: string) => { calls.push(key); return a; } });
+    expect(await askTalkLive(live({ state: "known", here: 3 }), KEY)).toBe(3);
+    expect(calls).toEqual([KEY]);
+    expect(await askTalkLive(live({ state: "known", here: 1 }), KEY)).toBe(1);
+    // No one there, nothing seen, no answer, an older Creative, or a failing link: nothing, never "nobody".
+    expect(await askTalkLive(live({ state: "known", here: 0 }), KEY)).toBeNull();
+    expect(await askTalkLive(live({ state: "unseen" }), KEY)).toBeNull();
+    expect(await askTalkLive(live({ state: "absent" }), KEY)).toBeNull();
+    expect(await askTalkLive({}, KEY)).toBeNull();
+    expect(await askTalkLive({ talkLive: () => Promise.reject(new Error("gone")) }, KEY)).toBeNull();
+  });
+
+  it("only the talk's row carries the count, and only a whole number of 1 or more", () => {
+    expect(liveOn({ kind: "talk" }, 3)).toBe(3);
+    for (const kind of ["board", "session", "sketch"] as const) expect(liveOn({ kind }, 3)).toBeNull();
+    for (const n of [0, -2, 2.5, Number.NaN, null, undefined, "3"]) expect(liveOn({ kind: "talk" }, n)).toBeNull();
   });
 });

@@ -22,18 +22,22 @@
 // started here and is still listed, and how many of its cards about a part are done. Counts only, read with presence off.
 // 1.8 (`talk-back`): Builder, which learned the talk's key from Canvas, asks the same with `back: true`, and a started talk's
 // answer also carries the session's way back (its id, title and kind, as `notes`' place does), so Builder can open it.
+//
+// Live across apps (1.10, `talk-live`; talkAgain.ts `talkLiveCount`): Canvas and Builder ask, by the same key, how many people are in
+// that talk's session right now. Creative counts only from a session room a session screen here already has open; it never opens one
+// to look. Not open here, or not live: it says it cannot see (`{}`), never that nobody is there. A count, and nothing else.
 import { useEffect, useRef } from "preact/hooks";
-import type { TrailEntry } from "@mini/kit";
+import { frameHidden, type TrailEntry } from "@mini/kit";
 import {
   feedbackNoteId, fitFeedback, mini, serveWorkFeedback, type CollabRoom, type FeedbackAnswer, type FeedbackNote, type Kv, type LinkProvider, type MiniCollab,
-  type MiniLink, type WorkFeedback, type WorkTalkAnswer,
+  type MiniLink, type WorkFeedback, type WorkTalkAnswer, type WorkTalkLiveAnswer,
 } from "@mini/sdk";
 import { MAX_CHANGED_APP, roomOf, SESSION_ID, validItem, type Card, type Item, type SessionInfo } from "./model";
 import { answersOf, askSession, questionId } from "./askLink";
 import { updateSession } from "./sessionInStep";
 import { checkBack, openRoomEntries, openRoomOf, roomSettled } from "./trail";
 import { followSketch, readLinkedBook } from "./reviewFollows";
-import { talkProgress, talkSessionHere, talkSessionIn } from "./talkAgain";
+import { talkLiveCount, talkProgress, talkSessionHere, talkSessionIn, type LiveRoom } from "./talkAgain";
 
 /** At most this many sessions from one app are read for one answer, the newest. */
 export const FEEDBACK_SESSIONS = 3;
@@ -224,6 +228,29 @@ export async function readTalkStatus(key: string, pane: SessionFeedbackPane, o: 
   }
 }
 
+// ------------------------------------------------------------------ live across apps
+
+/** Where the live count looks: the session room a session screen here has open, and whether this frame is on screen now. */
+export interface TalkLiveLook {
+  room?: (session: string) => LiveRoom | null | undefined;
+  hidden?: () => boolean;
+}
+
+/**
+ * How many people are in the session of the talk with this key right now (`talk-live`, 1.10): `{ here }` from the presence of the
+ * session's room when a session screen here has it open and live (`talkLiveCount`), else `{}`: Creative cannot see who is there,
+ * which never means nobody is. The session is found as `talk` finds it (the listing's key first, then this device's record), and
+ * only while it is listed in this workspace. Null with neither the list nor a device record to read. It never opens a room.
+ */
+export async function readTalkLive(key: string, pane: SessionFeedbackPane, look: TalkLiveLook = {}): Promise<WorkTalkLiveAnswer | null> {
+  const { kv } = pane;
+  if (!kv && !pane.sessions) return null;
+  const session = pane.sessions ? await talkSessionHere(kv, key, pane.sessions()) : await talkSessionIn(kv, key);
+  if (!session || !pane.listed(session)) return {};
+  const here = talkLiveCount((look.room ?? openRoomOf)(session) as LiveRoom | undefined, (look.hidden ?? frameHidden)());
+  return here === null ? {} : { here };
+}
+
 const linkApi = (): MiniLink | undefined => { try { return (mini as { link?: MiniLink }).link; } catch { return undefined; } };
 
 /** Serve `work.feedback.creative` while Creative's Trail lab is on. `pane` is read at each call. */
@@ -250,6 +277,8 @@ export function useServeSessionFeedback(on: boolean, pane: () => Omit<SessionFee
         talk: (key, o) => readTalkStatus(key, { ...now.current(), openEntries: openRoomEntries }, o),
         // The talk in Where this app is (1.8): Builder may ask for the talk's way back too, to open it.
         talkBack: true,
+        // Live across apps (1.10): how many are in the talk's session now, only from a room already open here.
+        talkLive: (key) => readTalkLive(key, now.current()),
       });
     } catch { return; }
     return () => served?.close();

@@ -16,9 +16,13 @@
 //
 // One ask each time the list opens, never on a render and never on a timer; while it waits the line says it is not confirmed yet,
 // and the button is never held for it. The answer is words-free counts; nothing about the board goes to Creative but the key.
+//
+// Live across apps (docs/design/trail.md "Live across apps"): `useTalkLive` asks Creative, by the same key, how many people are in
+// the talk's session right now (`talk-live`, work.feedback 1.10). The frame's mark asks it while it is on screen (FrameWhereMark.tsx,
+// the kit's `useTrailLive`): a count of 1 or more is "Live in Creative · 3 here"; anything else says nothing.
 import { useEffect, useMemo } from "preact/hooks";
 import { TRAIL_REVIEW_NOT_CONFIRMED, trailCardsDone, trailReviewGoing } from "@mini/kit";
-import { mini, workFeedbackSource, type MiniLink, type WorkTalk } from "@mini/sdk";
+import { mini, workFeedbackSource, workTalkLiveHere, type MiniLink, type WorkTalk } from "@mini/sdk";
 
 /** How the talk's cards are going, in words after a " · ": "3 of 5 cards done", "all 5 cards done", "1 of 1 card done". */
 export const talkProgressWords = (cards: number, done: number): string => trailCardsDone(cards, done, true);
@@ -39,4 +43,14 @@ export function useTalkAsk(on: boolean): ((key: string) => Promise<WorkTalk>) | 
   const source = useMemo(() => { const link = linkApi(); return on && link ? workFeedbackSource(link) : null; }, [on]);
   useEffect(() => () => source?.rest(), [source]);
   return useMemo(() => (source ? (key: string) => source.talk(key) : undefined), [source]);
+}
+
+/**
+ * Ask Creative how many people are in a talk's session right now, while the lab is on: a count of 1 or more, else null (no one, no
+ * answer, an older Creative). Undefined when off or on a host without links. Only the key goes to Creative; only a count comes back.
+ */
+export function useTalkLive(on: boolean): ((key: string) => Promise<number | null>) | undefined {
+  const source = useMemo(() => { const link = linkApi(); return on && link ? workFeedbackSource(link) : null; }, [on]);
+  useEffect(() => () => source?.rest(), [source]);
+  return useMemo(() => (source ? (key: string) => source.talkLive(key).then(workTalkLiveHere, () => null) : undefined), [source]);
 }

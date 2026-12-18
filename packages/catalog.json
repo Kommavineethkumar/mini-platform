@@ -10446,7 +10446,7 @@
         },
         {
           "id": "work.feedback.canvas",
-          "version": "1.9.0",
+          "version": "1.10.0",
           "features": [
             "answered",
             "update",
@@ -11905,7 +11905,7 @@
         },
         {
           "id": "work.feedback.creative",
-          "version": "1.9.0",
+          "version": "1.10.0",
           "features": [
             "answered",
             "update",
@@ -11913,7 +11913,8 @@
             "screen",
             "made",
             "talk",
-            "talk-back"
+            "talk-back",
+            "talk-live"
           ]
         },
         {

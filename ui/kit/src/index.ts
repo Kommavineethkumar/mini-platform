@@ -44,6 +44,7 @@ export * from "./trail";
 export * from "./trailArrive";
 export * from "./trailLeave";
 export * from "./trailSaid";
+export * from "./trailLive";
 export * from "./widgets";
 export * from "./connection";
 export * from "./codeInput";

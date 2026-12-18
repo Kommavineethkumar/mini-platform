@@ -14,3 +14,9 @@
 /* Forced colours (Windows High Contrast): the marks and words take the system's colours. A state Creative did not confirm says so in
    its words, so nothing here depends on colour. */
 @media (forced-colors: active) { .frame-where-mark, .frame-where-state, .frame-where-head { color: CanvasText; } }
+/* Live across apps (FrameWhereMark.tsx, the kit's TrailLive): people are in the frame's talk now. On the mark, after its words and a
+   hairline, the dot in Creative's tint and "3 here", never cut (the words before it give way first); the ring that breathes out of
+   the dot once is not clipped by the pill. In the panel, one more quiet line under the talk's state. */
+.canvas-app .made-mark > .made-mark-live { flex: none; overflow: visible; margin-left: var(--sp-05); padding-left: var(--sp-1); border-left: 1px solid var(--hair); }
+.frame-where-live { color: var(--muted); font-size: var(--fs-meta); }
+@media (forced-colors: active) { .frame-where-live { color: CanvasText; } }
