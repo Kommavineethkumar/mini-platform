@@ -7,11 +7,13 @@ import { READ_CAP, islandsWidget, nextWidget, scheduleRooms, storedEvents, type 
 import { riverLab } from "./river";
 import type { Stored } from "./model";
 import { dueReminders, pruneSent, reminderText, remindersOn } from "./reminders";
+import { liveAhead, type LiveAhead } from "./liveAhead";
 
 export type ScheduleActions = {
   "schedule.widget.next.v1": { input: Record<string, never> | undefined; output: ScheduleWidget };
   "schedule.reminder.sync.v1": { input: { me?: string } | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
+  "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
 };
 
 // Meeting reminders: one host schedule entry wakes the worker every minute while the setting is on (the host has no
@@ -70,6 +72,12 @@ export default defineWorker<ScheduleActions>({
     // With the River lab on, the widget is the river's compact form: the next two islands and the water between them.
     const events = await readEvents(ctx);
     return riverLab(ctx.settings) ? islandsWidget(events) : nextWidget(events);
+  },
+
+  // Live sessions ahead (interface `live.events`): the live sessions in Mini on now or in the next fortnight, read only, for
+  // Creative to show before they start. Only titles, kinds, times, the host and who is asked (ids) leave: no notes, no links.
+  async "schedule.live.upcoming.v1"(_input, ctx) {
+    return liveAhead(await readEvents(ctx), Date.now());
   },
 
   // The app calls this when the setting or the person changes: on arms the one-minute check, off takes it away.
