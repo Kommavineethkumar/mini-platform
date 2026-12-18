@@ -284,7 +284,10 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
 
 function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRevoke: () => void }) {
   const s = useSession();
-  const st = STATE_LABEL[r.state];
+  // A live record says what Portal kept, not whether its message arrived or the recipient can open it now.
+  const st = r.state === "live"
+    ? { label: r.id.trim() ? "Share recorded" : "Share status unknown", kind: "neutral" as const }
+    : STATE_LABEL[r.state];
   const dl = deliveryLabel(r.delivery);
   // The partner answers in the direct message the share sent; only its sender is in that conversation, so only they see replies.
   const canRead = !!r.conversationId && r.createdBy.id === s.me.user.id;
@@ -292,9 +295,9 @@ function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRev
   const rowId = useId();
   const replyContext = `${rowId}-title ${rowId}-recipient ${rowId}-time`;
   return (
-    <li class="portal-row" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-25) 0" }}>
-    <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
+    <li class="portal-row" style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: "var(--sp-2)", padding: "var(--sp-25) 0" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-3)", alignItems: "center" }}>
+      <div style={{ flex: "1 1 180px", minWidth: 0, overflowWrap: "anywhere" }}>
         <div id={`${rowId}-title`} style={{ fontWeight: "var(--fw-semibold)" }}>{r.title}</div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
           To <span id={`${rowId}-recipient`} class="mono">{r.recipient}</span> · by {r.createdBy.name ?? "Someone"} · <span id={`${rowId}-time`}>{fmtTime(r.createdAt)}</span>

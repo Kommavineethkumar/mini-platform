@@ -51,6 +51,36 @@ const button = (label: string) => {
 };
 
 describe("the sharing record", () => {
+  it.each([false, true])("distinguishes a saved share from message delivery and access (partner review enabled: %s)", async enabled => {
+    fx.list.mockResolvedValue(normList({ pilot: { enabled, canEdit: false }, shares: [
+      share({ id: "psh_failed", delivery: { state: "failed", error: "Fixture partner message could not be delivered." } }),
+      share({ id: "psh_unknown", delivery: { state: "unknown" } }),
+      share({ id: "psh_waiting", delivery: { state: "pending" } }),
+      share({ id: "psh_delivered", delivery: { state: "delivered" } }),
+      share({ id: "psh_revoked", state: "revoked", delivery: { state: "delivered" } }),
+      share({ id: "psh_gone", state: "snapshot_gone", delivery: { state: "delivered" } }),
+      share({ id: "", delivery: { state: "unknown" } }),
+    ] }));
+    document.body.append(root);
+    await act(() => render(h(PartnerShares, null), root));
+    await settle();
+    const rows = [...root.querySelectorAll('ul[aria-label="Partner shares"] > li')];
+    expect(rows).toHaveLength(7);
+    for (const [index, delivery] of ["Not delivered", "Unknown", "Waiting to send", "Delivered", "Delivered", "Delivered", "Unknown"].entries()) {
+      const row = rows[index];
+      expect(row?.textContent).toContain(delivery);
+      const recorded = ["Share recorded", "Share recorded", "Share recorded", "Share recorded", "Revoked", "Snapshot gone", "Share status unknown"];
+      expect(row?.textContent).toContain(recorded[index]);
+      expect(row?.textContent).not.toContain("Can open");
+      expect(row?.querySelector('button[aria-expanded]')?.textContent).toBe("Replies");
+    }
+    expect(rows[0]?.textContent).toContain("Fixture partner message could not be delivered.");
+    expect(root.querySelector('button[role="switch"]')?.getAttribute("aria-checked")).toBe(String(enabled));
+    expect(fx.list).toHaveBeenCalledExactlyOnceWith("acct/org", "acct");
+    expect(fx.history).not.toHaveBeenCalled();
+    expect(fx.go).not.toHaveBeenCalled();
+  });
+
   it("describes both read-only reply controls with their exact visible sharing record", async () => {
     const newest = Date.UTC(2025, 3, 1, 12);
     const older = Date.UTC(2025, 0, 1, 12);
