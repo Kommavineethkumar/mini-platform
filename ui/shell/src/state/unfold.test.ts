@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { labUnfold, labsKnown } from "./labSignals";
-import { UNFOLD_KEY, mirrorUnfold, playUnfold, startUnfold } from "./unfold";
+import { UNFOLD_KEY, dockNote, mirrorUnfold, playUnfold, startUnfold, warmHex, type DockNote } from "./unfold";
 
 function memory() {
   const m = new Map<string, string>();
@@ -56,6 +56,37 @@ describe("startUnfold", () => {
     expect(a).toHaveBeenCalledTimes(1);
     expect(b).not.toHaveBeenCalled();
     stop();
+  });
+});
+
+describe("the note for the desktop's opening from the Dock", () => {
+  it("carries the switch, the motion setting and the theme's warm colour as #rrggbb", () => {
+    expect(warmHex(" #FC9E3D ")).toBe("#fc9e3d");
+    expect(warmHex("#f93")).toBe("#ff9933");
+    expect(warmHex("rgb(1, 2, 3)")).toBeUndefined();
+    expect(warmHex(undefined)).toBeUndefined();
+    expect(dockNote(true, "system", "#fc9e3d")).toEqual({ type: "window", op: "unfold", on: true, motion: "system", warm: "#fc9e3d" });
+    expect(dockNote(false, "off", "")).toEqual({ type: "window", op: "unfold", on: false, motion: "off" });
+  });
+
+  it("is sent once the switches are known, again when the switch changes, and not twice for the same", () => {
+    vi.useFakeTimers();
+    const sent: DockNote[] = [];
+    const stop = startUnfold(memory(), () => true, (n) => sent.push(n), () => "#123456");
+    vi.runAllTimers();
+    expect(sent).toEqual([]); // the host has not answered
+    labsKnown.value = true;
+    vi.runAllTimers();
+    expect(sent).toEqual([{ type: "window", op: "unfold", on: false, motion: "system", warm: "#123456" }]);
+    labUnfold.value = true;
+    vi.runAllTimers();
+    expect(sent.at(-1)?.on).toBe(true);
+    labUnfold.value = false;
+    labUnfold.value = false;
+    vi.runAllTimers();
+    expect(sent.length).toBe(3);
+    stop();
+    vi.useRealTimers();
   });
 });
 

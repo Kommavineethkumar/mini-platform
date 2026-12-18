@@ -22,6 +22,7 @@ beforeEach(() => {
   sessionStorage.clear();
   document.body.innerHTML = "";
   delete (window as { __MINI_UNFOLD__?: unknown }).__MINI_UNFOLD__;
+  delete (window as { __MINI_UNFOLD_DOCK__?: unknown }).__MINI_UNFOLD_DOCK__;
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -48,6 +49,18 @@ describe("the opening in index.html", () => {
     el?.remove();
     boot(); // a reload of the same window
     expect(shown()).toBeNull();
+  });
+
+  it("leaves the opening to the desktop when it flew from the Dock this start, and plays after an old mark", () => {
+    localStorage.setItem("mini.unfold", "1");
+    (window as { __MINI_UNFOLD_DOCK__?: unknown }).__MINI_UNFOLD_DOCK__ = { at: Date.now() - 400 };
+    boot();
+    expect(shown()).toBeNull();
+    expect(sessionStorage.getItem("mini.unfold.played")).toBe("1"); // a reload does not play it either
+    sessionStorage.clear();
+    (window as { __MINI_UNFOLD_DOCK__?: unknown }).__MINI_UNFOLD_DOCK__ = { at: Date.now() - 60000 };
+    boot();
+    expect(shown()).not.toBeNull();
   });
 
   it("starts its clock on the first drawn frames and clears itself", () => {

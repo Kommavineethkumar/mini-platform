@@ -30,6 +30,7 @@ pub mod ipc;
 pub mod linux_display; // Linux: Wayland or X11 for this start, and the fall back to XWayland after failed Wayland starts
 pub mod login;
 pub mod magnet;
+pub mod unfold_dock; // Unfold from the Dock: the opening's plan, motion and steps (the overlay is unfold_dock_mac.rs)
 pub mod memory_pressure;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod notifications; // P3d: native OS notifications
@@ -62,6 +63,8 @@ mod auto_mac_ui;
 mod desktop_mac;
 #[cfg(target_os = "macos")]
 mod lift;
+#[cfg(target_os = "macos")]
+mod unfold_dock_mac;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]

@@ -873,6 +873,9 @@ pub struct MainView<'a> {
     pub environments: Environments,
     /// The environment the main window was on at the last quit (`None`: local).
     pub environment: Option<EnvironmentId>,
+    /// A script for the main window's first page when this start opens with Unfold's flight from the Dock
+    /// (unfold_dock.rs): the page then leaves its own opening out.
+    pub opening: Option<String>,
 }
 
 /// What building one shell webview needs besides the window.
@@ -987,7 +990,7 @@ fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
 
 impl Native {
     pub fn new(view: MainView<'_>, registry: Registry, sink: Arc<dyn EventSink>) -> anyhow::Result<Native> {
-        let MainView { window, profile, dev_tools, desktop_services, make_ipc, notify, effects, ground, environments, environment } = view;
+        let MainView { window, profile, dev_tools, desktop_services, make_ipc, notify, effects, ground, environments, environment, opening } = view;
         let vibrant = effects.vibrant();
         #[allow(unused_mut)]
         let mut contexts = Contexts::new(profile);
@@ -1001,18 +1004,20 @@ impl Native {
         let main_runtime_id = crate::ipc::new_runtime_id();
         let mut bridges = crate::ipc::Bridges::default();
         let main_sender = bridges.issue(MAIN_WINDOW, binding.env);
+        let mut setup = ShellSetup::for_binding(
+            &binding,
+            &scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: &main_runtime_id },
+            dev_tools,
+            &ipc_nonce,
+            vibrant,
+        );
+        setup.scripts.extend(opening.map(|source| InitScript { source, main_frame_only: true }));
         let spec = ShellSpec {
             ground,
             window_id: MAIN_WINDOW.to_string(),
             env: binding.env,
             url: binding.url.clone(),
-            setup: ShellSetup::for_binding(
-                &binding,
-                &scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: &main_runtime_id },
-                dev_tools,
-                &ipc_nonce,
-                vibrant,
-            ),
+            setup,
             host_url: binding.url.clone(),
             dev_tools,
             desktop_services,

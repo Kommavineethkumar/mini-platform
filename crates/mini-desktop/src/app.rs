@@ -761,6 +761,16 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
 
     let sink_dyn: Arc<dyn EventSink> = sink.clone();
     let shown = (!start_hidden).then(|| Rc::clone(&window));
+    // Unfold from the Dock (lab `labs.unfold`, macOS): the opening starts here, before the shell, so the flight covers
+    // the start. The window then shows when the opening's warm sheet covers its place (see `opening.tick`).
+    #[cfg(target_os = "macos")]
+    let mut opening = (!start_hidden && !crate::window_state::restores_fullscreen(&saved))
+        .then(|| crate::unfold_dock_mac::Overlay::begin(&profile, &window))
+        .flatten();
+    #[cfg(target_os = "macos")]
+    let opening_script = opening.as_ref().map(|o| o.page_script());
+    #[cfg(not(target_os = "macos"))]
+    let opening_script: Option<String> = None;
     let mut native = Native::new(
         MainView {
             window,
@@ -783,6 +793,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             notify,
             effects,
             ground: crate::window_state::Ground::load(&profile),
+            opening: opening_script,
         },
         registry.clone(),
         sink_dyn,
@@ -943,7 +954,17 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Viewport { w, h } => native.set_viewport(&win, w, h),
                         ShellIpc::Glass(g) => native.glass(&win, g),
                         ShellIpc::Window(WindowOp::FirstPaint) => {
-                            if win == crate::registry::MAIN_WINDOW {
+                            #[cfg(target_os = "macos")]
+                            let held = match opening.as_mut() {
+                                Some(o) if win == crate::registry::MAIN_WINDOW && o.holds_reveal() => {
+                                    o.painted(Instant::now());
+                                    true
+                                }
+                                _ => false,
+                            };
+                            #[cfg(not(target_os = "macos"))]
+                            let held = false;
+                            if win == crate::registry::MAIN_WINDOW && !held {
                                 if let Some((window, r)) = reveal.take() {
                                     reveal_main(&window, &r, crate::window_state::RevealCause::FirstPaint, &since);
                                 }
@@ -960,6 +981,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             }
                         }
                         ShellIpc::Window(WindowOp::Backdrop(choice)) => native.backdrop(&win, choice, &profile),
+                        // Unfold's switch, the motion setting and the theme's warm colour, for the next start's opening.
+                        ShellIpc::Window(WindowOp::Unfold(pref)) => {
+                            if win == crate::registry::MAIN_WINDOW {
+                                pref.save_with(&profile, native.saver());
+                            }
+                        }
                         // A pop-out closes alone, with its view and its pages (the main window's close is handled where the message arrives).
                         ShellIpc::Window(WindowOp::Close) => {
                             if native.is_aux(&win) {
@@ -1634,7 +1661,26 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             *control_flow = ControlFlow::Exit;
             return;
         }
-        if let Some(cause) = reveal.as_ref().and_then(|(_, r)| r.cause(false, Instant::now())) {
+        // While Unfold's opening runs, it says when the window shows: under its warm sheet.
+        #[cfg(target_os = "macos")]
+        let held = match opening.as_mut() {
+            Some(o) => {
+                if o.tick(Instant::now()) {
+                    if let Some((window, r)) = reveal.take() {
+                        reveal_main(&window, &r, crate::window_state::RevealCause::FirstPaint, &since);
+                    }
+                }
+                let held = o.holds_reveal();
+                if o.is_closed() {
+                    opening = None;
+                }
+                held
+            }
+            None => false,
+        };
+        #[cfg(not(target_os = "macos"))]
+        let held = false;
+        if let Some(cause) = reveal.as_ref().filter(|_| !held).and_then(|(_, r)| r.cause(false, Instant::now())) {
             if let Some((window, r)) = reveal.take() {
                 reveal_main(&window, &r, cause, &since);
             }
@@ -1683,6 +1729,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         if !matches!(*control_flow, ControlFlow::Exit) {
             // Finer than the tick: the release of a window dragged near another, unanswered transfers, and the
             // clipboard while a window is on screen. With none of them, the loop sleeps until an event comes.
+            #[cfg(target_os = "macos")]
+            let opening_deadline = opening.as_ref().and_then(|o| o.deadline());
+            #[cfg(not(target_os = "macos"))]
+            let opening_deadline: Option<Instant> = None;
             let wakeups = [
                 match *control_flow {
                     ControlFlow::WaitUntil(u) => Some(u),
@@ -1692,6 +1742,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 pending_sends.next_deadline(),
                 next_clipboard,
                 reveal.as_ref().map(|(_, r)| r.deadline()),
+                opening_deadline,
             ];
             *control_flow = match wakeups.into_iter().flatten().min() {
                 Some(until) => ControlFlow::WaitUntil(until),
