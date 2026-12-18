@@ -185,6 +185,18 @@ Rest a finger on a card for about a third of a second. A soft ring gathers round
 
 A screen reader hears what was picked up and where it went (`Picked up “Try a shorter standup”…`, `Moved to Shortlist.`, `Shortlist is open.`, `Put back.`). Under reduced motion the copy follows without leaning, the board does not scroll by itself, and it goes when you let go, without flying. In forced colours the target tab and card are outlined in the system highlight.
 
+### Labs: Session templates
+
+Off by default. Turn it on in Settings › Labs (`Session templates`) or in Creative's own settings. The list of sessions gets a `Templates` button in its header (not for someone who can only view the sessions); it opens `Start from a template`.
+
+The gallery holds fifteen ready-made sessions, each with a warm-up, cards to start with and the steps it goes in: Retro, Pre-mortem and Interview debrief (`Look back`); Brainstorm, Wild ideas and Name it (`Ideas`); Design crit and Show and tell (`Feedback`); Planning, Kickoff, Weekly check-in and Pick one (`Plan`); Hack day, Pick what to build and Bug bash (`Build`). The chips narrow the gallery to one of those; `Surprise me` opens one at random. Each template is drawn as the session it becomes: a small board in its lanes with its first cards on it, and a ribbon of its steps, each as wide as its minutes, the warm-up hatched. Pointing at a template, or moving the keyboard to it, plays it through: the light walks the ribbon, the step's name shows under the template's name, and the lane each step works in lights on the small board. Under reduced motion nothing plays.
+
+Choosing a template opens its setup page, which grows out of the tile: the title (`Retro · Dec 18`), `How long do you have?` (`Shorter`, `As planned`, `Longer`; the steps refit to the time and keep their shares, at least a minute each), the steps with what everyone does in each, and `Cards to start with`, each of which can be left out. `Start session` lists the session, writes the cards into their lanes and the steps into the session, and opens it. If the cards and steps cannot be written, the session still opens, empty.
+
+In the session, one line over the board says how it goes: before it starts, the template's name, how many steps and how long; during a step, `2 of 5`, the step's name, what to do and the time left (`4 min left`, then `2 min over`), with a thin line filling as the time goes; after the last, `All steps done`. The lane the step works in is lit on the board. Whoever runs the session presses `Start`, then `Next: …` (it turns primary when the time is up) and `Finish`, or `Start again` at the end; anyone can hide the line for themselves until the next step. Screen readers hear each new step once (`Step 2 of 5: What went well, 6 minutes. Everyone writes what went well, one thing per card.`). The steps are kept in the session, so everyone with the lab on sees the same step; anyone with it off sees the cards and no steps. The steps are a guide, never a lock: nothing stops a card being written anywhere at any time.
+
+The idea comes from the ready-to-remix spirit of Vinny's live-building prototype, "Apps made together"; Creative takes it to how a session is run: a template shows the session it becomes before you open it, refits to the time you have, and stays with the session as one calm line.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -285,5 +297,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Writing round (Labs) | `apps/creative/src/round.ts` (the round entry, which cards are face down, piles, counts and words), `RoundBar.tsx`, `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, on or off on this device), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
 | Move cards by holding them (Labs) | `apps/creative/src/holdMove.ts` (targets, paging, scrolling, lean and words), `HoldCarry.tsx` (the touch path and the copy that follows the finger), `holdMove.css`, `LaneSwitch.tsx` (no swipe while a card is carried), `Session.tsx` |
+| Session templates (Labs) | `apps/creative/src/templates.ts` (the gallery's catalogue, refitting steps to a length, starting a session from a template), `guide.ts` (the steps kept in a session, their validation and words), `TemplateGallery.tsx`, `GuideLine.tsx`, `templates.css`, `model.ts` (`Item`, validation), `Home.tsx`, `Session.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |
