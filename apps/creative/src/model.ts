@@ -5,6 +5,7 @@
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
+import { isCardMedia, type CardMedia } from "./media";
 import { ROUND_ID, roundProblem, type Round } from "./round";
 
 /** The room that lists the sessions of a workspace or project. */
@@ -120,6 +121,8 @@ export interface Card {
   fromApp?: FromApp;
   /** A card about a part (Trail, Labs; aboutPart.ts): the part of the app's screen it is about, the app's own words only. */
   about?: CardAbout;
+  /** Pictures, links and files on the board (Labs; media.ts): a small copy of a picture, a link, or what a file is. */
+  media?: CardMedia;
 }
 /** The part of a Builder app's screen a card is about: its kind and its words, as the kept screen has them. Nothing else. */
 export interface CardAbout { k: ScreenWords[number]["k"]; t: string }
@@ -277,6 +280,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.changed !== undefined && x.changed !== null && !isChangedMark(x.changed)) return "The card's Builder mark cannot be read.";
   // A card about a part is a person's card: an app's own card is about the whole app.
   if (x.about !== undefined && (x.fromApp !== undefined || !isCardAbout(x.about))) return "The part of the app this card is about cannot be read.";
+  // A picture, link or file is a person's: an app's own card never carries one.
+  if (x.media !== undefined && (x.fromApp !== undefined || !isCardMedia(x.media))) return "The picture, link or file on this card cannot be read.";
   return null;
 }
 
