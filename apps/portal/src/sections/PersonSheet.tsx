@@ -90,7 +90,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
     <Sheet title={person.name} sub={[person.title, person.role ? ROLE_LABEL[person.role as keyof typeof ROLE_LABEL] ?? person.role : null].filter(Boolean).join(" · ")} width={460} onClose={close}
       footer={mayTitle ? <><span style={{ flex: 1 }} /><Button onClick={close}>Close</Button><Button kind="primary" disabled={busy || !changed || tooLong} onClick={save}>Save {self ? "your details" : person.name}</Button></> : <Button onClick={close}>Close</Button>}>
       <KV keyWidth={110} rows={[
-        ...(person.email ? [["Email", <span class="ell">{person.email}</span>] as [string, any]] : []),
+        ...(person.email ? [["Email", person.email] as [string, string]] : []),
         ["Reports to", above.length ? <span>{above.map((p, i) => <>{i > 0 && <span class="muted"> › </span>}{link(p)}</>)}</span> : <span class="muted">Nobody</span>],
         ["Reports", reports.length ? <span style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-05) var(--sp-25)" }}>{reports.map(link)}</span> : <span class="muted">None</span>],
       ]} />

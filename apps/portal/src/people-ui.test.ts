@@ -90,6 +90,19 @@ describe("person sheet", () => {
   const select = (label: string) => [...root.querySelectorAll("label")].find((l) => l.textContent === label)!.parentElement!.querySelector("select") as HTMLSelectElement;
   const input = (label: string) => root.querySelector(`#${[...root.querySelectorAll("label")].find((l) => l.textContent === label)!.getAttribute("for")}`) as HTMLInputElement;
 
+  it("leaves the exact profile email readable in the existing wrapping value", async () => {
+    const email = `ordinary-collaborator+${"same".repeat(8)}@handoff.business-unit.north.fixture.invalid`;
+    const sender = people[1];
+    if (!sender) throw new Error("Missing synthetic person");
+    await mount(session("dee", "member"), { ...sender, email });
+    const label = [...root.querySelectorAll("span")].find(el => el.textContent === "Email");
+    const value = label?.nextElementSibling;
+    expect(value?.textContent).toBe(email);
+    expect(value?.querySelector(".ell")).toBeNull();
+    expect(root.querySelector("a[href^='mailto:']")).toBeNull();
+    expect(calls.patch).toEqual([]);
+  });
+
   it("lets an admin pick a manager from everyone not below the person, and shows a loop the portal refuses", async () => {
     await mount(session("dee", "admin"), people[0] as Person);
     expect(root.textContent).toContain("Reports toNobody");
