@@ -4,9 +4,10 @@
 import type { JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Dialog, encodeQr, Icon, Portal, useFocusScope, type QrCode } from "@mini/kit";
+import { Button, Checkbox, Dialog, encodeQr, Icon, Portal, useFocusScope, type QrCode } from "@mini/kit";
 import { HOW_TO_OPEN, inEye, inviteLab, inviteLink, inviteMessage, invitePlaceOf, rippleAt, whoCanJoin, type InviteScope } from "./invite";
 import { copyText } from "./rooms";
+import { KNOCK_COURTESY, KNOCK_FIRST, KNOCK_FIRST_SUB } from "./door";
 import { KIND_ICON, KIND_LABEL, type Kind } from "./model";
 import "./invite.css";
 
@@ -71,8 +72,11 @@ type Copied = "link" | "message" | null;
  * The invite: a QR code, the link with Copy, a message to paste into a chat, who can join, and "Show to the room". A
  * session on this device only says so and offers nothing to copy, because nobody else could open it.
  */
-export function InviteSheet({ session, title, kind, scope, here, onClose }: {
-  session: string; title: string; kind: Kind; scope: InviteScope; here: number; onClose: () => void;
+export function InviteSheet({ session, title, kind, scope, here, door, onClose }: {
+  session: string; title: string; kind: Kind; scope: InviteScope; here: number;
+  /** Knock first (door.ts): whether my door is closed, and how to change it. Absent: no live session to carry it. */
+  door?: { closed: boolean; onChange: (closed: boolean) => void };
+  onClose: () => void;
 }) {
   const who = whoCanJoin(scope);
   const link = useMemo(() => (who.can ? inviteLink(session, invitePlaceOf(contextNow())) : null), [who.can, session]);
@@ -111,6 +115,11 @@ export function InviteSheet({ session, title, kind, scope, here, onClose }: {
             <Button kind="ghost" size="sm" icon={copied === "message" ? "check" : "copy"} onClick={() => { void copy("message"); }}>{copied === "message" ? "Copied" : "Copy invite message"}</Button>
             {code && <Button kind="ghost" size="sm" icon="qr" onClick={() => setRoom(true)}>Show to the room</Button>}
           </div>
+          {door && (
+            <div class="invite-door">
+              <Checkbox checked={door.closed} onChange={door.onChange} label={KNOCK_FIRST} sub={door.closed ? KNOCK_COURTESY : KNOCK_FIRST_SUB} />
+            </div>
+          )}
           <span class="sr-only" role="status">{copied === "link" ? "Link copied" : copied === "message" ? "Invite message copied" : ""}</span>
         </div>
       ) : (
