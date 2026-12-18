@@ -102,6 +102,34 @@ describe("Settings › General › Welcome tour (ONB-15)", () => {
     expect(saves).toEqual([]);
   });
 
+  it("does not skip or finish cards when the focused Next or Done receives a held Enter", async () => {
+    await mount();
+    const replay = must([...root.querySelectorAll<HTMLButtonElement>('[data-setting="welcome-tour"] button')].find((b) => b.textContent?.trim() === "Replay tour"), "Replay tour");
+    replay.focus();
+    await press(replay);
+    const down = (target: HTMLElement, key: string, repeat: boolean) => {
+      const event = new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(document.activeElement).toBe(button("Next"));
+    expect(down(button("Next"), "Enter", true)).toBe(true);
+    expect(down(button("Next"), "Enter", false)).toBe(false);
+    expect(down(button("Next"), " ", true)).toBe(false);
+    expect(tourAt.value).toBe(0);
+    await press(button("Next"));
+    expect(tourAt.value).toBe(1);
+    expect(down(button("Back"), "Enter", true)).toBe(false);
+    for (let i = 1; i < TOUR_STEPS.length - 1; i++) await press(button("Next"));
+    expect(document.activeElement).toBe(button("Done"));
+    expect(down(button("Done"), "Enter", true)).toBe(true);
+    expect(down(button("Done"), "Enter", false)).toBe(false);
+    expect(tourAt.value).toBe(TOUR_STEPS.length - 1);
+    await press(button("Done"));
+    expect(document.activeElement).toBe(replay);
+    expect(saves).toEqual([]);
+  });
+
   it("Escape at any step closes it", async () => {
     await mount();
     await press(must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Replay tour"), "Replay tour"));
