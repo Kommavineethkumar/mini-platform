@@ -197,6 +197,11 @@ export const COMMANDS: Record<string, () => void> = {
     const f = frontBrowserView();
     if (f) notifyView(f.id, "browser.reopenWindow");
   },
+  /** Print page or save as PDF: the Browser's own print entry (the print window, or a PDF in Downloads, by its engine). Nothing happens when no Browser is in front. */
+  "browser.savePdf": () => {
+    const f = frontBrowserView();
+    if (f) notifyView(f.id, "browser.savePdf");
+  },
   /** Close (the main window: hide) this window (⇧⌘W). */
   closeWindow: () => closeMainWindow(),
   lockMini: () => {
@@ -319,6 +324,8 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "browser.agentStorage", title: "Agent storage", sub: "See what agents saved for this site", keywords: ["agents", "agent", "storage", "saved", "site", "notes", "remember", "memory", "data", "browser"], icon: "agent", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+K" },
   // Reopen closed window: listed only while the Browser is in front, since the answer needs a Browser view.
   { name: "browser.reopenWindow", title: "Reopen closed window", sub: "Bring back the window you just closed", keywords: ["window", "reopen", "closed", "restore", "undo", "browser"], icon: "window", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+Shift+T" },
+  // Print page or save as PDF: listed only while the Browser is in front. The Browser answers in plain words where its engine cannot print (no key is shown: ⌘P only reaches the Browser while its own view has focus).
+  { name: "browser.savePdf", title: "Print page or save as PDF", sub: "Open the print window, or keep the page as a PDF", keywords: ["print", "pdf", "save", "page", "paper", "export", "browser"], icon: "download", available: () => !!frontBrowserView() },
   { name: "openInbox", title: "Open inbox", sub: "Mentions, assignments and requests from your team", keywords: ["inbox", "notifications", "mentions", "assigned", "review", "team", "unread"], icon: "bell", available: () => true },
   { name: "openBuilder", title: "Open visual Builder", sub: "Make or change an app", keywords: ["builder", "visual builder", "build", "make", "create", "app", "widget", "compose"], icon: "box", available: builderInstalled },
   { name: "buildWithAgent", title: "Build an app with the Agent", sub: "Start a chat that follows the Mini app skill", keywords: ["agent", "build", "make", "create", "app", "skill", "claude", "code"], icon: "box", available: agentInstalled },

@@ -7,7 +7,7 @@ vi.mock("./webview", () => ({ wv: { print } }));
 vi.mock("./pages", () => ({ pages }));
 vi.mock("./live", () => ({ quietToast: toast }));
 
-const { PRINT_LABEL, PRINT_DIALOG_LABEL, canSavePdf, pdfSavedText, printLabel, savePageAsPdf } = await import("./printPage");
+const { PRINT_LABEL, PRINT_DIALOG_LABEL, canSavePdf, pdfSavedText, printFromCommand, printLabel, savePageAsPdf } = await import("./printPage");
 const chromium = { features: { page: { evalReturnsValues: true, print: true } } };
 
 describe("Save page as PDF", () => {
@@ -75,5 +75,35 @@ describe("Save page as PDF", () => {
     expect(print).toHaveBeenCalledTimes(1);
     done({ name: "a.pdf" });
     await first;
+  });
+});
+
+// The command bar and the shell's command reach the same entry as the More row and the key. Unlike the key, which is left
+// alone where the engine cannot print, a command a person chose must answer in plain words.
+describe("Print from the command bar", () => {
+  const web = { url: "https://a.example/" };
+  beforeEach(() => { print.mockReset(); toast.mockReset(); });
+
+  it("prints where the engine can", async () => {
+    print.mockResolvedValue({ name: "a.pdf" });
+    await printFromCommand(chromium, web, { wvId: "wv1" }, "t1");
+    expect(print).toHaveBeenCalledWith("wv1");
+  });
+  it("says so where the engine cannot print, and does nothing else", async () => {
+    await printFromCommand({ features: { page: { evalReturnsValues: true } } }, web, { wvId: "wv1" }, "t1");
+    expect(print).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith("Printing isn't available in this view.");
+  });
+  it("says the same where the page has no native view of its own (the web shell)", async () => {
+    await printFromCommand(chromium, web, undefined, "t1");
+    expect(print).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith("Printing isn't available in this view.");
+  });
+  it("asks for a web page when the tab is not one", async () => {
+    await printFromCommand(chromium, { url: "mini://history" }, { wvId: "wv1" }, "t1");
+    await printFromCommand(chromium, undefined, undefined, "");
+    expect(print).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenNthCalledWith(1, "Open a web page to print it.");
+    expect(toast).toHaveBeenNthCalledWith(2, "Open a web page to print it.");
   });
 });
