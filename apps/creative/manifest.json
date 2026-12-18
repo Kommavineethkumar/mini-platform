@@ -184,6 +184,13 @@
       "default": false
     },
     {
+      "key": "labsCoins",
+      "type": "boolean",
+      "title": "Labs: Several votes on a card",
+      "description": "Several votes on a card in a Creative session with a vote limit: once you vote for a card, a round + beside the vote puts another of your votes on it, up to 3, and pressing the vote takes one back. Your votes show as a small stack of coins on the card, and the vote line shows the ones you have left as coins. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAgree",
       "type": "boolean",
       "title": "Labs: Agree together",

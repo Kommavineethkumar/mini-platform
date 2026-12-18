@@ -15,7 +15,7 @@ import {
 } from "@mini/kit";
 import {
   appCardSource, boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, RULES_ID, rulesOf,
-  spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
+  spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, VOTE_STACK_MAX, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
 import { KEYS, SESSION_SHORTCUTS } from "./shortcuts";
@@ -58,6 +58,8 @@ import { RewindBar, useRewindLab } from "./RewindBar";
 import { backSaid, drawOne, laneTitle, parkedSummary, parkId, parkSaid, ticketsOf, withoutParked, type Ticket } from "./park";
 import { agreeId, agreementOf, CALL_ID, decidedLane, SEALED_MAX, sealedId, sealedSummary, sealSaid, type Agreement, type Sealed } from "./agree";
 import { AgreeBar, SealMark, useAgreeLab } from "./AgreeBar";
+import { addVoteLabel, canAddVote, coinsSaid, mineOn, voteLabel, yourVotesText } from "./coins";
+import { CoinStack, useCoinsLab } from "./CoinStack";
 import { ParkLot, useParkLab } from "./ParkLot";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
@@ -179,6 +181,8 @@ const TURN_MS = 2400;
 interface CardActions {
   /** `said`: pressed from the keyboard on the card, so the result is read out once it lands. */
   vote(c: CardView, said?: boolean): void;
+  /** Several votes on a card (Labs): puts one more of this person's votes on a card they voted for. */
+  addVote(c: CardView): void;
   /** Gives the card one label, or takes it off (null). */
   label(c: CardView, label: Label | null): void;
   /** Card reactions (Labs): adds this person's reaction of that kind, or takes it back when it is already theirs. */
@@ -343,6 +347,8 @@ interface CardProps {
   veiled?: boolean;
   /** This person has no votes left: why, said on a vote they have not given (it stays pressable and says so again). */
   spent?: string;
+  /** Several votes on a card (Labs): the session has a vote limit and the lab is on, so a card can take more votes. */
+  coins?: boolean;
   /** Hidden votes are being shown: the card's place in its lane, so the counts come in one after another. */
   reveal?: number;
   /** Light up (Labs): the most votes any card on the board has; left out while the lab is off. */
@@ -388,7 +394,7 @@ const stackClaims = new WeakSet<Event>();
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn, sealed }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, coins = false, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn, sealed }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -719,15 +725,24 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           )}
           <button
             type="button" class={`vote${held ? " spent" : ""}${veiled ? " veiled" : ""}`} aria-pressed={view.mine} disabled={readonly} aria-disabled={held ? "true" : undefined}
-            aria-label={`${view.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
+            aria-label={coins ? voteLabel(mineOn(view), short, votes) : `${view.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
             title={held ? spent : veiled ? (view.mine ? "You voted for this card. Votes are hidden until they are shown." : "Votes are hidden until they are shown") : view.voters.length ? `Voted by ${view.voters.join(", ")}` : readonly ? "No votes yet" : "Vote for this card"}
             aria-description={held ? spent : votedBy(view.voters) || undefined}
             onClick={() => act.vote(view)}
           >
-            <Icon name="up" size={12} />
+            {coins && view.mine ? <CoinStack n={mineOn(view)} /> : <Icon name="up" size={12} />}
             {veiled ? <span class="vote-n vote-veil">{view.mine ? "Voted" : <span class="sr-only">Hidden</span>}</span>
               : <span class="vote-n"><span key={view.votes} class={tick.current ? `tick-${tick.current}` : undefined}>{view.votes}</span></span>}
           </button>
+          {coins && view.mine && !readonly && mineOn(view) < VOTE_STACK_MAX && (
+            <button
+              type="button" class={`vote-more${spent !== undefined ? " spent" : ""}`} aria-label={addVoteLabel(mineOn(view), short)}
+              aria-disabled={spent !== undefined ? "true" : undefined} title={spent ?? `${yourVotesText(mineOn(view))} on this card. Put another on it`}
+              onClick={() => act.addVote(view)}
+            >
+              <Icon name="plus" size={12} />
+            </button>
+          )}
           {!readonly && draft === null && (
             <span class="card-more">
               <IconButton icon="more" label={`More for ${short}`} haspopup="menu" expanded={menu !== null} onClick={(e) => openMenu(menu ? null : menuAt(e))} />
@@ -837,6 +852,8 @@ interface LaneProps {
   veiled?: boolean;
   /** This person has no votes left, and why (see CardProps.spent). */
   spent?: string;
+  /** Several votes on a card (see CardProps.coins). */
+  coins?: boolean;
   /** Hidden votes are being shown: each card's count comes in after the one above it. */
   revealing?: boolean;
   /** Light up (Labs): the most votes any card on the board has, and the colour of each person here by name. */
@@ -871,7 +888,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, sealed, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, coins = false, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, sealed, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   // A card about a part: a press on a part in the sketch brings the person here, to write the card.
@@ -1089,7 +1106,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
               key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act}
               top={top === c.id} landed={landed.has(c.id) && !away.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)} current={current === c.id}
               onDrag={readonly ? undefined : onDrag} dragged={drag?.id === c.id} away={away.get(c.id)}
-              veiled={veiled} spent={spent} reveal={revealing ? i : undefined} most={most} hues={hues}
+              veiled={veiled} spent={spent} coins={coins} reveal={revealing ? i : undefined} most={most} hues={hues}
               mark={marks?.get(c.id)} pulse={pulse?.id === c.id ? pulse.n : undefined}
               reactions={reacts ? reacts.get(c.id) ?? NO_REACTS : undefined} meId={meId}
               {...(stacks ? stackProps(c, stacks, views, openStacks, dragTop, readonly) : null)} stackName={stackNames?.get(c.id)}
@@ -1850,10 +1867,10 @@ function CatchUpLine({ caught, steps, walked, hues, onStep, onClose }: { caught:
  * has (filled once given) with "2 votes left" in words, and "Votes are hidden until they are shown." with Show votes
  * for whoever runs it. A vote pressed with none left makes the line say why for a moment.
  */
-function VoteMeter({ rules, left, used, canRun, onShow, nudged }: { rules: VoteRules; left: number | null; used: number; canRun: boolean; onShow: () => void; nudged: boolean }) {
+function VoteMeter({ rules, left, used, canRun, onShow, nudged, coins = false }: { rules: VoteRules; left: number | null; used: number; canRun: boolean; onShow: () => void; nudged: boolean; coins?: boolean }) {
   const budget = rules.votes;
   return (
-    <div class={`vote-meter${nudged ? " nudged" : ""}`}>
+    <div class={`vote-meter${nudged ? " nudged" : ""}${coins ? " coins" : ""}`}>
       {left !== null && budget > 0 && (
         <span class="vote-budget">
           <span class="vote-dots" aria-hidden="true">
@@ -2062,6 +2079,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Agree together (Labs, agree.ts): Creative's own `labsAgree` setting, followed live. One card at a time goes on the
   // table, everyone here holds to agree, and whoever runs the session decides it; decided cards keep who agreed.
   const agreeLabOn = useAgreeLab();
+  const coinsLabOn = useCoinsLab();
   const agreement = useMemo<Agreement>(() => (agreeLabOn ? agreementOf(asThen) : NO_AGREEMENT), [agreeLabOn, asThen]);
   const agreementNow = useRef(agreement);
   agreementNow.current = agreement;
@@ -2114,6 +2132,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const left = rs.readOnly ? null : votesLeft(board, rules);
   const used = votesUsed(board);
   const spent = left === 0 ? spentText(rules.votes) : undefined;
+  // Several votes on a card (Labs): only with a vote limit, where a vote spent on one card is one fewer for another.
+  const coinsOn = coinsLabOn && rules.votes > 0;
   // Light up: the brightest card sets the scale, and faces take the colour their person has in the header. While the
   // votes are hidden the lights stay off too, since a glow or a face would tell what the counts hide.
   const most = useMemo(() => (lightUp && !veiled ? mostVotes(board.lanes) : undefined), [lightUp, veiled, board]);
@@ -2268,8 +2288,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const togetherOn = useTogetherLab() && kind === "build";
   const togetherHere = useRef(togetherOn);
   togetherHere.current = togetherOn;
-  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules });
-  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules };
+  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, coins: coinsOn });
+  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, coins: coinsOn };
   const copyRequest = useRef(0);
   useLayoutEffect(() => {
     // A room can lose and regain access without being replaced. An old copy must stay retired.
@@ -2343,10 +2363,42 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (!c.mine && before !== null) ctxRef.current.left = before - 1;
       sayVote.current = say ? { id: c.id, mine: c.mine } : null;
       const voted = () => retried(c.id, VOTE_FAILED, UNVOTE_FAILED);
+      // Several votes on a card (Labs): pressing the vote takes one back at a time, keeping when the first was given.
+      const n = mineOn(c);
+      if (ctxRef.current.coins && n > 1) {
+        const mine = entries.find((e) => e.id === voteId(c.id, self.id) && e.value.t === "vote");
+        const at = mine?.value.t === "vote" ? mine.value.at : Date.now();
+        if (before !== null) ctxRef.current.left = before + 1;
+        sayVote.current = null;
+        const short = oneLine(c.card.text, 40);
+        setSaid("");
+        track(r.update(voteId(c.id, self.id), n - 1 > 1 ? { t: "vote", card: c.id, by: self, at, n: n - 1 } : { t: "vote", card: c.id, by: self, at }))
+          .then(() => { voted(); setSaid(coinsSaid(n - 1, short)); }, failed(UNVOTE_FAILED, c.id));
+        return;
+      }
       if (!c.mine) { track(r.update(voteId(c.id, self.id), { t: "vote", card: c.id, by: self, at: Date.now() })).then(voted, failed(VOTE_FAILED, c.id)); return; }
       // Every vote of mine for the card, in case another client stored one under a different id.
       const mine = entries.filter((e) => e.value.t === "vote" && e.value.card === c.id && e.value.by.id === self.id);
       track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id })))).then(voted, failed(UNVOTE_FAILED, c.id));
+    },
+    addVote(c) {
+      const { room: r, entries, me: self, left: before, rules: now } = ctxRef.current;
+      if (!r || r.readOnly || !c.mine) return;
+      if (before === 0) {
+        setNudge((k) => k + 1);
+        setSaid("");
+        setTimeout(() => setSaid(spentText(now.votes)), 0);
+        return;
+      }
+      if (!canAddVote(c, now, before)) return;
+      const n = mineOn(c) + 1;
+      if (before !== null) ctxRef.current.left = before - 1;
+      const mine = entries.find((e) => e.id === voteId(c.id, self.id) && e.value.t === "vote");
+      const at = mine?.value.t === "vote" ? mine.value.at : Date.now();
+      const short = oneLine(c.card.text, 40);
+      setSaid("");
+      track(r.update(voteId(c.id, self.id), { t: "vote", card: c.id, by: self, at, n }))
+        .then(() => { retried(c.id, VOTE_FAILED, UNVOTE_FAILED); setSaid(coinsSaid(n, short)); }, failed(VOTE_FAILED, c.id));
     },
     label(c, label) {
       if ((c.card.label ?? null) === label) return;
@@ -3332,7 +3384,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           onPart={aboutOpen ? startAbout : undefined} pointing={aboutOpen ? aboutAsk?.about : undefined} />
       )}
       {room && !loading && (rules.votes > 0 || veiled) && (
-        <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />
+        <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} coins={coinsOn} />
       )}
       {room && !loading && catchUpShown && caught && (
         <CatchUpLine caught={caught} steps={total} walked={walked.size} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
@@ -3370,7 +3422,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={most !== undefined ? hues : undefined}
                 marks={marks} pulse={pulse} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
                 stacks={stacks} stackNames={stackNames} sealed={agreeLabOn ? agreement.sealed : undefined} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
-                veiled={veiled} spent={spent} revealing={revealing}
+                veiled={veiled} spent={spent} coins={coinsOn} revealing={revealing}
                 pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined}
                 about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}
               />

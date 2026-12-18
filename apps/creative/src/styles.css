@@ -1074,3 +1074,27 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .agree-seg:not(.filling)::after { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .agree-seg:not(.filling)::after { transition: none; } }
 @media (forced-colors: active) { .creative-app .agree-bar, .creative-app .agree-hold, .creative-app .agree-meter { border: 1px solid CanvasText; } .creative-app .agree-seg { border: 1px solid CanvasText; } .creative-app .agree-seg::after { background: Highlight; } .creative-app .seal-mark { border: 1px solid CanvasText; } }
+
+/* Several votes on a card (Labs, coins.ts). The vote line's dots read as coins in a purse: each unspent one is a full
+   coin and a spent one leaves an empty ring where it was. On a card, this person's votes sit as a small stack of coins
+   in the vote, the newest dropping in last, and a round + beside it puts another on. */
+.creative-app .vote-meter.coins .vote-dot { width: 12px; height: 12px; background: var(--k); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--k-ink) 35%, transparent); } /* style-ok: the inset ring draws the coin's rim, not a raised shadow */
+.creative-app .vote-meter.coins .vote-dot.on { background: none; border-style: dashed; box-shadow: none; transform: scale(.85); }
+.creative-app .coin-stack { display: inline-flex; align-items: center; }
+.creative-app .coin { width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--k-ink); border-radius: var(--r-round); background: var(--k); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--raised) 45%, transparent); animation: creative-coin-in var(--dur-base) var(--ease, ease-out) both; animation-delay: calc(min(var(--i, 0), 2) * var(--t-stagger) * 4); } /* style-ok: the inset ring draws the coin's rim, not a raised shadow */
+.creative-app .coin + .coin { margin-left: calc(var(--sp-1) * -1); }
+.creative-app .vote-more { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-left: calc(var(--sp-1) * -1); padding: 0; border: 1px dashed var(--k); border-radius: var(--r-round); background: none; color: var(--k-ink); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.creative-app .vote-more:hover { background: var(--k-wash); border-style: solid; }
+.creative-app .vote-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .vote-more.spent { border-color: var(--hair); color: var(--muted); cursor: default; }
+.creative-app .vote-more.spent:hover { background: none; border-style: dashed; }
+@keyframes creative-coin-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (pointer: coarse) { .creative-app .vote-more { width: 44px; height: 44px; margin-left: 0; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .coin { animation: none; } :root:not([data-motion="full"]) .creative-app .vote-more { transition: none; } }
+:root[data-motion="reduced"] .creative-app .coin { animation: none; }
+:root[data-motion="reduced"] .creative-app .vote-more { transition: none; }
+@media (forced-colors: active) {
+  .creative-app .coin, .creative-app .vote-meter.coins .vote-dot { forced-color-adjust: none; background: CanvasText; border-color: CanvasText; box-shadow: none; }
+  .creative-app .vote-meter.coins .vote-dot.on { background: Canvas; }
+  .creative-app .vote-more { border-color: ButtonText; color: ButtonText; }
+}

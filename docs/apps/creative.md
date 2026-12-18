@@ -274,6 +274,16 @@ Everyone who can write holds `Hold to agree`. The button is cut into one segment
 
 The idea comes from vibrant.design's [Hold to Delete Confirmation](https://vibrant.design/feed/g830j8v-hold-to-delete-confirmation) by aadi, a delete dialog whose wide button is cut into segments that fill while it is held; nothing is copied. Mini turns the deliberate hold from "are you sure" into "I agree", with one segment per person, so a group decision is visible and nobody is counted who did not take part.
 
+### Labs: Several votes on a card
+
+Off by default. Turn it on in Settings › Labs (`Several votes on a card`) or in Creative's own settings. It works in a session with a vote limit (`3 votes each`), where a vote given to one card is one fewer for another. Once you vote for a card, a round `+` beside its vote puts another of your votes on it, up to 3 on one card. Pressing the vote itself then takes one back at a time, and the last press takes your vote off the card as before. The session hears where you are once each lands (`2 of your votes are on Weekly demo`).
+
+Your votes on a card show as a small stack of coins in its vote, the newest dropping in last, and the card's count includes them. The vote line shows the votes you have left as full coins and the ones you have spent as empty rings, so you can see at a glance how many you still hold. With none left, the `+` says why, as a vote does. Without a vote limit there is nothing to spend, so the `+` does not show.
+
+A person's votes on a card stay one stored vote with a count, so the board counts them the same with the lab on or off, and older sessions read as one vote each. Hidden votes stay hidden: you see only your own coins until whoever runs the session shows the votes. Catch-up counts each vote that was added while you were away, and Rewind shows a card's votes from when the first one was given.
+
+The idea comes from vibrant.design's [Skeuomorphic Swipe Action Buttons](https://vibrant.design/feed/icycq8f-skeuomorphic-swipe-action-buttons) by Adi., where a coin slides into a slot to pay; nothing is copied. Mini turns the coin into a vote you spend, so a room's limited votes feel like something worth placing, and putting more than one on a card shows how strongly people feel, not only how many.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -383,5 +393,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Rewind a session (Labs) | `apps/creative/src/rewind.ts` (the span, the board as it was, ticks, moments and words), `RewindBar.tsx`, `Session.tsx`, `styles.css` |
 | Parking lot (Labs) | `apps/creative/src/park.ts` (tickets, numbering, words and the summary part), `ParkLot.tsx`, `model.ts` (the stored parking), `Session.tsx`, `styles.css` |
 | Agree together (Labs) | `apps/creative/src/agree.ts` (the call, agreements, segments, words and the summary part), `AgreeBar.tsx`, `model.ts` (the stored call, agreements and decided cards), `Session.tsx`, `styles.css` |
+| Several votes on a card (Labs) | `apps/creative/src/coins.ts` (the setting, what the buttons do and say), `CoinStack.tsx`, `model.ts` (a vote's count, up to 3), `catchUp.ts`, `Session.tsx`, `styles.css` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

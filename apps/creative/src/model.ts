@@ -169,7 +169,12 @@ export interface ChangedMark { at: number; app?: string }
 /** The longest app name a mark keeps. */
 export const MAX_CHANGED_APP = 80;
 /** One person's vote for one card. Each vote is an entry of its own, so two people voting at once never collide. */
-export interface Vote { t: "vote"; card: string; by: Person; at: number }
+export interface Vote { t: "vote"; card: string; by: Person; at: number; n?: number }
+/**
+ * Several votes on a card (Labs; coins.ts): the most votes one person can put on one card. A vote without `n` is one
+ * vote, so a board counts the same whichever version wrote it.
+ */
+export const VOTE_STACK_MAX = 3;
 /**
  * How the session votes, set by whoever runs it: how many votes each person has (0: as many as there are cards), and
  * whether the counts stay hidden until they are shown. One entry under `RULES_ID`; a room without it votes freely.
@@ -259,7 +264,10 @@ export function itemProblem(x: unknown): string | null {
     if (!isFromApp(x.fromApp) || !isTime(x.at)) return "The card does not say which app wrote it.";
   } else if (x.fromApp !== undefined) return "A card is written by a person or by an app, not both.";
   else if (!isPerson(x.by) || !isTime(x.at)) return "The card does not say who wrote it.";
-  if (x.t === "vote") return isText(x.card, LIMITS.id) ? null : "The vote does not say which card it is for.";
+  if (x.t === "vote") {
+    if (!isText(x.card, LIMITS.id)) return "The vote does not say which card it is for.";
+    return x.n === undefined || (typeof x.n === "number" && Number.isSafeInteger(x.n) && x.n >= 1 && x.n <= VOTE_STACK_MAX) ? null : `Put between 1 and ${VOTE_STACK_MAX} votes on a card.`;
+  }
   if (x.t === "react") return isText(x.card, LIMITS.id) && isReaction(x.kind) ? null : "Choose one of the reactions for a card.";
   if (x.t === "stack") return isText(x.card, LIMITS.id) && isText(x.onto, LIMITS.id) && x.card !== x.onto ? null : "Choose another card to stack this one on.";
   if (x.t === "stackname") return isText(x.card, LIMITS.id) && isText(x.name, STACK_NAME_MAX) ? null : `Give the stack a name of up to ${STACK_NAME_MAX} characters.`;
@@ -472,7 +480,7 @@ export const sessionCount = (list: SessionList): number => list.now.length + lis
 
 export const voteId = (card: string, person: string): string => `v:${card}:${person}`;
 
-export interface CardView { id: string; card: Card; votes: number; mine: boolean; voters: string[] }
+export interface CardView { id: string; card: Card; votes: number; mine: boolean; voters: string[]; /** How many of this person's votes are on the card, when more than one (Labs; coins.ts). */ mineN?: number }
 export interface LaneView { lane: Lane; cards: CardView[] }
 export interface Board { lanes: LaneView[]; cards: number; votes: number }
 
@@ -501,8 +509,8 @@ function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]
 /**
  * A room's entries as the board of a session of this kind. Cards keep the order they were written in, or go by
  * votes when asked. A card whose lane this kind does not have (the kind was changed, or another version wrote it)
- * is shown in the first lane rather than lost. A person counts once per card, and a vote for a card that is gone
- * counts for nothing.
+ * is shown in the first lane rather than lost. A person counts once per card, with as many votes as they put on it,
+ * and a vote for a card that is gone counts for nothing.
  */
 export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, byVotes = false): Board {
   const isArr = Array.isArray(entries);
@@ -527,9 +535,10 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
     const key = voteId(v.card, v.by.id);
     if (seen.has(key)) continue;
     seen.add(key);
-    view.votes++; counted++;
+    const weight = v.n ?? 1;
+    view.votes += weight; counted += weight;
     view.voters.push(v.by.name);
-    if (v.by.id === me) view.mine = true;
+    if (v.by.id === me) { view.mine = true; if (weight > 1) view.mineN = weight; }
   }
   const lanes = LANES[kind].map((lane): LaneView => ({ lane, cards: [] }));
   const laneById = new Map<string, LaneView>();
@@ -554,7 +563,7 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.votes, c.mine ? (c.mineN ?? 1) : 0, ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
@@ -645,7 +654,7 @@ export function rulesOf(entries: Iterable<Entry<Item>>): VoteRules {
 /** How many of a person's votes are on the board's cards now: a vote for a deleted card is free again. */
 export function votesUsed(board: Board): number {
   let n = 0;
-  for (const l of board.lanes) for (const c of l.cards) if (c.mine) n++;
+  for (const l of board.lanes) for (const c of l.cards) if (c.mine) n += c.mineN ?? 1;
   return n;
 }
 
@@ -673,7 +682,7 @@ export const budgetText = (n: number): string => n === 0 ? "No vote limit" : n =
 export function veil(board: Board): Board {
   const lanes = board.lanes.map((l): LaneView => ({
     lane: l.lane,
-    cards: l.cards.map((c) => ({ id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [] })),
+    cards: l.cards.map((c) => (c.mineN === undefined ? { id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [] } : { id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [], mineN: c.mineN })),
   }));
   return { lanes, cards: board.cards, votes: 0 };
 }
