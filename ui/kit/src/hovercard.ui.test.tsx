@@ -98,6 +98,40 @@ describe("a row's card", () => {
     expect(card()).toBeNull();
   });
 
+  it("stays open while the pointer is on the card, and closes after it leaves the card", () => {
+    mount();
+    enter("a");
+    wait(HOVER_OPEN_MS);
+    leave("a");
+    act(() => { card()?.dispatchEvent(new Event("pointerenter")); }); // the card lies over row b: the pointer reaches it first
+    wait(HOVER_CLOSE_MS * 4);
+    expect(card()?.textContent).toBe("card a");
+    act(() => { card()?.dispatchEvent(new Event("pointerleave")); });
+    wait(HOVER_CLOSE_MS - 1);
+    expect(card()).not.toBeNull();
+    wait(1);
+    expect(card()).toBeNull();
+  });
+
+  it("does not swap to the row under it while the pointer is on the card", () => {
+    mount();
+    enter("a");
+    wait(HOVER_OPEN_MS);
+    leave("a");
+    act(() => { card()?.dispatchEvent(new Event("pointerenter")); });
+    wait(HOVER_SWITCH_MS * 2);
+    expect(card()?.textContent).toBe("card a");
+  });
+
+  it("a key press still closes it while the pointer is on the card", () => {
+    mount();
+    enter("a");
+    wait(HOVER_OPEN_MS);
+    act(() => { card()?.dispatchEvent(new Event("pointerenter")); });
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    expect(card()).toBeNull();
+  });
+
   it("does not redraw the other rows when one card opens and closes", () => {
     mount();
     const before = { ...renders };

@@ -139,8 +139,10 @@ export function useHoverCard(opts: { id: string; disabled: boolean }): HoverCard
   };
 }
 
-/** The card itself: read-only, so the pointer passes through it to the rows it covers (a card below a row sits over the next rows).
- *  `id` must be the row's `describedBy`. It is placed after it is measured, and dropped when there is no clear place. */
+/** The card itself: read-only (no buttons, never takes focus) but it does take the pointer. A card below a row sits over the next rows,
+ *  so a pointer on its way to the card would otherwise land on one of them and swap the card; while the pointer is on the card it
+ *  stays open (`enterCard`), and it closes after the pointer leaves it. `id` must be the row's `describedBy`. It is placed after it
+ *  is measured, and dropped when there is no clear place. */
 export function HoverCard({ anchor, id, children }: { anchor: HTMLElement; id: string; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -161,6 +163,8 @@ export function HoverCard({ anchor, id, children }: { anchor: HTMLElement; id: s
         role="tooltip"
         class="mini-hovercard"
         data-ready={at ? "1" : "0"}
+        onPointerEnter={(e) => { if (e.pointerType !== "touch") intent.enterCard(); }}
+        onPointerLeave={() => intent.leaveCard()}
         style={{ left: `${at?.x ?? 0}px`, top: `${at?.y ?? 0}px` }}
       >
         {children}
