@@ -502,6 +502,8 @@ function Stage({ live, ask, log, turnNo, meId, canStop, onStop, benchName, pins,
   // when the band opened is simply drawn.
   const seen = useRef<{ key: string; screen: typeof screen }>({ key: screenKey, screen });
   const rows = useMemo(() => (screen ? stageDiff(seen.current.key === screenKey ? screen : seen.current.screen, screen) : []), [screenKey]);
+  const groupedFeedbackId = useId();
+  const repeated = new Set(rows.filter((r) => r.state !== "gone" && !r.key.endsWith(":0")).map(aboutKey));
   useLayoutEffect(() => { seen.current = { key: screenKey, screen }; }, [screenKey]);
   const phase = current?.phase ?? "idle";
   const moving = togetherBusy(phase) && ask !== null && ask.turn === current?.turn;
@@ -542,8 +544,9 @@ function Stage({ live, ask, log, turnNo, meId, canStop, onStop, benchName, pins,
       {moving && current?.doing && (
         <p class="tg-doing"><span class="tg-pointer" aria-hidden="true" /><span key={current.doing} class="tg-doing-words">{current.doing}</span></p>
       )}
+      {repeated.size > 0 && <p id={groupedFeedbackId} class="tg-note muted">Feedback is grouped when parts have the same type and label.</p>}
       {rows.length > 0 && (
-        <ol class="tg-sketch" aria-label={current?.app ? `Sketch of ${current.app}` : "Sketch of the app"}>
+        <ol class="tg-sketch" aria-label={current?.app ? `Sketch of ${current.app}` : "Sketch of the app"} aria-describedby={repeated.size ? groupedFeedbackId : undefined}>
           {rows.map((r) => {
             const gone = r.state === "gone";
             const key = aboutKey(r);
@@ -556,7 +559,7 @@ function Stage({ live, ask, log, turnNo, meId, canStop, onStop, benchName, pins,
             return (
               <li key={r.key} class={`tg-slot ${r.k}`} aria-hidden={gone ? "true" : undefined}>
                 {about
-                  ? <button type="button" class={cls} aria-label={`${writeAboutLabel(about)}${fresh}`} title={writeAboutLabel(about)} onClick={() => onPart?.(about)}>{r.t}</button>
+                  ? <button type="button" class={cls} aria-label={`${writeAboutLabel(about)}${fresh}`} aria-describedby={repeated.has(key) ? groupedFeedbackId : undefined} title={writeAboutLabel(about)} onClick={() => onPart?.(about)}>{r.t}</button>
                   : (
                     <span class={cls} onAnimationEnd={gone ? (e) => { if (e.target === e.currentTarget) { const li = (e.currentTarget as HTMLElement).parentElement; if (li) li.hidden = true; } } : undefined}>
                       <span class="sr-only">{`${PART_WORD[r.k]}: `}</span>{r.t}{fresh && <span class="sr-only">{fresh}</span>}

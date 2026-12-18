@@ -260,10 +260,10 @@ describe("build an app together", () => {
 describe("build an app together: point at a part to change it", () => {
   const SAVE: CardAbout = { k: "button", t: "Save" };
   const screen = [{ k: "heading", t: "Packing list" }, { k: "field", t: "Item" }, { k: "button", t: "Save" }] as const;
-  const staged = (o: { phase?: string; doing?: string; ask?: Record<string, unknown> | null; log?: Record<string, unknown> } = {}): Entry<Item>[] => [
+  const staged = (o: { phase?: string; doing?: string; ask?: Record<string, unknown> | null; log?: Record<string, unknown>; screen?: readonly CardAbout[] } = {}): Entry<Item>[] => [
     { id: "tg:bench", value: { t: "tg:bench", by: ana, app: "Packing list", at: 1 } },
     { id: "tg:wheel", value: { t: "tg:wheel", who: kenji, by: ana, at: 1, turns: 0 } },
-    { id: "tg:live", value: { t: "tg:live", phase: o.phase ?? "done", turn: TURN, app: "Packing list", ...(o.doing ? { doing: o.doing } : {}), screen: screen.map((p) => ({ ...p })), by: ana, at: 9 } as unknown as Item },
+    { id: "tg:live", value: { t: "tg:live", phase: o.phase ?? "done", turn: TURN, app: "Packing list", ...(o.doing ? { doing: o.doing } : {}), screen: (o.screen ?? screen).map((p) => ({ ...p })), by: ana, at: 9 } as unknown as Item },
     ...(o.ask ? [{ id: "tg:ask", value: o.ask as unknown as Item }] : []),
     ...(o.log ? [{ id: "tg:log", value: o.log as unknown as Item }] : []),
   ];
@@ -278,6 +278,30 @@ describe("build an app together: point at a part to change it", () => {
     await act(() => { root.querySelector<HTMLButtonElement>('button.tg-part[aria-label="Write a card about the button “Save”"]')?.click(); });
     expect(onPart).toHaveBeenCalledWith(SAVE);
     expect(Object.keys(onPart.mock.calls[0]?.[0] as object).sort()).toEqual(["k", "t"]);
+  });
+
+  it("explains shared feedback on both repeated buttons without moving their pin or changing the target", async () => {
+    const field: CardAbout = { k: "field", t: "Save" };
+    const onPart = vi.fn();
+    const list = [...staged({ screen: [SAVE, field, SAVE] }), withAbout("c1", "todo", SAVE)];
+    const room = await show(list, kenji, [ana], { onPart });
+    const sketch = root.querySelector(".tg-sketch");
+    const grouped = sketch?.getAttribute("aria-describedby");
+    expect(grouped && document.getElementById(grouped)?.textContent).toBe("Feedback is grouped when parts have the same type and label.");
+    const parts = [...root.querySelectorAll<HTMLButtonElement>(".tg-sketch button.tg-part")];
+    expect(parts.map((button) => button.getAttribute("aria-describedby"))).toEqual([grouped, null, grouped]);
+    expect(parts.map((button) => button.parentElement?.querySelector(".tg-pin")?.textContent ?? null)).toEqual(["1, 1 card about this", null, null]);
+    await act(async () => { parts[0]?.click(); parts[2]?.click(); });
+    expect(onPart.mock.calls).toEqual([[SAVE], [SAVE]]);
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.patch).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+    expect(fx.call).not.toHaveBeenCalled();
+
+    await show(staged({ screen: [SAVE, field] }), kenji, [ana], { onPart });
+    expect(root.querySelector(".tg-sketch")?.hasAttribute("aria-describedby")).toBe(false);
+    expect(root.querySelector(".tg-sketch button[aria-describedby]")).toBeNull();
+    expect(grouped && document.getElementById(grouped)).toBeNull();
   });
 
   it("outlines the part a card is being written about", async () => {
