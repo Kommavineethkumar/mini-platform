@@ -13,7 +13,7 @@ import { oneLine, STACK_NAME_MAX } from "./model";
 import "./FindGroups.css";
 
 /** How long the cards take to fly onto their top card. */
-const GATHER_MS = 420;
+export const GATHER_MS = 420;
 /** How many cards a row names before "and N more". */
 const ROW_CARDS = 3;
 
@@ -26,12 +26,14 @@ export interface FindGroupsProps {
   onGroup: (groups: readonly Found[]) => void;
   onClose: () => void;
   readonly?: boolean;
+  /** The group in view changed (or there is none): the room is shown the same group in this person's colour. */
+  onLook?: (group: Found | null) => void;
 }
 
-interface Flight { key: string; from: Box; to: Box; words: string; delay: number }
+export interface Flight { key: string; from: Box; to: Box; words: string; delay: number }
 
 /** The tray and, over the lanes, the threads of the group in view and the cards in flight. */
-export function FindGroups({ found, lanes, textOf, onGroup, onClose, readonly }: FindGroupsProps) {
+export function FindGroups({ found, lanes, textOf, onGroup, onClose, readonly, onLook }: FindGroupsProps) {
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   const [look, setLook] = useState<string | null>(null);
   const [flights, setFlights] = useState<readonly Flight[]>([]);
@@ -74,6 +76,15 @@ export function FindGroups({ found, lanes, textOf, onGroup, onClose, readonly }:
   };
 
   const lookAt = found.find((f) => f.key === look) ?? null;
+  // The room sees the group in view as it is named; the tray closing takes it down.
+  const shared = lookAt ? named(lookAt) : null;
+  const sharedKey = shared ? `${shared.top}\u0001${shared.joins.join("\u0001")}\u0001${shared.name}` : "";
+  const sharedNow = useRef(shared);
+  sharedNow.current = shared;
+  const lookNow = useRef(onLook);
+  lookNow.current = onLook;
+  useEffect(() => { lookNow.current?.(sharedNow.current); }, [sharedKey]);
+  useEffect(() => () => { lookNow.current?.(null); }, []);
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
     e.preventDefault();
@@ -146,26 +157,19 @@ function GatherLayer({ lanes, look, flights }: { lanes: { current: HTMLElement |
   }, [lookKey, lanes]);
 
   if (!boxes && flights.length === 0) return null;
-  const mid = (b: Box) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
   return (
     <div class="gather-layer" aria-hidden="true">
       {boxes && (
         <>
           <svg class="gather-threads" aria-hidden="true">
-            {boxes.joins.map((b, i) => {
-              const a = mid(b), t = mid(boxes.top);
-              // A thread that sags a little, like string between two pins.
-              const cx = (a.x + t.x) / 2, cy = Math.max(a.y, t.y) + Math.min(48, Math.abs(a.x - t.x) / 4 + 12);
-              return <path key={i} class="gather-thread" d={`M${a.x},${a.y} Q${cx},${cy} ${t.x},${t.y}`} pathLength={1} />;
-            })}
+            {boxes.joins.map((b, i) => <path key={i} class="gather-thread" d={threadPath(b, boxes.top)} pathLength={1} />)}
           </svg>
           {boxes.joins.map((b, i) => <div key={i} class="gather-ring" style={boxStyle(b)} />)}
           <div class="gather-ring top" style={boxStyle(boxes.top)} />
         </>
       )}
       {flights.map((f) => (
-        <div key={f.key} class="gather-flight"
-          style={{ ...boxStyle(f.to), "--fx": `${Math.round(f.from.left - f.to.left)}px`, "--fy": `${Math.round(f.from.top - f.to.top)}px`, "--fw": String(f.from.width / Math.max(1, f.to.width)), "--fh": String(f.from.height / Math.max(1, f.to.height)), "--fd": `${f.delay}ms`, "--fdur": `${GATHER_MS}ms` } as JSX.CSSProperties}>
+        <div key={f.key} class="gather-flight" style={flightStyle(f)}>
           <span class="gather-flight-words">{f.words}</span>
         </div>
       ))}
@@ -173,4 +177,17 @@ function GatherLayer({ lanes, look, flights }: { lanes: { current: HTMLElement |
   );
 }
 
-const boxStyle = (b: Box): JSX.CSSProperties => ({ left: `${Math.round(b.left)}px`, top: `${Math.round(b.top)}px`, width: `${Math.round(b.width)}px`, height: `${Math.round(b.height)}px` });
+/** A thread that sags a little, like string between two pins, from the middle of one card to the middle of another. */
+export function threadPath(from: Box, to: Box): string {
+  const a = { x: from.left + from.width / 2, y: from.top + from.height / 2 }, t = { x: to.left + to.width / 2, y: to.top + to.height / 2 };
+  const cx = (a.x + t.x) / 2, cy = Math.max(a.y, t.y) + Math.min(48, Math.abs(a.x - t.x) / 4 + 12);
+  return `M${a.x},${a.y} Q${cx},${cy} ${t.x},${t.y}`;
+}
+
+/** The custom properties a card in flight reads (FindGroups.css, creative-gather). */
+export const flightStyle = (f: Flight): JSX.CSSProperties => ({
+  ...boxStyle(f.to), "--fx": `${Math.round(f.from.left - f.to.left)}px`, "--fy": `${Math.round(f.from.top - f.to.top)}px`,
+  "--fw": String(f.from.width / Math.max(1, f.to.width)), "--fh": String(f.from.height / Math.max(1, f.to.height)), "--fd": `${f.delay}ms`, "--fdur": `${GATHER_MS}ms`,
+} as JSX.CSSProperties);
+
+export const boxStyle = (b: Box): JSX.CSSProperties => ({ left: `${Math.round(b.left)}px`, top: `${Math.round(b.top)}px`, width: `${Math.round(b.width)}px`, height: `${Math.round(b.height)}px` });

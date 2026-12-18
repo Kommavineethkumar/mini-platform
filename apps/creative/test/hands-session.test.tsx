@@ -49,6 +49,8 @@ function fakeRoom(list: Row[], peers: unknown[]) {
       return () => { set.delete(cb); };
     },
     move(next: unknown[]) { people = next; for (const cb of watch.get("presence") ?? []) cb(); },
+    /** Rows arrive from someone else. */
+    add(rows: Row[]) { list.push(...rows); for (const cb of watch.get("change") ?? []) cb(); },
     get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
   };
@@ -197,5 +199,63 @@ describe("find groups", () => {
     expect(root.querySelectorAll(".gather-layer .gather-ring")).toHaveLength(2);
     expect(root.querySelectorAll(".gather-layer .gather-thread")).toHaveLength(1);
     expect(root.querySelector(".gather-ring.top")).not.toBeNull();
+  });
+});
+
+const amyLooks = (gather: unknown) => ({ id: "amy", name: "Amy", hue: 2, session: "a", at: 1, live: { gather } });
+
+describe("gathering together", () => {
+  it("shows the room the group in view in my tray, as I name it, and takes it down when the tray closes", async () => {
+    await open({ labsSortTogether: true }, [], [...entries(), ...more()]);
+    await click(named("More"));
+    await click(row("Find groups"));
+    const first = root.querySelector<HTMLElement>(".find-group");
+    await act(() => { first?.dispatchEvent(new Event("focusin", { bubbles: true })); });
+    expect(fx.setLive).toHaveBeenLastCalledWith({ gather: { top: "c1", cards: ["c2"], name: "Hack" } });
+    const field = root.querySelector<HTMLInputElement>("input.find-group-name");
+    await act(() => { if (field) { field.value = "Hack days"; field.dispatchEvent(new Event("input", { bubbles: true })); } });
+    expect(fx.setLive).toHaveBeenLastCalledWith({ gather: { top: "c1", cards: ["c2"], name: "Hack days" } });
+    const tray = root.querySelector<HTMLElement>(".find-groups");
+    await act(() => { tray?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(fx.setLive).toHaveBeenLastCalledWith(null);
+  });
+
+  it("rings another person's group in their colour with who and the name, and says when it lands", async () => {
+    const room = await open({ labsSortTogether: true }, [amyLooks({ top: "c1", cards: ["c2"], name: "Hack" })], [...entries(), ...more()]);
+    const peer = root.querySelector<HTMLElement>(".gather-peers .gather-peer");
+    expect(peer?.getAttribute("data-peer-hue")).toBe("2");
+    expect(peer?.querySelectorAll(".gather-ring")).toHaveLength(2);
+    expect(peer?.querySelector(".gather-peer-tag")?.textContent).toContain("Amy");
+    expect(peer?.querySelector(".gather-peer-tag")?.textContent).toContain("Hack");
+    expect(root.textContent).toContain("Amy is about to group 2 cards as Hack");
+    // Amy presses Group: her tray lets go, and the stack arrives.
+    await act(async () => { room.move([{ id: "amy", name: "Amy", hue: 2, session: "a", at: 2 }]); });
+    await act(async () => { room.add([{ id: stackId("c2"), value: { t: "stack", card: "c2", onto: "c1", by: { id: "amy", name: "Amy" }, at: 60 } }]); });
+    expect(root.querySelector(".gather-peers .gather-peer:not(.gather-flight)")).toBeNull();
+    expect(root.textContent).toContain("Amy grouped 2 cards as Hack");
+  });
+
+  it("ignores my own group and a group with no card on the board", async () => {
+    await open({ labsSortTogether: true }, [
+      { id: "me", name: "Rico", hue: 1, session: "m", at: 1, live: { gather: { top: "c1", cards: ["c2"] } } },
+      amyLooks({ top: "c3", cards: ["nope"] }),
+    ], [...entries(), ...more()]);
+    expect(root.querySelector(".gather-peers")).toBeNull();
+  });
+
+  it("opens and closes every stack from the menu", async () => {
+    const list = [...entries(), ...more(),
+      { id: stackId("c2"), value: { t: "stack", card: "c2", onto: "c1", by, at: 60 } },
+      { id: stackId("c4"), value: { t: "stack", card: "c4", onto: "c3", by, at: 61 } }];
+    await open({ labsSortTogether: true }, [], list);
+    expect(card("Hackathon in spring")).toBeUndefined();
+    await click(named("More"));
+    await click(row("Open all stacks"));
+    expect(card("Hackathon in spring")).toBeTruthy();
+    expect(card("Book swap at lunch")).toBeTruthy();
+    expect(root.textContent).toContain("Opened 2 stacks");
+    await click(named("More"));
+    await click(row("Close all stacks"));
+    expect(card("Hackathon in spring")).toBeUndefined();
   });
 });

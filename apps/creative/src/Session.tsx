@@ -61,8 +61,9 @@ import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
 import { sortTogetherLab, type HandPeer } from "./hands";
 import { HandsLayer, useMyHold } from "./HandsLayer";
-import { findGroups, groupedText, groupWrites, type Found } from "./clusters";
+import { findGroups, foldedText, groupedText, groupWrites, unfoldedText, type Found } from "./clusters";
 import { FindGroups } from "./FindGroups";
+import { PeerGathers, shareGather } from "./PeerGathers";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -1979,6 +1980,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   themesNow.current = themes;
   // Which stacks are open, for this person only: opening one shows its cards to you, not to the room.
   const [openStacks, setOpenStacks] = useState<ReadonlySet<string>>(NONE);
+  // Sort together: every stack open, so "Open all stacks" turns to "Close all stacks".
+  const allStacksOpen = !!stacks && stacks.piles.size > 0 && [...stacks.piles.keys()].every((id) => openStacks.has(id));
   const onStackToggle = useCallback((id: string) => setOpenStacks((was) => {
     const next = new Set(was);
     if (!next.delete(id)) next.add(id);
@@ -2360,6 +2363,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     },
   }), [failed, retried, host, patchCard, track, offerUndo, dropUndo]);
 
+  // Find groups: the group in view is shown to the room in this person's colour (PeerGathers.tsx).
+  const lookFound = useCallback((g: Found | null) => { if (!rs.readOnly) shareGather(live, g); }, [live, rs.readOnly]);
   // Find groups: every group in one write, the names with them, and one Undo that puts each card back as it was.
   const groupFound = useCallback((groups: readonly Found[]) => {
     const { room: r, me: self } = ctxRef.current;
@@ -3040,6 +3045,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {sortOn && board.cards > 1 && (
             <MenuItem icon="layers" check={finding} onClick={() => { setMenu(null); setFinding(!finding); }}>Find groups</MenuItem>
           )}
+          {sortOn && stacks && stacks.piles.size > 1 && (allStacksOpen
+            ? <MenuItem icon="up" onClick={() => { setMenu(null); setOpenStacks(NONE); setSaid(foldedText(stacks.piles.size)); }}>Close all stacks</MenuItem>
+            : <MenuItem icon="down" onClick={() => { setMenu(null); setOpenStacks(new Set(stacks.piles.keys())); setSaid(unfoldedText(stacks.piles.size)); }}>Open all stacks</MenuItem>)}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -3127,7 +3135,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             />
           )}
           {findOpen && !loading && (
-            <FindGroups found={found} lanes={lanesRef} textOf={textOfCard} onGroup={groupFound} readonly={rs.readOnly}
+            <FindGroups found={found} lanes={lanesRef} textOf={textOfCard} onGroup={groupFound} readonly={rs.readOnly} onLook={lookFound}
               onClose={() => { setFinding(false); screen.current?.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]')?.focus(); }} />
           )}
           {/* Once the lane that came in has slid into place, its cards play their own arrivals again (styles.css). */}
@@ -3152,6 +3160,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {room && live && playOn && <PlaySays live={live} room={room} me={me.id} host={lanesRef} />}
             {sortOn && room && !loading && (
               <HandsLayer peers={rs.peers as readonly HandPeer[]} meId={me.id} lanes={lanesRef} onBoard={onTheBoard}
+                textOf={textOfCard} topOf={topOfCard} />
+            )}
+            {sortOn && room && !loading && (
+              <PeerGathers peers={rs.peers as readonly HandPeer[]} meId={me.id} lanes={lanesRef} onBoard={onTheBoard}
                 textOf={textOfCard} topOf={topOfCard} />
             )}
           </div>

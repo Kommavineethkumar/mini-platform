@@ -170,3 +170,7 @@ export const groupedText = (groups: readonly Found[]): string => {
 };
 /** The words on the notice that offers the groups back. */
 export const foundText = (n: number): string => (n === 0 ? "No groups to find yet" : n === 1 ? "1 group found" : `${n} groups found`);
+
+/** What a screen reader hears after "Open all stacks" and "Close all stacks". */
+export const unfoldedText = (n: number): string => (n === 1 ? "Opened 1 stack" : `Opened ${n} stacks`);
+export const foldedText = (n: number): string => (n === 1 ? "Closed 1 stack" : `Closed ${n} stacks`);

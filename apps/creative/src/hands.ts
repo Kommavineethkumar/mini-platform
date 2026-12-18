@@ -8,7 +8,7 @@
 // Creative session, so that is where the hands show. Nothing is stored: the hold rides the presence heartbeat (the SDK's
 // ephemeral `live` field, at most ten times a second) and goes the moment the drag ends.
 import type { CardView } from "./model";
-import { LIMITS, oneLine } from "./model";
+import { LIMITS, oneLine, STACK_NAME_MAX } from "./model";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const SORT_SETTING = "labsSortTogether";
@@ -121,3 +121,88 @@ export function landedIn(h: Hand, topOf: (id: string) => string): string | null 
 export const LAND_WAIT_MS = 2500;
 /** How long the settle pulse plays on the stack. */
 export const SETTLE_MS = 700;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Gathering together (Find groups, FindGroups.tsx). While someone looks at a group in their Find groups tray, everyone
+// else sees the same cards ringed and threaded to the card they will gather onto, in that person's colour, with a line
+// that says who is about to group what. When they press Group, the cards fly onto that card on every screen.
+
+/** Where a group someone is looking at sits in their presence `live` state. */
+export const GATHER_KEY = "gather";
+/** The most cards a shared group names: enough to draw the threads, small enough for the heartbeat. */
+export const GATHER_CARDS_MAX = 12;
+
+/** A group in someone's view: the card it gathers onto, the cards that join it, and the name it will have. */
+export interface Gather { top: string; cards: string[]; name?: string }
+
+/** A gather as someone else sent it, or null when it is not one. Anything odd is dropped, never guessed at. */
+export function parseGather(x: unknown): Gather | null {
+  if (typeof x !== "object" || x === null || Array.isArray(x)) return null;
+  const r = x as Record<string, unknown>;
+  if (!isId(r.top) || !Array.isArray(r.cards)) return null;
+  const cards: string[] = [];
+  for (const c of r.cards) {
+    if (cards.length >= GATHER_CARDS_MAX) break;
+    if (isId(c) && c !== r.top && !cards.includes(c)) cards.push(c);
+  }
+  if (cards.length === 0) return null;
+  const out: Gather = { top: r.top, cards };
+  if (typeof r.name === "string") {
+    const name = oneLine(r.name, STACK_NAME_MAX);
+    if (name) out.name = name;
+  }
+  return out;
+}
+
+/** What the heartbeat carries for the group in view: at most GATHER_CARDS_MAX cards, and the name as it reads now. */
+export function gatherLive(top: string, joins: readonly string[], name: string): Gather {
+  const out: Gather = { top, cards: joins.filter((c) => c !== top).slice(0, GATHER_CARDS_MAX) };
+  const n = oneLine(name, STACK_NAME_MAX);
+  if (n) out.name = n;
+  return out;
+}
+
+/** One person's group in view, with whose it is. */
+export interface PeerGather { key: string; id: string; name: string; hue: number; gather: Gather }
+
+/**
+ * The groups everyone else has in view: never mine, only cards this board shows (a group with no card left to join is
+ * dropped), at most HANDS_MAX, in the same steady order as the hands.
+ */
+export function gathersOf(peers: readonly HandPeer[], me: string, onBoard: (id: string) => boolean): PeerGather[] {
+  const out: PeerGather[] = [];
+  const sorted = [...peers].sort((a, b) => (a.session ?? a.id) < (b.session ?? b.id) ? -1 : (a.session ?? a.id) > (b.session ?? b.id) ? 1 : 0);
+  for (const p of sorted) {
+    if (!p.id || p.id === me) continue;
+    const g = parseGather(p.live?.[GATHER_KEY]);
+    if (!g || !onBoard(g.top)) continue;
+    const cards = g.cards.filter(onBoard);
+    if (cards.length === 0) continue;
+    out.push({ key: p.session ?? p.id, id: p.id, name: p.name.trim() || "Someone", hue: p.hue, gather: { ...g, cards } });
+    if (out.length >= HANDS_MAX) break;
+  }
+  return out;
+}
+
+/** Two gathers that would draw the same. */
+export function sameGather(a: Gather | null, b: Gather | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.top === b.top && a.name === b.name && a.cards.length === b.cards.length && a.cards.every((c, i) => c === b.cards[i]);
+}
+
+const cardsWord = (n: number) => (n === 1 ? "1 card" : `${n} cards`);
+/** What a screen reader hears when someone looks at a group: once per group, not per keystroke of its name. */
+export const gatheringText = (who: string, g: Gather): string =>
+  g.name ? `${who} is about to group ${cardsWord(g.cards.length + 1)} as ${g.name}` : `${who} is about to group ${cardsWord(g.cards.length + 1)}`;
+/** What it hears when that group lands. */
+export const gatheredText = (who: string, n: number, name: string | undefined): string =>
+  name ? `${who} grouped ${cardsWord(n)} as ${name}` : `${who} grouped ${cardsWord(n)}`;
+
+/**
+ * The cards of a gather that have landed in its stack, once the board shows them there: `topOf` gives the card on top of
+ * the stack a card is in, or the card itself. Empty while none has (yet).
+ */
+export function gatheredIn(g: Gather, topOf: (id: string) => string): string[] {
+  const top = topOf(g.top);
+  return g.cards.filter((c) => c !== top && topOf(c) === top);
+}

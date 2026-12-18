@@ -93,3 +93,31 @@ describe("landing", () => {
     expect(holdingText("Amy", null)).toBe("Amy is moving a card");
   });
 });
+
+describe("gathers", () => {
+  it("reads a gather, dropping anything odd, and caps its cards", async () => {
+    const { parseGather, GATHER_CARDS_MAX } = await import("../src/hands");
+    expect(parseGather({ top: "c1", cards: ["c2", "c2", "c1", "bad id", 4], name: "  Hack \n days " })).toEqual({ top: "c1", cards: ["c2"], name: "Hack days" });
+    expect(parseGather({ top: "c1", cards: [] })).toBeNull();
+    expect(parseGather({ top: "c1" })).toBeNull();
+    expect(parseGather(["c1"])).toBeNull();
+    const many = Array.from({ length: 30 }, (_, i) => `k${i}`);
+    expect(parseGather({ top: "c1", cards: many })?.cards).toHaveLength(GATHER_CARDS_MAX);
+  });
+
+  it("lists other people's groups on this board only, and finds the cards that landed", async () => {
+    const { gathersOf, gatheredIn, gatherLive } = await import("../src/hands");
+    const on = (id: string) => id !== "gone";
+    const peers = [
+      { id: "me", name: "Rico", hue: 1, live: { gather: { top: "c1", cards: ["c2"] } } },
+      { id: "amy", name: "Amy", hue: 2, session: "a", live: { gather: { top: "c1", cards: ["gone", "c2"] } } },
+      { id: "bo", name: " ", hue: 3, session: "b", live: { gather: { top: "gone", cards: ["c3"] } } },
+    ];
+    const list = gathersOf(peers, "me", on);
+    expect(list).toHaveLength(1);
+    expect(list[0]?.gather.cards).toEqual(["c2"]);
+    expect(gatherLive("c1", ["c1", "c2", "c3"], " Hack ")).toEqual({ top: "c1", cards: ["c2", "c3"], name: "Hack" });
+    const under = new Map([["c2", "c1"]]);
+    expect(gatheredIn({ top: "c1", cards: ["c2", "c3"] }, (id) => under.get(id) ?? id)).toEqual(["c2"]);
+  });
+});
