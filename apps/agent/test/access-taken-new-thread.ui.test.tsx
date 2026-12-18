@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MOVED_AWAY_NOTE, THREAD_MOVED_AWAY_NOTE, threadMovedAwayNote } from "../src/core/worktree";
 import { setupHash } from "../src/core/worktree-config";
 import type { Conversation } from "../src/core/types";
+import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { reviewNoteQueues } from "../src/ui/reviewNotes";
 import { WorktreeDialog } from "../src/ui/WorktreeDialog";
@@ -196,6 +197,57 @@ describe("WorktreeDialog: a thread not made because the workspace changed", () =
     if (!found) throw new Error(`Missing button: ${label}`);
     return found;
   };
+
+  it.each([false, true])("saves the new worktree thread without taking over a later chat (switched: %s)", async (switched) => {
+    const host = await start("worktreeAdd");
+    const c = host.c;
+    controllers.push(c);
+    await c.createBot("Later chat", "Offline fixture");
+    const later = c.state.conv?.id;
+    if (!later) throw new Error("Later chat was not saved");
+    await c.store.setDraft(later, "Leave the newer chat's draft here");
+    await c.createBot("Original chat", "Offline fixture");
+    const original = c.state.conv?.id;
+    expect(original).toBeTruthy();
+
+    const paint = (dialog: boolean): void => { render(<><Chat c={c} />{dialog && <WorktreeDialog c={c} onClose={onClose} />}</>, root); };
+    const onClose = vi.fn(() => { paint(false); });
+    await act(async () => { paint(true); await settle(); });
+    const title = root.querySelector<HTMLInputElement>(".ag-wt-form input.inp");
+    if (!title) throw new Error("Worktree title editor missing");
+    await act(() => {
+      title.value = "Pending A worktree";
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+      button("Make thread").click();
+    });
+    try {
+      await host.atHold;
+      expect(host.added).toHaveLength(1);
+      expect(c.state.conv?.id).toBe(original);
+      if (switched) {
+        // The Shell's chat selection calls the same controller entry point while this dialog is busy.
+        await act(async () => { await c.open(later); await settle(); });
+        expect(c.state.conv?.id).toBe(later);
+        await vi.waitFor(() => expect(root.querySelector("textarea")?.value).toBe("Leave the newer chat's draft here"));
+      }
+    } finally {
+      await act(async () => { host.release(); await settle(); });
+    }
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    const created = host.threads();
+    expect(created).toHaveLength(1);
+    const thread = created[0];
+    if (!thread) throw new Error("No stored worktree thread");
+    expect(thread.title).toBe("Pending A worktree");
+    expect((await c.store.getConversation(thread.id))?.worktree?.path).toBe(WT);
+    expect(host.removed).toEqual([]);
+    expect(host.started).toEqual([]);
+    expect(c.state.conv?.id).toBe(switched ? later : thread.id);
+    if (switched) {
+      expect(root.querySelector("textarea")?.value).toBe("Leave the newer chat's draft here");
+      expect(await c.store.getDraft(later)).toBe("Leave the newer chat's draft here");
+    }
+  });
 
   it("shows the controller's calm line where it reports, stays open, and keeps the keyboard where it was", async () => {
     const host = await start("worktreeAdd");

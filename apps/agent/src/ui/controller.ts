@@ -8182,6 +8182,7 @@ export class Controller {
   async newWorktreeThread(opts: { title?: string; branch?: string; base?: string; seed?: WorktreeSeedChoice } = {}): Promise<string | undefined> {
     let setupTask: string | undefined;
     const here = this.stillIn(this.mini.context?.workspace);
+    const navigation = this.navSeq;
     try {
       const cur = this.state.conv;
       let info: WorktreeInfo;
@@ -8204,7 +8205,8 @@ export class Controller {
       const conv = worktreeConversation(info, { id: partId("conv"), ...(opts.title ? { title: opts.title } : {}), ...(cur?.projectId ? { project: { project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace } } : {}) });
       await this.store.saveConversation(conv);
       await this.refreshList();
-      await this.open(conv.id);
+      // Still save the requested thread; a later navigation owns the chat that is shown.
+      if (navigation === this.navSeq && here()) await this.open(conv.id, here);
       this.announce();
       return conv.id;
     } catch (e) {
