@@ -105,6 +105,11 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
   const inRelayMode = ctl.target.source === "relay" && !!relay;
   const views = (inRelayMode ? relay.openViews : s.shell.openViews).filter((v) => v.appId === app.id);
   const sessions = s.sessions.filter((x) => x.appId === app.id);
+  const viewCount = views.length ? plural(views.length, "open view") : "Not open";
+  const sessionCount = sessions.length ? plural(sessions.filter((x) => x.status === "running").length, "running session") : "";
+  // Following the other device changes which views the deck describes, not the desktop's running sessions.
+  const viewStatus = inRelayMode ? `${viewCount} on your other device` : viewCount;
+  const sessionStatus = inRelayMode && sessionCount ? `${sessionCount} on the host computer` : sessionCount;
   const routines = s.routines.filter((r) => r.appId === app.id);
   const isAgent = app.id === AGENT_APP_ID;
   const runs = isAgent ? activeRuns(s) : [];
@@ -122,7 +127,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
         <AppGlyph app={app} size={22} via={ctl.via} />
         <div class="focused-title">
           <strong>{app.name}</strong>
-          <span class="muted">{[views.length ? plural(views.length, "open view") : "Not open", sessions.length ? plural(sessions.filter((x) => x.status === "running").length, "running session") : ""].filter(Boolean).join(" · ")}</span>
+          <span class="muted">{[viewStatus, sessionStatus].filter(Boolean).join(" · ")}</span>
         </div>
         {isAgent ? (
           <button type="button" class="tb-btn sm" onClick={() => void newChat(ctl)}><FeedbackIcon state={fb("agent:new")} icon="plus" size={12} />New chat</button>
@@ -160,7 +165,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
         </ul>
       )}
       {sessions.length > 0 && (
-        <ul class="sessions" aria-label="Sessions">
+        <ul class="sessions" aria-label={inRelayMode ? "Sessions on the host computer" : "Sessions"}>
           {sessions.map((x) => (
             <li key={x.id} class="sess-row">
               <Icon name={x.kind === "pty" || app.id === "dev.mini.terminal" ? "term" : "server"} size={14} />

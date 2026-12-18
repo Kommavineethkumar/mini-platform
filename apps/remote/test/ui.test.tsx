@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { PairingStatus, RemoteCommand, RemoteSnapshot } from "../src/protocol";
 import { REMOTE_BOOTSTRAP_META } from "../src/protocol";
-import { PINS_KEY, PREFS_KEY, deviceName } from "../src/model";
+import { PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, deviceName } from "../src/model";
 import { digestItem, type SayDigest } from "../src/sayland";
 import { handItem, phoneLabel } from "../src/remotehand";
 import { REMOTE as REMOTE_APP, snapshot as fixtureSnapshot } from "./fixtures";
@@ -1104,4 +1104,37 @@ describe("declutter: moved controls stay reachable", () => {
       expect(tab?.querySelector(".m-badge")?.textContent).toBe("1");
     });
   });
+});
+
+it.each([
+  { origin: "relay", hasPeerView: true, status: "1 open view on your other device · 1 running session on the host computer", heading: "Sessions on the host computer" },
+  { origin: "relay", hasPeerView: false, status: "Not open on your other device · 1 running session on the host computer", heading: "Sessions on the host computer" },
+  { origin: "host", hasPeerView: true, status: "2 open views · 1 running session", heading: "Sessions" },
+] as const)("keeps focused views and session sources clear ($origin, view $hasPeerView)", async ({ origin, hasPeerView, status, heading }) => {
+  const appId = "dev.mini.terminal";
+  m.state.kv.set(RELAY_PREFS_KEY, { appId: null, followActive: true, followSource: origin });
+  const view = (id: string, title: string) => ({ id, appId, viewId: "main", slot: "pane", title, focused: id === "relay-1" || id === "host-v1" });
+  m.state.snap = snapshot({
+    viewer: { scope: "relay", relaySession: "mrs_test" },
+    relayShell: {
+      relaySession: "mrs_test",
+      activeAppId: appId,
+      focusedItemId: hasPeerView ? "relay-1" : null,
+      openViews: hasPeerView ? [view("relay-1", "Other-device Terminal")] : [],
+      followHostApps: false,
+    },
+    sessions: [
+      { id: "host-active", appId, title: "Desktop shell", kind: "pty", status: "running", startedAt: 1 },
+      { id: "host-finished", appId, title: "Finished desktop shell", kind: "pty", status: "done", startedAt: 1 },
+    ],
+  }, { activeAppId: appId, openViews: [view("host-v1", "Desktop Terminal 1"), view("host-v2", "Desktop Terminal 2")] });
+  await mountDesktop();
+  await vi.waitFor(() => expect(host.querySelector(".focused-title strong")?.textContent).toBe("Terminal"));
+  expect(host.querySelector(".focused-title .muted")?.textContent).toBe(status);
+  expect(host.querySelector(".focused .sessions")?.getAttribute("aria-label")).toBe(heading);
+  expect([...host.querySelectorAll(".focused .sess-text strong")].map(row => row.textContent)).toEqual(["Desktop shell", "Finished desktop shell"]);
+  expect(m.state.acts).toEqual([]);
+  expect(m.mini.invoke).not.toHaveBeenCalled();
+  expect(m.mini.ui.openView).not.toHaveBeenCalled();
+  expect(m.state.calls.filter(call => call.method !== "GET")).toEqual([]);
 });
