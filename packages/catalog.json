@@ -11057,6 +11057,13 @@
           "default": false
         },
         {
+          "key": "labsCatchMeUp",
+          "type": "boolean",
+          "title": "Labs: Catch me up",
+          "description": "Walk into a session that is already under way, or look away from one for a few minutes, and a short story tells you what you missed and where everyone is now, with Replay to watch the missed minutes back and Take me there to join in. Worked out on this device; nobody else sees that you were away. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsCatchUp",
           "type": "boolean",
           "title": "Labs: Catch up on a session",
@@ -11124,6 +11131,13 @@
           "type": "boolean",
           "title": "Labs: Follow the host",
           "description": "Follow the host in a live Creative session: whoever runs it can have everyone's board follow the card they are on, shown as a soft ring in the host's colour with their name that glides from card to card, and can bring everyone to one card with a single press, even people looking around. Following is never a lock: anyone who reaches for the board is left to look around on their own, with one button to follow again. Off by default; also in Settings \u203a Labs.",
+          "default": false
+        },
+        {
+          "key": "labsHoldMove",
+          "type": "boolean",
+          "title": "Labs: Move cards by holding them",
+          "description": "Move cards by holding them in a Creative session on a touch screen, where cards could not be dragged before: rest a finger on a card for a moment and it lifts into a copy that follows the finger, leaning as it moves, while the lanes it can go to light up. Let go over another lane to move it there, or in its own lane to put it back. With one lane shown at a time, hold the card over another lane's name or at the side of the screen and that lane opens; near the top or bottom the board scrolls. Over the middle of another card it joins that card's stack when Card stacks is on. A finger that moves first scrolls as before, and a screen reader hears what was picked up and where it went. Under reduced motion the card moves without flying. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
