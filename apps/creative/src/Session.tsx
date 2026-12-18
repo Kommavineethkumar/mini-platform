@@ -51,6 +51,8 @@ import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, R
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
+import { PathSheet, PresentLayer, usePresentLab } from "./PresentShow";
+import { endShow, moveTo, PRESENT_LABEL, SHOW_FAILED, SHOW_ID, showOf, startShow, viewOf, type Show, type Stop } from "./present";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CatchMeUp } from "./CatchMeUpPanel";
@@ -2871,6 +2873,23 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (r) track(r.update(HELPER_ID, helperInvite(self, Date.now()))).catch(failed("The helper was not invited"));
   };
   const here = useMemo(() => peers.map((p) => p.id), [peers]);
+  // Present a board (Labs, present.ts): the host picks a path through the board and walks the room through it. The show is
+  // one entry of the room, written whole at each move; each stop is also put on screen, so people with the lab off see it.
+  const presentOn = usePresentLab();
+  const show = useMemo(() => (presentOn ? showOf(rs.entries) : null), [presentOn, rs.entries]);
+  const [pathOpen, setPathOpen] = useState(false);
+  const saveShow = useCallback((next: Show, spotOn: string | null) => {
+    const { room: r, live: lv } = ctxRef.current;
+    if (!r) return;
+    track(r.update(SHOW_ID, next)).then(() => retried(SHOW_ID, SHOW_FAILED), failed(SHOW_FAILED, SHOW_ID));
+    host(lv?.spotlight(spotOn));
+  }, [failed, retried, track, host]);
+  const startPresenting = (stops: Stop[]) => {
+    setPathOpen(false);
+    const first = stops[0];
+    const v = first ? viewOf(first, board, stacks, stackNames) : null;
+    saveShow(startShow(stops, ctxRef.current.me, Date.now()), v?.spot ?? null);
+  };
   const finishRound = useCallback(() => { if (round) setRound(finished(round, ctxRef.current.me, Date.now())); }, [round, setRound]);
   // A round starting or ending is said once to everyone. When it ends, the cards that were face down turn over into their
   // lanes one after another, in the order they were written (not under reduced motion). A round already on or over when
@@ -3048,6 +3067,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {canRun && roundLabOn && (roundLive
             ? <MenuItem icon="check" onClick={() => { setMenu(null); finishRound(); }}>Finish the writing round</MenuItem>
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
+          {presentOn && canShow && board.cards > 0 && !show?.on && <MenuItem icon="play" onClick={() => { setMenu(null); setPathOpen(true); }}>{PRESENT_LABEL}</MenuItem>}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
@@ -3183,6 +3203,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             </aside>
           )}
         </div>
+      )}
+      {presentOn && pathOpen && canShow && (
+        <PathSheet board={board} stacks={stacks} names={stackNames} veiled={veiled} saved={show?.stops ?? null} onStart={startPresenting} onClose={() => setPathOpen(false)} />
+      )}
+      {presentOn && live && show && room && !loading && (
+        <PresentLayer live={live} room={signalRoom} show={show} board={board} stacks={stacks} names={stackNames} me={me} lanesRef={lanesRef}
+          onMove={(step, spotOn) => saveShow(moveTo(show, step, ctxRef.current.me, Date.now()), spotOn)}
+          onEnd={() => saveShow(endShow(show, ctxRef.current.me, Date.now()), null)} />
       )}
       {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
