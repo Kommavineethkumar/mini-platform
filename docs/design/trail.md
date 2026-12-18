@@ -1150,6 +1150,48 @@ Code: `apps/canvas/src/frameWhere.ts` (which rows, their order, states and actio
 (`reviewSessionIn`) and `App.tsx`. Tests: `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx`;
 `apps/creative/test/reviewOpen.test.tsx`.
 
+## Where this session is
+
+Part of the same lab (Creative `labsTrail`), with no switch of its own and no new Labs entry. Builder has Where this app is and
+Canvas Where this frame went, but a review session in Creative had no one place that says where it connects: the board it came
+from was a chip in its path, the Builder app it reviews only showed in the sketch's line, the app a sketch's review followed into
+was in a record nobody saw, and the frame a talk is about was nowhere. Now the session's own chip is its one way in:
+
+- **The session's own chip.** The last chip of the path under the session's title ("… › Creative · Spring launch") becomes a
+  button once this device knows at least one place the session connects to, named "Where Spring launch is" (it says whether its
+  panel is open). A session with no path but such a place (a review that followed a sketch into an app, its path no longer kept)
+  shows that one chip on its own, as Builder does. With nothing known, or the lab off, the chip stays plain words and nothing
+  opens. Left, Right, Home and End reach it like the other chips.
+- **The panel.** Pressed, it opens a small panel under the chip, the kit's Popover as a dialog named "Where Spring launch is":
+  the focus moves to its first Open and goes back to the chip when it closes; Escape or a press outside closes it. It fades in as
+  every kit pop-up does, and not with reduced motion; the rows do not move. One row per place, always in this order, each the
+  place's app mark (Canvas or Builder), its name in words, its state in a short phrase and at most one action:
+  - the board: the newest Canvas stop of the path, "Launch board" · "This session started here" (or "The sketch came from here"
+    for a review of a sketch, "The work was here before" for an earlier stop) · **Open**;
+  - the Builder app: the app the session reviews, by the name Builder last told the session ("Tally" · "Reviewing this app"), or
+    the app a sketch's review followed into ("Made from the reviewed sketch"), else a Builder stop of the path ("This session
+    started here", "The work was here before"); then, when some are, "· 2 cards changed in Builder", the cards marked by Closing
+    the loop · **Open**;
+  - the frame a talk is about (Talk over the differences): the board stop that sent the talk, by the name the frame had, "The
+    frame this talk is about · 3 of 5 cards done" (counted as How the talk is going counts) · **Open**, which opens the board at
+    the frame. That stop is the talk's row, not a board row, so the same place is never listed twice.
+  Rows only for places this device knows: a stop of the session's path (Trail's book) or the app a sketch's review followed into
+  (`mini.creative.sketchreviews.v1`); a talk is known by `mini.creative.talks.v1`. What the session's room says (the sketch, the
+  app Builder last described, the marks, the cards about a part) only gives those rows their words; it never makes a row. A stop
+  with no way back is a row of words with no action. Open goes through the way back as it was kept, checked again by Creative's
+  rule then, the same press as the path's own chips; Open closes the panel first.
+- **Only opens.** Creative cannot tell whether a board shows an older version of a session: Canvas never says which board a
+  session was put on, and only Canvas knows which of its cards a board has (New cards from the session). So no row says "older"
+  or offers Update, and Put on a board, which the session's menu already has, is not repeated here. For the same reason a board
+  a session was put on is not a row: Creative does not know it.
+- **Nothing new travels or is kept.** It reads only what Creative already has: the path, the two records above and the session's
+  room as it is open. Words only: the places' names and counts of cards. No people, ids or votes.
+- **Lab off.** No path, so no button and no panel; nothing is read.
+
+Code: `apps/creative/src/sessionWhere.ts` (`sessionWhere`: which rows, their order, state and action; `sessionFacts`: what the
+room says), `SessionWhereChip.tsx` and `SessionWhereChip.css` (`useSessionWhere`, which gives the kit Trail's `here.open`, and the
+panel), mounted in `Session.tsx` under the title. Tests: `apps/creative/test/sessionWhere.test.ts`, `sessionWhere-ui.test.tsx`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -1184,7 +1226,7 @@ built); `apps/canvas/src/sketchReview.ts`, `apps/creative/src/reviewFollows.ts`,
 differences); `apps/canvas/src/talkAgain.ts` and `apps/creative/src/talkAgain.ts` (Pick the talk up again);
 `apps/canvas/src/talkGoing.ts` with `readTalkStatus` in `apps/creative/src/feedbackLink.ts` (How the talk is going);
 `apps/canvas/src/frameWhere.ts`, `FrameWhereMark.tsx` and `frameWhere.css` with `reviewSessionIn` in `apps/creative/src/reviewFollows.ts` (Where this
-frame went); the Labs
+frame went); `apps/creative/src/sessionWhere.ts`, `SessionWhereChip.tsx` and `SessionWhereChip.css` (Where this session is); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -1208,6 +1250,7 @@ into the app `apps/canvas/test/sketchReview.test.tsx`, `apps/creative/test/revie
 `apps/builder/test/reviewMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and `ui/shell/src/state/workFeedbackMixed.test.ts`; for Talk
 over the differences `apps/canvas/test/talkOver.test.tsx` and `apps/creative/test/talkOver.test.tsx`; for How the talk is going
 `apps/canvas/test/talkGoing.test.tsx`, `apps/creative/test/talkGoing.test.tsx` and `sdk/js/test/workFeedback.test.ts`; for Where this
-frame went `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx` and `apps/creative/test/reviewOpen.test.tsx`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
+frame went `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx` and `apps/creative/test/reviewOpen.test.tsx`; for Where this
+session is `apps/creative/test/sessionWhere.test.ts` and `sessionWhere-ui.test.tsx`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.
