@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  applyFrameHidden, applyMotion, readTrailFrom, TRAIL_FROM_PLACE_MAX, TRAIL_LEAVING_ATTR, TRAIL_PRESS_FRESH_MS, trailSendOff,
+  applyFrameHidden, applyMotion, armTrailSendOff, readTrailFrom, TRAIL_FROM_PLACE_MAX, TRAIL_LEAVING_ATTR, TRAIL_PRESS_FRESH_MS, trailSendOff,
   withTrailFrom,
 } from "./index";
 
@@ -14,6 +14,7 @@ const overlays = () => [...document.querySelectorAll<HTMLElement>(".mini-trail-l
 const press = (el: Element = button) => el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
 beforeEach(() => {
+  armTrailSendOff();
   vi.useFakeTimers();
   button = document.createElement("button");
   button.textContent = "Make an app from this";

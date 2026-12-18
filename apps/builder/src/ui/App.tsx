@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, trailSendOff, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -418,6 +418,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [trailLab, setTrailLab] = useState(() => { try { return trailOn(host.settings?.()); } catch { return false; } });
   const trailLabNow = useRef(trailLab);
   trailLabNow.current = trailLab;
+  useEffect(() => { if (trailLab) armTrailSendOff(); }, [trailLab]);
   const [trailBook, setTrailBook] = useState<TrailEntry[]>([]);
   const pendingTrail = useRef<TrailStop[] | null>(null);
   // Make an app from a sketch (Labs, Trail; core/arrivedSketch.ts): the sketch a prompt came with waits for Make it, then is kept.

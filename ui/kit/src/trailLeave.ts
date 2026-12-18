@@ -14,8 +14,8 @@
 // on it and nothing is said: the arriving app says where the work came from.
 //
 // Where: the thing's box. An app that knows it passes it (`target`, an element; `rect`, a painted thing's box in window pixels,
-// as Canvas's selection). Otherwise the control the person just pressed, as the kit saw the press (a click on a button, a link,
-// a menu row, in the capture phase, before a menu closes over it): its box is kept at the press, so a row in a menu that closes
+// as Canvas's selection). Otherwise the control the person just pressed, as the kit saw the press once armed (a click on a button,
+// a link, a menu row, in the capture phase, before a menu closes over it; before that, the focused control): its box is kept at the press, so a row in a menu that closes
 // still has its ring where it was. Plays once per press: the press is used up by the first send-off; a second one for the same
 // press plays nothing. Never takes focus or a pointer. A hidden window skips it (one hidden while it plays ends it). Reduced
 // motion: the ring is drawn still and fades, nothing moves. Forced colours: a system-colour outline. Tokens only (trailLeave.css).
@@ -71,9 +71,24 @@ function notePress(e: Event): void {
   } catch { lastPress = null; }
 }
 
-// Guarded so importing the kit never touches a missing or stubbed DOM (tests, workers).
-if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-  try { document.addEventListener("click", notePress, true); } catch { /* no usable DOM: the app passes its own box */ }
+// The kit only starts noting presses once an app with Trail on calls `armTrailSendOff` (or its first send-off), so an app
+// with Trail off, or one that never sends work anywhere, has no listener and no measuring on its clicks. Guarded so a missing
+// or stubbed DOM (tests, workers) is never touched.
+let armed = false;
+/** Start noting presses (cheap: one `closest` and one box per click on a control). Safe to call often; nothing to undo. */
+export function armTrailSendOff(): void {
+  if (armed || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+  try { document.addEventListener("click", notePress, true); armed = true; } catch { /* no usable DOM: the app passes its own box */ }
+}
+
+/** Before any press was noted (the very first send-off), the control that has focus is the one just pressed, if any. */
+function focusedPress(now: number): Press | null {
+  try {
+    const a = typeof document !== "undefined" ? document.activeElement : null;
+    const el = a && typeof a.closest === "function" ? a.closest(PRESSABLE) : null;
+    const rect = el ? boxOf(el) : null;
+    return el && rect ? { el, rect, at: now } : null;
+  } catch { return null; }
 }
 
 /** The press the kit saw last, when it is fresh; it is used up by the send-off that takes it. */
@@ -111,7 +126,9 @@ function dip(el: Element | null | undefined): () => void {
  */
 export function trailSendOff(to: TrailApp, o: TrailSendOffOptions = {}): TrailSendOff {
   if (typeof document === "undefined" || !document.body) return NONE;
-  const press = takePress(Date.now());
+  const now = Date.now();
+  const press = armed ? takePress(now) : focusedPress(now);
+  armTrailSendOff();
   if (windowHidden()) return NONE;
   const el = o.target ?? (press?.el.isConnected ? press.el : null);
   const at = o.rect ?? (o.target ? boxOf(o.target) : null) ?? press?.rect ?? null;

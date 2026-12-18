@@ -1573,7 +1573,9 @@ the arrival, from the same kit, and the way back says where it came from too, so
 - **Where.** On the thing sent, where the app knows its box: Canvas rings the selection or frame sent where it is drawn (`rect`).
   Otherwise on the control the person pressed: the kit notes a press (a click on a button, link, menu row or tab, in the capture
   phase, before a menu closes over its row) with the control's box at that moment, so a row in a menu that closes still has its ring
-  where it was, and a button still there dips and lifts. With no box (a shortcut with nothing to ring), nothing plays.
+  where it was, and a button still there dips and lifts. With no box (a shortcut with nothing to ring), nothing plays. The kit
+  only notes presses in an app that turned it on (`armTrailSendOff`, called when that app's Trail is on, and by the first send-off):
+  an app with Trail off has no listener and measures nothing on its clicks. Before that, the focused control stands in.
 - **Once, quietly.** Once per press: the press is used up by the first send-off, so a second call for the same press plays nothing.
   It never takes focus or a pointer, and says nothing: the arriving app says where the work came from.
 - **Reduced motion and forced colours.** Nothing moves: no dip, no lift, the ring is drawn still and fades. Motion off makes it

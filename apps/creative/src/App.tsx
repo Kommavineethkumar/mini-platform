@@ -4,7 +4,7 @@
 // (Schedule's "Join in Mini"). A session someone was sent to is added to the list, so it can be found again.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type WorkOutline, type WorkScreen } from "@mini/sdk";
-import { keepTrail, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
+import { keepTrail, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
 import { listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
@@ -60,6 +60,7 @@ export function App() {
   const [trailOn, setTrailOn] = useState(() => { try { return trailLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const trailOnNow = useRef(trailOn);
   trailOnNow.current = trailOn;
+  useEffect(() => { if (trailOn) armTrailSendOff(); }, [trailOn]);
   useEffect(() => { try { return mini.on("settings", (s) => setTrailOn(trailLab(s))); } catch { return undefined; } }, []);
   const [book, setBook] = useState<TrailEntry[]>([]);
   // Arrive where you were sent (Labs, Trail; trailArrive.ts): the session a hand-off started or opened again, once.
