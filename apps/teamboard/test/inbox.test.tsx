@@ -284,12 +284,14 @@ describe("local drafts in the Inbox list", () => {
       await type(field(), "The exact first reviewed text");
       expect.soft(hasDraft("c1")).toBe(true);
       await click(btn("Send"));
+      expect(host.querySelector('.tb-in-compose [role="status"]')?.textContent).toBe("Sending…");
       expect(hasDraft("c1")).toBe(false);
       await type(field(), "A different unsent draft");
       expect(hasDraft("c1")).toBe(false);
       await act(async () => { finish(); await delay; });
       await vi.waitFor(() => expect(hasDraft("c1")).toBe(true));
       expect(field().value).toBe("A different unsent draft");
+      expect(host.querySelector('.tb-in-compose [role="status"]')?.textContent).toBe("");
       expect(fake.sent).toEqual([{ conversation:"c1", body:"The exact first reviewed text" }]);
     } finally { finish(); posts.mockRestore(); }
   });

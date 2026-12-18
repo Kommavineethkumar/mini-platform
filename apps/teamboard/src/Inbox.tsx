@@ -892,6 +892,7 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
   const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
   const busy = drafts.isSending(cid);
+  const initiatedHere = useRef(false);
   const composing = useRef(new Set<"body" | "subject">());
   const [isComposing, setIsComposing] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -931,6 +932,8 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
     const body = encodeMentions(draft, picked).trim();
     const message = input.current;
     if (!body || !message || composing.current.size || !drafts.begin(cid, reviewed)) return;
+    // A reopened composer didn't initiate this reply; its history owns any queued status.
+    initiatedHere.current = true;
     // Hand off a focused Send button before it disables, not when a delayed reply arrives.
     if (submitter && message.ownerDocument.activeElement === submitter) message.focus();
     let ok = false;
@@ -938,6 +941,7 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
       ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
       if (ok && drafts.get(cid) === reviewed && input.current === message) setQuery(null);
     } finally {
+      initiatedHere.current = false;
       drafts.finish(cid, reviewed, ok);
     }
   };
@@ -975,7 +979,10 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
             </div>
           )}
         </div>
-        <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busy || isComposing}>Send</Button>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
+          <span class="tb-in-state" role="status" style={{ fontSize: "var(--fs-meta)" }}>{busy && initiatedHere.current ? "Sending…" : ""}</span>
+          <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busy || isComposing}>Send</Button>
+        </div>
       </div>
     </form>
   );
