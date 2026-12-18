@@ -29483,3 +29483,27 @@ These were synthetic renderer checks. The addenda do not add prompt IDs or imply
 **Task:** Show the current declared background plan in the author's existing team handoff and an added, removed, unchanged, or unavailable comparison in the reviewer’s existing exact revision view. Use the already verified pending manifest and the already scoped approved manifest. Do not imply that a schedule is enabled or running. Keep team roles, approval, installation and publishing authority unchanged; no extra requests or automatic background activation.
 
 **Acceptance:** Follow one exact app through foreground-only, Reminders, and foreground-only revisions with unchanged permissions. At compact and wide widths the author and reviewer can distinguish startup and the five-minute interval from a permission change. Check read-only viewer, stale review, and unsupported or incomplete manifests. Passive review performs no action, write, grant, approval, installation or schedule call. Keep the generated-output compatibility gate and distinguish offline evidence from an installed runtime check.
+
+## Prompt 3501: Give Browser’s profile picker one predictable keyboard model
+
+**Status:** Proposed. On the existing picker at compact and wide widths, Arrow Down highlighted the next profile but moved keyboard focus to its companion action. A second arrow moved focus again while the highlight stayed put. Locally intercepting arrows would hide the only keyboard path to the companion actions under today’s Tab-to-dismiss behavior.
+
+**Task:** Make this control a local profile chooser using the existing dialog and focus tools. Arrow keys move among profiles while the profile list owns focus. Tab reaches clearly named companion actions, and Escape closes and returns to the exact opener. Preserve the existing deliberate action mapping, including which actions affect only the next tab. Treat Tab behavior as an intentional product change. Do not change Kit's generic menu or profile data/access.
+
+**Acceptance:** At compact and wide widths, use actual keyboard input: select the second of similar profile names, reach and leave companion controls, dismiss and return to the exact opener. Cover tested digit shortcuts, pointer use, and a held key across state change. No profile action is run merely by navigation or closing, and selecting a profile does only the one existing deliberate action in an inert fixture.
+
+## Prompt 3502: Identify the exact current Board location in matching inbox rows
+
+**Status:** Proposed. In two offline projects, search showed same-title project and workspace channels with indistinguishable labels. Opening each exact thread worked. The active Board already returns its exact workspace and project, but the organization's conversation list does not supply friendly names for other scopes. Mini Mail is not tied to whichever Board happens to be open.
+
+**Task:** Use only already-loaded verified location metadata to label a matching channel row and its header. For known active workspace and project, show the appropriate exact source. For unknown sibling locations, retain a truthful generic label. Keep Mail as Mail unless it already has an explicit verified scope. Do not add metadata queries or change discovery permissions, matching, identity or draft storage.
+
+**Acceptance:** Two ordinary synthetic users can search identically named project channels and a workspace channel, see the confirmed current location without guessing another, and deliberately open/back to the right row. Switch active project before an ordinary delayed read returns and ensure an old label cannot follow the new context. A same-subject Mail row is never labeled using the active Board. Search/read ledgers and all writes remain unchanged.
+
+## Prompt 3503: Make new Mail that is waiting to send findable by its sender
+
+**Status:** Proposed. With transport unavailable, a new Mail can close the composer and remain in the queue without an assigned conversation. In the existing offline fixture it had no durable place in Inbox, while a queued reply showed Waiting to send in its established thread. The public queue API does not expose enough verified per-item scope to build an honest sender view today.
+
+**Task:** First define a read-only sender-owned pending display tied to the exact existing attempt, its pinned sender and intended destination. Distinguish waiting, unavailable and confirmed conversation receipt only when current evidence supports the state. If the contract cannot confirm actor or destination, show unavailable, not an inferred match. Never join by subject or reuse global queue flush for per-item Retry. This first slice introduces no send, retry or queue-drain behavior.
+
+**Acceptance:** Preseed one waiting new Mail and one same-subject saved conversation, then reopen with offline transport. The sender can identify only the waiting attempt from existing approved metadata; it is never silently attached to the saved conversation. The addressed reply keeps its existing indicator. Changed scope and unsupported response do not borrow any pending entry. A corresponding conversation appears only after an exact confirmed receipt; no duplicates, storage or routing changes caused by viewing, real mail, or policy changes.
