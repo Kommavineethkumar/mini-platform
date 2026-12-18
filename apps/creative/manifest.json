@@ -100,6 +100,13 @@
       "default": false
     },
     {
+      "key": "labsTeamSpace",
+      "type": "boolean",
+      "title": "Labs: Team space",
+      "description": "Creative's header gets a Team button in a workspace or project you share. It opens the team's own page: what is going right now and who is adding to it, what is coming up, what the team made lately, who has been around, and a four-week pulse of how lively the team has been, with when it usually gathers. Reading the team never shows you inside a session. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsMarks",
       "type": "boolean",
       "title": "Labs: Session marks",
