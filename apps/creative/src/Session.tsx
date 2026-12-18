@@ -2264,9 +2264,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Keep failed adds apart from both the next draft and ordinary notices. The room can
   // regain access, or be replaced in place, before an earlier write settles.
   const addEpoch = useRef(0);
+  const [pourGeneration, setPourGeneration] = useState(0);
   const [drafts, setDrafts] = useState<{ id: string; text: string; reason: string }[]>([]);
   useLayoutEffect(() => {
-    const retire = () => { addEpoch.current++; setDrafts([]); edits.current.clear(); };
+    const retire = () => {
+      setPourGeneration(++addEpoch.current);
+      setDrafts([]);
+      edits.current.clear();
+    };
     const off = [
       room?.subscribe("replaced", retire),
       room?.subscribe("access", ({ readOnly }) => { if (readOnly) retire(); }),
@@ -2873,7 +2878,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
           {room && <ReconnectingM reconnecting={reconnecting} />}
           {pourOn && room && !loading && !rs.readOnly && (
-            <SessionPour lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
+            <SessionPour key={pourGeneration} isCurrent={() => addEpoch.current === pourGeneration} lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
               dragged={() => { const d = draggingRef.current; return d ? cards.get(d.id) ?? null : null; }} />
           )}
           {narrow && !loading && (

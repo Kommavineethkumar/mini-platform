@@ -34,6 +34,7 @@ const by = { id: "me", name: "Rico" };
 type Entry = { id: string; value: unknown };
 function fakeRoom() {
   const entries: Entry[] = [];
+  const replaced = new Set<() => void>();
   const changes = new Set<(e: { status: CollabStatus }) => void>();
   const changed = () => { for (const cb of changes) cb({ status: "live" }); };
   return {
@@ -43,12 +44,18 @@ function fakeRoom() {
     entries: () => [...entries], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
     subscribe(event: string, cb: (e: { status: CollabStatus }) => void) {
       if (event === "change") changes.add(cb);
+      if (event === "replaced") {
+        const call = () => cb({ status: "live" });
+        replaced.add(call);
+        return () => { replaced.delete(call); };
+      }
       return () => { changes.delete(cb); };
     },
     get: (id: string) => entries.find((e) => e.id === id), close: vi.fn(),
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}),
     update: vi.fn(async (id: string, value: unknown) => { entries.push({ id, value }); changed(); }),
     clear() { entries.length = 0; changed(); },
+    replace() { entries.length = 0; for (const fn of replaced) fn(); changed(); },
   };
 }
 
@@ -199,4 +206,37 @@ it("does not announce copied-card success before a refused write finishes", asyn
   await act(async () => { must(pill()).click(); });
   expect(root.querySelector('[aria-label="Pour back Picnic by the lake"]')).not.toBeNull();
   expect(premature).toBe(false);
+});
+
+it.each([false, true])("retires an old-generation pocket entry (selection queued: %s)", async (queued) => {
+  fx.settings = { labsPour: true };
+  const room = await open();
+  await act(async () => { await room.update("c1", { t: "card", text: "Fixture card", lane: "ideas", by, at: 1 }); });
+  await tick();
+  const fire = (target: Element, names: string[]) => { for (const n of names) target.dispatchEvent(new Event(n, { bubbles: true, cancelable: true })); };
+  await act(async () => { fire(must(root.querySelector('[data-card="c1"]')), ["dragstart", "DragStart"]); });
+  await act(async () => { fire(must(pill()), ["dragenter", "DragEnter", "dragover", "DragOver", "drop", "Drop"]); });
+  await tick();
+  await act(() => { must(pill()).click(); });
+  const option = () => root.querySelector<HTMLButtonElement>('[aria-label="Pour back Fixture card"]');
+  expect(option()).not.toBeNull();
+  if (queued) {
+    // Keep the next frame under control: its callback belongs to the generation that queued it.
+    const frames: FrameRequestCallback[] = [];
+    const frame = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((f) => frames.push(f));
+    try {
+      await act(() => { must(option()).click(); room.replace(); });
+      expect(frames.length).toBeGreaterThan(0);
+      const held = frames.splice(0);
+      await act(() => { for (const f of held) f(0); });
+    } finally { frame.mockRestore(); }
+  } else {
+    await act(() => room.replace());
+    if (option()) await act(() => { option()?.click(); });
+  }
+  await tick();
+  expect(root.querySelector('[data-card="c1"]')).toBeNull();
+  expect(room.update).toHaveBeenCalledTimes(1);
+  if (!root.querySelector(".pour-sheet")) await act(() => { must(pill()).click(); });
+  expect(option()).toBeNull();
 });
