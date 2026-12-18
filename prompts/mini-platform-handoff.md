@@ -29395,3 +29395,11 @@ These were synthetic renderer checks. The addenda do not add prompt IDs or imply
 **Task:** Give authors a bounded no-code row editor for this supported list shape. Keep title and the two integer fields typed, preview invalid input clearly, and Apply only after the existing capability schema accepts the complete rows. Do not silently flatten objects, mutate saved valid rows on opening or canceling, guess unsupported shapes, run the action, or grant access.
 
 **Acceptance:** Open a fresh Rank tickets configuration and an old saved configuration containing valid object rows. At narrow and wide sizes verify that valid rows round-trip losslessly, incomplete and out-of-range values stay local with a useful field error, cancel leaves the stored draft unchanged, and deliberate Apply preserves the exact validated object array. Verify ordinary text lists remain unchanged and unsupported object schemas are labeled without data loss. Use local fixtures only, no action run, model, grants, publication, or package changes; keep Builder’s normal compatibility gate before release.
+
+## Prompt 3490: Label Builder Trail with what this device last sent
+
+**Status:** Proposed. Builder’s Trail can say “Shows this version” or “Shows an older version” about Canvas and Creative, even when neither can be reached. Those labels compare against a local record of the last send. The existing feedback read does not confirm the revision currently shown at the destination.
+
+**Task:** Describe the comparison using what this device last sent. Distinguish matching parts from parts changed since that send. Preserve unrecorded locations, available note counts, exact Open targets and the existing deliberate Update action. Do not add a live badge, new reads, storage, sends, or broader permissions.
+
+**Acceptance:** In the actual Trail panel with same-title destinations, check both available, Canvas unavailable, Creative unavailable, and both unavailable. Compare unchanged versus changed local parts against the exact retained send. Neither label claims a destination currently displays any revision; the existing explicit Open and Update identities, empty-state text and note counts remain correct. Use local fixtures without real work or writes, and keep Builder’s normal compatibility gate before release.

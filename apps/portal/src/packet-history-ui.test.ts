@@ -427,6 +427,56 @@ it("compares two explicitly chosen revisions from different pages and clears a r
   expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
 });
 
+it.each(["keyboard", "pointer", "unfocused"] as const)(
+  "opens the requested packet comparison with %s focus ownership", async trigger => {
+    latestReadable = true;
+    const request = fixtureRequest();
+    let finish!: (value: unknown) => void;
+    const held = new Promise(resolve => { finish = resolve; });
+    fx.request.mockImplementation(async (...args) => args[2] === "/snapshots/snap_1" ? held : request(...args));
+    document.body.append(root);
+    const active = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const onOpen = vi.fn();
+    try {
+      await act(() => render(h("div", {}, h("button", { type: "button" }, "Outside history"),
+        h(PacketHistory, { account: "reader-account", project: "project", lineage: { packetId: packet, revision: 2 }, opened: "snap_2", onOpen })), root));
+      await waitText("Compare with revision 1");
+      const opener = need(button("Compare with revision 1"), "comparison opener");
+      const outside = need(button("Outside history"), "outside focus target");
+      const initiallyFocused = trigger === "unfocused" ? outside : opener;
+      initiallyFocused.focus();
+      await act(() => {
+        if (trigger === "pointer") opener.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+        else opener.click();
+      });
+      const comparison = need(root.querySelector('[aria-label="Packet revision comparison"]'), "comparison");
+      const heading = need(comparison.querySelector("h3"), "exact comparison heading");
+      expect(heading.textContent).toBe("Revision 1 compared with revision 2");
+      expect(comparison.textContent).not.toContain("Exact excerpt number 1");
+      expect(document.activeElement).toBe(trigger === "keyboard" ? heading : initiallyFocused);
+      expect(fx.request.mock.calls.map(([account, method, path]) => [account, method, path])).toEqual([
+        ["reader-account", "GET", history],
+        ["reader-account", "GET", "/snapshots/snap_1"],
+        ["reader-account", "GET", "/snapshots/snap_2"],
+      ]);
+      outside.focus();
+      await act(async () => { finish(snapshots(1)); await held; });
+      await waitText("Excerpt changed");
+      expect(document.activeElement).toBe(outside);
+      // Re-entering an already-open comparison also reaches its heading without another read.
+      opener.focus();
+      await act(() => { opener.click(); });
+      expect(document.activeElement).toBe(heading);
+      expect(fx.request.mock.calls).toHaveLength(3);
+      expect(onOpen).not.toHaveBeenCalled();
+    } finally {
+      finish(snapshots(1));
+      active.mockRestore();
+      root.remove();
+    }
+  },
+);
+
 it.each(["keyboard", "opener without focus", "focus moved", "revision unavailable", "pointer close"] as const)(
   "handles comparison Close focus after %s without adding reads", async (scenario) => {
     latestReadable = true;

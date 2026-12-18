@@ -4,6 +4,7 @@
 // Relay's remembered devices (pages/relay/Devices.tsx); revoking one is the same "Forget" Relay offers.
 import { Banner, Button, ErrorNote, Section, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
+import { askConfirm } from "../../state/store";
 import { labCairn } from "../../state/labs";
 import { fadesAt, triggerText, whereLine } from "../../state/cairn";
 import { cairnNow, forget, keepMyStones, setKeepMyStones, stoneClock, stones, stonesOpen } from "../../state/cairnStore";
@@ -67,14 +68,20 @@ function PairedDevices({ navigate }: { navigate: PageProps["navigate"] }) {
   const load = useLoad(() => api.relayDevices().catch(() => null), []);
   const action = useAction();
   const devices = Array.isArray(load.data?.devices) ? load.data.devices : undefined;
-  const revoke = (id: string) => action.run(async () => { await api.forgetRelayDevice(id); await load.reload(); });
+  const revoke = (id: string, label: string) => askConfirm({
+    title: `Revoke ${label || "this device"}?`,
+    body: `${label || "This device"} must pair again before it can reach this computer.`,
+    confirm: "Revoke",
+    danger: true,
+    run: async () => { await action.run(async () => { await api.forgetRelayDevice(id); await load.reload(); }); },
+  });
   return (
     <Section title="Paired devices" sub="Devices paired with this computer through Mini Relay. Revoking one means it must pair again before it can reach this computer. Until it next connects, it keeps what it already had.">
       <ErrorNote error={action.error} />
       <SettingGroup id="paired-devices">
         {devices?.length ? devices.map((d) => (
           <Setting key={d.id} title={d.label || "Unnamed device"} sub={`${d.scope === "full" ? "Full access" : "Read only"} · holds no stones · last used ${new Date(d.lastUsedAt).toLocaleString()}`}
-            control={<Button disabled={action.busy} onClick={() => void revoke(d.id)}>Revoke {d.label || "device"}</Button>} />
+            control={<Button disabled={action.busy} onClick={() => revoke(d.id, d.label)}>Revoke {d.label || "device"}</Button>} />
         )) : <div class="hint" style={{ padding: "var(--sp-2) var(--sp-3)" }}>
           <span role="status">{devices ? "No paired devices." : load.loading ? "Checking paired devices…" : "Mini couldn’t check paired devices."}</span>{" "}
           <Button onClick={() => navigate("settings", { section: "relay" })}>{devices ? "Pair one in Mini Relay" : "Open Mini Relay"}</Button>
