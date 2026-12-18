@@ -1147,6 +1147,20 @@ When it is on, you can find any words on a big board without hunting for them.
 - `Select all` (or `Alt+Enter`) selects every match and closes the bar, ready to line up, recolour, move or vote on together. `Escape` closes the bar with the match in view selected; the close button closes it and leaves the selection alone.
 - Finding only reads the board and works on a board you can only view. Matches follow what teammates change while the bar is open. With reduced motion the view moves and the board dims at once. It is not offered while presenting.
 
+## Notes from a list
+
+Notes from a list is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Notes from a list`; the Canvas also lists it under its own settings as `Labs: Notes from a list`.
+
+When it is on, notes written somewhere else (a chat, a doc, a spreadsheet) come onto the board without retyping, and go back out the same way.
+
+- Copy a plain list and paste it on the board with `Mod+V`. Each line becomes a sticky note, under the pointer when it is over the board, otherwise in the middle of the view. Over a frame, the notes go inside it. The new notes are selected, and pasting is one undo step.
+- Lines in one run make a grid. Runs split by a blank line become columns side by side, each in its own colour; one run keeps the colour your new sticky notes have. A run whose first line is a heading (`Went well:` or `# Went well`) becomes a frame of that name holding its notes. A column of more than six notes is laid out two wide.
+- Bullets, numbers and task boxes at the start of a line are left off the note. Each note is as tall as its words.
+- Cells copied from a spreadsheet become columns, the top row naming a frame for each. A single row of cells becomes a row of notes.
+- Text that reads as Mermaid or as a bulleted outline still becomes a diagram or a mind map. To make notes from it instead, choose `Paste as sticky notes` in the command menu; it takes any text from the clipboard and puts the notes in the middle of the view.
+- One paste adds at most 120 notes; the message says how many lines were left out.
+- `Copy notes as a list` in the command menu writes the selected notes as lines: notes not in a frame first, in the order you read them, then each selected frame as a heading (`Name:`) over its notes, with a blank line between groups. A note's own line breaks become spaces. Pasting that list on a board with this switch on brings back the same groups and frames. Copying works on a board you can only view; pasting does not.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.
