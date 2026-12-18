@@ -159,6 +159,53 @@ describe("reel: switch on", () => {
     } finally { setThemePack(null); applyThemePack(null); }
   });
 
+  it.each(["keep looking", "roll away", "close"] as const)("deferred Themes paint after the keyboard choice to %s", async (choice) => {
+    setThemePack(null); applyThemePack(null);
+    const html = document.documentElement;
+    const motion = html.getAttribute("data-motion");
+    const ownTransition = Object.getOwnPropertyDescriptor(document, "startViewTransition");
+    const updates: Array<() => void> = [];
+    html.setAttribute("data-motion", "full");
+    Object.defineProperty(document, "startViewTransition", {
+      configurable: true,
+      value: (update: () => void) => { updates.push(update); },
+    });
+    try {
+      act(() => render(h(Palette, {}), root)); await flush();
+      await key("ArrowUp"); // Everywhere → Themes
+      await wait(130); // let the initially selected Mini card settle
+      for (const update of updates.splice(0)) act(update);
+
+      await type("night"); await wait(130);
+      expect(pill()).toBe("Trying Night · ↵ keep · esc put back");
+      expect(updates).toHaveLength(1);
+      const paint = updates.shift();
+      if (!paint) throw new Error("Expected the deferred Night preview");
+      expect(html.getAttribute("data-theme-pack")).toBeNull();
+
+      if (choice === "roll away") {
+        const field = input();
+        await key("ArrowDown"); // Themes → Everywhere
+        expect(word()).toBe("Everywhere");
+        expect(document.activeElement === field).toBe(true);
+      } else if (choice === "close") {
+        await key("Escape", false);
+        expect(paletteOpen.value).toBe(false);
+        act(() => render(null, root));
+      }
+
+      act(paint); await flush();
+      expect(html.getAttribute("data-theme-pack")).toBe(choice === "keep looking" ? "night" : null);
+      expect(themePackPref.value).toBeNull();
+    } finally {
+      if (ownTransition) Object.defineProperty(document, "startViewTransition", ownTransition);
+      else Reflect.deleteProperty(document, "startViewTransition");
+      if (motion === null) html.removeAttribute("data-motion");
+      else html.setAttribute("data-motion", motion);
+      setThemePack(null); applyThemePack(null);
+    }
+  });
+
   it("on Themes, moving through the cards tries each theme on, Return keeps it, and closing puts back the one in use", async () => {
     setThemePack(null); applyThemePack(null);
     const html = document.documentElement;

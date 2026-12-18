@@ -1079,7 +1079,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const [skipped, setSkipped] = useState(false);
   // Whether a card's colours are on the window now, so that a search that leaves no card to try puts the theme in use back.
   const triedPainted = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (triedKey === null) {
       if (triedPainted.current) { triedPainted.current = false; applyThemePack(packById(themePackPref.value)); }
       return;
@@ -1090,8 +1090,16 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const t = tryOn(want, active);
     setSkipped(t.kind === "skip");
     const same = (want?.id ?? null) === (active?.id ?? null);
-    const timer = setTimeout(() => { triedPainted.current = true; paintSmoothly(() => applyThemePack(t.kind === "paint" && !same ? t.pack : active)); }, 90);
-    return () => clearTimeout(timer);
+    let live = true;
+    const timer = setTimeout(() => {
+      paintSmoothly(() => {
+        // The transition can deliver its paint after this card has gone.
+        if (!live) return;
+        triedPainted.current = true;
+        applyThemePack(t.kind === "paint" && !same ? t.pack : active);
+      });
+    }, 90);
+    return () => { live = false; clearTimeout(timer); };
   }, [triedKey]);
   useEffect(() => {
     if (source !== "themes") return;
