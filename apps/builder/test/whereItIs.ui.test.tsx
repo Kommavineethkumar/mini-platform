@@ -390,14 +390,14 @@ describe("Where this app is: a row's Update says what it did", () => {
     expect(panel()?.contains(document.activeElement)).toBe(true);
   });
 
-  it("when the place could not be reached, the row says so and keeps its Update", async () => {
+  it("when the place gave no answer, the row says it is not confirmed and keeps its Update", async () => {
     const [board] = PLACES;
     if (!board) throw new Error("expected the board");
     draw({ places: [board], onUpdate: vi.fn(async () => ({ state: "absent" as const })) });
     await open();
     await act(async () => { rows()[0]?.querySelector<HTMLButtonElement>(".bd-where-act")?.click(); });
     await flush();
-    expect(said(0)?.textContent).toBe("Couldn't reach Canvas");
+    expect(said(0)?.textContent).toBe("Canvas board not confirmed");
     expect(said(0)?.getAttribute("data-ok")).toBe("false");
     expect(rows()[0]?.querySelector(".bd-where-act")?.textContent).toBe("Update");
     expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Sent an older version · 3 notes");

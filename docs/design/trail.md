@@ -27,13 +27,14 @@ last chip is where you are and is not a button.
   coming back to the app from a later stop shows where it has been. On the working screen everything Trail knows about the app
   is **one calm strip** under its name (`ui/AroundThisApp.tsx`):
 
-      [Creative · Spring launch] › [Canvas · Launch board] › Builder · Tally        4 notes · Older version on the board · Update
+      [Creative · Spring launch] › [Canvas · Launch board] › Builder · Tally   4 notes · Sent an older version to the board · Update
 
-  The path is on the left. On the right is at most one thing to do, by priority: when the board or the review session shows an
-  older version of the app, "Older version on the board" (or "in the review session", or both) and **Update**; else, when notes
+  The path is on the left. On the right is at most one thing to do, by priority: when this device sent the board or the review
+  session an older version of the app, "Sent an older version to the board" (or "to the review session", or both) and
+  **Update**; else, when notes
   came back, "4 notes" and **Read**, which opens the list; else nothing. The other item stays a plain count ("4 notes" still opens
   the list, as a quiet word, never a second action). What a press did ("Marked done." with Undo, "Updated: board 3 new; session
-  told.", or which place could not be reached) is said in the strip's one polite live region, in the same line, never as a row of
+  told.", or which place gave no answer) is said in the strip's one polite live region, in the same line, never as a row of
   its own. On a narrow window the strip wraps to two lines at most, the path first. Nothing shows while there is nothing to say.
 
 A chip whose name is the same as the one before it says only its app ("Creative · Spring launch › Canvas"), so a board
@@ -195,8 +196,9 @@ that already carries the mark, from this device or another, counts as done and i
 An app put on a board or into a review session keeps changing in Builder, while the board and the session still show it as it was
 sent: people comment on parts that are gone and never see new ones. So when what Builder would send now (the app's name and the
 words of its headings, buttons and fields) differs from what a place was sent last time, the strip under the app's name names only
-the places that are behind: "Older version on the board", "Older version in the review session" or "Older version on the board
-and in the review session" (the full sentence, "The board shows an older version.", is its tooltip), with one button, **Update**
+the places that are behind, in Builder's own words of what it sent (Say only what was confirmed): "Sent an older version to the
+board", "Sent an older version to the review session" or "Sent an older version to the board and the review session" (the full
+sentence, "This app has changed since it was last sent to the board.", is its tooltip), with one button, **Update**
 (read out as "Update the board", "Update the review session" or "Update the board and the review session"). It is the strip's one
 action whenever it shows; notes that came back then wait as a plain count. Nothing shows when the app was
 never sent to either, when neither is behind, or with the lab off.
@@ -230,12 +232,15 @@ In the review session nobody's card is touched. The session hears what changed a
   ended is refused, and nothing changes in it. A session started before this milestone (so with nothing kept about what it was
   shown) is told quietly the first time: Creative keeps the outline and adds no card, and the next change is the first it tells.
 
-Back in Builder the strip's live region says what happened for five seconds and goes: "Updated: board 3 new, 1 not in the app now; session
-told." for both, "Board updated: 3 new, 1 not in the app now." or "Review session told: 2 new." for one. When a place could not
-be reached it says which in plain words, after what did go: "Canvas isn't open. Open it and try again.", "Creative isn't open.
-Open it and try again.", or that Canvas or Creative would not change it (a view-only board or session, the board's history,
-presenting, an ended session). Those words stay, with Update, for the place that did not go, and the next press asks only that
-place.
+Back in Builder the strip's live region says what the answers said for five seconds and goes: "Updated: board 3 new, 1 not in the
+app now; session told." for both, "Board updated: 3 new, 1 not in the app now." or "Review session told: 2 new." for one ("The
+review session already has this version." when Creative answers that nothing changed). When a place gave no answer (not open,
+older, its lab off, late) it says so in the kit's words, after what did go: "Canvas board not confirmed", "Creative review not
+confirmed" ("Board updated: 1 new. Creative review not confirmed."), with what to do ("Canvas didn't answer. Open it and press
+Update again.") as the words' tooltip and read out after them; or it says that Canvas or Creative would not change it (a
+view-only board or session, the board's history, presenting, an ended session). Those words stay, with Update, for the place
+that did not go, and the next press asks only that place. While a press is on its way, Update reads "Updating…" (read out
+"Updating the board") and is `aria-disabled`, so the focus stays on it and a second press asks nothing.
 
 - **How it asks.** `work.feedback` 1.2 has a third call, `update`, on both `work.feedback.canvas` and `work.feedback.creative`,
   with exactly `{ project, outline }` where the outline is `{ title, groups: [{ title, items }] }`: words only, the title at most
@@ -494,8 +499,9 @@ session, the board, or both at once, and the answers come back under that questi
 - **After sending.** One press asks each chosen place. The strip's one live region says "Asked on the board and in the review
   session. Answers will come back here." (or "Asked on the board. …", "Asked in the review session. …") for a few seconds, the
   field clears and keeps the focus. A place that did not take it is named after what went, in plain words, as the in-step line
-  does: "The board can't take a question now.", "Canvas isn't open. Open it and try again.", "The review session can't take a
-  question now.", "Creative isn't open. Open it and try again."; when nothing went, what was typed stays. Builder keeps the
+  does: "The board can't take a question now.", "Canvas didn't answer. Open it and try again.", "The review session can't take a
+  question now.", "Creative didn't answer. Open it and try again." (what Builder saw, never "isn't open", which claims what no
+  answer said); when nothing went, what was typed stays. Builder keeps the
   questions it asked on this device, the newest ten per app (a question asked in both places is two; `mini.builder.asks.v1`,
   newest 40 apps, with `to: "canvas"` on one asked on the board), only to head their answers.
 - **In the session.** The question arrives as one card no person wrote, its words the question and its foot "Question from
@@ -710,7 +716,7 @@ adding to the strip:
     hands the focus to the panel).
 - **Update says what it did, in its row.** While an Update is on its way, its button reads "Updating…" (read out "Updating the
   board") and every Update in the panel is `aria-disabled`, so the focus stays and a second press does nothing. When it is done,
-  the row says the result under its state in a polite live region of its own ("Updated", "Couldn't reach Canvas", "Canvas
+  the row says the result under its state in a polite live region of its own ("Updated", "Canvas board not confirmed", "Canvas
   couldn't update the board"), and the strip's live region says it too, even while the other place is still behind. Once
   Builder's books say the place has this version, the row's state reads "Sent this version" and its action becomes Open (or
   none). The words stay while the panel is open; a failed one keeps its Update for another try.
@@ -1369,22 +1375,33 @@ talk row said "Started"; it now says "Review started in Creative", the words Can
 | | talk · "Review started in Creative" | Confirmed, nothing to count |
 | | talk · "Creative review not confirmed" | No answer to the latest ask, for a talk named before; Open stays |
 | | sketch · "Sketched here" | This app: the sketch kept with the app |
-| | a row's "Updated", "Couldn't reach Canvas" | Confirmed: that Update's own answer |
+| | a row's "Updated", "Canvas couldn't update the board" | Confirmed: that Update's own answer |
+| | a row's "Canvas board not confirmed", "Creative review not confirmed" | No answer to that Update; Update stays |
+| Builder, the strip under the app's name | "Sent an older version to the board", "… to the review session", "… to the board and the review session" (tooltip "This app has changed since it was last sent to the board.") | This app: what this device sent there, against the app now (it was "Older version on the board", tooltip "The board shows an older version.", a claim nothing confirmed) |
+| | "Board updated: 3 new, 1 not in the app now.", "Review session told: 2 new.", "Updated: board …; session told." | Confirmed: that Update's own answers |
+| | "The review session already has this version." | Confirmed: Creative answered that nothing changed |
+| | "Canvas couldn't update the board. …", "Creative couldn't tell the review session. …" | Confirmed: that place refused |
+| | "Canvas board not confirmed", "Creative review not confirmed" (tooltip "Canvas didn't answer. Open it and press Update again.") | No answer to that Update (not there, older, its lab off, late); the one Update stays, for that place only |
+| Builder, Ask the board and the session | "Canvas didn't answer. Open it and try again.", "Creative didn't answer. …" | This app: no answer came (it was "Canvas isn't open", a claim) |
 
 **When an answer counts.** Canvas asks Creative each time its panel or list opens, and shows "Creative review not confirmed" until the
 answer comes, since its talk row exists by this device's record alone. Builder's talk row and Creative's board rows exist only because
 the other app answered: the answer to the latest ask counts until a later ask goes unanswered, and then the row says it is not
 confirmed. Nothing new travels or is kept; no answer is stored.
 
-**Not in this pass.** Builder's strip line "The board and the review session show an older version." (Keeping the board and session
-in step) still speaks of the other app's state; it belongs to the strip, not these panels, and is left for its own change.
+**No new ask over the link.** Builder's strip says what it sent, never what the board or the session holds, and asks nothing to
+say it: Canvas keeps what it put down per arrival (`mini.canvas.instep.v1`), not the outline Builder sent, so a words-free "same
+version?" check would mean a new `work.feedback` call on both apps for a line that is already true as Builder's own act. What the
+other app holds is said only from the answers an Update already gets.
 
 Code: `ui/kit/src/trailSaid.ts`; `apps/canvas/src/talkGoing.ts` (`talkedLine`), `frameWhere.ts` (`talkState`), `talkAgain.ts`
 (`TALKED_LINE`); `apps/creative/src/sessionWhere.ts` (`boardsAfter`, `boardsConfirmed`), `SessionWhereChip.tsx`;
-`apps/builder/src/core/whereItIs.ts` (`talkAfter`, `talkState`, `SHOWS_THIS`, `SHOWS_OLDER`), `ui/talkHome.ts`. Tests:
+`apps/builder/src/core/whereItIs.ts` (`talkAfter`, `talkState`, `SHOWS_THIS`, `SHOWS_OLDER`, `rowUpdated`), `ui/talkHome.ts`,
+`core/inStep.ts` (`behindShort`, `behindWords`, `inStepSaid`, `absentHint`), `ui/AroundThisApp.tsx`, `core/ask.ts`. Tests:
 `ui/kit/src/trailSaid.test.ts`, `apps/canvas/test/talkGoing.test.tsx`, `frameWhere.test.ts`, `apps/creative/test/sessionWhere.test.ts`,
-`sessionWhere-ui.test.tsx`, `apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`, and the "other app not there" pass of
-`ui/shell/src/state/trailEndToEnd.test.ts`.
+`sessionWhere-ui.test.tsx`, `apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`, `inStep.test.tsx`, `aroundThisApp.test.tsx`,
+`ask.test.tsx`, and `ui/shell/src/state/trailEndToEnd.test.ts` (the main pass checks the strip's sent and confirmed words; the "other
+app not there" pass, its not-confirmed words).
 
 ## Choices
 

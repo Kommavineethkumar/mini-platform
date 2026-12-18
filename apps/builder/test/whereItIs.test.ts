@@ -2,6 +2,7 @@
 // action, in a fixed order: the board, the review session, the talk about the differences from the sketch, the sketch it was made
 // from.
 import { describe, expect, it } from "vitest";
+import { TRAIL_BOARD_NOT_CONFIRMED, TRAIL_REVIEW_NOT_CONFIRMED } from "@mini/kit";
 import type { WorkFeedback, WorkTalk, WorkTalkKey } from "@mini/sdk";
 import type { AskedQuestion } from "../src/core/ask";
 import { sketchNoteKey, type SketchRecord } from "../src/core/arrivedSketch";
@@ -161,10 +162,11 @@ describe("Notes from one place", () => {
 });
 
 describe("What a row's Update did", () => {
-  it("says it in a few words, naming the app that could not be reached", () => {
+  it("says it in a few words: the place's answer, or with none, the kit's words that it is not confirmed", () => {
     expect(rowUpdated("board", { state: "updated", added: 1, gone: 0 })).toEqual({ text: "Updated", ok: true });
-    expect(rowUpdated("board", { state: "absent" })).toEqual({ text: "Couldn't reach Canvas", ok: false });
-    expect(rowUpdated("session", { state: "absent" })).toEqual({ text: "Couldn't reach Creative", ok: false });
+    expect(rowUpdated("board", { state: "absent" })).toEqual({ text: TRAIL_BOARD_NOT_CONFIRMED, ok: false });
+    expect(rowUpdated("session", { state: "absent" })).toEqual({ text: TRAIL_REVIEW_NOT_CONFIRMED, ok: false });
+    expect(TRAIL_BOARD_NOT_CONFIRMED).toBe("Canvas board not confirmed");
     expect(rowUpdated("board", { state: "refused" })).toEqual({ text: "Canvas couldn't update the board", ok: false });
     expect(rowUpdated("session", { state: "refused" })).toEqual({ text: "Creative couldn't tell the review session", ok: false });
   });

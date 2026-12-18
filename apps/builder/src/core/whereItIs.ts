@@ -24,7 +24,7 @@ import { askedTo, waitingQuestions, type AskedQuestion } from "./ask";
 import { isSketchNoteId, type SketchRecord } from "./arrivedSketch";
 import { noteCount, noteOf, type HomeNote } from "./feedback";
 import { readBack, type Back } from "./handoff";
-import { updateLabel, type InStepTo } from "./inStep";
+import { ABSENT_WORDS, SENT_OLDER, SENT_THIS, SESSION_ABSENT_WORDS, updateLabel, type InStepTo } from "./inStep";
 
 /** The places, in the order the sheet lists them. */
 export type WhereKind = "board" | "session" | "talk" | "sketch";
@@ -86,9 +86,9 @@ export interface WhereInput {
 
 export const BOARD_NAME = "The board";
 export const SESSION_NAME = "The review session";
-/** What this device sent to a place, from its own books: the app as it is now, or an older version of it. */
-export const SHOWS_THIS = "Sent this version";
-export const SHOWS_OLDER = "Sent an older version";
+/** What this device sent to a place, from its own books: the app as it is now, or an older version of it (the strip's words too). */
+export const SHOWS_THIS = SENT_THIS;
+export const SHOWS_OLDER = SENT_OLDER;
 /** A place that answered but that this device did not send to (sent from another device): no version to compare. */
 export const SENT_HERE = "Sent here";
 export const SKETCHED_HERE = "Sketched here";
@@ -263,12 +263,15 @@ export function actionWords(p: Pick<WherePlace, "kind" | "app" | "name" | "actio
   return null;
 }
 
-/** What a row's own Update did, said in that row ("Updated", "Couldn't reach Canvas"). */
+/**
+ * What a row's own Update did, said in that row: "Updated" or a refusal, from that place's answer; with no answer, the strip's and
+ * the kit's "Canvas board not confirmed" / "Creative review not confirmed" (Say only what was confirmed).
+ */
 export function rowUpdated(kind: WhereKind, r: WorkBoardUpdate): { text: string; ok: boolean } {
   const app = APP_NAME[WHERE_APP[kind]];
   if (r.state === "updated") return { text: "Updated", ok: true };
   if (r.state === "refused") return { text: kind === "session" ? `${app} couldn't tell the review session` : `${app} couldn't update the board`, ok: false };
-  return { text: `Couldn't reach ${app}`, ok: false };
+  return { text: kind === "session" ? SESSION_ABSENT_WORDS : ABSENT_WORDS, ok: false };
 }
 
 /** The Update's words while it is on its way: "Updating…", read out "Updating the board". */
