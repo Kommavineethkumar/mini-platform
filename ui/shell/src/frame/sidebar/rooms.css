@@ -21,7 +21,7 @@
   border: 0; border-radius: 7px; background: var(--sb-fill2); box-shadow: inset 0 0 0 .5px var(--sb-sep); color: var(--sb-label2); text-align: left; /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
   transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .rm-mini.small .rm-cell { align-items: center; justify-content: center; padding: 0; border-radius: 5px; } /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
-.rm-cell .hd { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: calc(9.5px * var(--text-scale, 1)); line-height: calc(12px * var(--text-scale, 1)); font-weight: 600; } /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
+.rm-cell .hd { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: calc(9.5px * var(--text-scale, 1)); line-height: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-semibold); } /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
 .rm-cell .hd .t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rm-cell .hero { flex: 1; min-height: 6px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--rm-color, var(--sb-accent)) 26%, transparent); }
 .rm-cell .ln { height: 4px; border-radius: var(--r-2xs); background: var(--sb-fill3); }

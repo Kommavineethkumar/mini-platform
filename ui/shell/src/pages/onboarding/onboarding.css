@@ -114,7 +114,7 @@
 .onb-check { display: flex; gap: var(--sp-25); align-items: flex-start; min-height: var(--onb-hit); padding: var(--sp-2); margin: 0 -8px; border-radius: var(--onb-r-inner); cursor: default; position: relative; }
 .onb-check:hover { background: var(--wash); }
 .onb-check input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
-.onb-check-box { width: 18px; height: 18px; flex: none; margin-top: 1px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.5px var(--hair3); color: transparent; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.onb-check-box { width: 18px; height: 18px; flex: none; margin-top: 1px; border-radius: var(--r-sm); display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.5px var(--hair3); color: transparent; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .onb-check input:checked + .onb-check-box { background: var(--sys-accent); box-shadow: none; color: var(--on-accent, #fff); }
 .onb-check input:focus-visible + .onb-check-box { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .onb-check input:disabled ~ * { opacity: var(--op-disabled); }
