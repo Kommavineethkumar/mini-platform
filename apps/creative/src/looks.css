@@ -1,0 +1,294 @@
+/* Session looks (Labs, looks.ts, SessionLook.tsx). Each look is a small set of custom properties on [data-session-look], made
+   only from the kit's tokens, so it has a light and a dark version by itself and its text keeps Mini's inks. The board,
+   the moment of change and the picker's tiles all read the same properties. More contrast and forced colours skip every
+   rule here: the board is drawn plain. A look paints; it never changes where anything is or what a press does.
+
+   The properties a look may set:
+     --look-bg, --look-bg-size   the stage behind the board (layers, then their sizes)
+     --c-card-c, --c-card-r, --c-card-sh, --c-chip-r   the lanes (Creative's own hooks, styles.css)
+     --look-lane-edge, --look-lane-width   the lanes' edge
+     --look-card, --look-card-edge, --look-card-width, --look-card-r, --look-card-sh, --look-card-hover   the cards
+     --look-head, --look-head-weight, --look-text   the faces of headings and of card text
+     --look-tilt   a card's resting turn (Sticker board). A held card sets it to none. */
+
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  /* ------------------------------------------------------------ the looks */
+
+  /* Night studio: lights down (the session sits in Mini's dark set, SessionLook.tsx), soft coloured glows from above, a fine
+     grid of dots, and each lane lit from under in its kind's colour. */
+  :root:not([data-contrast="more"]) [data-session-look="studio"] {
+    --look-bg:
+      radial-gradient(60% 45% at 12% 0%, color-mix(in srgb, var(--peer-6) 26%, transparent), transparent 72%),
+      radial-gradient(45% 40% at 92% 8%, color-mix(in srgb, var(--peer-5) 18%, transparent), transparent 70%),
+      radial-gradient(circle, color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1.6px),
+      var(--ground);
+    --look-bg-size: auto, auto, 22px 22px, auto;
+    --c-card-c: color-mix(in srgb, var(--raised) 86%, transparent);
+    --c-card-r: var(--r-2xl);
+    --c-card-sh: 0 0 0 1px color-mix(in srgb, var(--k, var(--peer-6)) 22%, transparent), 0 18px 48px -22px color-mix(in srgb, var(--k, var(--peer-6)) 70%, transparent);
+    --look-lane-edge: color-mix(in srgb, var(--k, var(--peer-6)) 26%, var(--hair));
+    --look-card: color-mix(in srgb, var(--ground) 55%, var(--raised));
+    --look-card-r: var(--r-lg);
+    --look-card-hover: 0 0 0 1px color-mix(in srgb, var(--k, var(--peer-6)) 45%, transparent), 0 10px 28px -14px color-mix(in srgb, var(--k, var(--peer-6)) 80%, transparent);
+  }
+
+  /* Newspaper: ink on ruled paper. Square corners, double rules over each lane like a column, serif headlines, and a
+     hard ink shadow when a card is lifted. In Mini's dark set it is a night edition. */
+  :root:not([data-contrast="more"]) [data-session-look="paper"] {
+    --look-bg:
+      repeating-linear-gradient(to bottom, transparent 0 27px, color-mix(in srgb, var(--hair) 80%, transparent) 27px 28px),
+      color-mix(in srgb, var(--warn-wash) 35%, var(--ground));
+    --look-bg-size: auto, auto;
+    --c-card-c: var(--ground);
+    --c-card-r: 0;
+    --c-chip-r: 0;
+    --c-card-sh: none;
+    --look-lane-edge: color-mix(in srgb, var(--ink) 22%, var(--hair));
+    --look-card: var(--ground);
+    --look-card-edge: color-mix(in srgb, var(--ink) 28%, var(--hair));
+    --look-card-r: 0;
+    --look-card-hover: 3px 3px 0 var(--ink);
+    --look-head: "Iowan Old Style", "Charter", "Georgia", "Times New Roman", serif;
+    --look-head-weight: 700;
+    --look-text: "Iowan Old Style", "Charter", "Georgia", serif;
+  }
+
+  /* Sticker board: a sunny dotted board with two big blots of colour, lanes and cards with thick ink outlines and hard
+     shadows, each card tinted in one of the people colours and stuck on at a small angle. */
+  :root:not([data-contrast="more"]) [data-session-look="stickers"] {
+    --look-bg:
+      radial-gradient(circle at 6% 94%, color-mix(in srgb, var(--peer-7) 24%, transparent) 0 130px, transparent 131px),
+      radial-gradient(circle at 97% 14%, color-mix(in srgb, var(--peer-1) 22%, transparent) 0 96px, transparent 97px),
+      radial-gradient(circle, color-mix(in srgb, var(--ink) 14%, transparent) 1.5px, transparent 2px),
+      color-mix(in srgb, var(--warn-wash) 75%, var(--ground));
+    --look-bg-size: auto, auto, 18px 18px, auto;
+    --c-card-c: var(--ground);
+    --c-card-r: var(--r-3xl);
+    --c-chip-r: var(--r-pill);
+    --c-card-sh: 4px 4px 0 var(--ink);
+    --look-lane-edge: var(--ink);
+    --look-lane-width: 2px;
+    --look-card-edge: var(--ink);
+    --look-card-width: 2px;
+    --look-card-r: var(--r-xl);
+    --look-card-sh: 3px 3px 0 var(--ink);
+    --look-card-hover: 5px 5px 0 var(--ink);
+    --look-head-weight: 800;
+    --look-tint: var(--peer-4);
+    --look-card: color-mix(in srgb, var(--look-tint) 16%, var(--ground));
+  }
+
+  /* Bubbles: frosted lanes on a pastel sky, round corners everywhere, a rounded face, and a few bubbles rising slowly
+     behind the board. */
+  :root:not([data-contrast="more"]) [data-session-look="bubbles"] {
+    --look-bg:
+      radial-gradient(45% 55% at 8% 8%, color-mix(in srgb, var(--peer-1) 22%, transparent), transparent 70%),
+      radial-gradient(45% 55% at 92% 26%, color-mix(in srgb, var(--peer-3) 18%, transparent), transparent 70%),
+      radial-gradient(55% 60% at 50% 104%, color-mix(in srgb, var(--peer-5) 22%, transparent), transparent 72%),
+      var(--ground);
+    --look-bg-size: auto, auto, auto, auto;
+    --c-card-c: color-mix(in srgb, var(--raised) 68%, transparent);
+    --c-card-r: 24px;
+    --c-chip-r: var(--r-pill);
+    --c-card-sh: 0 1px 0 var(--highlight) inset, 0 16px 40px -18px color-mix(in srgb, var(--peer-1) 45%, transparent);
+    --look-lane-edge: color-mix(in srgb, var(--ink) 8%, transparent);
+    --look-card: color-mix(in srgb, var(--ground) 82%, transparent);
+    --look-card-edge: color-mix(in srgb, var(--ink) 7%, transparent);
+    --look-card-r: 18px;
+    --look-card-hover: 0 10px 24px -12px color-mix(in srgb, var(--peer-1) 55%, transparent);
+    --look-head: ui-rounded, "SF Pro Rounded", "Nunito", var(--sans);
+    --look-text: ui-rounded, "SF Pro Rounded", "Nunito", var(--sans);
+  }
+
+  /* Aurora: a sky lit from the horizon, lanes with glowing edges in four people colours, a glowing rule under each lane's
+     name, and the session's own field of glyphs drifting behind the board (SessionLook.tsx). */
+  :root:not([data-contrast="more"]) [data-session-look="aurora"] {
+    --look-glow: linear-gradient(120deg, var(--peer-2), var(--peer-5), var(--peer-6), var(--peer-3));
+    --look-bg:
+      radial-gradient(80% 55% at 50% 110%, color-mix(in srgb, var(--peer-5) 24%, transparent), transparent 70%),
+      radial-gradient(60% 40% at 20% 100%, color-mix(in srgb, var(--peer-2) 18%, transparent), transparent 70%),
+      var(--ground);
+    --look-bg-size: auto, auto, auto;
+    --c-card-c: linear-gradient(var(--raised), var(--raised)) padding-box, var(--look-glow) border-box;
+    --c-card-r: var(--r-2xl);
+    --c-card-sh: 0 18px 50px -26px color-mix(in srgb, var(--peer-5) 70%, transparent);
+    --look-lane-edge: transparent;
+    --look-lane-width: 1.5px;
+    --look-card: var(--ground);
+    --look-card-edge: color-mix(in srgb, var(--peer-5) 26%, var(--hair));
+    --look-card-r: var(--r-lg);
+    --look-card-hover: 0 0 0 1px color-mix(in srgb, var(--peer-5) 50%, transparent), 0 8px 24px -12px color-mix(in srgb, var(--peer-6) 60%, transparent);
+  }
+
+  /* ------------------------------------------------------------ the board in a look */
+
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] {
+    background: var(--look-bg, var(--ground));
+    background-size: var(--look-bg-size, auto);
+  }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .bar { border-bottom-color: var(--look-lane-edge, var(--hair)); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] h1,
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .lane h2 { font-family: var(--look-head, var(--font-display)); font-weight: var(--look-head-weight, var(--fw-semibold)); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .lane { border-color: var(--look-lane-edge, var(--hair)); border-width: var(--look-lane-width, 1px); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card-text { font-family: var(--look-text, inherit); }
+  /* A card at rest takes the look; a card that is lit, landed, held or picked keeps what those states say. */
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card:where(:not([data-heat]), [data-heat="0"]):where(:not(.dragging)) { background: var(--look-card, var(--ground)); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card:where(:not(.on, .arrived, .landed, .dragging, [data-heat]:not([data-heat="0"]))) { border-color: var(--look-card-edge, var(--hair)); box-shadow: var(--look-card-sh, var(--c-card-sh, none)); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card { border-width: var(--look-card-width, 1px); border-radius: var(--look-card-r, var(--c-card-r, var(--r-sm))); rotate: var(--look-tilt, none); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card.dragging { rotate: none; }
+  @media (hover: hover) {
+    :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card:where(:not(.on, .dragging, [data-heat]:not([data-heat="0"]))):hover { box-shadow: var(--look-card-hover, var(--hover-shadow)); }
+  }
+
+  /* Night studio: the dot by each lane's name glows. */
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="studio"] .lane > h2::before { --look-dot-glow: 0 0 0 3px color-mix(in srgb, var(--k) 25%, transparent), 0 0 12px var(--k); box-shadow: var(--look-dot-glow); }
+
+  /* Newspaper: each lane is a column under a double rule, with its name in small capitals. */
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="paper"] .lane { border-width: 0; border-top: 4px double var(--ink); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="paper"] .lane:where(:not(.can-drop, .drop-over)) { background: transparent; }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="paper"] .lane > h2 { font-variant-caps: all-small-caps; letter-spacing: .06em; border-bottom: 1px solid var(--look-lane-edge); padding-bottom: var(--sp-1); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="paper"] .lane > h2::before { border-radius: 0; }
+
+  /* Sticker board: four tints and four small turns, so neighbouring cards never look alike. */
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="stickers"] .lane > ul > li.card:nth-child(4n + 1) { --look-tint: var(--peer-4); --look-tilt: -0.9deg; }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="stickers"] .lane > ul > li.card:nth-child(4n + 2) { --look-tint: var(--peer-2); --look-tilt: 0.7deg; }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="stickers"] .lane > ul > li.card:nth-child(4n + 3) { --look-tint: var(--peer-1); --look-tilt: -0.4deg; }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="stickers"] .lane > ul > li.card:nth-child(4n + 4) { --look-tint: var(--peer-3); --look-tilt: 1.1deg; }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="stickers"] .lane > ul > li.card { --look-card: color-mix(in srgb, var(--look-tint) 16%, var(--ground)); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="stickers"] .lane .count { border: 2px solid var(--ink); }
+
+  /* Bubbles: the lanes are frosted glass; a few bubbles rise behind them. */
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="bubbles"] .lane { backdrop-filter: var(--mat-regular-filter); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="bubbles"] .work::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(circle at 18% 80%, color-mix(in srgb, var(--peer-1) 20%, transparent) 0 26px, transparent 27px),
+      radial-gradient(circle at 64% 92%, color-mix(in srgb, var(--peer-3) 16%, transparent) 0 40px, transparent 41px),
+      radial-gradient(circle at 88% 70%, color-mix(in srgb, var(--peer-5) 18%, transparent) 0 18px, transparent 19px),
+      radial-gradient(circle at 40% 60%, color-mix(in srgb, var(--peer-6) 12%, transparent) 0 12px, transparent 13px);
+    animation: look-bubbles-rise calc(var(--dur-loop-slow) * 10) var(--ease-linear, linear) infinite alternate;
+  }
+
+  /* Aurora: the lane's glowing edge, a glowing rule under its name, and the field of glyphs. */
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="aurora"] .lane { border-style: solid; }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="aurora"] .lane > h2 { padding-bottom: var(--sp-1); background: var(--look-glow) left bottom / 100% 2px no-repeat; }
+  .creative-app.session[data-session-look="aurora"] .look-field {
+    position: absolute; inset: 0; margin: 0; overflow: hidden; pointer-events: none; user-select: none;
+    font-family: var(--mono); font-size: var(--fs-micro); line-height: 1.15; letter-spacing: .1em; white-space: pre;
+    color: color-mix(in srgb, var(--peer-5) 42%, transparent);
+    mask-image: linear-gradient(to bottom, transparent 5%, currentColor 70%);
+    animation: look-field-drift calc(var(--dur-loop-slow) * 12) var(--ease-linear, linear) infinite alternate;
+  }
+}
+/* The field is only for the Aurora look; anywhere else, or with more contrast, it is not drawn. */
+.look-field { display: none; }
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="aurora"] .look-field { display: block; }
+}
+
+@keyframes look-bubbles-rise { from { transform: translateY(0); } to { transform: translateY(-6%); } }
+@keyframes look-field-drift { from { transform: translateX(0); } to { transform: translateX(-4%); } }
+
+/* ------------------------------------------------------------ the moment a look changes */
+
+.look-shift { position: fixed; inset: 0; z-index: 2; /* style-ok: the moment passes over the board, under the dialogs */ pointer-events: none; overflow: hidden; }
+/* The sweep: a disc of the new stage grows from where the look was picked until it covers the window, then fades to
+   show the board already in its new look. */
+.look-shift-disc {
+  position: absolute; left: var(--x); top: var(--y); width: 300vmax; height: 300vmax; border-radius: var(--r-round);
+  background: var(--look-bg, var(--ground)); background-size: var(--look-bg-size, auto);
+  transform: translate(-50%, -50%) scale(.01);
+  animation: look-sweep calc(var(--dur-slow) * 2.6) var(--ease) both;
+}
+.look-shift[data-phase="reveal"] .look-shift-disc,
+.look-shift[data-phase="leave"] .look-shift-disc { transform: translate(-50%, -50%) scale(1); animation: look-sweep-out calc(var(--dur-slow) * 1.6) var(--ease) both; }
+.look-shift[data-phase="leave"] .look-shift-disc { opacity: 0; animation: none; }
+@keyframes look-sweep { from { transform: translate(-50%, -50%) scale(.01); } to { transform: translate(-50%, -50%) scale(1); } }
+@keyframes look-sweep-out { from { opacity: 1; } to { opacity: 0; } }
+
+/* The look's name, in its own voice, near the top of the board for a moment. */
+.look-stamp {
+  position: absolute; left: 50%; top: 22%; translate: -50% 0;
+  display: flex; flex-direction: column; align-items: center; gap: var(--sp-1);
+  padding: var(--sp-3) var(--sp-5); border-radius: var(--r-3xl);
+  background: color-mix(in srgb, var(--raised) 92%, transparent); box-shadow: var(--pop-shadow); color: var(--ink);
+  text-align: center; white-space: nowrap;
+  animation: look-stamp-in calc(var(--dur-slow) * 1.5) var(--ease-pop) both, look-stamp-hold calc(var(--dur-slow) * 5) linear both;
+}
+.look-shift[data-phase="leave"] .look-stamp { animation: look-stamp-out var(--dur-slow) var(--ease-exit) both; }
+.look-stamp-name { font-family: var(--look-head, var(--font-display)); font-size: var(--fs-head); font-weight: var(--look-head-weight, 650); letter-spacing: var(--track-head); }
+.look-stamp-rule { width: 100%; height: 2px; border-radius: var(--r-pill); background: var(--look-glow, var(--k, var(--ink))); transform-origin: left; animation: look-rule-in calc(var(--dur-slow) * 2) var(--ease) calc(var(--dur-slow) / 2) both; }
+.look-stamp-by { color: var(--muted); font-size: var(--fs-sm); }
+@keyframes look-stamp-in { from { opacity: 0; transform: translateY(var(--sp-3)) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes look-stamp-hold { from { opacity: 1; } to { opacity: 1; } }
+@keyframes look-stamp-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(calc(var(--sp-2) * -1)) scale(.98); } }
+@keyframes look-rule-in { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* Each look says its name its own way. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root:not([data-contrast="more"]) .look-shift[data-session-look="studio"] .look-stamp { --look-stamp-glow: 0 0 18px color-mix(in srgb, var(--peer-6) 70%, transparent); --look-stamp-sh: 0 0 0 1px color-mix(in srgb, var(--peer-6) 40%, transparent), 0 24px 60px -24px var(--peer-6); background: color-mix(in srgb, var(--raised) 70%, transparent); box-shadow: var(--look-stamp-sh); text-shadow: var(--look-stamp-glow); animation-name: look-stamp-glow-in, look-stamp-hold; }
+  :root:not([data-contrast="more"]) .look-shift[data-session-look="paper"] .look-stamp { border-radius: 0; border-block: 4px double var(--ink); --look-stamp-sh: 4px 4px 0 var(--ink); background: var(--ground); box-shadow: var(--look-stamp-sh); animation-name: look-stamp-drop, look-stamp-hold; }
+  :root:not([data-contrast="more"]) .look-shift[data-session-look="paper"] .look-stamp-name { font-size: calc(var(--fs-head) * 1.5); }
+  :root:not([data-contrast="more"]) .look-shift[data-session-look="paper"] .look-stamp-rule { display: none; }
+  :root:not([data-contrast="more"]) .look-shift[data-session-look="stickers"] .look-stamp { border: 3px solid var(--ink); background: color-mix(in srgb, var(--peer-4) 30%, var(--ground)); --look-stamp-sh: 6px 6px 0 var(--ink); box-shadow: var(--look-stamp-sh); rotate: -4deg; animation-name: look-stamp-slap, look-stamp-hold; }
+  :root:not([data-contrast="more"]) .look-shift[data-session-look="bubbles"] .look-stamp { border-radius: var(--r-pill); padding-inline: var(--sp-6); background: color-mix(in srgb, var(--raised) 70%, transparent); backdrop-filter: var(--mat-regular-filter); animation-name: look-stamp-float, look-stamp-hold; }
+  :root:not([data-contrast="more"]) .look-shift[data-session-look="aurora"] .look-stamp { border: 1.5px solid transparent; background: linear-gradient(var(--raised), var(--raised)) padding-box, var(--look-glow) border-box; }
+  :root:not([data-contrast="more"]) .look-shift[data-session-look="aurora"] .look-stamp-rule { height: 3px; }
+}
+@keyframes look-stamp-glow-in { from { opacity: 0; transform: scale(1.06); } 60% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes look-stamp-drop { from { opacity: 0; transform: translateY(calc(var(--sp-6) * -1)) scale(1.04); } 70% { opacity: 1; transform: translateY(var(--sp-05)); } to { opacity: 1; transform: none; } }
+@keyframes look-stamp-slap { from { opacity: 0; transform: scale(1.7) rotate(-10deg); } 60% { opacity: 1; transform: scale(.96) rotate(1deg); } to { opacity: 1; transform: none; } }
+@keyframes look-stamp-float { from { opacity: 0; transform: translateY(var(--sp-6)) scale(.8); } 60% { opacity: 1; transform: translateY(calc(var(--sp-1) * -1)) scale(1.02); } to { opacity: 1; transform: none; } }
+
+/* Less motion: no sweep and nothing moves; the name shows, still, for the same moment. */
+.look-shift.still .look-stamp, .look-shift.still .look-stamp-rule { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .look-shift-disc { display: none; }
+  .look-stamp, .look-stamp-rule, .look-shift .look-stamp { animation: none; }
+  .creative-app.session[data-session-look] .work::before, .creative-app.session[data-session-look] .look-field { animation: none; }
+}
+:root[data-motion="reduced"] .look-shift-disc { display: none; }
+:root[data-motion="reduced"] .look-stamp, :root[data-motion="reduced"] .look-stamp-rule, :root[data-motion="reduced"] .look-shift .look-stamp { animation: none; }
+:root[data-motion="reduced"] .creative-app.session[data-session-look] .work::before, :root[data-motion="reduced"] .creative-app.session[data-session-look] .look-field { animation: none; }
+@media (forced-colors: active) { .look-shift { display: none; } }
+
+/* ------------------------------------------------------------ the picker */
+
+.creative-looks .look-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(152px, 1fr)); gap: var(--sp-25); margin: 0; padding: 0; list-style: none; }
+.creative-looks .look-tile {
+  width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-1);
+  padding: var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-xl); background: var(--raised);
+  color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.creative-looks .look-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-looks .look-tile[aria-pressed="true"] { border-color: var(--k, var(--accent)); box-shadow: 0 0 0 1px var(--k, var(--accent)); }
+@media (hover: hover) { .creative-looks .look-tile:hover { transform: translateY(-2px); box-shadow: var(--hover-shadow); } .creative-looks .look-tile[aria-pressed="true"]:hover { box-shadow: 0 0 0 1px var(--k, var(--accent)), var(--hover-shadow); } }
+.creative-looks .look-tile:active { transform: scale(var(--press-scale, .98)); }
+.creative-looks .look-tile-name { font-weight: var(--fw-semibold); }
+.creative-looks .look-tile-now { color: var(--muted); font-weight: normal; }
+.creative-looks .look-tile-hint { font-size: var(--fs-sm); line-height: var(--lh-tight); }
+
+/* A tile's tiny board: the same properties as the real one, in miniature. */
+.look-view {
+  height: 84px; display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-15); padding: var(--sp-15);
+  border-radius: var(--r-lg); overflow: hidden; color: var(--ink);
+  background: var(--look-bg, var(--ground)); background-size: var(--look-bg-size, auto);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.look-mini-lane {
+  display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-1);
+  border: var(--look-lane-width, 1px) solid var(--look-lane-edge, var(--hair)); border-radius: calc(var(--c-card-r, var(--r-md)) / 2);
+  background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none);
+}
+.look-mini-head { width: 60%; height: 4px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--ink) 55%, transparent); }
+.look-mini-card {
+  height: 11px; border: var(--look-card-width, 1px) solid var(--look-card-edge, var(--hair)); border-radius: calc(var(--look-card-r, var(--r-sm)) / 2);
+  background: var(--look-card, var(--ground)); rotate: var(--look-tilt, none);
+}
+[data-session-look="stickers"] .look-mini-card:nth-child(2) { --look-tint: var(--peer-4); --look-tilt: -2deg; }
+[data-session-look="stickers"] .look-mini-card:nth-child(3) { --look-tint: var(--peer-2); --look-tilt: 2deg; }
+[data-session-look="stickers"] .look-mini-card:nth-child(4) { --look-tint: var(--peer-1); --look-tilt: -1deg; }
+[data-session-look="stickers"] .look-mini-card { --look-card: color-mix(in srgb, var(--look-tint) 22%, var(--ground)); }
+[data-session-look="paper"] .look-mini-lane { border-width: 0; border-top: 3px double var(--ink); background: transparent; }
+@media (forced-colors: active), (prefers-contrast: more) { .look-view { background: Canvas; } }
