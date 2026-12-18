@@ -1467,7 +1467,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     onUpdate: (to) => boardInStep.update(to).then((r) => r?.[to]), onOpen: (b) => { void openBack(b, setSendNote); }, onShow: talkHere.ask,
     ...(talkHere.live ? { live: talkHere.live } : {}), ...(reviewLive ? { reviewLive } : {}),
     ...(talkHere.live || reviewLive ? { onActive: host.feedback?.onActive } : {}),
-    trail: keptTrail, sketch: sketchFor(sketches.book, draft.projectId),
+    trail: keptTrail, sketch: sketchFor(sketches.book, draft.projectId), sent: boardInStep.times,
     onNotes: (kind, name) => setNotesFrom((f) => ({ kind, name, at: (f?.at ?? 0) + 1, project: draft.projectId })) });
   // The sketch beside the app (Labs, Trail; ui/SketchBeside.tsx): an app made from a sketch shows it, part for part, beside the preview.
   const sketchBeside = useSketchBeside({ on: placesOn, sketch: sketchFor(sketches.book, draft.projectId)?.screen, parts: parts0, project: draft.projectId,

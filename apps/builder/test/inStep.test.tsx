@@ -18,8 +18,8 @@ import { draftOf } from "../src/core/blueprints";
 import { canvasOutline, toCanvas } from "../src/core/handoff";
 import { TRAIL_BOARD_NOT_CONFIRMED, TRAIL_REVIEW_NOT_CONFIRMED } from "@mini/kit";
 import {
-  ABSENT_WORDS, absentHint, BEHIND_WORDS, behindShort, behindWords, BOARD_UPDATED_MS, BOARDS_LIMITS, boardBehind, BOTH_BEHIND_WORDS, inStepSaid, keepSent, outlineNow, readBoards, REFUSED_WORDS,
-  screenBehind, SESSION_ABSENT_WORDS, SESSION_BEHIND_WORDS, SESSION_REFUSED_WORDS, sentFor, sentScreenFor, sessionToldWords, storedBoards, updatedWords,
+  ABSENT_WORDS, absentHint, BEHIND_WORDS, behindShort, behindWords, BOARD_UPDATED_MS, BOARDS_LIMITS, boardBehind, BOTH_BEHIND_WORDS, inStepSaid, keepSent, keepUpdated, outlineNow, readBoards,
+  REFUSED_WORDS, screenBehind, SESSION_ABSENT_WORDS, SESSION_BEHIND_WORDS, SESSION_REFUSED_WORDS, sentFor, sentScreenFor, sentTimesFor, sessionToldWords, storedBoards, updatedWords,
 } from "../src/core/inStep";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
@@ -159,6 +159,10 @@ const mount = async (f: ReturnType<typeof fakeHost>) => {
   await settle();
 };
 const sentBefore = (outline: WorkOutline, screen?: WorkScreenPart[]) => storedBoards([{ project: PROJECT, outline, ...(screen ? { screen } : {}) }]);
+/** What the book holds after a send from here: what went, and when (Every step has its moment). */
+const sentNow = (outline: WorkOutline, screen?: WorkScreenPart[]) => storedBoards([{ project: PROJECT, outline, ...(screen ? { screen } : {}), sentAt: expect.any(Number) }]);
+/** After a confirmed Update of what was sent before (an older book, no time): what the place holds now, and when it was updated. */
+const updatedNow = (outline: WorkOutline, screen?: WorkScreenPart[]) => storedBoards([{ project: PROJECT, outline, ...(screen ? { screen } : {}), updatedAt: [expect.any(Number)] }]);
 
 describe("Keeping the board in step on the working screen (Labs, Trail)", () => {
   it("shows one line with Update only when the app was put on a board and changed since", async () => {
@@ -196,7 +200,7 @@ describe("Keeping the board in step on the working screen (Labs, Trail)", () => 
     expect(f.update).toHaveBeenCalledTimes(1);
     expect(f.rest).toHaveBeenCalled();
     expect(line()?.textContent).toBe("Board updated: 3 new, 1 not in the app now.");
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+    expect(f.stored.at(-1)).toEqual(updatedNow(NOW, SCREEN_NOW));
     await act(async () => { vi.advanceTimersByTime(BOARD_UPDATED_MS + 10); });
     expect(line()?.textContent).toBe("");
   });
@@ -263,7 +267,7 @@ describe("Keeping the board in step on the working screen (Labs, Trail)", () => 
     await act(async () => { board?.click(); });
     await settle();
     expect((f.opened.at(-1) as { app: string }).app).toBe("dev.mini.canvas");
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+    expect(f.stored.at(-1)).toEqual(sentNow(NOW, SCREEN_NOW));
     expect(line()?.textContent).toBe("");
   });
 });
@@ -299,7 +303,7 @@ describe("A sketch of the screen: a change of page order alone (Labs, Trail)", (
     await act(async () => { updateButton()?.click(); });
     await settle();
     expect(f.update).toHaveBeenCalledWith(PROJECT, NOW, "canvas", SCREEN_NOW);
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+    expect(f.stored.at(-1)).toEqual(updatedNow(NOW, SCREEN_NOW));
   });
 
   it("an older Canvas, one that is not open, or a board sent without the page order: a reorder is not behind", async () => {
@@ -342,8 +346,8 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     expect(update.mock.calls.find((c) => c[2] === "creative")?.[3]).toEqual(SCREEN_NOW);
     expect(update.mock.calls.find((c) => c[2] === "canvas")?.[3]).toEqual([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }]);
     expect(line()?.textContent).toBe("Updated: board 3 new, 1 not in the app now; session told.");
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
-    expect(f.told.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+    expect(f.stored.at(-1)).toEqual(updatedNow(NOW, SCREEN_NOW));
+    expect(f.told.at(-1)).toEqual(updatedNow(NOW, SCREEN_NOW));
     await act(async () => { vi.advanceTimersByTime(BOARD_UPDATED_MS + 10); });
     expect(line()?.textContent).toBe("");
   });
@@ -371,7 +375,7 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     expect(line()?.textContent).toBe(`Board updated: 1 new. ${SESSION_ABSENT_WORDS}. Creative didn't answer. Open it and press Update again.Update`);
     expect(line()?.querySelector(".bd-around-msg .ell")?.textContent).toBe(`Board updated: 1 new. ${SESSION_ABSENT_WORDS}.`);
     expect(updateButton()?.getAttribute("aria-label")).toBe("Update the review session");
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+    expect(f.stored.at(-1)).toEqual(updatedNow(NOW, SCREEN_NOW));
     expect(f.told).toEqual([]);
     // Another try asks only the session.
     update.mockClear();
@@ -411,7 +415,7 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
         expect(opened.params.handoff.outline).toEqual(NOW);
         // The screen in the session: the app's parts in page order go too, and are kept as what the session was sent.
         expect(opened.params.handoff.screen).toEqual(SCREEN_NOW);
-        expect(f.told.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+        expect(f.told.at(-1)).toEqual(sentNow(NOW, SCREEN_NOW));
         expect(f.stored).toEqual([]);
         expect(line()?.textContent).toBe("");
       } else {
@@ -435,7 +439,7 @@ describe("The screen in the session (Labs, Trail)", () => {
     await act(async () => { updateButton()?.click(); });
     await settle();
     expect(f.update).toHaveBeenCalledWith(PROJECT, NOW, "creative", SCREEN_NOW);
-    expect(f.told.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+    expect(f.told.at(-1)).toEqual(updatedNow(NOW, SCREEN_NOW));
     // An older Creative, or a session sent without the page order: a reorder is not behind.
     for (const o of [{ sessions: sentBefore(NOW, REORDERED), screens: async () => false }, { sessions: sentBefore(NOW), screens: async () => true }]) {
       render(null, root);
@@ -473,6 +477,59 @@ describe("The screen in the session (Labs, Trail)", () => {
       expect(update?.outline).toEqual(NOW);
       if (features.includes("screen")) expect(update?.screen).toEqual(SCREEN_NOW);
       else expect(update && "screen" in update).toBe(false);
+    }
+  });
+});
+
+// Every step has its moment (docs/design/trail.md "The story so far"): each book's entry keeps when this device sent the app there and
+// when that place confirmed an Update, times only, read strictly, at most 3 Updates; only the place's own "updated" is kept.
+describe("Every step has its moment: the times kept with what was sent (Labs, Trail)", () => {
+  it("a send keeps when it went; a confirmed Update keeps that and adds its own time, the newest 3; a new send starts over", () => {
+    let book = keepSent([], PROJECT, OLD, null, 1000);
+    expect(sentTimesFor(book, PROJECT)).toEqual({ sentAt: 1000 });
+    for (const t of [2000, 3000, 4000, 5000]) book = keepUpdated(book, PROJECT, NOW, SCREEN_NOW, t);
+    expect(book).toEqual([{ project: PROJECT, outline: NOW, screen: SCREEN_NOW, sentAt: 1000, updatedAt: [3000, 4000, 5000] }]);
+    expect(BOARDS_LIMITS.updates).toBe(3);
+    expect(readBoards(storedBoards(book))).toEqual(book);
+    // Sent again: what went then, from that moment, with no Updates of the earlier send.
+    expect(sentTimesFor(keepSent(book, PROJECT, NOW, null, 6000), PROJECT)).toEqual({ sentAt: 6000 });
+    // Kept with no time given (an older caller): untimed, and an Update with none keeps what was there.
+    expect(keepSent([], PROJECT, NOW)).toEqual([{ project: PROJECT, outline: NOW }]);
+    expect(sentTimesFor(keepUpdated(book, PROJECT, NOW), PROJECT)).toEqual({ sentAt: 1000, updatedAt: [3000, 4000, 5000] });
+    expect(sentTimesFor(book, "other")).toBeNull();
+    expect(keepUpdated(book, "../x", NOW, null, 7000)).toBe(book);
+    // No words: the times are numbers and nothing else.
+    expect(Object.keys(book[0] ?? {}).sort()).toEqual(["outline", "project", "screen", "sentAt", "updatedAt"]);
+  });
+
+  it("reads the times strictly: off the rules is no time, an older book reads as before, and the entry itself is never lost", () => {
+    const read = (e: Record<string, unknown>) => readBoards({ v: 1, projects: [{ project: PROJECT, outline: NOW, ...e }] });
+    expect(read({})).toEqual([{ project: PROJECT, outline: NOW }]);
+    expect(read({ sentAt: -1, updatedAt: "soon" })).toEqual([{ project: PROJECT, outline: NOW }]);
+    expect(read({ sentAt: "1000", updatedAt: [Number.NaN] })).toEqual([{ project: PROJECT, outline: NOW }]);
+    // One bad time makes the Updates none; one before the send is dropped; sorted, the newest 3.
+    expect(read({ sentAt: 1000, updatedAt: [2000, null] })).toEqual([{ project: PROJECT, outline: NOW, sentAt: 1000 }]);
+    expect(read({ sentAt: 1000, updatedAt: [500, 4000, 2000, 3000, 5000] })).toEqual([{ project: PROJECT, outline: NOW, sentAt: 1000, updatedAt: [3000, 4000, 5000] }]);
+    expect(read({ sentAt: 1000.4, updatedAt: [] })).toEqual([{ project: PROJECT, outline: NOW, sentAt: 1000 }]);
+    expect(read({ updatedAt: Array.from({ length: 50 }, (_, i) => i) })).toEqual([{ project: PROJECT, outline: NOW }]);
+  });
+
+  it("on the working screen, a confirmed Update keeps its time with the send's; one with no answer or refused keeps nothing", async () => {
+    const timed = storedBoards(keepSent([], PROJECT, OLD, null, 1000));
+    const f = fakeHost({ kept: timed, update: vi.fn<Update>(async () => ({ state: "updated", added: 1, gone: 0 })) });
+    await mount(f);
+    await act(async () => { updateButton()?.click(); });
+    await settle();
+    const after = readBoards(f.stored.at(-1));
+    expect(sentTimesFor(after, PROJECT)).toEqual({ sentAt: 1000, updatedAt: [expect.any(Number)] });
+    expect(after[0]?.updatedAt?.[0]).toBeGreaterThanOrEqual(1000);
+    for (const answer of [{ state: "absent" }, { state: "refused" }] as WorkBoardUpdate[]) {
+      render(null, root);
+      const g = fakeHost({ kept: timed, update: vi.fn<Update>(async () => answer) });
+      await mount(g);
+      await act(async () => { updateButton()?.click(); });
+      await settle();
+      expect(g.stored).toEqual([]);
     }
   });
 });

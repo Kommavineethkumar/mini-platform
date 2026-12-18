@@ -20,7 +20,9 @@
 //
 // The story so far (docs/design/trail.md "The story so far"): under the rows, the kit's collapsible "How it got here" tells how the
 // app got here (core/whereItIs.ts `appStory`): the trail it came with, dated by its stops, the sketch's review, the board, the review
-// session and the talk, and on top who is in the talk or the review now; each step opens its place as its row does.
+// session and the talk, and on top who is in the talk or the review now; each step opens its place as its row does. Every step has
+// its moment: the board and the session are dated by when this device sent the app there, and each Update there that place
+// confirmed is a step of its own (`sent`, kept by BoardInStep.tsx).
 // One look (docs/design/trail.md "One look"): the panel and its rows are the kit's `TrailWhere`, the same panel as Canvas's "Where
 // this frame went" and Creative's "Where this session is": its heading is its name ("Where Tally is"), Tab stays in it, Up and Down
 // move between rows, and each action's whole name is read out and in its tooltip. Motion: the panel fades and scales in as every
@@ -39,7 +41,7 @@ import type { TalkLiveAsk } from "./talkHome";
 import type { ReviewLiveAsk } from "./reviewHome";
 import type { Back } from "../core/handoff";
 import type { SketchRecord } from "../core/arrivedSketch";
-import type { InStepTo } from "../core/inStep";
+import type { InStepTo, SentTimes } from "../core/inStep";
 
 export interface WhereItIsProps {
   /** The app's name, as its chip shows it. */
@@ -69,6 +71,8 @@ export interface WhereItIsProps {
   trail?: readonly TrailStop[] | null;
   /** The story so far: the sketch the app was made from, kept on this device. */
   sketch?: SketchRecord | null;
+  /** The story so far: when this device sent the app to each place, and the Updates there that place confirmed. */
+  sent?: Partial<Record<InStepTo, SentTimes>> | null;
 }
 
 /** The panel itself. */
@@ -125,7 +129,7 @@ export function WhereItIs(p: WhereItIsProps) {
     };
   });
   // The story so far: how the app got here, from the same records and answers, each step opening its place as its row does.
-  const story: TrailStoryStep[] = appStory({ trail: p.trail ?? null, sketch: p.sketch ?? null, places: p.places, live: { talk: now.here, review: inReview.here } })
+  const story: TrailStoryStep[] = appStory({ trail: p.trail ?? null, sketch: p.sketch ?? null, places: p.places, live: { talk: now.here, review: inReview.here }, sent: p.sent ?? null })
     .map(({ open, ...step }) => ({ ...step, action: open ? { text: "Open", label: open.label, onPress: () => { p.onOpen(open.back); p.onClose(); } } : null }));
   return <TrailWhere title={whereLabel(p.name)} rows={rows} x={p.x} y={p.y} {...(p.width ? { width: p.width } : {})} class="bd-where" story={{ id: "app", steps: story }} onClose={p.onClose} />;
 }
@@ -149,6 +153,7 @@ export interface UseWhereItIs {
   /** The story so far: the app's trail and sketch (WhereItIsProps). */
   trail?: readonly TrailStop[] | null;
   sketch?: SketchRecord | null;
+  sent?: Partial<Record<InStepTo, SentTimes>> | null;
 }
 
 /**
@@ -176,7 +181,7 @@ export function useWhereItIs(o: UseWhereItIs): { chip: TrailHereOpen | undefined
   } : undefined;
   const sheet = has && at
     ? <WhereItIs name={o.name} places={o.places} x={at.x} y={at.y} width={at.width} busy={!!o.busy} onUpdate={o.onUpdate} onOpen={o.onOpen}
-      {...(o.onNotes ? { onNotes: o.onNotes } : {})} {...(o.live ? { live: o.live } : {})} {...(o.reviewLive ? { reviewLive: o.reviewLive } : {})} {...(o.onActive ? { onActive: o.onActive } : {})} trail={o.trail ?? null} sketch={o.sketch ?? null} onClose={close} />
+      {...(o.onNotes ? { onNotes: o.onNotes } : {})} {...(o.live ? { live: o.live } : {})} {...(o.reviewLive ? { reviewLive: o.reviewLive } : {})} {...(o.onActive ? { onActive: o.onActive } : {})} trail={o.trail ?? null} sketch={o.sketch ?? null} sent={o.sent ?? null} onClose={close} />
     : null;
   return { chip, sheet };
 }

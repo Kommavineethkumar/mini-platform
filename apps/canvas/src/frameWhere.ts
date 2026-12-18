@@ -150,16 +150,20 @@ export const whereLabel = (app: string, live?: number | null): string => {
 /** The steps' words: what this board did or was told, never a word from Creative it did not give. */
 export const STORY_REVIEW = "Sketch sent to Creative for review";
 export const STORY_TALK = "Differences sent to Creative to talk over";
+/** This device sent the frame to Builder as a sketch (sketchSent.ts): Canvas's own act, the sketch leaving the board. */
+export const STORY_SENT = "Sketch sent to Builder";
 export const storyMade = (app: string): string => `App made in Builder · ${app}`;
 
 /**
- * When each step happened, where a record says so: the made mark's own time (the board's, written when Builder told it), and this
- * device's records of the review and the talk it sent (only when the key the frame carries now is the one this device sent).
+ * When each step happened, where a record says so: the made mark's own time (the board's, written when Builder told it), this
+ * device's records of the review and the talk it sent (only when the key the frame carries now is the one this device sent), and
+ * when this device sent the frame to Builder as a sketch (sketchSent.ts `sentBefore`: the send before the app was made).
  */
 export interface FrameStoryInput extends FrameWhereInput {
   madeAt?: number;
   reviewAt?: number;
   talkAt?: number;
+  sentAt?: number;
 }
 
 /** One step of how the frame got here: the kit's step with this panel's action in place of a press. */
@@ -178,7 +182,8 @@ const time = (n: unknown): number | undefined => (typeof n === "number" && Numbe
 
 /**
  * How the frame got here, newest first, from the same records the rows read: the sketch sent for review (before it was built, so
- * earlier in the story when no time says otherwise), the app made from it, the differences sent to talk over, and, on top, the
+ * earlier in the story when no time says otherwise), the sketch sent to Builder (only where this device kept when; it has no action
+ * of its own, since the app it went to is the next step's Open), the app made from it, the differences sent to talk over, and, on top, the
  * talk or the review when Creative confirms people are in it now (the one count the mark shows, `liveOf`). Each step opens its
  * place as its row does. A talk Creative says was never started is no step, as it is no row; while Creative has not confirmed the
  * talk, its step says so in the kit's words. The saved sketch is the board's own comparison, not a step the frame took.
@@ -189,6 +194,8 @@ export function frameStory(i: FrameStoryInput): FrameStoryStep[] {
   const steps: FrameStoryStep[] = [];
   const at = (n: unknown) => { const t = time(n); return t === undefined ? {} : { at: t }; };
   if (i.review) steps.push({ key: "review", app: "creative", text: STORY_REVIEW, rank: 0, ...at(i.reviewAt), action: actOf("review") });
+  // Only a recorded send is a step: Canvas never guesses when the sketch left.
+  if (time(i.sentAt) !== undefined) steps.push({ key: "sent", app: "builder", text: STORY_SENT, rank: 0.5, ...at(i.sentAt), action: null });
   steps.push({ key: "made", app: "builder", text: storyMade(i.app), rank: 1, ...at(i.madeAt), action: actOf("app") });
   if (i.talked && i.going?.state !== "none") {
     steps.push({

@@ -39,6 +39,7 @@ import { transact, validShape, type BoxShape as Shape, type ShapeId } from "../s
 import type { KeptCompare } from "../src/sketchKept";
 import { madePlan } from "../src/sketchMade";
 import { readSketchReviews, SKETCH_REVIEWS_KEY, storedSketchReviews } from "../src/sketchReview";
+import { SKETCH_SENT_KEY, storedSketchSent } from "../src/sketchSent";
 import { TRAIL_BOOK_KEY } from "../src/trail";
 import type { TalkRecord } from "../src/talkAgain";
 
@@ -404,6 +405,22 @@ describe("Where this frame went, on a board (Labs, Trail)", () => {
     await tick(60);
     // Leave as one motion: the way back also names the board it came from, in words.
     expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.builder", params: { project: "p1", from: { app: "canvas", place: expect.any(String) } } }));
+  });
+
+  it("every step has its moment: the story dates the sketch's send to Builder from this device's record, the one before the app was made", async () => {
+    kv.store.set(SKETCH_REVIEWS_KEY, storedSketchReviews([{ board: BOARD, frame: "f:1", sketchKey: KEY, at: 3000 }]));
+    // Sent at 2000 and again at 5000, after the app was made at 4000: the story shows the send that led to the app.
+    kv.store.set(SKETCH_SENT_KEY, storedSketchSent([{ board: BOARD, frame: "f:1", at: [2000, 5000] }, { board: BOARD, frame: "f:9", at: [3500] }]));
+    await mount();
+    await act(async () => { markButton().click(); });
+    await tick();
+    await act(async () => { must(document.querySelector<HTMLButtonElement>(".mini-trail-story-toggle"), "toggle").click(); });
+    const steps = [...document.querySelectorAll<HTMLElement>(".mini-trail-story-step")];
+    expect(steps.map((s) => s.querySelector(".mini-trail-story-text")?.textContent)).toEqual([
+      "App made in Builder · Tally", "Sketch sent to Creative for review", "Sketch sent to Builder",
+    ]);
+    expect(steps[2]?.querySelector("time")?.getAttribute("dateTime")).toBe(new Date(2000).toISOString());
+    act(() => { (document.activeElement as HTMLElement | null)?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   });
 
   it("with the lab off, there is no mark and no panel", async () => {

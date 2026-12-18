@@ -35,6 +35,7 @@ import {
   keepSketchReview, newSketchKey, readSketchReviews, sketchReviewFor, storedSketchReviews, SKETCH_REVIEWS_KEY, SKETCH_REVIEWS_LIMITS, type SketchReview,
 } from "../src/sketchReview";
 import { validShape, type BoxShape as Shape, type ShapeId } from "../src/model";
+import { readSketchSent, SKETCH_SENT_KEY } from "../src/sketchSent";
 
 function must<T>(v: T | null | undefined, what = "value"): T {
   if (v == null) throw new Error(`missing ${what}`);
@@ -177,6 +178,24 @@ describe("on a board: review the sketch, then make the app (Labs, Trail)", () =>
     expect("review" in made.params.handoff).toBe(false);
   });
 
+  it("every step has its moment: a frame drawn as a screen that went to Builder keeps when, on this device, times only", async () => {
+    await mount();
+    await viewParams({ go: "f:1" });
+    // A review of the sketch is not a send to Builder: nothing is kept for it.
+    await send("Start a session about this");
+    expect(kv.store.has(SKETCH_SENT_KEY)).toBe(false);
+    const before = Date.now();
+    expect((await send("Make an app from this")).app).toBe("dev.mini.builder");
+    const sent = readSketchSent(kv.store.get(SKETCH_SENT_KEY));
+    expect(sent).toEqual([{ board: expect.any(String), frame: "f:1", at: [expect.any(Number)] }]);
+    expect(sent[0]?.at[0]).toBeGreaterThanOrEqual(before);
+    expect(JSON.stringify(kv.store.get(SKETCH_SENT_KEY))).not.toMatch(/Tally|Name|Add/);
+    // A send that did not go (Builder is not there) keeps nothing more.
+    mocks.apps = [{ id: "dev.mini.creative", enabled: true }];
+    await send("Make an app from this");
+    expect(readSketchSent(kv.store.get(SKETCH_SENT_KEY))[0]?.at).toHaveLength(1);
+  });
+
   it("with the lab off: no key goes to Creative, nothing is kept, and Builder gets no `review`", async () => {
     mocks.settings = {};
     await mount();
@@ -186,6 +205,7 @@ describe("on a board: review the sketch, then make the app (Labs, Trail)", () =>
     expect(kv.store.has(SKETCH_REVIEWS_KEY)).toBe(false);
     const made = await send("Make an app from this");
     expect("review" in made.params.handoff).toBe(false);
+    expect(kv.store.has(SKETCH_SENT_KEY)).toBe(false);
   });
 });
 

@@ -16,6 +16,11 @@
 // "The review session already has this version"); when Update gets no answer, the line says so in the kit's shared words ("Canvas
 // board not confirmed", "Creative review not confirmed") and keeps its one Update.
 //
+// Every step has its moment (docs/design/trail.md "The story so far"): each book's entry also keeps when this device sent the app
+// there (`sentAt`) and when an Update there was confirmed (`updatedAt`, the newest 3), times only, so "How it got here" can date
+// "Put on Launch board" and show each confirmed Update as a step of its own. An Update that got no answer, or was refused, keeps
+// nothing: only the other app's own "updated" is a fact worth keeping. A send to the place again starts its times over.
+//
 // Pure: the books of what was sent, the outline the app would send now, and the words of the line.
 import { TRAIL_BOARD_NOT_CONFIRMED, TRAIL_REVIEW_NOT_CONFIRMED } from "@mini/kit";
 import { fitWorkOutline, parseWorkOutline, readWorkScreen, sameWorkOutline, type WorkBoardUpdate, type WorkOutline, type WorkScreen, type WorkScreenPart } from "@mini/sdk";
@@ -28,15 +33,43 @@ export const SESSIONS_KEY = "mini.builder.sessions.v1";
 /** The places an app can be sent to and brought up to date in. */
 export type InStepTo = "canvas" | "creative";
 export const IN_STEP_TO: readonly InStepTo[] = ["canvas", "creative"];
-/** At most this many apps are remembered per place, the newest; each outline is small (the link's own limits). */
-export const BOARDS_LIMITS = { projects: 20 } as const;
+/**
+ * At most this many apps are remembered per place, the newest; each outline is small (the link's own limits). Per app, at most
+ * `updates` confirmed Updates are kept, the newest.
+ */
+export const BOARDS_LIMITS = { projects: 20, updates: 3 } as const;
 /** How long "Board updated: …" stays. */
 export const BOARD_UPDATED_MS = 5000;
 
-/** What was last sent to a place, per app: the outline, and for a board the parts in page order when they went along. */
-export type BoardsBook = { project: string; outline: WorkOutline; screen?: WorkScreen }[];
+/**
+ * What was last sent to a place, per app: the outline, and for a board the parts in page order when they went along; and, for the
+ * story so far, when this device sent it there (`sentAt`) and when Updates there were confirmed since (`updatedAt`, oldest first).
+ */
+export type BoardsBook = { project: string; outline: WorkOutline; screen?: WorkScreen; sentAt?: number; updatedAt?: number[] }[];
+type BookEntry = BoardsBook[number];
 
 const PROJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+/** A time as the book keeps it: unix milliseconds, a whole number, not negative. */
+const time = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
+
+/**
+ * The confirmed Updates' times as stored, read strictly: an array of times, none before the send they updated; anything else (not
+ * an array, a time off the rules) is no times at all. Oldest first, the newest `BOARDS_LIMITS.updates`.
+ */
+function readUpdated(v: unknown, sentAt: number | undefined): number[] | undefined {
+  if (!Array.isArray(v) || v.length > BOARDS_LIMITS.updates * 4) return undefined;
+  const out: number[] = [];
+  for (const x of v) {
+    const t = time(x);
+    if (t === undefined) return undefined;
+    if (sentAt === undefined || t >= sentAt) out.push(t);
+  }
+  out.sort((a, b) => a - b);
+  return out.length ? out.slice(-BOARDS_LIMITS.updates) : undefined;
+}
+const timesOf = (sentAt: number | undefined, updatedAt: number[] | undefined) => ({
+  ...(sentAt === undefined ? {} : { sentAt }), ...(updatedAt?.length ? { updatedAt } : {}),
+});
 
 /** What the app would put on a board now, cut to fit the link the way the update goes. */
 export const outlineNow = (a: Pick<AppSummary, "name" | "parts">): WorkOutline => fitWorkOutline(canvasOutline(a));
@@ -45,32 +78,58 @@ export const outlineNow = (a: Pick<AppSummary, "name" | "parts">): WorkOutline =
 export function readBoards(stored: unknown): BoardsBook {
   const o = stored as { v?: unknown; projects?: unknown } | null;
   if (!o || typeof o !== "object" || o.v !== 1 || !Array.isArray(o.projects)) return [];
-  const by = new Map<string, { outline: WorkOutline; screen?: WorkScreen }>();
+  const by = new Map<string, Omit<BookEntry, "project">>();
   for (const e of o.projects) {
-    const x = e as { project?: unknown; outline?: unknown; screen?: unknown } | null;
+    const x = e as { project?: unknown; outline?: unknown; screen?: unknown; sentAt?: unknown; updatedAt?: unknown } | null;
     if (!x || typeof x.project !== "string" || !PROJECT.test(x.project)) continue;
     const outline = parseWorkOutline(x.outline);
     if (!outline) continue;
     const screen = x.screen === undefined ? null : readWorkScreen(x.screen);
+    // The times are extra: an entry without them (an older book) or with times off the rules is still what was sent, untimed.
+    const sentAt = time(x.sentAt);
     by.delete(x.project);
-    by.set(x.project, { outline, ...(screen ? { screen } : {}) });
+    by.set(x.project, { outline, ...(screen ? { screen } : {}), ...timesOf(sentAt, readUpdated(x.updatedAt, sentAt)) });
   }
   return [...by].map(([project, v]) => ({ project, ...v })).slice(-BOARDS_LIMITS.projects);
 }
 
 /**
  * The book with `outline` (and, for a board drawn as a sketch, `screen`, the parts in page order) as what is in the place for
- * `project` now; that app becomes the newest.
+ * `project` now, sent `at` (untimed when left out); that app becomes the newest. A new send starts the place's times over: the Updates
+ * kept before were of what was sent then.
  */
-export function keepSent(book: BoardsBook, project: string, outline: WorkOutline, screen?: readonly WorkScreenPart[] | null): BoardsBook {
+export function keepSent(book: BoardsBook, project: string, outline: WorkOutline, screen?: readonly WorkScreenPart[] | null, at?: number): BoardsBook {
   if (!PROJECT.test(project)) return book;
   const parts = screen?.length ? readWorkScreen(screen) : null;
-  return [...book.filter((e) => e.project !== project), { project, outline: fitWorkOutline(outline), ...(parts ? { screen: parts } : {}) }].slice(-BOARDS_LIMITS.projects);
+  return [...book.filter((e) => e.project !== project), { project, outline: fitWorkOutline(outline), ...(parts ? { screen: parts } : {}), ...timesOf(time(at), undefined) }]
+    .slice(-BOARDS_LIMITS.projects);
+}
+
+/**
+ * The book after the place confirmed an Update for `project` `at` (no time kept when left out): what it holds now, as `keepSent`, keeping
+ * when it was sent and adding this Update's time to the newest `BOARDS_LIMITS.updates`. Call it only on the place's own "updated":
+ * an Update with no answer, or refused, is not kept.
+ */
+export function keepUpdated(book: BoardsBook, project: string, outline: WorkOutline, screen?: readonly WorkScreenPart[] | null, at?: number): BoardsBook {
+  if (!PROJECT.test(project)) return book;
+  const was = book.find((e) => e.project === project);
+  const t = time(at);
+  const updatedAt = t === undefined ? was?.updatedAt : readUpdated([...(was?.updatedAt ?? []), t], was?.sentAt);
+  const parts = screen?.length ? readWorkScreen(screen) : null;
+  return [...book.filter((e) => e.project !== project), { project, outline: fitWorkOutline(outline), ...(parts ? { screen: parts } : {}), ...timesOf(was?.sentAt, updatedAt) }]
+    .slice(-BOARDS_LIMITS.projects);
 }
 
 export const storedBoards = (book: BoardsBook) => ({ v: 1 as const, projects: book });
 export const sentFor = (book: BoardsBook, project: string | null | undefined): WorkOutline | null =>
   (project ? book.find((e) => e.project === project)?.outline ?? null : null);
+
+/** When this device sent the app to the place, and the confirmed Updates there since (oldest first): the story so far's times. */
+export interface SentTimes { sentAt?: number; updatedAt?: readonly number[] }
+export const sentTimesFor = (book: BoardsBook, project: string | null | undefined): SentTimes | null => {
+  const e = project ? book.find((x) => x.project === project) : undefined;
+  return e ? timesOf(e.sentAt, e.updatedAt) : null;
+};
 
 /** True when the app was put on a board and what it would show now differs from what was sent. */
 export const boardBehind = (sent: WorkOutline | null, now: WorkOutline | null): boolean => !!sent && !!now && !sameWorkOutline(sent, now);

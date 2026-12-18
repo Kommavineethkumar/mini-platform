@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { TrailStop } from "@mini/kit";
 import type { WorkFeedback } from "@mini/sdk";
 import type { SketchRecord } from "../src/core/arrivedSketch";
-import { appStory, STORY_REVIEW, STORY_TALK, TALK_NOT_CONFIRMED, wherePlaces, type WhereInput } from "../src/core/whereItIs";
+import { appStory, STORY_REVIEW, STORY_TALK, storyUpdated, TALK_NOT_CONFIRMED, wherePlaces, type WhereInput } from "../src/core/whereItIs";
 
 const BOARD: WorkFeedback = { notes: [], place: { title: "Launch board", back: { go: "f1:3" } } };
 const SESSION: WorkFeedback = { notes: [], place: { title: "Spring launch review", back: { session: "s1", title: "Spring launch review", kind: "review" } } };
@@ -67,6 +67,37 @@ describe("appStory", () => {
     const s = appStory({ trail: [FROM_CANVAS], sketch: SKETCH, places: places({ session: { sent: false, behind: false, answer: SESSION } }) });
     expect(s.filter((x) => x.at !== undefined).map((x) => x.key)).toEqual(["stop:0"]);
     expect(JSON.stringify(s.map(({ open: _o, ...rest }) => rest))).not.toMatch(/s1|f9:1|p1/);
+  });
+
+  it("dates the board and the session by when this device sent the app, and tells each confirmed Update as a step; the talk stays untimed", () => {
+    const talkBack = { app: "creative" as const, params: { session: "t1", title: "Talk", kind: "review" } };
+    const p = places({ board: { sent: true, behind: false, answer: BOARD }, session: { sent: true, behind: false, answer: SESSION }, talk: { cards: 4, done: 1, back: talkBack } });
+    const s = appStory({ trail: [FROM_CANVAS], places: p, sent: { canvas: { sentAt: 1000, updatedAt: [3000] }, creative: { sentAt: 2000, updatedAt: [] } } });
+    expect(s.map((x) => [x.key, x.app, x.text, x.at ?? null])).toEqual([
+      // Canvas started the talk and Builder only heard of it: no time of its own, placed after what it follows.
+      ["talk", "creative", STORY_TALK, null],
+      ["board:updated:0", "canvas", "Updated Launch board in Canvas", 3000],
+      ["session", "creative", "Sent to Spring launch review in Creative", 2000],
+      ["board", "canvas", "Put on Launch board", 1000],
+      ["stop:0", "canvas", "Sent from Launch board to Builder", 400],
+    ]);
+    // An Update step opens its place, as the place's own step does.
+    expect(s[1]?.open).toEqual(s[3]?.open);
+    expect(storyUpdated("The review session", "creative")).toBe("Updated the review session in Creative");
+  });
+
+  it("keeps up to the Updates the book holds, ignores times off the rules, and gives none to a place this device never sent to", () => {
+    const p = places({ board: { sent: true, behind: true, answer: null }, session: { sent: false, behind: false, answer: SESSION } });
+    const s = appStory({ places: p, sent: { canvas: { sentAt: -1, updatedAt: [5000, Number.NaN, 6000] } } });
+    expect(s.map((x) => [x.key, x.text, x.at ?? null])).toEqual([
+      // Sent from another device: no time here; placed after the latest step before it.
+      ["session", "Sent to Spring launch review in Creative", null],
+      ["board:updated:2", "Updated the board in Canvas", 6000],
+      ["board:updated:0", "Updated the board in Canvas", 5000],
+      ["board", "Put on the board", null],
+    ]);
+    // Times for a place with no row are no step.
+    expect(appStory({ places: [], sent: { canvas: { sentAt: 1000 } } })).toEqual([]);
   });
 
   it("is empty for an app Builder knows nothing about", () => {

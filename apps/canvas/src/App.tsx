@@ -101,6 +101,7 @@ import {
   selectionOutline, sendTo, sourceLine, toBuilder, toCreative, type AppKey, type Back, type CanvasBack,
 } from "./handoff";
 import { selectionScreen } from "./sketchToApp";
+import { keepSketchSentIn } from "./sketchSent";
 import { boundsOfAll } from "./fit";
 import { linkParams } from "./links";
 import { boardHere, boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
@@ -2047,6 +2048,8 @@ export function App() {
       // And on the frame, for every device on the board: a fresh send's key over any other, else only where the frame has none.
       if (roomRef.current === reviewRoom) void markReviewInRoom(reviewRoom, reviewed.frame, sketchKey, { replace: fresh });
     }
+    // Every step has its moment (Labs, sketchSent.ts): when this device sent a frame drawn as a screen to Builder, for its story.
+    if (sent.ok && to === "builder" && reviewed?.board) void keepSketchSentIn(kvApi(), { board: reviewed.board, frame: reviewed.frame, at: Date.now() });
     if (sent.ok && talkAgain) { void talkAgain.keep(); if (talk && roomRef.current === talkRoom) void markTalkInRoom(talkRoom, talk.frame, talkAgain.mark.key); }
   };
   /** Trail (Labs): the path the selected shapes came by, when they (or a frame they sit in) arrived from another app. */

@@ -263,7 +263,8 @@ that did not go, and the next press asks only that place. While a press is on it
   when and nothing else; the board's validator refuses a mark with any other key. Taken back, the field is gone.
 - **Kept in Builder.** What was last sent to each place, per app, on this device (`mini.builder.boards.v1` for boards,
   `mini.builder.sessions.v1` for review sessions, the outline only, newest 20 apps each). Sending there and a successful update
-  set it, so each place is only asked when it differs.
+  set it, so each place is only asked when it differs. (Each entry also keeps when it was sent and when Updates were confirmed,
+  times only, for the story: The story so far, Every step has its moment.)
 - **Lab off.** Canvas or Creative with its `labsTrail` off does not serve the link and changes nothing; Builder with the lab off
   shows no line, keeps nothing, sends no outline and asks nothing.
 
@@ -1881,10 +1882,11 @@ sentence per step, a small node on a thin line, a quiet time under the words, ne
   counted one or more people (the same count as the rows); none, unknown or a lab off is no step, never "nobody".
 - **Only recorded times.** A step shows "4 minutes ago" only when a record carries when it happened: a Trail stop's `at` (when the
   work left that place), Canvas's made mark (`madeIn.at`), this device's records of the review and the talk it sent (only for the
-  key the frame carries now), Creative's record of the app made from the reviewed sketch (`made.at`) and Builder's kept sketch
-  (`at`). Builder keeps no time for the board and session it sent to, Creative none for the boards Canvas names, and a live count
-  is "now" by its words; those steps have no time, and the story never invents one. An untimed step is placed by what it follows
-  (`rank`), after the latest timed step before it. Times use `Intl.RelativeTimeFormat` in the document's language ("Yesterday",
+  key the frame carries now) and of the sketch it sent to Builder, Creative's record of the app made from the reviewed sketch
+  (`made.at`), Builder's kept sketch (`at`), and Builder's books of what it sent to the board and the review session (`sentAt`,
+  `updatedAt`; Every step has its moment, below). Creative keeps none for the boards Canvas names, Builder none for the talk (Canvas
+  started it), and a live count is "now" by its words; those steps have no time, and the story never invents one. An untimed step
+  is placed by what it follows (`rank`), after the latest timed step before it. Times use `Intl.RelativeTimeFormat` in the document's language ("Yesterday",
   "Vor 5 Minuten"), "Just now" under a minute, with the whole date in the `<time>`'s `title` and `dateTime`; they are read again at
   most once a minute while the section is open, and not while the frame is hidden.
 - **Say only what was confirmed.** A step is there only for what the app did or what the other app confirmed: a talk Creative says
@@ -1915,21 +1917,59 @@ The steps, per panel:
 
 | Panel | Steps (oldest to newest) | Times from |
 | --- | --- | --- |
-| Where this frame went (Canvas) | Sketch sent to Creative for review; App made in Builder · name; Differences sent to Creative to talk over (with "Creative review not confirmed" until Creative confirms it started); live talk or review | review and talk records on this device (same key), made mark |
+| Where this frame went (Canvas) | Sketch sent to Creative for review; Sketch sent to Builder (only where this device kept when); App made in Builder · name; Differences sent to Creative to talk over (with "Creative review not confirmed" until Creative confirms it started); live talk or review | review, talk and sent-to-Builder records on this device (same key; the send before the app was made), made mark |
 | Where this session is (Creative) | each stop of its path ("Sent from Launch board to Builder", the last "Sketch sent from … for review" or "Differences sent from … to talk over"); the talk's board when Canvas named it; App made in Builder from the reviewed sketch · name; Put on each board Canvas names | path stops, the made record for that same app |
-| Where this app is (Builder) | each stop of the trail it came with ("Sketch sent from … to Builder" for its sketch); Sketch sent to Creative for review; Put on the board; Sent to the review session in Creative; Talk about the differences started in Creative; live talk or review | trail stops, the kept sketch |
+| Where this app is (Builder) | each stop of the trail it came with ("Sketch sent from … to Builder" for its sketch); Sketch sent to Creative for review; Put on the board; Sent to the review session in Creative; each confirmed Update there ("Updated Launch board in Canvas", "Updated the review session in Creative"); Talk about the differences started in Creative; live talk or review | trail stops, the kept sketch, the books of what this device sent (`sentAt`, `updatedAt`) |
 
-Not a step, on purpose: "Drawn on Launch board" (no app records when a frame was drawn), and "Board updated to this version" (Update's
-answer is a passing result on the device that pressed it, with no record or time behind it). Creative's panel has no live step: the
-session is open there, so its own presence says who is here. Nothing new travels between the apps, no SDK or protocol change, and no
+Not a step, on purpose: "Drawn on Launch board" (a shape keeps no time of its own, so no app knows when a frame was drawn; the story
+says when it was sent on instead, which Canvas did itself), and an Update that got no answer or was refused (the strip and the row say
+so in the moment; kept as history it would be a passing result dressed as a fact). Creative's panel has no live step: the session is
+open there, so its own presence says who is here, and it needs no new record: its steps are the path's stops, which carry their own
+times, and the boards Canvas names, which are Canvas's to date. Nothing new travels between the apps, no SDK or protocol change, and no
 button was added.
+
+### Every step has its moment
+
+The first story left three gaps: Builder kept no time for the board and the review session it sent the app to, Builder's Update had
+no step (its result was a passing answer with no record), and Canvas had no step for the moment the sketch left the board for
+Builder. Each is now filled by a small record on the device that did the thing, written only once it is confirmed, holding times and
+the ids the app already filed the work by, never a name or a card's words. Nothing travels between the apps.
+
+- **Builder, sent and updated.** Builder's books of what it last sent each app to each place (`mini.builder.boards.v1` for the board,
+  `mini.builder.sessions.v1` for the review session, per app by its project id) keep two more fields on each entry: `sentAt`, when
+  this device sent the app there (Put on a board or Get feedback in a session, once `sendTo` said it went; or when Creative answered
+  `made` and the sketch's review session became the app's), and `updatedAt`, the times an Update there was confirmed, oldest first,
+  the newest 3. Only the place's own answer "updated" is kept (`keepUpdated`); an Update with no answer, or refused, keeps nothing.
+  A new send to the place starts its times over, since the Updates kept were of what was sent before. Read strictly (`readBoards`):
+  a `sentAt` off the rules is no time, an `updatedAt` that is not a list of times is none, a time before the send is dropped; the
+  entry itself is never lost for its times, and a book without them (an older Builder, another device) reads as before, untimed.
+- **Builder's steps.** "Put on Launch board" and "Sent to the review session in Creative" carry `sentAt`; each confirmed Update is a
+  step of its own, "Updated Launch board in Canvas", "Updated the review session in Creative" (the row's own "Updated" after an
+  Update, with the place named as its row names it), dated by `updatedAt` and opening the place as the row does. The talk stays
+  untimed: Canvas started it from the board and Builder only heard of it later, so the one time Builder could keep (when it first
+  heard) would date the start wrongly.
+- **Canvas, sent to Builder.** A frame keeps no created or changed time, so "drawn" is not knowable. What Canvas knows is its own
+  act: Make an app from this sent one frame drawn as a screen to Builder, and the send went. It keeps when, on this device, in
+  `mini.canvas.sketchsent.v1`: `{ v: 1, frames: [{ board, frame, at }] }`, the board's key and the frame's id (as the review record
+  files them) and the times, oldest first, the newest 3 per frame, the newest 40 frames. Read strictly (`readSketchSent`): another
+  version, an unknown key, or a board, frame or time off the rules drops the entry. The step, "Sketch sent to Builder", tinted
+  Builder's, sits between the review and the app; it has no action (the app it went to is the next step's Open). A frame can go to
+  Builder more than once and the made mark names the newest app, so the story shows the latest send at or before the mark's own
+  time (`sentBefore`), the latest with no time on the mark, and none when every kept send came after the app was made. Nothing kept
+  (another device, an older Canvas, the lab off) is no step.
+- **Lab off.** No time is kept with a send or an Update in Builder (the books are not written with the lab off), and Canvas keeps
+  no send. Old data is today's story.
 
 Code: `ui/kit/src/trailStory.tsx` (`TrailStory`, `TrailStoryStep`, `trailStoryOrder`, `trailAgo`, `trailStoryOpen`,
 `keepTrailStoryOpen`) and `trailStory.css`, with the `story` prop and the row keys in `trailWhere.tsx`; `apps/canvas/src/frameWhere.ts`
-(`frameStory`), `FrameWhereMark.tsx` and `MadeMark.tsx` (the times); `apps/creative/src/sessionWhere.ts` (`sessionStory`) and
-`SessionWhereChip.tsx`; `apps/builder/src/core/whereItIs.ts` (`appStory`), `ui/WhereItIs.tsx` and the trail and sketch passed in
-`ui/App.tsx`. Tests: `ui/kit/src/trailStory.test.tsx`; `apps/canvas/test/frameStory.test.ts`, `frameStory.ui.test.tsx`;
-`apps/creative/test/sessionStory.test.ts`, `sessionStory-ui.test.tsx`; `apps/builder/test/appStory.test.ts`, `appStory.ui.test.tsx`.
+(`frameStory`, `STORY_SENT`), `FrameWhereMark.tsx` and `MadeMark.tsx` (the times), `sketchSent.ts` (`readSketchSent`, `keepSketchSent`,
+`sentBefore`, `keepSketchSentIn`, written by `sendSelection` in `App.tsx`); `apps/creative/src/sessionWhere.ts` (`sessionStory`) and
+`SessionWhereChip.tsx`; `apps/builder/src/core/whereItIs.ts` (`appStory`, `storyUpdated`), `core/inStep.ts` (`sentAt`, `updatedAt`,
+`keepSent`, `keepUpdated`, `sentTimesFor`), `ui/BoardInStep.tsx` (`times`), `ui/WhereItIs.tsx` and the trail, sketch and times passed
+in `ui/App.tsx`. Tests: `ui/kit/src/trailStory.test.tsx`; `apps/canvas/test/frameStory.test.ts`, `frameStory.ui.test.tsx`,
+`sketchSent.test.ts`, the send kept in `sketchReview.test.tsx` and read on a board in `frameWhere.ui.test.tsx`;
+`apps/creative/test/sessionStory.test.ts`, `sessionStory-ui.test.tsx`; `apps/builder/test/appStory.test.ts`, `appStory.ui.test.tsx` and
+the times kept (confirmed Updates only) in `inStep.test.tsx`.
 The end-to-end test is unchanged: the steps are built in each app from the same records it already walks (and checks for names), and
 nothing new crosses between the apps.
 
@@ -1944,7 +1984,7 @@ nothing new crosses between the apps.
 ## Files
 
 `ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`, `trailArrive.tsx` and `trailArrive.css` (Arrive where you were sent), `trailLeave.ts` and `trailLeave.css` (Leave as one motion), `trailSaid.ts` (the shared
-words for another app's state, Say only what was confirmed), `trailLive.tsx` and `trailLive.css` (Live across apps), `trailWhere.tsx` and `trailWhere.css` (One look: the one panel and row of the three "where" panels, and the waiting look of a Trail action), `trailStory.tsx` and `trailStory.css` (The story so far: "How it got here" under those panels, with `frameStory` in `apps/canvas/src/frameWhere.ts`, `sessionStory` in `apps/creative/src/sessionWhere.ts` and `appStory` in `apps/builder/src/core/whereItIs.ts`); `apps/canvas/src/trail.ts`,
+words for another app's state, Say only what was confirmed), `trailLive.tsx` and `trailLive.css` (Live across apps), `trailWhere.tsx` and `trailWhere.css` (One look: the one panel and row of the three "where" panels, and the waiting look of a Trail action), `trailStory.tsx` and `trailStory.css` (The story so far: "How it got here" under those panels, with `frameStory` in `apps/canvas/src/frameWhere.ts`, `sessionStory` in `apps/creative/src/sessionWhere.ts` and `appStory` in `apps/builder/src/core/whereItIs.ts`; Every step has its moment: `apps/canvas/src/sketchSent.ts` and the times in `apps/builder/src/core/inStep.ts`); `apps/canvas/src/trail.ts`,
 `apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; `sdk/js/src/workHere.ts` (the `work.here` link);
 `sdk/js/src/workFeedback.ts` (the `work.feedback` link), `apps/canvas/src/feedbackLink.ts`, `apps/creative/src/feedbackLink.ts`,
 `apps/builder/src/ui/AroundThisApp.tsx` (the one strip under the app's name, which draws all of Builder's Trail lines);
@@ -2010,7 +2050,9 @@ the talk is going tests and `sdk/js/test/workFeedback.test.ts`; for the one stri
 `apps/creative/test/reviewTravels.test.tsx`; for Every device knows where the app came from `apps/creative/test/appEverywhere.test.ts`,
 `sessionWhere-ui.test.tsx` and `apps/builder/test/whereItIs.test.ts`; for A place's name in a sentence `ui/kit/src/trailSaid.test.ts`; for The story so far `ui/kit/src/trailStory.test.tsx`,
 `apps/canvas/test/frameStory.test.ts`, `frameStory.ui.test.tsx`, `apps/creative/test/sessionStory.test.ts`, `sessionStory-ui.test.tsx`,
-`apps/builder/test/appStory.test.ts` and `appStory.ui.test.tsx`.
+`apps/builder/test/appStory.test.ts` and `appStory.ui.test.tsx`; for Every step has its moment `apps/canvas/test/sketchSent.test.ts`,
+`sketchReview.test.tsx`, `frameWhere.ui.test.tsx`, `frameStory.test.ts`, `frameStory.ui.test.tsx`, `apps/builder/test/inStep.test.tsx`,
+`appStory.test.ts` and `appStory.ui.test.tsx`.
 
 End to end: `ui/shell/src/state/trailEndToEnd.test.ts` walks the whole chain once with the three apps together: a frame drawn as a
 screen to Builder, the sketch reviewed before it's built, the review following it into the app, the board kept in step (and what it
