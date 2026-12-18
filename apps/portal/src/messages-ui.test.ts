@@ -914,6 +914,37 @@ it.each(["keyboard row", "keyboard fallback", "pointer", "unfocused activation",
 );
 
 describe("the composer", () => {
+  it.each(["keep caret", "newer focus", "newer edit"] as const)("restores only the current mention selection: %s", async scenario => {
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await mount();
+      await open(/^Direct message: Bea Lund/);
+      const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+      const log = must(root.querySelector<HTMLElement>('[role="log"]'));
+      box.focus();
+      await act(() => {
+        box.value = "Before @c tail";
+        box.setSelectionRange(9, 9);
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(box.getAttribute("aria-expanded")).toBe("true");
+      await act(() => {
+        box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        if (scenario === "newer focus") log.focus();
+        if (scenario === "newer edit") {
+          box.value = "Newer unsent draft";
+          box.setSelectionRange(1, 1);
+          box.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      });
+      await settle();
+      expect(document.activeElement).toBe(scenario === "newer focus" ? log : box);
+      expect(box.value).toBe(scenario === "newer edit" ? "Newer unsent draft" : "Before @Cal  tail");
+      if (scenario !== "newer focus") expect(box.selectionStart).toBe(scenario === "newer edit" ? 1 : 12);
+      expect(world.calls.filter(([kind]) => kind === "send" || kind === "mail.send" || kind === "create")).toEqual([]);
+    } finally { foreground.mockRestore(); }
+  });
+
   it("preserves native Shift editing and backwards focus while a mention is still open", async () => {
     await mount();
     await open(/^Direct message: Bea Lund/);

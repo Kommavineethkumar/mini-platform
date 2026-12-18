@@ -930,6 +930,16 @@ function Composer({ kind, subject: thread, people, onSend, receiptScope }: {
   const [active, setActive] = useState(0);
   const [busyFor, setBusyFor] = useState<typeof owner | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const pendingCaret = useRef<{ field: HTMLTextAreaElement; owner: typeof owner; draft: typeof draftState; at: number }>();
+  useLayoutEffect(() => {
+    const next = pendingCaret.current;
+    pendingCaret.current = undefined;
+    if (!next || next.owner !== currentOwner.current || next.draft !== draftState || next.draft !== currentDraft.current ||
+        input.current !== next.field || !next.field.isConnected || next.field.value !== draftState.draft || composing.current) return;
+    const doc = next.field.ownerDocument;
+    // Place the caret after this insertion, but never reclaim focus after a newer action.
+    if (doc.hasFocus() && doc.activeElement === next.field) next.field.setSelectionRange(next.at, next.at);
+  }, [draftState, owner]);
   const options = query ? suggest(people, query.query) : [];
   const listId = "msg-people";
 
@@ -948,8 +958,9 @@ function Composer({ kind, subject: thread, people, onSend, receiptScope }: {
     const next = `${draft.slice(0, expected.start)}@${p.name} ${draft.slice(caret)}`;
     edit({ draft: next, picked: picked.some(person => person.address === p.address) ? picked : [...picked, p] });
     setQuery(null);
-    const at = expected.start + p.name.length + 2;
-    setTimeout(() => { el.focus(); el.setSelectionRange(at, at); }, 0);
+    if (el.ownerDocument.hasFocus() && el.ownerDocument.activeElement === el) {
+      pendingCaret.current = { field: el, owner, draft: currentDraft.current, at: expected.start + p.name.length + 2 };
+    }
   };
   const submit = async (submitter?: HTMLElement | null) => {
     const snapshot = currentDraft.current;
