@@ -14,6 +14,7 @@
 // Pure, no DOM.
 import type { WorkCompareRow, WorkScreen } from "@mini/sdk";
 import { toCreative, type CanvasBack, type Outline, type SentToCreative } from "./handoff";
+import type { TalkMark } from "./talkAgain";
 
 /** At most this many cards are seeded; the rest of the differences stay in the list on the board. */
 export const TALK_LIMITS = { cards: 12 } as const;
@@ -52,20 +53,22 @@ export function talkCards(rows: readonly WorkCompareRow[]): TalkCard[] {
   return out;
 }
 
-export type SentToTalk = { handoff: SentToCreative["handoff"] & { seeded?: SeededCards } };
+export type SentToTalk = { handoff: SentToCreative["handoff"] & { seeded?: SeededCards; talk?: TalkMark } };
 
 /**
  * Start a review session about the frame with the differences as its first cards: `toCreative` as for a frame drawn as a screen
  * (kind review, no plain cards, the frame's parts now as `screen` when they read as one), plus `seeded`. Never a sketch key: the app
- * is already made, so there is no later app for this review to follow into.
+ * is already made, so there is no later app for this review to follow into. `talk` (talkAgain.ts) names the frame's talk, so
+ * Creative can pick it up again rather than start another.
  */
-export function toCreativeTalk(o: Outline, id: string, at: number, back: CanvasBack | null, screen: WorkScreen | null, cards: readonly TalkCard[]): SentToTalk {
+export function toCreativeTalk(o: Outline, id: string, at: number, back: CanvasBack | null, screen: WorkScreen | null, cards: readonly TalkCard[], talk?: TalkMark | null): SentToTalk {
   const h = toCreative(o, id, at, null, screen).handoff;
   const seeded = cards.slice(0, TALK_LIMITS.cards).map((c) => ({ text: c.text, part: { k: c.part.k, t: c.part.t } }));
   return {
     handoff: {
       ...h, kind: "review", cards: [],
       ...(seeded.length ? { seeded: { v: TALK_V, cards: seeded } } : {}),
+      ...(talk ? { talk: { v: talk.v, key: talk.key, ...(talk.add ? { add: [...talk.add] } : {}) } } : {}),
       ...(back ? { back } : {}),
     },
   };

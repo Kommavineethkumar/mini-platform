@@ -25,4 +25,6 @@
 .sketch-kept-meta { color: var(--muted); font-size: var(--fs-meta); }
 @media print { .canvas-app .sketch-kept { display: none; } }
 /* Talk over the differences (talkOver.ts): the panel's one quiet action, under a hairline. */
-.sketch-kept-act { display: flex; justify-content: flex-start; padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
+.sketch-kept-act { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
+/* Pick the talk up again (talkAgain.ts): the quiet line that the frame was talked over, above the action. */
+.sketch-kept-talked { margin: 0; color: var(--muted); font-size: var(--fs-meta); }

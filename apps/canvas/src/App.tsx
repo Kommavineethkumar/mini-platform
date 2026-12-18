@@ -126,6 +126,7 @@ import { heldSketch } from "./sketchMade";
 import { keepSketchReviewIn, newSketchKey, sketchReviewIn } from "./sketchReview";
 import { keptCompare } from "./sketchKept";
 import { toCreativeTalk, type TalkCard } from "./talkOver";
+import { talkAgainIn } from "./talkAgain";
 import { madeInOf, madeInOps, markInRoom } from "./madeIn";
 import {
   arrivalCardIds, bringInPlan, broughtText, broughtWhere, keepSessionCards, litOnArrival, newCards, newsText, readSessionCards, restoreSessionCards, SESSION_CARDS_KEY,
@@ -1990,8 +1991,10 @@ export function App() {
     // the same frame made into an app carries that key on, so Creative's review becomes the app's.
     const reviewed = !talk && screen?.length && onlyFrame && one !== undefined ? { board: boardKey(roomRef.current), frame: one } : null;
     const sketchKey = !reviewed ? null : to === "creative" ? newSketchKey() : await sketchReviewIn(kvApi(), reviewed.board, reviewed.frame);
+    // Pick the talk up again (Labs, talkAgain.ts): a frame talked over before carries its talk's key, so Creative opens that session.
+    const again = talk ? await talkAgainIn(kvApi(), boardKey(roomRef.current), talk.frame, talk.cards) : null;
     const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen, sketchKey)
-      : talk ? toCreativeTalk(outline, handoffId(), Date.now(), back, screen, talk.cards) : toCreative(outline, handoffId(), Date.now(), back, screen, sketchKey);
+      : talk ? toCreativeTalk(outline, handoffId(), Date.now(), back, screen, talk.cards, again?.mark) : toCreative(outline, handoffId(), Date.now(), back, screen, sketchKey);
     const params = trailRef.current ? withTrail(made, await trailOfSelection(sel)) : made;
     if (!current()) return;
     const sent = await sendTo(to, params, {
@@ -2001,6 +2004,7 @@ export function App() {
     });
     if (current() && !sent.ok) setToast(sent.message);
     if (sent.ok && to === "creative" && reviewed?.board && sketchKey) void keepSketchReviewIn(kvApi(), { board: reviewed.board, frame: reviewed.frame, sketchKey, at: Date.now() });
+    if (sent.ok && again) void again.keep();
   };
   /** Trail (Labs): the path the selected shapes came by, when they (or a frame they sit in) arrived from another app. */
   const trailOfSelection = async (sel: readonly ShapeId[]): Promise<TrailStop[]> => {
@@ -2304,7 +2308,7 @@ export function App() {
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       madeMarks={<>
         {trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })}
-          talk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk; if (cards?.length) void sendSelection("creative", { frame: frame as ShapeId, cards }); }} />}
+          talk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards }); }} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} open={openInReader} />
       </>}
       sessionNews={sessionNews.news && { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn() }}

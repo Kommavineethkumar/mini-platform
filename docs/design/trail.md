@@ -985,9 +985,9 @@ drew the sketch and the people who built the app need to talk the differences ov
   stack and answer them as any card. The notice says "3 cards from Canvas added to To change." The session is the board's, not
   the app's: nothing tells Builder about it, so its cards do not come home as notes (a later step could link it as The review
   follows the sketch into the app does).
-- **A new session each time.** Start a session about this always offers a new session, also for a frame sent for review before
-  (it makes a new sketch key each time, The review follows the sketch into the app), so Talk it over does too: it never reopens an
-  earlier session. It sends no sketch key at all: the app is already made, so there is no later app for this review to follow
+- **A new session the first time.** Start a session about this always offers a new session, also for a frame sent for review
+  before (it makes a new sketch key each time, The review follows the sketch into the app). Talk it over did too at first; it now
+  picks an earlier talk about the same frame up again (Pick the talk up again, below). It sends no sketch key at all: the app is already made, so there is no later app for this review to follow
   into, and the frame's key from an earlier review stays as it was.
 - **How it travels.** One optional field on the hand-off to Creative, after `screen`: `seeded: { v: 1, cards: [{ text, part? }] }`,
   `text` the card's words (Creative's card limit, 500 characters), `part` exactly `{ k, t }` (`heading`, `button` or `field`, one
@@ -1005,6 +1005,45 @@ Code: `apps/canvas/src/talkOver.ts` (`talkCard`, `talkCards`, `toCreativeTalk`),
 `KeptLine.tsx` (the action), `MadeMark.tsx` and `sendSelection` in `App.tsx`; `apps/creative/src/talkOver.ts` (`readSeedCard`,
 `readSeeded`, `arrivalSeeds`, `seededNotice`), `StartOffer.tsx` (the list on the sheet), `App.tsx` and the starting cards in
 `Session.tsx`. Tests: `apps/canvas/test/talkOver.test.tsx`, `sketchMade.test.tsx`; `apps/creative/test/talkOver.test.tsx`.
+
+## Pick the talk up again
+
+Part of the same lab (Canvas and Creative `labsTrail`), with no switch of its own and no new Labs entry. Pressing **Talk it over**
+twice for the same frame used to start two Creative sessions with the same cards, and the first talk was lost. Now the second press
+picks the first talk up.
+
+- **On the board.** Once a frame was talked over from this device, "Saved sketch and current frame" ends with a quiet line, "This
+  frame was talked over in Creative.", in the muted meta type, and the action becomes:
+  - **Open the talk** when this frame differs in no way not already sent (also when it no longer differs at all). It opens the same
+    session in Creative and adds nothing.
+  - **Add 2 new differences** ("Add 1 new difference") when some differences are new: their card words were not among the cards
+    already sent for this talk (compared by words, case and spacing aside). It opens the same session and adds just those.
+  The button keeps its place and look, and its title says what it does. The line is words, not colour; the list closes as before.
+- **How Canvas reaches the session.** Canvas never learns which session Creative started, so it does what The review follows the
+  sketch into the app does with its sketch key. The first Talk it over for a frame makes a fresh random key (16 letters and
+  digits, saying nothing about the board, the frame or anyone) and sends it as `talk: { v: 1, key }`; Creative, starting the
+  session, notes on this device which session that key started (`mini.creative.talks.v1`). A later press sends the same key with
+  `add`, the words of the cards to add: `add: []` for Open the talk, `add: ["…"]` for the new differences. `seeded` still carries
+  every difference.
+- **In Creative.** A hand-off whose key it knows, for a session still listed in this workspace, opens that session in place of the
+  start sheet and adds the seeded cards whose words `add` lists, each still about its part, in To change, at most 12, and none whose
+  words a card in the session already has. The notice says "1 card from Canvas added to To change." as for a new talk.
+- **When the talk is gone.** A key Creative does not know, a session deleted or not listed in this workspace, or a record that
+  cannot be read: the start sheet is offered as before, with every difference, and the new session is noted against the same key,
+  so the next press opens it. An older Creative, or one with its lab off, ignores `talk` and starts a new session with every card.
+- **Kept on this device.** Canvas keeps `mini.canvas.talks.v1`: `{ v: 1, talks: [{ board, frame, key, sent, at }] }`, the newest
+  40, one per board and frame, `sent` the words of every card sent for the talk (at most 48, the newest last), noted once the
+  hand-off went. Creative keeps `mini.creative.talks.v1`: `{ v: 1, talks: [{ key, session, at }] }`, the newest 40. Both are read
+  strictly: another version, an unknown key or a field off the rules drops the entry. Words and keys only; nothing new travels to
+  other people.
+- **Read strictly.** `talk` is exactly `{ v: 1, key }` or `{ v: 1, key, add }`, the key 16 letters and digits, `add` at most 12
+  lines of words of at most 500 characters; anything else is no talk (a new session, never a refusal). Only from Canvas, only for a
+  review, only with the lab on.
+
+Code: `apps/canvas/src/talkAgain.ts` (`talkAction`, `newTalkCards`, `talkAgainIn`, the record), `KeptLine.tsx` (the line and
+the action), `MadeMark.tsx` (reads the record), `talk` on `toCreativeTalk` and `sendSelection` in `App.tsx`;
+`apps/creative/src/talkAgain.ts` (`arrivalTalk`, `seedsToAdd`, `unseenSeeds`, the record), `App.tsx` (opens the talk again) and
+the starting cards in `Session.tsx`. Tests: `apps/canvas/test/talkAgain.test.tsx`; `apps/creative/test/talkAgain.test.tsx`.
 
 ## Choices
 
