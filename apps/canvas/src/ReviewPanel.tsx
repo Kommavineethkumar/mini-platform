@@ -712,7 +712,7 @@ export function NextVersion(p: NextVersionProps) {
               </li>
             ))}
           </ol>
-          {!ready && before && p.compare && <Onion compare={p.compare} then={`v${idx}`} next={`v${idx + 1}`} />}
+          {!ready && before && p.compare && <Onion compare={p.compare} then={`v${idx}`} next={`v${idx + 1}`} placed />}
         </Section>
       )}
     </>
@@ -725,8 +725,9 @@ const MARK: Record<Change, string | undefined> = { new: "var(--ok)", changed: "v
  * Then and Next in one picture: drag between them like tracing paper. On the newer side, added shapes are outlined green
  * and changed ones blue; on the older side, shapes the newer one dropped are outlined red. Colours are the theme's tokens.
  */
-export function Onion(p: { compare: Compare; then: string; next: string }) {
+export function Onion(p: { compare: Compare; then: string; next: string; placed?: boolean }) {
   const [t, setT] = useState(100);
+  const captionId = useId();
   const { before: then, after: next, counts } = p.compare;
   const w = Math.max(then.w, next.w, 1), h = Math.max(then.h, next.h, 1), pad = Math.max(w, h) * 0.02;
   const parts = [
@@ -747,11 +748,14 @@ export function Onion(p: { compare: Compare; then: string; next: string }) {
       <label class="review-onion-slide">
         <span>{p.then}</span>
         <input type="range" min={0} max={100} value={t} aria-label={`From ${p.then} to ${p.next}`}
+          aria-describedby={p.placed ? captionId : undefined}
           aria-valuetext={t === 0 ? `${p.then} only` : t === 100 ? `${p.next} only` : `${p.then}: ${100 - t}%, ${p.next}: ${t}%`}
           onInput={(e) => setT(Number((e.currentTarget as HTMLInputElement).value))} />
         <span>{p.next}</span>
       </label>
-      <figcaption class="review-hint">{parts}</figcaption>
+      <figcaption class="review-hint" id={p.placed ? captionId : undefined}>
+        {parts}{p.placed && " · Shows the frames on this board, not saved snapshots."}
+      </figcaption>
     </figure>
   );
 }

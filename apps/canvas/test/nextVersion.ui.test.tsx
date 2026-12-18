@@ -81,6 +81,8 @@ describe("NextVersion", () => {
     const next = () => must(el.querySelector('[data-layer="next"]')).getAttribute("opacity");
     expect(next()).toBe("1");
     expect(slider.getAttribute("aria-valuetext")).toBe("Draft only");
+    expect(slider.hasAttribute("aria-describedby")).toBe(false);
+    expect(el.querySelector("figcaption")?.textContent).toBe("1 added, 1 removed");
     act(() => { slider.value = "25"; slider.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(next()).toBe("0.25");
     expect(must(el.querySelector('[data-layer="then"]')).getAttribute("opacity")).toBe("0.75");
@@ -103,6 +105,19 @@ describe("NextVersion", () => {
     expect(props.onShow).toHaveBeenCalledExactlyOnceWith(F);
     expect(el.querySelector(".review-onion svg")?.getAttribute("aria-label")).toContain("v1 and v2");
     expect(el.querySelector('input[type="range"]')?.getAttribute("aria-valuetext")).toBe("v2 only");
+  });
+
+  it("describes a placed version comparison as board views, not saved snapshots", () => {
+    const { el } = mount({
+      frame: V2, label: "Sign up · v2", open: 0, blocked: "View only",
+      chain: [{ id: F, label: "Sign up", exists: true }, { id: V2, label: "Sign up · v2", exists: true }], compare,
+    });
+    const slider = must(el.querySelector('input[type="range"]'));
+    const caption = must(el.querySelector("figcaption"));
+    expect(caption.id).not.toBe("");
+    expect(slider.getAttribute("aria-describedby")).toBe(caption.id);
+    expect(caption.textContent).toBe("1 added, 1 removed · Shows the frames on this board, not saved snapshots.");
+    expect(slider.getAttribute("aria-valuetext")).toBe("v2 only");
   });
 
   it("waits while another frame's draft is in progress", () => {
