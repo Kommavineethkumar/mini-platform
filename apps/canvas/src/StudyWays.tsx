@@ -41,7 +41,7 @@ export interface StudyWaysProps {
 export function StudyWays({ ways, layer, place, open }: StudyWaysProps) {
   const shown = ways.map((w) => `${w.shape}:${w.page}:${w.excerpt ?? ""}`).join("|");
   useLayoutEffect(() => { place(); }, [shown]);
-  if (!ways.length) return <div ref={layer} class="fb-pins made-pins study-ways" hidden />;
+  if (!ways.length) return null;
   return (
     <div ref={layer} class="fb-pins made-pins study-ways">
       {ways.map((w) => (
