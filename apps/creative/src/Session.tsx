@@ -54,7 +54,7 @@ import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
 import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
 import { answerId, answersOf, endOf as warmEndOf, finishedWarm, GAME_HINT, GAME_ICON, GAME_NAME, GAMES, LATE_MS, landedWarm, newWarmup, overText as warmOverText, RESULT_LANE, RESULT_MS, resultCard, resultCardId, startedText, warmKey, warmupOf, WARMUP_ID, type Game, type Warmup } from "./warmup";
-import { useWarmLive, useWarmupLab, WarmDeal, WarmPanel, type WarmGive } from "./WarmPanel";
+import { useWarmLive, useWarmupLab, WarmDeal, WarmOffer, WarmPanel, type WarmGive } from "./WarmPanel";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CatchMeUp } from "./CatchMeUpPanel";
@@ -1969,6 +1969,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // The game whoever runs the session is dealing, before anyone else sees it; and the result this person put away.
   const [dealing, setDealing] = useState<Game | null>(null);
   const [warmClosed, setWarmClosed] = useState<string | null>(null);
+  // An empty board offers a warm-up once someone else is here; Not now puts the offer away for this visit.
+  const [warmOfferOff, setWarmOfferOff] = useState(false);
   // An over warm-up's result stays above the board for a while, then goes by itself.
   const [, warmTick] = useState(0);
   const warmShown = warm !== null && warmClosed !== warm.key && (warmLive || Date.now() < warmEnd + RESULT_MS);
@@ -2925,6 +2927,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [failed, retried, track]);
   // Everyone else here now, by name: an idea sprint's goal is sized to them, and Pass the pen goes round them.
   const warmHere = useMemo(() => peers.filter((p) => p.id && p.id !== me.id).map((p) => ({ id: p.id, name: p.name })), [peers, me.id]);
+  const warmOfferPeople = useMemo(() => [...new Map(peers.filter((p) => p.id && p.id !== me.id).map((p) => [p.id, { id: p.id, name: p.name, hue: p.hue }])).values()], [peers, me.id]);
   const startWarm = useCallback((game: Game, ask: string, options: string[]) => {
     setDealing(null);
     setWarm(newWarmup(game, ask, options, ctxRef.current.me, Date.now(), warmKey(Math.random(), Math.random()), warmHere));
@@ -3249,6 +3252,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
       {room && !loading && warmLabOn && dealing && canRun && !warmLive && (
         <WarmDeal key={dealing} game={dealing} kind={kind} onStart={(ask, options) => startWarm(dealing, ask, options)} onCancel={() => setDealing(null)} />
+      )}
+      {room && !loading && warmLabOn && canRun && !rs.readOnly && warm === null && !dealing && !warmOfferOff && cards.size === 0 && warmHere.length > 0 && (
+        <WarmOffer people={warmOfferPeople} onPick={setDealing} onDismiss={() => setWarmOfferOff(true)} />
       )}
       {room && !loading && warm && warmShown && (
         <WarmPanel key={warm.key} warm={warm} answers={warmAnswers} me={me.id} kind={kind} canRun={canRun} readonly={rs.readOnly}

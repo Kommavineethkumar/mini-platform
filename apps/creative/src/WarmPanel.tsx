@@ -8,7 +8,7 @@ import { clockText, leftText } from "./round";
 import { LANES, type Kind } from "./model";
 import {
   answeredText, cloudOf, deal, endOf, foldWord, dealProblem, GAME_HINT, GAME_ICON, GAME_NAME, GAME_OPTIONS, GAME_SECONDS, leanOf, namesText,
-  penOf, RESULT_LANE, sprintOf, tallyOf, TURN_MS, WARM_LIMITS, warmOn, warmupLab, withMe, withMeText, type Game, type WarmAnswer, type Warmup,
+  penOf, RESULT_LANE, resultBody, resultCardId, sprintOf, tallyOf, TURN_MS, WARM_LIMITS, warmOn, warmupLab, withMe, withMeText, type Game, type WarmAnswer, type Warmup,
 } from "./warmup";
 import { LIMITS } from "./model";
 
@@ -134,6 +134,9 @@ function Faces({ names }: { names: readonly string[] }) {
 export type WarmGive = { pick: number } | { word: string } | { line: string; n: number };
 
 /** The live warm-up, and its result once it is over: everyone answers here and sees the room answer as it happens. */
+/** How long after the result lands the panel folds, when the flying copy does not say so first. */
+const FOLD_AFTER_MS = 1600;
+
 export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer, onIdea, onFinish, onLand, onClose }: {
   warm: Warmup; answers: readonly WarmAnswer[]; me: string; kind: Kind; canRun: boolean; readonly: boolean;
   onAnswer: (a: WarmGive) => void; onIdea: (text: string) => void; onFinish: () => void; onLand: () => void; onClose: () => void;
@@ -157,31 +160,70 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
     if (warm.landed && !wasLanded.current) setFlying(true);
     wasLanded.current = warm.landed === true;
   }, [warm.landed]);
+  // Once its result is on the board the panel folds down to one line, so the board has the room again. Someone who
+  // arrives after it landed sees it folded; the arrow opens it again.
+  const [folded, setFolded] = useState(warm.landed === true && !live);
+  useEffect(() => { if (live) setFolded(false); }, [live]);
+  const fold = !live && folded;
+  // The copy of the result flies to its card on the board when that card can be seen, else it drops towards the board.
+  const fly = useRef<HTMLSpanElement | null>(null);
+  useLayoutEffect(() => {
+    const chip = fly.current;
+    if (!flying || !chip) return;
+    const card = document.querySelector<HTMLElement>(`[data-card="${CSS.escape(resultCardId(warm.key))}"]`);
+    if (!card) return;
+    const from = chip.getBoundingClientRect();
+    const to = card.getBoundingClientRect();
+    if (to.width === 0 || to.bottom < 0 || to.top > window.innerHeight) return;
+    chip.style.setProperty("--fly-x", `${Math.round(to.left + to.width / 2 - (from.left + from.width / 2))}px`);
+    chip.style.setProperty("--fly-y", `${Math.round(to.top + to.height / 2 - (from.top + from.height / 2))}px`);
+  }, [flying, warm.key]);
+  const landedAt = () => { setFlying(false); setFolded(true); };
+  // Without motion the copy never flies: fold once it would have landed.
+  useEffect(() => {
+    if (!flying) return;
+    const t = setTimeout(landedAt, FOLD_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [flying]);
   return (
-    <section class={`warm warm-${warm.game}${live ? " on" : " over"}${left <= 5000 && live ? " last" : ""}`} aria-label={`Warm-up: ${GAME_NAME[warm.game]}`}>
+    <section class={`warm warm-${warm.game}${live ? " on" : " over"}${left <= 5000 && live ? " last" : ""}${fold ? " folded" : ""}`} aria-label={`Warm-up: ${GAME_NAME[warm.game]}`}>
       <header class="warm-head">
         <span class="warm-badge"><Icon name={GAME_ICON[warm.game]} size={13} />{GAME_NAME[warm.game]}</span>
         <span class="muted warm-count">{live ? countText(warm, answers, pen) : `Over · ${countText(warm, answers, pen)}`}</span>
         <span class="grow" />
         {live && <span class="warm-clock" role="timer" aria-label={leftText(left)} title={leftText(left)}>{clockText(left)}</span>}
         {live && canRun && <Button size="sm" kind="ghost" onClick={onFinish}>Finish now</Button>}
+        {!live && warm.landed && (
+          <IconButton icon={fold ? "down" : "up"} label={fold ? "Show the warm-up" : "Fold the warm-up"} expanded={!fold} onClick={() => setFolded(!fold)} />
+        )}
         {!live && <IconButton icon="x" label="Close the warm-up" onClick={onClose} />}
       </header>
-      <h2 class="warm-ask">{warm.ask}</h2>
-      {warm.game === "pair" && <PairBody warm={warm} answers={answers} mine={mine} can={can} live={live} onAnswer={onAnswer} />}
-      {warm.game === "poll" && <PollBody warm={warm} answers={answers} mine={mine} can={can} live={live} onAnswer={onAnswer} />}
-      {warm.game === "word" && <WordBody answers={answers} mine={mine} can={can} onAnswer={onAnswer} />}
-      {warm.game === "sprint" && <SprintBody warm={warm} answers={answers} me={me} can={can} live={live} lane={lane} onIdea={onIdea} />}
-      {pen && <PenBody warm={warm} pen={pen} me={me} can={can} live={live} onAnswer={onAnswer} />}
-      {!pen && warm.game !== "sprint" && <p class="warm-you muted" aria-live="polite">{withMeText(warm, mine, others)}</p>}
-      {!live && (
-        <p class="warm-landed">
-          {warm.landed
-            ? <><Icon name="check" size={13} />{`On the board, in ${lane}`}</>
-            : canRun ? <Button size="sm" icon="note" onClick={onLand}>Put it on the board</Button> : <span class="muted">The result goes on the board in a moment.</span>}
+      {fold && (
+        <p class="warm-summary">
+          <Icon name="check" size={13} />
+          <span class="warm-summary-text">{resultBody(warm, answers)}</span>
+          <span class="muted warm-summary-where">{`On the board, in ${lane}`}</span>
         </p>
       )}
-      {flying && <span class="warm-fly" aria-hidden="true" onAnimationEnd={() => setFlying(false)}><Icon name="note" size={12} />{warm.ask}</span>}
+      <div class="warm-fold" aria-hidden={fold ? "true" : undefined} inert={fold}>
+        <div class="warm-fold-in">
+          <h2 class="warm-ask">{warm.ask}</h2>
+          {warm.game === "pair" && <PairBody warm={warm} answers={answers} mine={mine} can={can} live={live} onAnswer={onAnswer} />}
+          {warm.game === "poll" && <PollBody warm={warm} answers={answers} mine={mine} can={can} live={live} onAnswer={onAnswer} />}
+          {warm.game === "word" && <WordBody answers={answers} mine={mine} can={can} onAnswer={onAnswer} />}
+          {warm.game === "sprint" && <SprintBody warm={warm} answers={answers} me={me} can={can} live={live} lane={lane} onIdea={onIdea} />}
+          {pen && <PenBody warm={warm} pen={pen} me={me} can={can} live={live} onAnswer={onAnswer} />}
+          {!pen && warm.game !== "sprint" && <p class="warm-you muted" aria-live="polite">{withMeText(warm, mine, others)}</p>}
+          {!live && (
+            <p class="warm-landed">
+              {warm.landed
+                ? <><Icon name="check" size={13} />{`On the board, in ${lane}`}</>
+                : canRun ? <Button size="sm" icon="note" onClick={onLand}>Put it on the board</Button> : <span class="muted">The result goes on the board in a moment.</span>}
+            </p>
+          )}
+        </div>
+      </div>
+      {flying && <span ref={fly} class="warm-fly" aria-hidden="true" onAnimationEnd={landedAt}><Icon name="note" size={12} />{warm.ask}</span>}
       {live && <span class="warm-line" aria-hidden="true" style={{ "--warm-left": (total > 0 ? left / total : 0).toFixed(4) } as JSX.CSSProperties} />}
     </section>
   );
@@ -404,5 +446,33 @@ function PenBody({ warm, pen, me, can, live, onAnswer }: {
       )}
       {live && mine && <p class="warm-you" aria-live="polite">You have the pen.</p>}
     </>
+  );
+}
+
+/** The games a quiet board offers first: the quickest to join, then the one that fills the board. */
+const OFFERED: readonly Game[] = ["pair", "word", "sprint"];
+
+/** An empty board with people on it: an offer to start with a warm-up, for whoever runs the session. One press deals
+ *  the game; Not now puts the offer away for this visit. It goes by itself once a card or a warm-up is there. */
+export function WarmOffer({ people, onPick, onDismiss }: {
+  people: readonly { id: string; name: string; hue?: number }[]; onPick: (game: Game) => void; onDismiss: () => void;
+}) {
+  const shown = people.slice(0, FACES);
+  const others = people.length === 1 ? (people[0]?.name ?? "Someone") : `${people.length} people`;
+  return (
+    <aside class="warm-offer" aria-label="Start with a warm-up">
+      <span class="warm-offer-faces" aria-hidden="true">
+        {shown.map((p, i) => (
+          <span key={p.id} class="warm-face" data-peer-hue={p.hue} style={{ "--i": i } as JSX.CSSProperties}><Avatar name={p.name} size={20} /></span>
+        ))}
+      </span>
+      <p class="warm-offer-text"><strong>{`${others} ${people.length === 1 ? "is" : "are"} here.`}</strong> Start with a warm-up?</p>
+      <span class="warm-offer-games">
+        {OFFERED.map((g) => (
+          <Button key={g} size="sm" kind="ghost" icon={GAME_ICON[g]} title={GAME_HINT[g]} onClick={() => onPick(g)}>{GAME_NAME[g]}</Button>
+        ))}
+      </span>
+      <IconButton icon="x" label="Not now" onClick={onDismiss} />
+    </aside>
   );
 }

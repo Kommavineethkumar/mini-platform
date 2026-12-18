@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { answerId, resultCardId, WARMUP_ID } from "../src/warmup";
 import { Session } from "../src/Session";
 
-const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown>, heard: [] as ((s: Record<string, unknown>) => void)[] }));
+const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown>, heard: [] as ((s: Record<string, unknown>) => void)[], here: [] as unknown[] }));
 
 vi.mock("@mini/sdk", async original => {
   const sdk = await original<typeof import("@mini/sdk")>();
@@ -42,7 +42,7 @@ function fakeRoom(list: Row[]) {
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status, readOnly: false,
     capabilities: { canArrange: true, canRead: true },
-    entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
+    entries: () => [...list], arrangement: () => ({}), presence: () => [...fx.here], setPresence: vi.fn(), arrange: async () => {},
     subscribe(event: string, cb: () => void) {
       if (event !== "change") return () => {};
       watch.add(cb);
@@ -61,6 +61,7 @@ afterEach(async () => {
   root.remove();
   fx.settings = {};
   fx.heard = [];
+  fx.here = [];
   vi.restoreAllMocks();
 });
 const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
@@ -218,5 +219,58 @@ describe("warm-ups", () => {
     expect(pen?.textContent).toContain("Needs someone else here");
     expect(pen?.getAttribute("aria-disabled") === "true" || pen?.hasAttribute("disabled")).toBe(true);
     expect(items().some((i) => i.textContent?.includes("Idea sprint"))).toBe(true);
+  });
+  it("offers a warm-up on an empty board once someone else is here, and one press deals it", async () => {
+    fx.here = [{ id: "ben", name: "Ben", role: "member", hue: 2, session: "ben-1", at: Date.now() }];
+    await open({ labsWarmups: true }, []);
+    const offer = root.querySelector('.warm-offer[aria-label="Start with a warm-up"]');
+    expect(offer?.textContent).toContain("Ben is here.");
+    expect(offer?.querySelector('[data-peer-hue="2"]')).not.toBeNull();
+    await act(() => { [...root.querySelectorAll<HTMLButtonElement>(".warm-offer button")].find((b) => b.textContent?.includes("Idea sprint"))?.click(); });
+    expect(root.querySelector(".warm-offer")).toBeNull();
+    expect(root.querySelector(".warm-deal")).not.toBeNull();
+  });
+
+  it("makes no offer when alone, on a board with cards, or after Not now", async () => {
+    await open({ labsWarmups: true }, []);
+    expect(root.querySelector(".warm-offer")).toBeNull();
+    await act(() => render(null, root));
+    fx.here = [{ id: "ben", name: "Ben", role: "member", hue: 2, session: "ben-1", at: Date.now() }];
+    await open({ labsWarmups: true }, [cardRow("c1", "Hack week", 10)]);
+    expect(root.querySelector(".warm-offer")).toBeNull();
+    await act(() => render(null, root));
+    await open({ labsWarmups: true }, []);
+    await act(() => { root.querySelector<HTMLButtonElement>('.warm-offer button[aria-label="Not now"]')?.click(); });
+    expect(root.querySelector(".warm-offer")).toBeNull();
+  });
+
+  it("folds the result to one line once it is on the board, and opens again from the arrow", async () => {
+    const now = Date.now();
+    await open({ labsWarmups: true }, [warmRow({ starts: now - 40_000, ends: now - 10_000, landed: true }), pickRow(ben, 1, 20_000)]);
+    const panel = root.querySelector(".warm");
+    expect(panel?.classList.contains("folded")).toBe(true);
+    expect(root.querySelector(".warm-summary")?.textContent).toContain("Tea 1, Coffee 0");
+    expect(root.querySelector(".warm-fold")?.getAttribute("aria-hidden")).toBe("true");
+    const open_ = root.querySelector<HTMLButtonElement>('button[aria-label="Show the warm-up"]');
+    expect(open_?.getAttribute("aria-expanded")).toBe("false");
+    await act(() => { open_?.click(); });
+    expect(panel?.classList.contains("folded")).toBe(false);
+    expect(root.querySelector(".warm-summary")).toBeNull();
+  });
+  it("folds by itself a moment after its result lands while the panel shows", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const now = Date.now();
+      const list: Row[] = [warmRow({ starts: now - 40_000, ends: now - 10_000 }), pickRow(ben, 1, 20_000)];
+      const room = await open({ labsWarmups: true }, list);
+      expect(root.querySelector(".warm")?.classList.contains("folded")).toBe(false);
+      const first = list[0];
+      if (first) first.value = { ...(first.value as object), landed: true };
+      await act(() => { room.change(); });
+      expect(root.querySelector(".warm-fly")).not.toBeNull();
+      await act(async () => { vi.advanceTimersByTime(1700); await Promise.resolve(); });
+      expect(root.querySelector(".warm")?.classList.contains("folded")).toBe(true);
+      expect(root.querySelector(".warm-fly")).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 });

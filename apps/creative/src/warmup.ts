@@ -277,8 +277,8 @@ export function answeredText(n: number): string {
 }
 
 /** The result in one line, for the card it becomes and for what the session hears. */
-export function resultText(w: Warmup, answers: readonly WarmAnswer[]): string {
-  const ask = w.ask.trim();
+/** What a warm-up came to, in a few words, without its name or what it asked. */
+export function resultBody(w: Warmup, answers: readonly WarmAnswer[]): string {
   let body: string;
   if (w.game === "sprint") {
     const s = sprintOf(w, answers);
@@ -298,6 +298,12 @@ export function resultText(w: Warmup, answers: readonly WarmAnswer[]): string {
       body = order.map((x) => `${x.o} ${x.n}`).join(", ");
     }
   }
+  return body;
+}
+
+export function resultText(w: Warmup, answers: readonly WarmAnswer[]): string {
+  const ask = w.ask.trim();
+  const body = resultBody(w, answers);
   const name = w.game === "sprint" || w.game === "pen" ? GAME_NAME[w.game] : "Warm-up";
   const text = `${name} · ${ask}${/[?.!:]$/.test(ask) ? "" : ":"} ${body}`;
   return text.length <= 500 ? text : `${text.slice(0, 499)}…`;

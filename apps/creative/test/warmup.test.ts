@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { validEntry } from "../src/model";
 import {
-  answerId, answerProblem, answersOf, cloudOf, deal, dealProblem, endOf, finishedWarm, landedWarm, leanOf, newWarmup, penOf, penTurns, promptsFor, resultCard,
+  answerId, answerProblem, answersOf, cloudOf, deal, dealProblem, endOf, finishedWarm, landedWarm, leanOf, newWarmup, penOf, penTurns, promptsFor, resultBody, resultCard,
   resultCardId, resultText, sprintGoal, sprintOf, tallyOf, TURN_MS, warmKey, warmOn, warmupLab, warmupOf, warmupProblem, WARMUP_ID, withMe, withMeText,
   type WarmAnswer, type Warmup,
 } from "../src/warmup";
@@ -103,6 +103,10 @@ describe("the result", () => {
     expect(resultText(pair, got)).toBe("Warm-up · Coffee or tea? Tea 2, Coffee 1");
     expect(resultText(pair, [])).toBe("Warm-up · Coffee or tea? Nobody picked an answer.");
     expect(resultText(word, answersOf([say(me, "Calm"), say(ben, "calm", 2100), say(asha, "Busy", 2050)], word))).toBe("Warm-up · One word for your week: Calm (2), Busy");
+  });
+
+  it("says what it came to without its name or question, for the folded panel", () => {
+    expect(resultBody(pair, [pick(ben, 1).value])).toBe("Tea 1, Coffee 0");
   });
 
   it("becomes a card in the lane new ideas go to, under an id of its own warm-up", () => {
