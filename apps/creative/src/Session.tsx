@@ -37,6 +37,7 @@ import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneSwitch";
 import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
+import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
@@ -2687,6 +2688,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     sameStack: stacks ? (a, b) => (stacks.under.get(a) ?? a) === (stacks.under.get(b) ?? b) : undefined,
     onLift: onDrag, onDrop, onStack: stacks ? onStackDrop : undefined, onCancel: holdCancel,
   });
+  // Life on the lane tabs (Labs; LaneLifeWatch.tsx): with one lane at a time, each hidden lane's tab shows who is on a card
+  // there and how many cards others added there since you last had it open.
+  const lifeLab = useLaneLifeLab();
+  const life = useLaneLife({ on: lifeLab && narrow && !loading, board, shown: board.lanes[at]?.lane.id, title: holdTitle, live, me: me.id });
 
   // Card reactions (Labs): each card's reactions, kept card by card so a reaction re-renders only its own card. While
   // the votes are hidden, each person sees only their own reactions: other people's would give a favourite away.
@@ -3144,7 +3149,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
           {narrow && !loading && (
             <LaneSwitch
-              lanes={board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title, count: l.cards.length, panel: `${laneUid}-${l.lane.id}` }))}
+              lanes={board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title, count: l.cards.length, panel: `${laneUid}-${l.lane.id}`, life: life.lives.get(l.lane.id) }))}
               active={at} onPick={showLane}
             />
           )}
@@ -3172,6 +3177,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
           </div>
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
+          {lifeLab && narrow && <span class="sr-only lane-life-said" role="status" aria-live="polite">{life.said}</span>}
           {showPeople && live && (
             <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
               onKeyDown={e => {
