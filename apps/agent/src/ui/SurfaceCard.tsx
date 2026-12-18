@@ -2,7 +2,7 @@
 // while it is the last thing in the chat, read-only with what the person did from then on (ui/surfaceModel.ts).
 import { Surface, createSurfaceStore, type ActionMessage, type SurfaceStore } from "@mini/genui";
 import { Button } from "@mini/kit";
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { pressedLabel, type SurfaceShown } from "../core/surface";
 import type { Run, Step } from "../core/types";
 import { Dot } from "./AskCard";
@@ -36,13 +36,24 @@ export function SurfaceCard({ step, run, c }: { step: Step; run: Run; c: Control
     if (live) answerable.set(step.id, made);
     return made;
   }, [step.id, live, mode === "hidden", shown?.acted]);
+  // What a screen reader hears: the card arriving while it can be answered, then what became of the answer.
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    if (live && shown) setSaid(`The agent asks: ${shown.title}`);
+  }, [live, shown?.surfaceId]);
   if (!shown || !store) return null;
+
+  const skip = () => {
+    c.surfaceWaits.settle(shown.surfaceId, { status: "dismissed" });
+    setSaid("Skipped.");
+  };
 
   const act = async (m: ActionMessage) => {
     const dataModel = store.get(shown.surfaceId)?.dataModel ?? shown.dataModel;
     const { name, context, sourceComponentId } = m.action;
     if (mode === "waiting") {
       c.surfaceWaits.settle(shown.surfaceId, { status: "acted", name, context, dataModel, sourceComponentId });
+      setSaid("Sent.");
       return;
     }
     if (mode !== "open" || sending.current) return;
@@ -52,11 +63,19 @@ export function SurfaceCard({ step, run, c }: { step: Step; run: Run; c: Control
     const sent = await c.surfaceActed(run.id, step.id, { name, context, ...(label ? { label } : {}) }, dataModel);
     sending.current = false;
     setState(sent ? {} : { error: "That was not sent. Try again, or write it in the message box." });
+    if (sent) setSaid("Sent.");
   };
   const note = surfaceNote(step, mode);
   const drawn = store.get(shown.surfaceId)?.components.has("root");
   return (
-    <section class="req ask-card surface-card" aria-label={`The agent shows: ${shown.title}`} {...(live ? {} : { "data-closed": "" })}>
+    <section class="req ask-card surface-card" aria-label={`The agent shows: ${shown.title}`} {...(live ? {} : { "data-closed": "" })}
+      onKeyDown={(e) => {
+        // Esc skips a card the run waits on, the same as the Skip button; a field that used Esc first keeps it.
+        if (e.key !== "Escape" || mode !== "waiting" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+        e.preventDefault();
+        e.stopPropagation();
+        skip();
+      }}>
       <Dot />
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div>
@@ -67,9 +86,10 @@ export function SurfaceCard({ step, run, c }: { step: Step; run: Run; c: Control
           ? <fieldset class="surface-body" disabled={!live || state.busy}><Surface store={store} surfaceId={shown.surfaceId} {...(live ? { onAction: (m: ActionMessage) => void act(m) } : {})} /></fieldset>
           : <div class="sub">This can no longer be shown.</div>}
         {state.error && <div class="ask-error" role="alert">{state.error}</div>}
+        <div class="sr-only" role="status" aria-live="polite">{said}</div>
         {mode === "waiting" && (
           <div class="ask-acts">
-            <Button size="sm" kind="ghost" onClick={() => c.surfaceWaits.settle(shown.surfaceId, { status: "dismissed" })}>Skip</Button>
+            <Button size="sm" kind="ghost" title="Skip (Esc)" onClick={skip}>Skip</Button>
           </div>
         )}
       </div>

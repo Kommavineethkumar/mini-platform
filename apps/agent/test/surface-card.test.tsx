@@ -128,6 +128,45 @@ describe("SurfaceCard", () => {
     expect(outcome).toEqual({ status: "acted", name: "book", context: { where: "Oslo" }, dataModel: { where: "Oslo" }, sourceComponentId: "go" });
   });
 
+  it("Esc skips a card the run waits on, the same as Skip", async () => {
+    const r = run([step(shown())]);
+    const c = await setup(r);
+    let outcome: SurfaceOutcome | undefined;
+    void c.surfaceWaits.wait("trip").then((o) => { outcome = o; });
+    await draw(c, r);
+    await act(() => { must(root.querySelector("input")).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(outcome).toEqual({ status: "dismissed" });
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    expect(must(root.querySelector('[role="status"]')).textContent).toBe("Skipped.");
+  });
+
+  it("Esc does nothing on a card no run waits on", async () => {
+    const r = run([step(shown())], { status: "done" });
+    const c = await setup(r);
+    const send = vi.spyOn(c, "surfaceActed");
+    await draw(c, r);
+    const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(() => { must(root.querySelector("section")).dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("tells a screen reader the card arrived and that the answer was sent", async () => {
+    const r = run([step(shown())]);
+    const c = await setup(r);
+    void c.surfaceWaits.wait("trip");
+    await draw(c, r);
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    const live = must(root.querySelector('[role="status"]'));
+    expect(live.getAttribute("aria-live")).toBe("polite");
+    expect(live.textContent).toBe("The agent asks: Trip");
+    expect(must(root.querySelector("section")).getAttribute("aria-label")).toBe("The agent shows: Trip");
+    await type("Oslo");
+    await act(() => must(byText("Book it")).click());
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    expect(must(root.querySelector('[role="status"]')).textContent).toBe("Sent.");
+  });
+
   it("Skip ends the wait without an action", async () => {
     const r = run([step(shown())]);
     const c = await setup(r);
