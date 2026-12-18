@@ -1,0 +1,29 @@
+/* Recently said (Labs, "Hear live sessions calmly"; LiveVoice.tsx). A quiet list, like a transcript: the words first,
+   when it was said under them, and a way to the card when there is one. Nothing here moves. */
+.creative-recent .recent-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.creative-recent .recent-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-25); row-gap: var(--sp-05); align-items: center; padding: var(--sp-2) 0; border-top: 1px solid var(--hair); }
+.creative-recent .recent-line:first-child { border-top: 0; }
+.creative-recent .recent-text { grid-column: 1; overflow-wrap: anywhere; }
+.creative-recent .recent-meta { grid-column: 1; font-size: var(--fs-sm); }
+.creative-recent .recent-line > .btn { grid-column: 2; grid-row: 1 / span 2; }
+.creative-recent .recent-line[data-heard="no"] .recent-text { color: var(--muted); }
+.creative-recent .recent-line[data-level="alert"] { border-left: 3px solid var(--warn); padding-left: var(--sp-25); }
+.creative-recent .recent-empty { margin: 0; }
+.creative-recent .recent-hear { display: flex; flex-direction: column; gap: var(--sp-15); margin: var(--sp-3) 0 0; padding: var(--sp-3) 0 0; border: 0; border-top: 1px solid var(--hair); }
+.creative-recent .recent-hear legend { padding: 0; margin-bottom: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.creative-recent .recent-note { margin: 0; font-size: var(--fs-sm); }
+.creative-recent .recent-keys { font-size: var(--fs-sm); }
+@media (forced-colors: active) { .creative-recent .recent-line[data-level="alert"] { border-left-color: CanvasText; } }
+
+/* Reduced motion, Creative-wide. The kit stops every loop when the in-app setting says Reduced, but under the system
+   setting alone it only shortens durations, so a looping glow or twinkle would keep going. In Creative it stops too,
+   whichever setting asked, unless the person picked Full motion in Settings. Each rule's own reduced-motion override
+   still applies; this is the net under them. A test keeps every looping animation in Creative under .creative-app. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .creative-app *, :root:not([data-motion="full"]) .creative-app *::before, :root:not([data-motion="full"]) .creative-app *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: the net has to win over every looping rule's own animation shorthand */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: as above, for smooth scrolling set inline by a component */
+    scroll-behavior: auto !important;
+  }
+}

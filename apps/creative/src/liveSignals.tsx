@@ -12,6 +12,7 @@
 // raised a hand". Creative once added "2 hands up" in the header as well; three places said one thing, so it went.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { LIVE_REACTION_MARKS, motionLevel, useLiveSession, type LiveReactionLike, type LiveSessionLike } from "@mini/kit";
+import { reactedFold, say } from "./voice";
 
 /** How long a reaction floats, and the most on screen at once. */
 export const FLOAT_MS = 1200;
@@ -78,10 +79,14 @@ export function ReactionFloat({ live, floats: drawFloats = true }: { live: LiveS
     if (burst.current) clearTimeout(burst.current);
     burst.current = setTimeout(() => {
       burst.current = null;
-      const text = reactedText(pending.current);
+      const names = pending.current;
+      const text = reactedText(names);
       pending.current = [];
-      // Distinct bursts can have the same words. Add a new child to the same live region each time.
-      setSaid(was => ({ seq: (was?.seq ?? 0) + 1, text }));
+      // With the session's one voice on (Labs, voice.ts), the burst goes through it, so it waits its turn and folds with
+      // other reactions waiting; otherwise this region says it. Distinct bursts can have the same words: a new child
+      // goes into the same live region each time.
+      const voiced = [...new Set(names)].map((who) => say({ text: `${who} reacted`, level: "news", topic: "reacted", who, fold: reactedFold })).some(Boolean);
+      if (!voiced) setSaid(was => ({ seq: (was?.seq ?? 0) + 1, text }));
       if (!full) {
         setLine(text);
         if (still.current) clearTimeout(still.current);
