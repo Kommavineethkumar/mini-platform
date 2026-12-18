@@ -4,7 +4,7 @@
 // (Schedule's "Join in Mini"). A session someone was sent to is added to the list, so it can be found again.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type WorkOutline, type WorkScreen } from "@mini/sdk";
-import { keepTrail, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
+import { keepTrail, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
 import { listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
@@ -18,7 +18,7 @@ import { arrivalSketchKey, keepSketchReviewIn, reviewSessionIn } from "./reviewF
 import { arrivalSeeds, type SeedCard } from "./talkOver";
 import { arrivalTalk, keepTalkIn, listTalkOn, seedsToAdd, talkKeyOf, talkSessionHere, type TalkArrival } from "./talkAgain";
 import { keepSessionListing } from "./talkBoard";
-import { sessionArrived, sessionScreen } from "./trailArrive";
+import { backArrived, sessionArrived, sessionScreen } from "./trailArrive";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
@@ -60,6 +60,7 @@ export function App() {
   const [trailOn, setTrailOn] = useState(() => { try { return trailLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const trailOnNow = useRef(trailOn);
   trailOnNow.current = trailOn;
+  useEffect(() => { if (trailOn) armTrailSendOff(); }, [trailOn]);
   useEffect(() => { try { return mini.on("settings", (s) => setTrailOn(trailLab(s))); } catch { return undefined; } }, []);
   const [book, setBook] = useState<TrailEntry[]>([]);
   // Arrive where you were sent (Labs, Trail; trailArrive.ts): the session a hand-off started or opened again, once.
@@ -138,6 +139,9 @@ export function App() {
         accepted = ++delivery;
         const next = { opening, scope: collab.scope().key };
         setOpen(next); setSent(next); setRefused(false);
+        // Leave as one motion (Labs, Trail; trailArrive.ts): a way back that says where it came from arrives with the session.
+        const back = backArrived(params, trailOnNow.current);
+        if (back) setArrived(back);
       } else if (typeof params === "object" && params !== null && "session" in params) setRefused(true);
     });
     return () => { mounted = false; offScope?.(); offParams(); };
@@ -189,7 +193,10 @@ export function App() {
     const press = {};
     offerReturnPress.current = press;
     setOfferReturnProblem(undefined);
+    // Leave as one motion (Labs, Trail): the send-off on the press. No session is open here yet, so the way back names no place.
+    const leaving = trailOnNow.current ? trailSendOff(back.app) : null;
     const sent = await sendTo(back.app, back.params, sendHost);
+    if (!sent.ok) leaving?.cancel();
     if (forOffer && offerReturnPress.current === press && !sent.ok) setOfferReturnProblem({ offer: forOffer, message: sent.message });
   };
   const offerBlocked = !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."

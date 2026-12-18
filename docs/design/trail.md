@@ -1545,14 +1545,79 @@ warm layer opens into the window. On a whole screen the ring lights the window's
 where it meets the window. The same moment in all three apps makes the three rooms feel like one house.
 
 Not covered here. The cards a session was seeded with live in Creative's session screen, which this change does not touch, so they
-are ringed with the whole screen and not one by one. A way back that only opens an app in Builder (`{ project }`, from a chip or
-Open) carries no sender and no place, so it has no moment.
+are ringed with the whole screen and not one by one. (A way back that only opened an app in Builder carried no sender and no place,
+so it had no moment: Leave as one motion, below, closes that gap.)
 
 Code: `ui/kit/src/trailArrive.tsx` (`TrailArrive`, `trailArriveWords`, `trailArriveSaid`) and `trailArrive.css`;
 `apps/canvas/src/trailArrive.ts` (`boardArrived`, `arrivedOnScreen`) with the three arrival points in `App.tsx`;
 `apps/builder/src/ui/trailArrive.ts` (`promptArrived`, `promptBox`) in `ui/App.tsx`; `apps/creative/src/trailArrive.ts`
 (`sessionArrived`, `sessionScreen`) in `App.tsx`. Tests: `ui/kit/src/trailArrive.test.tsx`, `apps/canvas/test/trailArrive.ui.test.tsx`,
 `apps/builder/test/trailArrive.test.tsx`, `apps/creative/test/trailArrive-ui.test.tsx`.
+
+## Leave as one motion
+
+Part of the same lab, with no switch of its own. Arrive where you were sent gave the receiving app its moment; the app that sent the
+work still just switched away, so a hand-off read as half a motion: nothing, then a landing. Now the departure has the mirror of
+the arrival, from the same kit, and the way back says where it came from too, so the moment plays in both directions.
+
+- **What moves (`trailSendOff`, `ui/kit/src/trailLeave.ts`).** One clock, `--dur-settle` on `--ease-settle`: the arrival's landing
+  (the first 14% of its `--dur-loop-slow`, about one `--dur-settle`) played the other way. In its first 40% a ring in the *receiving*
+  app's tint gathers in from just outside the thing (by as much as the arrival's ring breathes out, `2 - --motion-settle-sm`) to its
+  edge, while the thing dips as a press does (`--press-scale`). Then the thing lifts the first `--motion-shift` up and settles back,
+  and the ring goes up and out with it (`--motion-shift`, `--motion-settle`) and clears. The thing ends where it was, so a hand-off
+  that did not go leaves nothing moved. Every time and distance is a kit token; the apps add no number.
+- **It never waits.** The app calls it at the press and sends at once; nothing waits on it, so the hand-off is exactly as fast as
+  before. It plays on the leaving window while the other app opens: in two panes the person sees the ring leave one and land in the
+  other; in one pane the shell hides the leaving window and the send-off ends with it (a hidden window never plays it). When the
+  hand-off does not go (the other app is not installed or is turned off), the app takes it down at once (`cancel`), before its notice.
+- **Where.** On the thing sent, where the app knows its box: Canvas rings the selection or frame sent where it is drawn (`rect`).
+  Otherwise on the control the person pressed: the kit notes a press (a click on a button, link, menu row or tab, in the capture
+  phase, before a menu closes over its row) with the control's box at that moment, so a row in a menu that closes still has its ring
+  where it was, and a button still there dips and lifts. With no box (a shortcut with nothing to ring), nothing plays. The kit
+  only notes presses in an app that turned it on (`armTrailSendOff`, called when that app's Trail is on, and by the first send-off):
+  an app with Trail off has no listener and measures nothing on its clicks. Before that, the focused control stands in.
+- **Once, quietly.** Once per press: the press is used up by the first send-off, so a second call for the same press plays nothing.
+  It never takes focus or a pointer, and says nothing: the arriving app says where the work came from.
+- **Reduced motion and forced colours.** Nothing moves: no dip, no lift, the ring is drawn still and fades. Motion off makes it
+  instant. Forced colours: a `Highlight` outline.
+- **Wired at** (each behind its app's `labsTrail`): Canvas: Make an app from this, Start a session about this, Talk it over and
+  Where this frame went's talk Open (`sendSelection`, ringed on the selection), the landed notice's way back, the made mark's Open
+  and Where this frame went's app Open (`openBack`), and a Trail chip's Open (`openStop`). Builder: Send to… › Put on a board and Get feedback in a session (`sendApp`), and
+  every way back (`openBack`: Start's Open in, the path's chips, Where this app is's Open, notes). Creative: the offer's way back
+  (`App.tsx openBack`) and Where this session is's Open and Update (`SessionWhereChip.tsx`). Not wired: Put on a board, Make an app
+  from this (the session and a card), and the session's path chips and origin Open live in Creative's session screen
+  (`Session.tsx`), which this change does not touch; they switch apps as before, and the other app still plays its arrival.
+
+**The way back says where it came from.** A way back (`{ project }`, `{ go, board? }`, `{ session, title, kind }`) now carries one
+optional key beside its own params when it is opened: `from: { app, place }`, the app that opened it and the place's name there as
+that app already shows it (Canvas: the board's name, as its title shows it; Builder: the open app's name; Creative: the session's
+title). It is added only at the open (`withTrailFrom`), never kept in a stop, a book or a record, and each app's own way-back rule
+(`readBack`, `checkBack`) is unchanged. Builder adds none on Start, where no app is open; Creative's offer adds none, as no session is
+open yet.
+
+- **Read strictly (`readTrailFrom`).** A record with exactly `app` (a known app, not the receiver itself) and `place` (a string,
+  made one line and cut to 80 characters with "…"). A missing, extra or wrong field, a string `from` (Builder's shell already uses
+  `from: "suggestion"`), an empty place or one over 2,000 characters is no `from`. Words only: nothing about people, no id, no link.
+- **Plays the arrival.** Builder (the app's working screen, ringed from the window's edge), Canvas (around the shapes the link opens,
+  said aloud, since no notice says it there) and Creative (the session's screen) play Arrive where you were sent's moment with
+  "From Creative · Spring launch", once per open.
+- **Backward compatible.** An older app that does not know `from` reads its own keys and opens the way back as before. A way back
+  from an older app, with no `from`, opens as before and plays nothing. A way back has no id, so a layout restored with its params
+  on a reload can play the quiet line once more; nothing else is replayed.
+
+Why the mirror, and why upward. The arrival rises the last `--motion-shift` into place; the departure lifts the first
+`--motion-shift` out. Read across the two apps, the work makes one continuous upward motion: it leaves one room rising and arrives
+in the next still rising, as Unfold's icon rises into the window. The ring is in the receiving app's tint, so the colour that
+gathers around the thing here is the colour that lands around it there: the person sees where it is going before it goes. The
+send-off is the arrival's landing played backwards on the same clock, so the two halves feel like one gesture, and it is short
+because the person asked to go: an arrival holds so the eye can find the thing; a departure must never hold the person back.
+
+Code: `ui/kit/src/trailLeave.ts` (`trailSendOff`) and `trailLeave.css`; `ui/kit/src/trailModel.ts` (`TrailFrom`, `readTrailFrom`,
+`withTrailFrom`); `apps/canvas/src/trailArrive.ts` (`backArrived`, `boardPlace`), `apps/builder/src/ui/trailArrive.ts` (`backArrived`,
+`appPlace`, `workScreen`), `apps/creative/src/trailArrive.ts` (`backArrived`), wired in each app's `App.tsx` and Creative's
+`SessionWhereChip.tsx`. Tests: `ui/kit/src/trailLeave.test.ts`, `apps/canvas/test/trailLeave.ui.test.tsx`,
+`apps/builder/test/trailLeave.test.tsx`, `apps/creative/test/trailLeave-ui.test.tsx`, and the way backs with `from` in
+`ui/shell/src/state/trailEndToEnd.test.ts` (read on the other side, and covered by its privacy check).
 
 ## Choices
 
@@ -1564,7 +1629,7 @@ Code: `ui/kit/src/trailArrive.tsx` (`TrailArrive`, `trailArriveWords`, `trailArr
 
 ## Files
 
-`ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`, `trailArrive.tsx` and `trailArrive.css` (Arrive where you were sent), `trailSaid.ts` (the shared
+`ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`, `trailArrive.tsx` and `trailArrive.css` (Arrive where you were sent), `trailLeave.ts` and `trailLeave.css` (Leave as one motion), `trailSaid.ts` (the shared
 words for another app's state, Say only what was confirmed); `apps/canvas/src/trail.ts`,
 `apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; `sdk/js/src/workHere.ts` (the `work.here` link);
 `sdk/js/src/workFeedback.ts` (the `work.feedback` link), `apps/canvas/src/feedbackLink.ts`, `apps/creative/src/feedbackLink.ts`,

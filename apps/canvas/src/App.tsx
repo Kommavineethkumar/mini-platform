@@ -4,7 +4,7 @@ import type { DocOp, SketchedPart } from "./model";
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, serveWorkHere, workCardsSource, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type UiHandlerCtx, type WorkCardsSource, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts } from "@mini/sdk";
-import { doorwayLab, frameHidden, keepTrail, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, TrailArrive, useCollabRoom, useDoorway, useTrailHere, withTrail, type TrailStop } from "@mini/kit";
+import { doorwayLab, frameHidden, keepTrail, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, TrailArrive, armTrailSendOff, trailSendOff, useCollabRoom, useDoorway, useTrailHere, withTrail, withTrailFrom, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
 import type { WorkshopEntry } from "./workshop";
@@ -104,7 +104,7 @@ import { selectionScreen } from "./sketchToApp";
 import { boundsOfAll } from "./fit";
 import { linkParams } from "./links";
 import { boardHere, boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
-import { arrivedOnScreen, boardArrived, type BoardArrived } from "./trailArrive";
+import { arrivedOnScreen, backArrived, boardArrived, boardPlace, type BoardArrived } from "./trailArrive";
 import { arrivalsFrom, useServeBoardFeedback } from "./feedbackLink";
 import { askBoardRoom } from "./askLink";
 import { arrivalRecord, INSTEP_KEY, inStepPlan, inStepWords, keepInStep, readInStep } from "./boardInStep";
@@ -296,6 +296,8 @@ export function App() {
   const madeActs = useRef<(frame: ShapeId, name: string, board: string | undefined, sketched?: readonly SketchedPart[]) => Promise<boolean> | null>(() => null);
   // A hand-off the Canvas was opened with is in its first view params.
   useEffect(() => { try { inStepHint.current(mini.view.params); void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
+  // Leave as one motion (Labs, Trail; trailArrive.ts): a way back that opened the Canvas says where it came from, around what it opens.
+  useEffect(() => { try { const back = backArrived(mini.view.params, trailRef.current); if (back) setBoardArrival(back); } catch { /* not hosted yet */ } }, []);
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
   const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Describe a diagram (Labs): the Canvas's own `labsDiagram` setting, off by default, heard on the same listener.
@@ -309,6 +311,7 @@ export function App() {
   const [trailOn, setTrailOn] = useState(() => { try { return trailLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const trailRef = useRef(trailOn);
   trailRef.current = trailOn;
+  useEffect(() => { if (trailOn) armTrailSendOff(); }, [trailOn]);
   useEffect(() => mini.on("settings", (s) => { trailRef.current = trailLab(s); setTrailOn(trailRef.current); }), []);
   // Follow the flow (Labs): the Canvas's own `labsFlow` setting, followed live. On, the selection shows where it leads:
   // dots travel down its arrows and each shape it reaches wears a step number; off, the board is drawn as before.
@@ -1521,7 +1524,8 @@ export function App() {
       { id: "chat", label: "Chat", available: chat.status !== "off", open: chatOpen, show: () => setChatOpen(true) },
     ],
   });
-  linkOpen.current = nav.openParams;
+  // Leave as one motion (Labs, Trail; trailArrive.ts): a way back that says where it came from arrives around what it opens.
+  linkOpen.current = (params) => { nav.openParams(params); const back = backArrived(params, trailRef.current); if (back) setBoardArrival(back); };
   retirePresentation.current = nav.retirePresentation;
   const describeShape = (id: ShapeId) => {
     const s = store.current.doc.get(id), b = store.current.bounds(id);
@@ -1984,8 +1988,11 @@ export function App() {
   const undoArrival = () => { const was = landed; setLanded(null); if (was?.undo) { was.undo(); return; } travel("undo"); was?.undone?.(); };
   /** Open the app a hand-off came from, where it came from (only the view params the sender gave for that). */
   const openBack = async (back: Back) => {
-    const sent = await sendTo(back.app, back.params, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
-    if (!sent.ok) setToast(sent.message);
+    // Leave as one motion (Labs, Trail; trailArrive.ts): the send-off on the press, and the board's name for the arrival there.
+    const leaving = trailRef.current ? trailSendOff(back.app) : null;
+    const params = trailRef.current ? withTrailFrom(back.params, "canvas", boardPlace(roomRef.current?.scope, copyBoard)) : back.params;
+    const sent = await sendTo(back.app, params, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
+    if (!sent.ok) { leaving?.cancel(); setToast(sent.message); }
   };
   // Make an app from this, Start a session about this: the words of the selected frame or shapes, in reading order, go to
   // Builder's prompt box or to a new session in Creative, for the person to read there and start. The way back is a link to
@@ -2001,6 +2008,8 @@ export function App() {
     const layout = store.current;
     const outline = selectionOutline({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id) }, sel, frameName);
     if (!outline) { setToast("Select a frame or shapes with words on them, then try again."); return; }
+    // Leave as one motion (Labs, Trail; trailArrive.ts): the send-off around what is sent, where it is drawn, at the press.
+    const leaving = trailRef.current ? trailSendOff(to, { rect: arrivedOnScreen(sel, (id) => layout.bounds(id as ShapeId), shownRef.current, stageRef.current?.getBoundingClientRect() ?? null) }) : null;
     const [one] = sel;
     const onlyFrame = sel.length === 1 && one !== undefined && layout.doc.get(one)?.kind === "frame";
     const link = linkParams(onlyFrame && one !== undefined ? [one] : sel, copyBoard);
@@ -2019,12 +2028,13 @@ export function App() {
     const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen, sketchKey)
       : talk ? toCreativeTalk(outline, handoffId(), Date.now(), back, screen, talk.cards, talkAgain?.mark) : toCreative(outline, handoffId(), Date.now(), back, screen, sketchKey);
     const params = trailRef.current ? withTrail(made, await trailOfSelection(sel)) : made;
-    if (!current()) return;
+    if (!current()) { leaving?.cancel(); return; }
     const sent = await sendTo(to, params, {
       request: (m, path) => mini.request(m, path),
       // Both the local Trail read and the catalogue can finish after a different board opens.
       openView: o => { if (current()) mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]); },
     });
+    if (!sent.ok) leaving?.cancel();
     if (current() && !sent.ok) setToast(sent.message);
     if (sent.ok && to === "creative" && reviewed?.board && sketchKey) void keepSketchReviewIn(kvApi(), { board: reviewed.board, frame: reviewed.frame, sketchKey, at: Date.now(), title: outline.title });
     if (sent.ok && talkAgain) { void talkAgain.keep(); if (talk && roomRef.current === talkRoom) void markTalkInRoom(talkRoom, talk.frame, talkAgain.mark.key); }
@@ -2043,8 +2053,10 @@ export function App() {
   /** Trail (Labs): open one earlier stop again, by that app's own way back. */
   const openStop = async (stop: TrailStop) => {
     if (!stop.back) return;
-    const sent = await sendTo(stop.from, stop.back, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
-    if (!sent.ok) setToast(sent.message);
+    const leaving = trailRef.current ? trailSendOff(stop.from) : null;
+    const params = trailRef.current ? withTrailFrom(stop.back, "canvas", boardPlace(roomRef.current?.scope, copyBoard)) : stop.back;
+    const sent = await sendTo(stop.from, params, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
+    if (!sent.ok) { leaving?.cancel(); setToast(sent.message); }
   };
   const sendRef = useRef(sendSelection);
   sendRef.current = sendSelection;
@@ -2345,7 +2357,7 @@ export function App() {
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, firstSticky, startLayout, layoutPicker, setLayoutPicker, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
       }}
     />
-    <TrailArrive arrival={trailOn ? boardArrival?.arrival : null} announce={false}
+    <TrailArrive arrival={trailOn ? boardArrival?.arrival : null} announce={boardArrival?.announce === true}
       rect={() => arrivedOnScreen(boardArrival?.ids ?? [], (id) => store.current.bounds(id as ShapeId), shownRef.current, stageRef.current?.getBoundingClientRect() ?? null)} />
   </>);
 }

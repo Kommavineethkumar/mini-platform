@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useTrailHere, withTrail, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -68,7 +68,7 @@ import {
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
-import { promptArrived, promptBox } from "./trailArrive";
+import { appPlace, backArrived, promptArrived, promptBox, workScreen } from "./trailArrive";
 import { useSketchBook, useSketchNotes, useTellMade } from "./sketchHome";
 import { useTellReviewMade } from "./reviewHome";
 import { useWhereItIs } from "./WhereItIs";
@@ -283,6 +283,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // from; a send that could not be used is said on Start instead. A hand-off from here that did not open says why.
   const [arrival, setArrival] = useState<(PromptArrival & { quiet?: true; trail?: TrailStop[] }) | null>(null);
   const [arrivalProblem, setArrivalProblem] = useState<string | undefined>(undefined);
+  /** Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back that opened an app and said where it came from. */
+  const [backArrival, setBackArrival] = useState<TrailArrival | null>(null);
   const [sendNote, setSendNote] = useState<string | null>(null);
   const narrow = useNarrow();
   const [lens, setLens] = useState<Lens>("build");
@@ -416,6 +418,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [trailLab, setTrailLab] = useState(() => { try { return trailOn(host.settings?.()); } catch { return false; } });
   const trailLabNow = useRef(trailLab);
   trailLabNow.current = trailLab;
+  useEffect(() => { if (trailLab) armTrailSendOff(); }, [trailLab]);
   const [trailBook, setTrailBook] = useState<TrailEntry[]>([]);
   const pendingTrail = useRef<TrailStop[] | null>(null);
   // Make an app from a sketch (Labs, Trail; core/arrivedSketch.ts): the sketch a prompt came with waits for Make it, then is kept.
@@ -1165,10 +1168,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   onParams.current = async (params: unknown) => {
     const project = projectParam(params);
     if (project) {
-      if (currentDraft.current?.projectId === project && !atStart) return;
+      const back = backArrived(params, trailLabNow.current);
+      if (currentDraft.current?.projectId === project && !atStart) { setBackArrival(back); return; }
       await openApp(project);
       // Not opened (deleted since, or not on this device): Start says so under Your apps.
-      if (currentDraft.current?.projectId !== project && host.model) { setWorking(false); setAtStart(true); }
+      if (currentDraft.current?.projectId !== project && host.model) { setWorking(false); setAtStart(true); return; }
+      setBackArrival(back);
       return;
     }
     const read = readPromptArrival(params, Date.now(), { screen: trailLabNow.current });
@@ -1293,8 +1298,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const openBack = async (back: Back | { app: TrailStop["from"]; params: Record<string, unknown> }, say: (message: string) => void = setArrivalProblem) => {
     if (!host.openView) return;
     const open = host.openView;
-    const sent = await sendTo(back.app, back.params, { request: host.request ?? (async () => null), openView: (o) => open(o) });
-    if (!sent.ok) say(sent.message);
+    // Leave as one motion (Labs, Trail; ui/trailArrive.ts): the send-off on the press, and the open app's name for the arrival there.
+    const leaving = trailLabNow.current ? trailSendOff(back.app) : null;
+    const params = trailLabNow.current ? withTrailFrom(back.params, "builder", appPlace(currentDraft.current, atStart)) : back.params;
+    const sent = await sendTo(back.app, params, { request: host.request ?? (async () => null), openView: (o) => open(o) });
+    if (!sent.ok) { leaving?.cancel(); say(sent.message); }
   };
   // Keeping the board and session in step (Labs, Trail; core/inStep.ts): what the app would send now, against what it last did.
   const appHtml0 = draft.app?.html, appName0 = draft.name.trim() || draft.app?.header.name || "";
@@ -1309,6 +1317,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const d = currentDraft.current ?? draft;
     if (!d.app || !host.openView) return;
     const open = host.openView;
+    const leaving = trailLab ? trailSendOff(to) : null;
     const summary = { name: d.name.trim() || d.app.header.name, ask: d.app.turns[0]?.ask ?? "", parts: partsOf(d.app.html), ...(d.projectId ? { project: d.projectId } : {}) };
     const made0 = to === "creative" ? toCreative(summary, handoffId(), Date.now(), { sketch: trailLab }) : toCanvas(summary, handoffId(), Date.now(), { sketch: trailLab });
     // Keeping the session in step (Labs, core/inStep.ts): the session is told what the app is now, so an update can say what changed.
@@ -1316,6 +1325,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const params = withTrail<{ handoff: object }>(made, trailLab ? trailFor(trailBook, d.projectId) : null);
     const sent = await sendTo(to, params as unknown as Record<string, unknown>, { request: host.request ?? (async () => null), openView: (o) => open(o) });
     setSendNote(sent.ok ? null : sent.message);
+    if (!sent.ok) leaving?.cancel();
     if (sent.ok) boardInStep.sent(d.projectId, outlineNow(summary), to, trailLab ? screenOf(summary) : null);
   };
   const renameApp = async (id: string, name: string) => {
@@ -1636,6 +1646,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             onSave={(notes) => { keepNotes(notes); setNotesOpen(false); }} />
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
+        {/* Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back arrives at the app's screen, saying where it came from. */}
+        <TrailArrive arrival={trailLab ? backArrival : null} target={workScreen} edge />
       </div>
     );
   }

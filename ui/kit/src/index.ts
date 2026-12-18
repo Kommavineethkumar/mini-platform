@@ -42,6 +42,7 @@ export * from "./droplet";
 export * from "./pour";
 export * from "./trail";
 export * from "./trailArrive";
+export * from "./trailLeave";
 export * from "./trailSaid";
 export * from "./widgets";
 export * from "./connection";
