@@ -365,20 +365,22 @@ export function Messages() {
     setKind("all");
     setUnreadScope(undefined);
   };
-  const backFocus = useRef<{ doc: Document; scope: typeof confirmedReads; origin?: ListOrigin }>();
+  const listReturn = useRef<{ doc: Document; scope: typeof confirmedReads; origin?: ListOrigin; keyboard: boolean }>();
   const backToList = (event: MouseEvent) => {
     const button = event.currentTarget;
     const doc = button instanceof HTMLButtonElement ? button.ownerDocument : undefined;
     const from = listOrigin.current;
-    backFocus.current = doc && event.detail === 0 && doc.activeElement === button && doc.hasFocus()
-      ? { doc, scope: confirmedReads, origin: from?.id === openId && from.scope === confirmedReads ? from : undefined }
+    const origin = from?.id === openId && from.scope === confirmedReads ? from : undefined;
+    const keyboard = event.detail === 0 && doc?.activeElement === button;
+    listReturn.current = doc?.hasFocus() && (keyboard || (event.detail > 0 && origin))
+      ? { doc, scope: confirmedReads, origin, keyboard }
       : undefined;
     listOrigin.current = undefined;
     setOpenId(null);
   };
   useLayoutEffect(() => {
-    const next = backFocus.current;
-    backFocus.current = undefined;
+    const next = listReturn.current;
+    listReturn.current = undefined;
     const list = listRef.current;
     if (!next || !narrow || openId || creating || !list || next.scope !== confirmedReads ||
       next.scope !== activeReadScope.current || list.ownerDocument !== next.doc || !next.doc.hasFocus()) return;
@@ -387,9 +389,21 @@ export function Messages() {
     const origin = next.origin;
     const current = origin && state === "ready" &&
       shown.find(c => c.id === origin.id && conversationFocusKey(c) === origin.key);
-    const row = current && Array.from(list.querySelectorAll<HTMLButtonElement>("button[data-conversation]"))
-      .find(button => button.dataset.conversation === current.id);
-    (row || searchRef.current)?.focus();
+    const rows = current ? Array.from(list.querySelectorAll<HTMLButtonElement>("button[data-conversation]"))
+      .filter(button => button.dataset.conversation === current.id) : [];
+    if (next.keyboard) {
+      (rows[0] ?? searchRef.current)?.focus();
+      return;
+    }
+    // Pointer Back remounts the compact list. Reveal only the surviving original row, without moving focus.
+    const row = rows.length === 1 ? rows[0] : undefined;
+    const scroller = row?.closest<HTMLElement>(".msg-rows");
+    if (!row || !scroller || !list.contains(scroller)) return;
+    const box = scroller.getBoundingClientRect();
+    if (!box.height) return;
+    const item = row.getBoundingClientRect();
+    if (item.top < box.top) scroller.scrollTop += item.top - box.top;
+    else if (item.bottom > box.bottom) scroller.scrollTop += item.bottom - box.bottom;
   }, [narrow, openId, creating, confirmedReads, shown, state]);
 
   const forwardFocus = useRef<{ root: HTMLElement; origin: ListOrigin }>();
@@ -405,7 +419,7 @@ export function Messages() {
     next.root.querySelector<HTMLElement>(".msg-log")?.focus({ preventScroll: true });
   }, [narrow, creating, open]);
   const pick = (id: string, from?: Conversation, event?: MouseEvent) => {
-    backFocus.current = undefined;
+    listReturn.current = undefined;
     const origin = from ? { id, key: conversationFocusKey(from), scope: confirmedReads } : undefined;
     listOrigin.current = origin;
     const source = event?.currentTarget;

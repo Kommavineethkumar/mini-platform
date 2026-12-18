@@ -2089,3 +2089,39 @@ it("keeps the scope name off non-unique visible Portal row IDs", async () => {
   expect(must(rows().find(row => row.dataset.conversation === "distinct")).querySelector(".msg-row-place")?.textContent).toBe("Library");
   expect(world.calls).toEqual([["conversations"], ["inbox"]]);
 });
+
+it.each(["reveals the row", "row is already visible", "newer focus"] as const)(
+  "keeps compact Portal pointer Back in the exact list without taking focus: %s", async mode => {
+    const getSize = HTMLElement.prototype.getBoundingClientRect;
+    const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("msg-root")) return new DOMRect(0, 0, 400, 700);
+      if (this.classList.contains("msg-rows")) return new DOMRect(0, 120, 400, 300);
+      if (this.dataset.conversation === "c3") return new DOMRect(0, mode === "row is already visible" ? 140 : 850, 400, 50);
+      return getSize.call(this);
+    });
+    const owned = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    try {
+      await mount();
+      const mail = rowFor(/^Mail: Launch notes/);
+      await act(() => { mail.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
+      await settle();
+      const back = button(/^All conversations$/);
+      const before = [...world.calls];
+      await act(() => {
+        if (mode === "newer focus") elsewhere.focus();
+        else back.focus();
+        back.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      });
+      await settle();
+      expect(must(root.querySelector<HTMLElement>(".msg-rows")).scrollTop).toBe(mode === "reveals the row" ? 480 : 0);
+      expect(document.activeElement).toBe(mode === "newer focus" ? elsewhere : document.body);
+      expect(world.calls).toEqual(before);
+    } finally {
+      elsewhere.remove();
+      measure.mockRestore();
+      owned.mockRestore();
+    }
+  },
+);
