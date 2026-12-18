@@ -780,6 +780,55 @@ Code: `apps/canvas/src/sketchSince.ts` (the rule `sinceSeen`, `appView`, `heldSk
 the words and the halo's curve), `SketchSinceLine.tsx` (`useSketchSince`, `SketchSinceLine`, `clearOnNextTouch`), `useDrawLoop.ts`
 (`halo`), `BoardView.tsx` (the notice place) and `App.tsx` (Show me). Tests: `apps/canvas/test/sketchSince.test.tsx`.
 
+## Review a sketch before it's built
+
+Part of the same lab (Canvas and Creative `labsTrail`), with no switch of its own and no new Labs entry. Make an app from a sketch
+lets a person draw a screen on a board and send it to Builder. Often they want people to look at it first. Until now, **Start a
+session about this** on that frame sent its words to Creative as starting cards of a brainstorm, "Tally", "Name", "Add", which say
+what is on the screen but not how it looks, and land among ideas as if they were ideas. Now the session gets the sketch itself:
+
+- **What reads as a screen.** The same rule as Make an app from a sketch (`selectionScreen`): exactly one frame selected, every
+  shape directly inside it a text or a box, at least one with words. Anything else goes as it always did: a brainstorm with the
+  words as cards.
+- **A review, with no starting cards.** The person is reviewing a design, so the sheet in Creative opens on **Review** (they can
+  still choose another kind) and says "The session starts with the sketch from the board and no cards. People add what they
+  think once it is open." The parts are not also sent as cards: the sketch already shows every part, in place and in order, and
+  cards of bare labels would be noise in "Works well" that people would have to delete before they wrote anything. An empty
+  review with the sketch open is the calmer start: one thing to look at, and the next step is pressing a part to say something.
+- **In the session.** Under the title, the same quiet line and small phone-shaped card as The screen in the session, with
+  Canvas's icon and the plain words **Sketched on the board** (the app's is "The app's screen"); its name is the frame's
+  ("Sketch of Sign-up idea"), its title "A sketch of Sign-up idea as drawn on the board". It is open the first time, since the
+  sketch is what the session is about, and stays as the person left it once they close or open it (`creative.screenPeek.<session>`,
+  now `"0"` for closed as well as `"1"` for open; the app's screen still starts closed). It shows in whichever kind the person
+  started, because they chose to review this sketch, whereas the app's screen shows only in a review.
+- **The same as for an app.** A part is pressed to write a card about it, which starts in **To change** with the part's chip (A
+  card about a part); a part shows how many cards are about it; Since you last looked marks what changed for each person. Only
+  where the person can write, as before.
+- **Sent again.** Sending the frame again offers a new session with the screen as it is then; nothing links the two sessions yet.
+  The kept entry is written whole, so writing it again replaces it.
+- **How it travels.** The hand-off to Creative gains one optional field, `screen`, after `cards`: the parts in page order, exactly
+  the shape and limits Make an app from a sketch sends (at most 40 `{ k, t }`, words cut to 60), with `kind: "review"` and
+  `cards: []`. Canvas sends it only with its lab on and only for a frame that reads as a screen (`toCreative`). Creative reads it
+  only with its lab on, only from Canvas and only for a review (`arrivalSketch`, `readWorkScreen`: a part with any other key or
+  kind is left out, and a bad screen is no screen, never a refusal). An older Creative, or one with its lab off, ignores the
+  field and starts an empty review.
+- **Where it is kept.** In the session's own room, under its own id `sketch`, one entry `{ t: "sketch", from: "canvas", title,
+  screen, at }`: the frame's name on one line of at most 120, the parts read as strictly as the app's screen under `o:builder`,
+  and the time. The room's validator refuses any other key, another source, a person, and the entry under any other id; the id
+  holds nothing else. Sessions without it read as before. If a session ever held both, the app's screen is shown.
+- **Only the board's words.** The frame's name and its parts. No person, no shape id, no comment, no vote.
+- **Lab off.** Canvas with its `labsTrail` off sends a brainstorm with the words as cards, exactly as before. Creative with it off
+  reads no sketch, keeps none and shows none; a sketch already kept stays in the session's room and shows again when the lab is
+  turned on.
+- **Next.** When that sketch later becomes an app (Make an app from this, The sketch knows its app), the review session could
+  follow it: show "The app's screen" beside the sketch, and send its cards home to Builder the way a review started from Builder
+  does. Nothing of that is in this milestone.
+
+Code: `apps/canvas/src/handoff.ts` (`toCreative` with `screen`), `App.tsx` (`sendSelection`); `apps/creative/src/sketchSession.ts`
+(`arrivalSketch`, `sketchEntry`, `keptSketch`, `keepSketch`), `model.ts` (`SketchEntry`, `SKETCH_ID`, `isSketchEntry`),
+`ScreenPeek.tsx` (`peekView`, `SKETCH_PEEK_LABEL`, open the first time), `App.tsx` and `StartOffer.tsx`. Tests:
+`apps/canvas/test/sketchToReview.test.tsx`, `apps/creative/test/sketchSession.test.tsx`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -806,7 +855,8 @@ come home); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/c
 sketch); `apps/canvas/src/sketchMade.ts`, `madeIn.ts`, `MadeMark.tsx` and `madeMark.css`, with `madeArgs` in `apps/builder/src/core/arrivedSketch.ts`
 and `useTellMade` in `ui/sketchHome.ts` (The sketch knows its app); `apps/builder/src/core/whereItIs.ts`, `ui/WhereItIs.tsx` and
 `WhereItIs.css` (Where this app is); `apps/canvas/src/sketchSince.ts` and `SketchSinceLine.tsx` (The board's sketch since you
-looked); the Labs
+looked); `apps/creative/src/sketchSession.ts` with `toCreative` in `apps/canvas/src/handoff.ts` (Review a sketch before it's
+built); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -824,6 +874,7 @@ a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.t
 `apps/canvas/test/sketchToApp.test.tsx` and `apps/builder/test/arrivedSketch.test.tsx`; for The sketch knows its app
 `apps/canvas/test/sketchMade.test.tsx`, `apps/canvas/test/madeIn.test.ts`, `apps/builder/test/sketchMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and
 `ui/shell/src/state/workFeedbackMixed.test.ts`; for Where this app is `apps/builder/test/whereItIs.test.ts` and
-`whereItIs.ui.test.tsx`; for The board's sketch since you looked `apps/canvas/test/sketchSince.test.tsx`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
+`whereItIs.ui.test.tsx`; for The board's sketch since you looked `apps/canvas/test/sketchSince.test.tsx`; for Review a sketch before it's built
+`apps/canvas/test/sketchToReview.test.tsx` and `apps/creative/test/sketchSession.test.tsx`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

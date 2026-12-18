@@ -1808,9 +1808,10 @@ export function App() {
     const onlyFrame = sel.length === 1 && one !== undefined && layout.doc.get(one)?.kind === "frame";
     const link = linkParams(onlyFrame && one !== undefined ? [one] : sel, copyBoard);
     const back: CanvasBack | null = link?.go ? { go: link.go, ...(link.board ? { board: link.board } : {}) } : null;
-    // Make an app from a sketch (Trail, Labs; sketchToApp.ts): one frame drawn as a screen also sends its parts in page order.
-    const screen = to === "builder" && trailRef.current ? selectionScreen({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id) }, sel) : null;
-    const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen) : toCreative(outline, handoffId(), Date.now(), back);
+    // Make an app from a sketch (Trail, Labs; sketchToApp.ts): one frame drawn as a screen also sends its parts in page order,
+    // to Builder to make, or to Creative to review before it is built.
+    const screen = trailRef.current ? selectionScreen({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id) }, sel) : null;
+    const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen) : toCreative(outline, handoffId(), Date.now(), back, screen);
     const params = trailRef.current ? withTrail(made, await trailOfSelection(sel)) : made;
     if (!current()) return;
     const sent = await sendTo(to, params, {

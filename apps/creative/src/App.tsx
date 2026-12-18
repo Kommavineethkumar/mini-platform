@@ -13,6 +13,7 @@ import { readBook, sessionTrail, TRAIL_BOOK_KEY, trailLab, useServeSessionHere, 
 import { useServeSessionFeedback } from "./feedbackLink";
 import { useServeSessionCards } from "./cardsLink";
 import { arrivalOutline, arrivalScreen, keepArrivalOutline } from "./sessionInStep";
+import { arrivalSketch, keepSketch } from "./sketchSession";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
@@ -32,7 +33,7 @@ export function App() {
   // Start a session about this (Canvas), Get feedback in a session (Builder): a session to start, offered on a sheet until the
   // person starts it or not (handoff.ts). A send that cannot be used is said on the list. Started, the session shows where
   // it came from and adds the starting cards the person kept, once. Each hand-off is offered once on this device.
-  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[]; outline?: WorkOutline; screen?: WorkScreen }) | null>(null);
+  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[]; outline?: WorkOutline; screen?: WorkScreen; sketch?: WorkScreen }) | null>(null);
   const [offerFailed, setOfferFailed] = useState<string | undefined>(undefined);
   const [offerBusy, setOfferBusy] = useState(false);
   const [handoffProblem, setHandoffProblem] = useState<string | undefined>(undefined);
@@ -86,7 +87,9 @@ export function App() {
         const outline = trailOnNow.current ? arrivalOutline(params) : null;
         // The screen in the session (Labs): the app's parts in page order, kept with the outline for a small sketch of the app.
         const screen = outline ? arrivalScreen(params) : null;
-        setHandoffProblem(undefined); setOfferFailed(undefined); setOffer({ ...h, ...(trail ? { trail } : {}), ...(outline ? { outline } : {}), ...(screen ? { screen } : {}) });
+        // Review a sketch before it's built (Labs, sketchSession.ts): a screen drawn on a board, kept in the session for all to see.
+        const sketch = trailOnNow.current ? arrivalSketch(params) : null;
+        setHandoffProblem(undefined); setOfferFailed(undefined); setOffer({ ...h, ...(trail ? { trail } : {}), ...(outline ? { outline } : {}), ...(screen ? { screen } : {}), ...(sketch ? { sketch } : {}) });
         return;
       }
       const opening = parseParams(params);
@@ -144,6 +147,7 @@ export function App() {
       const trail = h.trail;
       // Keeping the session in step (Labs): the new session is told what the app was then, so an update can say what changed.
       if (trailOnNow.current && trail?.length && h.outline) void keepArrivalOutline(mini.collab, session, h.outline, Date.now(), h.screen);
+      if (trailOnNow.current && h.sketch) void keepSketch(mini.collab, session, h.title, h.sketch, Date.now());
       if (trailOnNow.current && trail?.length) {
         setBook((b) => {
           const next = keepTrail(b, { key: session, trail });
@@ -174,7 +178,7 @@ export function App() {
   useServeSessionCards(trailOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
   const offerHere = useStopsHere(offerTrail, trailOn);
   const offerSheet = offer && (
-    <StartOffer key={offer.id} offer={offer} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
+    <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
       onBack={offer.back ? () => { const b = offer.back; if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
   );
 

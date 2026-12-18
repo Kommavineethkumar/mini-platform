@@ -387,7 +387,7 @@ export function builderPrefill(o: Outline): string {
 export type CanvasBack = { go: string; board?: string };
 
 export interface SentToBuilder { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; prefill: string; screen?: WorkScreen; back?: CanvasBack } }
-export interface SentToCreative { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; kind: "brainstorm"; cards: string[]; back?: CanvasBack } }
+export interface SentToCreative { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; kind: "brainstorm" | "review"; cards: string[]; screen?: WorkScreen; back?: CanvasBack } }
 
 /**
  * Make an app from a sketch (Trail, Labs; sketchToApp.ts): the same head, then the sketched parts in the order they sit on the
@@ -423,7 +423,13 @@ export function toBuilder(o: Outline, id: string, at: number, back: CanvasBack |
   };
 }
 
-export function toCreative(o: Outline, id: string, at: number, back: CanvasBack | null): SentToCreative {
+/**
+ * Start a session about this. With `screen` (Canvas's Trail lab on and the selection one frame drawn as a screen, sketchToApp.ts;
+ * docs/design/trail.md "Review a sketch before it's built"), the person is reviewing a design: the session is a review, the
+ * sketch goes along for Creative to show, and no starting cards do, since the sketch already shows every part.
+ */
+export function toCreative(o: Outline, id: string, at: number, back: CanvasBack | null, screen?: WorkScreen | null): SentToCreative {
+  if (screen?.length) return { handoff: { v: 1, id, at, from: "canvas", title: o.title, kind: "review", cards: [], screen, ...(back ? { back } : {}) } };
   const cards = o.items.slice(0, SEND_LIMITS.cards).map((i) => cut(i, SEND_LIMITS.card));
   return { handoff: { v: 1, id, at, from: "canvas", title: o.title, kind: "brainstorm", cards, ...(back ? { back } : {}) } };
 }
