@@ -41,6 +41,15 @@ function recordedTraceEnd({ startedAt, endedAt }: Step): number | undefined {
   return endedAt !== undefined && Number.isFinite(endedAt) && Number.isFinite(startedAt) && endedAt >= startedAt ? endedAt : undefined;
 }
 
+/** A person reads the action's own title; the raw id (`agent.conversations.search.v1`) is only a fallback for an action the app no longer lists. */
+export function actionName(a: { id: string; title?: string }): string {
+  const t = (a.title ?? "").trim();
+  return t && t !== a.id ? t : a.id.replace(/\.v\d+$/, "");
+}
+export function traceActionName(c: Pick<Controller, "state">, id: string): string {
+  const a = c.state.actions.find((x) => x.id === id);
+  return a ? actionName(a) : id.replace(/\.v\d+$/, "");
+}
 function Trace({ c, run }: { c: Controller; run: Run }) {
   // Replay (labs): a tool step's row opens to "See the world here" and "Rewind to here", like a step of the run view.
   const replay = useTraceReplay(c, run);
@@ -71,7 +80,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
         const stepEnd = live ? s.endedAt ?? end : recordedTraceEnd(s);
         const elapsed = stepEnd === undefined ? undefined : stepEnd - s.startedAt;
         const w = elapsed === undefined ? undefined : (elapsed / span) * 100;
-        const label = s.kind === "model" ? `model ${shownMasked(s.summary)}`.trim() : `${(s.action ?? "").replace(/\.v\d+$/, "")}${s.status === "waiting" ? " (waiting)" : ""}`;
+        const label = s.kind === "model" ? `model ${shownMasked(s.summary)}`.trim() : `${traceActionName(c, s.action ?? "")}${s.status === "waiting" ? " (waiting)" : ""}`;
         const cls = s.kind === "model" ? "model" : s.status === "waiting" ? "waiting" : s.status === "denied" || s.status === "error" ? s.status : "";
         const took = elapsed === undefined ? "Duration unavailable" : preciseDur(elapsed);
         const tokens = s.tokens ? `${kTokens(s.tokens.inputTokens)} in${s.tokens.cachedInputTokens ? ` (${kTokens(s.tokens.cachedInputTokens)} cached)` : ""} / ${kTokens(s.tokens.outputTokens)} out` : "";
@@ -679,7 +688,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             return (
               <div class="touch">
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div class="id">{a.id.replace(/\.v\d+$/, "")}</div>
+                  <div class="id">{actionName(a)}</div>
                   <div class="s">{[a.appName, run.grantsUsed.includes(a.id) ? "this task" : a.sideEffect === "none" ? "reads" : a.sideEffect].filter(Boolean).join(" · ")}</div>
                 </div>
                 <Pill kind={acc.kind}>{acc.label}</Pill>
