@@ -62,3 +62,16 @@ export function addHello(prev: Hello | null, arrived: readonly { name: string; h
   for (const a of fresh) if (!names.includes(a.name.trim())) names.push(a.name.trim());
   return back ? { names, hue: live?.hue ?? peerHue(first.hue), since: now, back } : { names, hue: live?.hue ?? peerHue(first.hue), since: now };
 }
+
+/** What a face card says about a person beyond their name: whether they host, and the card they are looking at. */
+export interface FaceInfo { host?: boolean; looking?: string | null }
+
+/**
+ * The face card's line for a person: "Away for 3 min" while they are away (away.ts says how long), "Looking at “Dark
+ * mode”" when they are on a card, and "Looking around" otherwise.
+ */
+export function faceLine(info: FaceInfo | null | undefined, away: string | null): string {
+  if (away) return away.charAt(0).toUpperCase() + away.slice(1);
+  const looking = info?.looking?.trim();
+  return looking ? `Looking at \u201c${looking}\u201d` : "Looking around";
+}

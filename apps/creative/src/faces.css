@@ -90,21 +90,36 @@
   100% { transform: rotate(var(--face-tilt, 0deg)); }
 }
 
+/* The face card: rest the pointer on a pebble and, after a short beat, a card unfolds under it: a bigger pebble, the name,
+   Host when they host, and what they are doing now. It grows out of the pebble it belongs to and goes as the pointer
+   leaves. The hello tag steps aside while a card is open. */
+.creative-app[data-faces] .face-card { position: absolute; top: calc(100% + var(--sp-2)); right: calc(-1 * var(--sp-2)); z-index: 4; /* style-ok: local stacking, over the hello tag and the board below the header */ display: grid; grid-template-columns: auto 1fr; column-gap: var(--sp-25); align-items: center; min-width: 168px; max-width: 260px; padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-2); border-radius: var(--r-md); background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow); color: var(--ink); text-align: left; pointer-events: none; visibility: hidden; opacity: 0; transform: translateY(-6px) scale(.9); transform-origin: calc(100% - var(--sp-4)) 0; transition: opacity var(--dur-base) var(--ease-exit), transform var(--dur-base) var(--ease-exit), visibility 0s linear var(--dur-base); }
+.creative-app[data-faces] .face-card::before { content: ""; position: absolute; top: -4px; right: calc(var(--sp-2) + 9px); width: 8px; height: 8px; background: inherit; transform: rotate(45deg); }
+.creative-app[data-faces] .people-here > li:not([data-here="leaving"]):hover .face-card { visibility: visible; opacity: 1; transform: none; transition: opacity calc(var(--dur-slow) * 1.2) var(--ease-pop) calc(var(--dur-slow) * 1.5), transform calc(var(--dur-slow) * 1.6) var(--ease-pop) calc(var(--dur-slow) * 1.5), visibility 0s linear calc(var(--dur-slow) * 1.5); }
+.creative-app[data-faces] :where(.faces-row:has(.people-here > li:not([data-here="leaving"]):hover)) .face-hello { visibility: hidden; }
+.creative-app[data-faces] .face-card-pebble { grid-row: span 2; display: grid; place-items: center; width: 38px; height: 38px; --face-lit: color-mix(in oklab, var(--peer, var(--muted)) 64%, white); --face-deep: color-mix(in oklab, var(--peer, var(--muted)) 80%, black); border-radius: var(--face-shape, var(--r-round)); background: radial-gradient(circle at 30% 24%, var(--face-lit), var(--peer, var(--muted)) 52%, var(--face-deep)); color: var(--on-peer); font-size: var(--fs-sm); font-weight: var(--fw-semibold); transform: rotate(var(--face-tilt, 0deg)); }
+.creative-app[data-faces] .face-card[data-away] .face-card-pebble { filter: saturate(.3) brightness(1.05); }
+.creative-app[data-faces] .face-card-name { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-flat); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.creative-app[data-faces] .face-card-host { flex: none; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: color-mix(in oklab, var(--peer, var(--muted)) 18%, transparent); color: var(--ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
+.creative-app[data-faces] .face-card-line { min-width: 0; color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh-flat); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 @media (prefers-reduced-motion: reduce) {
   .creative-app[data-faces] .people-here > li, .creative-app[data-faces] .peer-chip { transition: none; }
   .creative-app[data-faces] .people-here > li[data-here="arriving"] .peer-chip, .creative-app[data-faces] .face-hello { animation: none; }
   .creative-app[data-faces] .face-ripple { display: none; }
   .creative-app[data-faces] .people-here > li:is([data-away], [data-back]) .peer-chip, .creative-app[data-faces] .face-moon { animation: none; }
   .creative-app[data-faces] .people-here > li[data-back] .peer-chip::after { display: none; }
+  .creative-app[data-faces] .face-card, .creative-app[data-faces] .people-here > li:not([data-here="leaving"]):hover .face-card { transform: none; transition: none; }
 }
 :root[data-motion="reduced"] .creative-app[data-faces] .people-here > li, :root[data-motion="reduced"] .creative-app[data-faces] .people-here .peer-chip { transition: none; }
 :root[data-motion="reduced"] .creative-app[data-faces] .people-here > li[data-here="arriving"] .peer-chip, :root[data-motion="reduced"] .creative-app[data-faces] .face-hello { animation: none; }
 :root[data-motion="reduced"] .creative-app[data-faces] .face-ripple { display: none; }
 :root[data-motion="reduced"] .creative-app[data-faces] .people-here > li:is([data-away], [data-back]) .peer-chip, :root[data-motion="reduced"] .creative-app[data-faces] .face-moon { animation: none; }
 :root[data-motion="reduced"] .creative-app[data-faces] .people-here > li[data-back] .peer-chip::after { display: none; }
+:root[data-motion="reduced"] .creative-app[data-faces] .people-here > li .face-card, :root[data-motion="reduced"] .creative-app[data-faces] .people-here > li:not([data-here="leaving"]):hover .face-card { transform: none; transition: none; }
 
 @media (forced-colors: active) {
-  .creative-app[data-faces] :is(.peer-chip, .vote-sticker, .catch-face, .face-hello) { forced-color-adjust: auto; background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  .creative-app[data-faces] :is(.peer-chip, .vote-sticker, .catch-face, .face-hello, .face-card, .face-card-pebble) { forced-color-adjust: auto; background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
   .creative-app[data-faces] .card[data-by-hue] { background-image: none; }
   .creative-app[data-faces] .people-here > li[data-away] .peer-chip { border-style: dashed; }
   .creative-app[data-faces] .face-moon { forced-color-adjust: auto; background: CanvasText; }

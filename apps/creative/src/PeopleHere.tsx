@@ -7,11 +7,13 @@
 // The Doorway lab draws its own stack (kit doorway.tsx) and does not use this.
 // With Faces on (Labs, faces.ts) the faces are pebbles (faces.css), a newcomer drops in with a ripple in their colour and
 // a "Ben is here" tag under the row, and a person who leaves rolls away rather than fading. Someone who has stepped away
-// (away.ts) has a settled, quiet pebble with a moon; coming back, it hops up and the row says "Ben is back".
+// (away.ts) has a settled, quiet pebble with a moon; coming back, it hops up and the row says "Ben is back". Resting the
+// pointer on a pebble opens its face card: a bigger pebble, the name, Host when they host, and what they are doing now
+// ("Looking at “Dark mode”", "Away for 3 min"). The card is for the eye; the pebble's own name says the same in words.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { motionLevel, peerHue, peerInitials, peerName, peerShape, type CollabPeerLike } from "@mini/kit";
 import { awayFor, awayOf, BACK_MS, backLine } from "./away";
-import { addHello, FACE_LEAVE_MS, HELLO_MS, helloLine, type Hello } from "./faces";
+import { addHello, FACE_LEAVE_MS, type FaceInfo, faceLine, HELLO_MS, helloLine, type Hello } from "./faces";
 import "./faces.css";
 
 /** At most this many faces; the rest are "+N". */
@@ -97,7 +99,11 @@ export function toGreet(rows: readonly HereRow[], greeted: Set<string>): CollabP
   return out;
 }
 
-export function PeopleHere({ peers, max = PEOPLE_MAX, onOverflow, faces = false }: { peers: CollabPeerLike[]; max?: number; onOverflow?: () => void; faces?: boolean }) {
+export function PeopleHere({ peers, max = PEOPLE_MAX, onOverflow, faces = false, info }: {
+  peers: CollabPeerLike[]; max?: number; onOverflow?: () => void; faces?: boolean;
+  /** With Faces on: what each person's face card says beyond their name (whether they host, the card they are on). */
+  info?: (peer: CollabPeerLike) => FaceInfo | null;
+}) {
   const [rows, setRows] = useState<HereRow[]>(() => peopleRow(null, peers, max));
   const first = useRef(true);
   useLayoutEffect(() => {
@@ -149,15 +155,25 @@ export function PeopleHere({ peers, max = PEOPLE_MAX, onOverflow, faces = false 
     <ul class="presence-stack people-here" aria-label={awayCount ? `${peopleHereText(peers.length)}, ${awayCount} away` : peopleHereText(peers.length)} title={peopleNames(peers) || undefined}>
       {rows.map((r) => {
         const away = faces ? awayOf(liveOf(r.peer)) : null;
+        const about = faces && r.state !== "leaving" ? info?.(r.peer) ?? null : null;
+        const line = faces ? faceLine(about, away === null ? null : awayFor(away, Date.now())) : "";
+        const said = !faces ? peerName(r.peer) : away !== null || about?.looking ? `${peerName(r.peer)}, ${line.charAt(0).toLowerCase()}${line.slice(1)}` : peerName(r.peer);
         return (
         <li key={r.key} data-here={r.state === "here" ? undefined : r.state} aria-hidden={r.state === "leaving" ? "true" : undefined}
           data-away={away !== null ? "" : undefined} data-back={faces && hopping.has(r.key) ? "" : undefined}>
-          <span class="peer-chip" data-peer-hue={peerHue(r.peer.hue)} role="img" aria-label={away !== null ? `${peerName(r.peer)}, ${awayFor(away, Date.now())}` : peerName(r.peer)}>
+          <span class="peer-chip" data-peer-hue={peerHue(r.peer.hue)} role="img" aria-label={said}>
             <span class="peer-glyph" aria-hidden="true">{peerShape(r.peer.hue)}</span>
             <span aria-hidden="true">{peerInitials(r.peer.name)}</span>
           </span>
           {faces && r.state === "arriving" && <span class="face-ripple" data-peer-hue={peerHue(r.peer.hue)} aria-hidden="true" />}
           {away !== null && <span class="face-moon" aria-hidden="true" />}
+          {faces && r.state !== "leaving" && (
+            <span class="face-card" data-peer-hue={peerHue(r.peer.hue)} data-away={away !== null ? "" : undefined} aria-hidden="true">
+              <span class="face-card-pebble">{peerInitials(r.peer.name)}</span>
+              <span class="face-card-name">{r.peer.name}{about?.host && <span class="face-card-host">Host</span>}</span>
+              <span class="face-card-line">{line}</span>
+            </span>
+          )}
         </li>
         );
       })}

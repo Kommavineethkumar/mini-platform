@@ -764,7 +764,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "faces",
     name: "Faces in Creative",
-    sentence: "Everyone in a Creative session wears a pebble in their own colour, each colour with a shape of its own. A newcomer drops into the people row with a ripple and a short \"Ben is here\" tag, someone who leaves rolls away, and the cards each person wrote carry their colour. Someone who steps away settles quietly with a small moon, and hops back up with \"Ben is back\" when they return.",
+    sentence: "Everyone in a Creative session wears a pebble in their own colour, each colour with a shape of its own. A newcomer drops into the people row with a ripple and a short \"Ben is here\" tag, someone who leaves rolls away, and the cards each person wrote carry their colour. Someone who steps away settles quietly with a small moon, and hops back up with \"Ben is back\" when they return. Rest the pointer on a pebble to see who it is and what they are looking at.",
     where: "Creative, the people at the top of a session, the People list and the cards",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsFaces" },
   },

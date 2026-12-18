@@ -29,7 +29,7 @@ import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
 import { PeopleHere } from "./PeopleHere";
 import { useAwayBeacon } from "./away";
-import { facesLab, writerHue } from "./faces";
+import { type FaceInfo, facesLab, writerHue } from "./faces";
 import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
@@ -2964,6 +2964,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const c = cards.get(id);
     return c ? oneLine(c.card.text, 40) : null;
   }, [cards]);
+  // Faces (Labs): a face card says whether the person hosts and which card they are on, read from the live session when shown.
+  const faceInfo = useCallback((peer: CollabPeerLike): FaceInfo | null => {
+    const who = live?.snapshot().people.find((p) => p.id === peer.id);
+    if (!who) return null;
+    return { host: who.host, looking: who.focus ? focusLabel(who.focus) : null };
+  }, [live, focusLabel]);
 
   return (
     <main ref={screen} class={`creative-app session ${kind}${enter ? " slide-in" : ""}${roundLive ? " round-on" : ""}`} data-faces={faces ? "" : undefined}>
@@ -2984,7 +2990,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <ScreenPeek session={opening.session} kind={kind} entries={rs.entries} onPart={aboutOpen ? startAbout : undefined} />
         </div>
         <span class="grow" />
-        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} faces={faces} />)}
+        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} faces={faces} info={faces ? faceInfo : undefined} />)}
         {room && <StatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
         {room && hasMenu && <IconButton icon="more" label="More" haspopup="menu" expanded={menu !== null} onClick={(e) => { setMenuView("main"); setMenu(menu ? null : menuAt(e)); }} />}
       </header>
