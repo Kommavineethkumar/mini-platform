@@ -564,6 +564,29 @@ describe("what a verification round found", () => {
     expect(document.documentElement.hasAttribute("data-tablet-rooms")).toBe(false);
   });
 
+  it.each([false, true])("opening Rooms cancels a swipe already in progress (closed before release: %s)", (closeBeforeRelease) => {
+    act(() => { labTabletRooms.value = true; });
+    sizeWindow(800, 820);
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    const a = saveAsRoom({ name: "A" });
+    layout.value = THREE;
+    const b = saveAsRoom({ name: "B" });
+    if (!a || !b) throw new Error("rooms not saved");
+    draw(h("div", null, h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+
+    act(() => { touch("pointerdown", 1, 500, 300); touch("pointerdown", 2, 540, 360); });
+    act(() => q<HTMLButtonElement>(".tr-band-btn").click());
+    expect(roomsSheetOpen.value).toBe(true);
+    if (closeBeforeRelease) act(() => q<HTMLButtonElement>(".tr-grab").click());
+    act(() => { touch("pointerup", 1, 360, 305); touch("pointerup", 2, 400, 365); });
+    expect(currentRoomId.value).toBe(b.id);
+    expect(roomsSheetOpen.value).toBe(!closeBeforeRelease);
+
+    if (!closeBeforeRelease) act(() => q<HTMLButtonElement>(".tr-grab").click());
+    act(() => swipeLeft());
+    expect(currentRoomId.value).toBe(a.id);
+  });
+
   it("a swipe on the dimmed screen behind the open Rooms sheet does not change the room underneath", () => {
     act(() => { labTabletRooms.value = true; });
     sizeWindow(800, 820);

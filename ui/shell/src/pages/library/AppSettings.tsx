@@ -1,5 +1,5 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ContextsTree, Grant, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
 import { Banner, Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
@@ -42,6 +42,8 @@ import { MoreOptions } from "../settings/SettingsUi";
 import { libraryFormDefs } from "./labKeys";
 import "../settings/partFilter.css";
 
+const SETTING_CONTROL = "select, input, textarea, button, [role='switch'], [tabindex]";
+
 export function AppSettings(props: {
   appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string, params?: unknown) => void; toast: (t: string) => void; onGone: () => void;
   /**
@@ -61,7 +63,10 @@ export function AppSettings(props: {
    */
   openLedger?: (at: LedgerAreas) => void;
 }) {
-  const app = useLoad(() => api.app(props.appId), [props.appId, appsSignal.value]);
+  const active = props.tree?.active;
+  const appVisit = JSON.stringify([props.appId, active?.account, active?.org, active?.workspace, active?.project]);
+  // useLoad keeps its last answer during refresh. Do not display another app or workspace's form while this one loads.
+  const app = useLoad(async () => ({ visit: appVisit, data: await api.app(props.appId) }), [appVisit, appsSignal.value]);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [saved, setSaved] = useState<Record<string, string | boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -74,7 +79,6 @@ export function AppSettings(props: {
     paintUninstallNeedsCheck(required);
   };
   const [purge, setPurge] = useState(false);
-  const save = useAction();
   const toggle = useAction();
   const revoke = useAction();
   const uninstall = useAction();
@@ -84,7 +88,7 @@ export function AppSettings(props: {
   // Bumped when "Don't allow any of it" struck or put back agent yeses, so Agents in this app reads the ledger again.
   const [agentsRead, setAgentsRead] = useState(0);
 
-  const a = app.data;
+  const a = app.data?.visit === appVisit ? app.data.data : undefined;
   // Round two hundred and sixty-two: the Granted table's Revoke. With What it can touch on, a grant given on a request (a Trust
   // line, `grant:<id>`) is struck through the ledger as the map strikes it (`revokeOneGrant`), so it can be restored from the
   // Trust ledger for 30 days; an install grant, a host without the ledger, and every grant with the lab off are deleted as before.
@@ -110,7 +114,6 @@ export function AppSettings(props: {
   const lastUse = useLoad(() => (labTouch.value ? api.activity({ app: props.appId, q: "capability.call", limit: 1000 })
     .then((rows) => ({ last: lastUsedByAgent(rows), use: agentUse(rows, Date.now(), 1000) })).catch(() => undefined) : Promise.resolve(undefined)),
     [props.appId, labTouch.value, a?.grants.length]);
-  const active = props.tree?.active;
   const removalReview = a?.uninstallReview;
   const installKey = a?.id === props.appId && !a.required && !app.error && removalReview?.keep && removalReview.purge
     ? JSON.stringify([a.id, scopeParam(a.scope), removalReview.keep, removalReview.purge, active?.account, active?.org, active?.workspace, active?.project])
@@ -201,7 +204,7 @@ export function AppSettings(props: {
     if (marks || !row || typeof document === "undefined") return;
     refocus.current = null;
     document.querySelector<HTMLElement>(`[data-app-setting="${row.replace(/["\\]/g, "")}"]`)
-      ?.querySelector<HTMLElement>("select, input, button, [role='switch'], [tabindex]")?.focus({ preventScroll: true });
+      ?.querySelector<HTMLElement>(SETTING_CONTROL)?.focus({ preventScroll: true });
   }, [marks]);
   // Said once when the marks appear, so a screen reader hears which rows are marked as the whole page comes back.
   useEffect(() => {
@@ -213,14 +216,28 @@ export function AppSettings(props: {
   }, [marks, partF, markDefs.length]);
   // Typed fields (labs.typedfields, flow SET-34): JSON settings as JSON text, numbers held to their range.
   const typed = labTypedFields.value;
-  const settingsScope = a?.id === props.appId ? JSON.stringify([a.id, a.version, a.scope.kind, a.scope.id, typed,
-    active?.account, active?.org, active?.workspace, active?.project]) : null;
-  const loadedSettingsScope = useRef<string | null>(null);
+  const settingsScope = a?.id === props.appId
+    ? JSON.stringify([appVisit, a.version, a.scope.kind, a.scope.id, a.sha256, a.installedAt, typed]) : null;
+  // Identity is per visit, not just per key: coming back to the same app or switching the Lab back on starts a fresh form.
+  const settingsVisit = useMemo(() => ({ scope: settingsScope }), [settingsScope]);
+  const liveSettings = useRef<typeof settingsVisit>();
+  const loadedSettings = useRef<typeof settingsVisit>();
+  const [saveFailure, setSaveFailure] = useState<{ visit: typeof settingsVisit; error: string }>();
+  const saveError = saveFailure?.visit === settingsVisit ? saveFailure.error : undefined;
+  // The Host's app settings write is keyed by app id. Don't let a fresh form for the same app race an already sent write.
+  const pendingApps = useRef(new Set<string>());
+  const [busyApps, setBusyApps] = useState<ReadonlySet<string>>(() => new Set());
+  const saving = busyApps.has(props.appId);
+  const readyToSave = loadedSettings.current === settingsVisit;
+  useLayoutEffect(() => {
+    liveSettings.current = settingsVisit;
+    return () => { liveSettings.current = undefined; };
+  }, [settingsVisit]);
   useEffect(() => {
-    if (!a || !settingsScope) return;
+    if (!a || !settingsVisit.scope) return;
     const v = (typed ? typedInitialValues : initialValues)(defs, a.settings);
-    const sameScope = loadedSettingsScope.current === settingsScope;
-    loadedSettingsScope.current = settingsScope;
+    const sameScope = loadedSettings.current === settingsVisit;
+    loadedSettings.current = settingsVisit;
     // Refresh the saved baseline, keeping text entered after the save started.
     setValues(current => {
       if (!sameScope) return v;
@@ -231,7 +248,7 @@ export function AppSettings(props: {
       return next;
     });
     setSaved(v); setErrors({});
-  }, [settingsScope, JSON.stringify(a?.settings)]);
+  }, [settingsVisit, JSON.stringify(a?.settings)]);
   // Pre-mended: a saved choice that is no longer one of its options blocks Save; putting that one choice back to its
   // default in the form is staged (fixPlanners.ts). Nothing is saved until Save.
   const choiceErr = labPremended.value && a ? appSettingError(defs, values) : undefined;
@@ -263,11 +280,26 @@ export function AppSettings(props: {
   const slots = slotsOf(a);
 
   const doSave = async () => {
+    const current = () => liveSettings.current === settingsVisit && labTypedFields.peek() === typed;
+    if (!readyToSave || !current() || pendingApps.current.has(a.id)) return;
     const { payload, errors: errs } = (typed ? typedBuildSettings : buildSettings)(defs, values);
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    const ok = await save.run(() => api.saveSettings(a.id, payload));
-    if (ok !== undefined) { setSaved(values); props.toast("Settings saved"); void app.reload(); }
+    pendingApps.current.add(a.id);
+    setBusyApps(new Set(pendingApps.current));
+    setSaveFailure(undefined);
+    try {
+      await api.saveSettings(a.id, payload);
+      if (!current()) return;
+      setSaved(values);
+      props.toast("Settings saved");
+      void app.reload();
+    } catch (error) {
+      if (current()) setSaveFailure({ visit: settingsVisit, error: humanError(error) });
+    } finally {
+      pendingApps.current.delete(a.id);
+      if (liveSettings.current) setBusyApps(new Set(pendingApps.current));
+    }
   };
 
   // The app's own settings, every row or only a part's (Save still saves every row, so nothing hidden is lost). On the whole page,
@@ -275,7 +307,7 @@ export function AppSettings(props: {
   const marked = new Set(markDefs.map((d) => d.key));
   const markWords = marks ? partMarksSay(marks.name, markDefs.map((d) => d.title)) : "";
   const settingsSection = (shown: SettingDef[]) => (
-    <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving…" : "Save"}</Button>}>
+    <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={!readyToSave || saving || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{saving ? "Saving…" : "Save"}</Button>}>
       {labPremended.value && choiceFix && <ErrorState title="A setting is no longer one of its options" error={choiceFix.message} fix={choiceFix} />}
       {markWords && (
         <div class="app-part-marks" data-part-note="">
@@ -287,7 +319,7 @@ export function AppSettings(props: {
       <div class="card" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-35)" }}>
         {shown.map((d, i) => <div data-app-setting={d.key} data-part-mark={marked.has(d.key) ? "" : undefined}><SettingField def={d} first={i === 0} typed={typed} marked={marked.has(d.key)} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues((current) => ({ ...current, [d.key]: v }))} /></div>)}
       </div>
-      <ErrorNote error={save.error} />
+      <ErrorNote error={saveError} />
     </Section></div>
   );
 
@@ -510,7 +542,7 @@ export function lightAppSetting(root: ParentNode, section: string, row?: string,
   void el.offsetWidth; // restart the animation when the same row is lit twice
   el.classList.add("app-set-flash");
   setTimeout(() => el.classList.remove("app-set-flash"), ms);
-  rowEl?.querySelector<HTMLElement>("select, input, button, [role='switch'], [tabindex]")?.focus({ preventScroll: true });
+  rowEl?.querySelector<HTMLElement>(SETTING_CONTROL)?.focus({ preventScroll: true });
   return el;
 }
 

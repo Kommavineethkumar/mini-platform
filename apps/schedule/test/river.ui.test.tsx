@@ -1086,29 +1086,61 @@ describe("buoys, the river across and the next two islands", () => {
     expect(mock.cap).toHaveBeenCalledWith("storage.kv", "get", { key: LAYOUT_KEY });
   });
 
-  it.each(["direction", "header"] as const)("keeps keyboard focus usable through a narrow resize from %s", async origin => {
+  it.each(["direction", "header", "unfocused pane", "pane loses focus during resize"] as const)("keeps keyboard focus usable through a narrow resize from %s", async origin => {
     restoreWidth = frameWidth(1000);
     mock.cap.mockImplementation(async (...args: unknown[]) => (args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {});
     await openRiver();
     await vi.waitFor(() => expect(root.querySelector(".river-view.across")).toBeTruthy());
     const across = need(button("Across"), "Across");
     const header = need(root.querySelector<HTMLButtonElement>('button[aria-label="Next day"]'), "Next day");
-    const focused = origin === "direction" ? across : header;
+    const focused = origin === "header" ? header : across;
     focused.focus();
     expect(document.activeElement).toBe(focused);
 
     let widen: (() => void) | undefined;
+    const focusState = vi.spyOn(document, "hasFocus").mockReturnValue(origin !== "unfocused pane");
     try {
-      await act(() => { widen = frameWidth(400); });
+      await act(() => {
+        widen = frameWidth(400);
+        if (origin === "pane loses focus during resize") focusState.mockReturnValue(false);
+      });
       const whole = need(button("Show the whole day"), "Show the whole day");
       expect(across.isConnected).toBe(false);
-      expect(document.activeElement).toBe(origin === "direction" ? whole : header);
+      expect(document.activeElement).toBe(origin === "direction" ? whole : origin === "header" ? header : document.body);
       expect(root.querySelector(".river-view.across")).toBeNull();
     } finally {
+      focusState.mockRestore();
       await act(() => widen?.());
     }
     expect(root.querySelector(".river-view.across")).toBeTruthy();
     expect(mock.cap.mock.calls.filter(([, action]) => action === "set")).toEqual([]);
+  });
+
+  it.each(["compact control", "header", "another pane"] as const)("keeps River keyboard focus usable when widening from %s", async origin => {
+    restoreWidth = frameWidth(400);
+    mock.cap.mockImplementation(async (...args: unknown[]) => (args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {});
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("River")).toBeTruthy());
+    await act(() => need(button("River"), "River tab").click());
+    const whole = need(button("Show the whole day"), "Show the whole day");
+    const header = need(root.querySelector<HTMLButtonElement>('button[aria-label="Next day"]'), "Next day");
+    const focused = origin === "header" ? header : whole;
+    focused.focus();
+    expect(document.activeElement).toBe(focused);
+
+    let narrow: (() => void) | undefined;
+    const focusState = vi.spyOn(document, "hasFocus").mockReturnValue(origin !== "another pane");
+    try {
+      await act(() => { narrow = frameWidth(1000); });
+      await vi.waitFor(() => expect(root.querySelector('.river-direction [aria-selected="true"]')?.textContent).toBe("Across"));
+      expect(whole.isConnected).toBe(false);
+      const expected = origin === "compact control" ? need(button("Across"), "Across") : origin === "header" ? header : document.body;
+      expect(document.activeElement).toBe(expected);
+      expect(mock.cap.mock.calls.filter(([, action]) => action === "set")).toEqual([]);
+    } finally {
+      focusState.mockRestore();
+      await act(() => narrow?.());
+    }
   });
 
   it.each(["island", "view tab", "search", "newer focus", "workspace", "unfocused pane"] as const)(

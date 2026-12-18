@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import type { SettingDef } from "@mini/types";
+import type { ContextsTree, SettingDef } from "@mini/types";
 import { Toggle } from "@mini/kit";
 import { BUILTIN_PACKS, dropUserPack, packFile, themePackPref, userPacks } from "../../state/themePack";
 import { ThemePackSetting } from "./ThemePacks";
@@ -221,9 +221,12 @@ describe("Typed Fields focused synthetic form", () => {
   });
 
   const forbidden = vi.fn(() => { throw new Error("unexpected app action"); });
-  async function mount(typed: boolean) {
+  const toast = vi.fn();
+  const view = (appId: string, tree?: ContextsTree) => h(AppSettings, { appId, tree, part, onBack: forbidden, openApp: forbidden, onGone: forbidden, toast });
+  async function mount(typed: boolean, tree?: ContextsTree) {
+    toast.mockClear();
     labTypedFields.value = typed;
-    await act(async () => { render(h(AppSettings, { appId: id, tree: undefined, part, onBack: forbidden, openApp: forbidden, onGone: forbidden, toast: () => {} }), root); });
+    await act(async () => { render(view(id, tree), root); });
     await vi.waitFor(() => expect(root.querySelectorAll("[data-app-setting]")).toHaveLength(2));
     expect(root.querySelector("[data-testid=app-part]")).not.toBeNull();
     expect(root.querySelector("[data-app-section=surfaces]")).toBeNull();
@@ -244,6 +247,79 @@ describe("Typed Fields focused synthetic form", () => {
     control.dispatchEvent(new Event("input", { bubbles: true }));
   });
   const pressSave = () => act(async () => { save().click(); });
+  const workspace = (id: string): ContextsTree => ({ local: [], accounts: [], active: { workspace: id } });
+  function delayedSave() {
+    let resolve: (value: Record<string, unknown>) => void = () => {};
+    let reject: (error: Error) => void = () => {};
+    const request = new Promise<Record<string, unknown>>((done, fail) => { resolve = done; reject = fail; });
+    vi.mocked(api.saveSettings).mockImplementationOnce(() => request);
+    return { resolve, reject };
+  }
+
+  it("keeps a new workspace's draft and blocks overlapping app writes when the old save answers", async () => {
+    const oldSave = delayedSave();
+    await mount(true, workspace("first"));
+    await vi.waitFor(() => expect(number().value).toBe("15"));
+    input(number(), "25");
+    await pressSave();
+    expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith(id, { templates: { weekly: false }, autosave: 25 });
+
+    savedSettings = { templates: { weekly: true }, autosave: 30 };
+    await act(async () => { render(view(id, workspace("second")), root); });
+    await vi.waitFor(() => expect(number().value).toBe("30"));
+    input(number(), "35");
+    const busy = need(buttons("Saving…")[0]);
+    expect(busy.disabled).toBe(true);
+    await act(async () => { busy.click(); });
+    expect(api.saveSettings).toHaveBeenCalledTimes(1);
+    const reads = vi.mocked(api.app).mock.calls.length;
+
+    await act(async () => { oldSave.resolve({ templates: { weekly: false }, autosave: 25 }); });
+    expect(toast).not.toHaveBeenCalled();
+    expect(api.app).toHaveBeenCalledTimes(reads);
+    expect(number().value).toBe("35");
+    expect(save().disabled).toBe(false);
+
+    await pressSave();
+    expect(api.saveSettings).toHaveBeenLastCalledWith(id, { templates: { weekly: true }, autosave: 35 });
+    await vi.waitFor(() => expect(save().disabled).toBe(true));
+    expect(toast).toHaveBeenCalledExactlyOnceWith("Settings saved");
+  });
+
+  it("disregards an old refusal even after switching the Lab off and back on", async () => {
+    const oldSave = delayedSave();
+    await mount(true);
+    await vi.waitFor(() => expect(number().value).toBe("15"));
+    input(number(), "25");
+    await pressSave();
+    expect(api.saveSettings).toHaveBeenCalledTimes(1);
+    await act(() => { labTypedFields.value = false; });
+    await vi.waitFor(() => expect(jsonRow().querySelector("textarea")).toBeNull());
+    await act(() => { labTypedFields.value = true; });
+    await vi.waitFor(() => expect(box().value).toMatch(/weekly/));
+    input(number(), "12");
+    await act(async () => { oldSave.reject(new Error("Old save was refused")); });
+    expect(root.textContent).not.toContain("Old save was refused");
+    expect(number().value).toBe("12");
+    expect(save().disabled).toBe(false);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("does not show the previous app's form or announce its save while opening another app", async () => {
+    const oldSave = delayedSave();
+    await mount(true);
+    await vi.waitFor(() => expect(number().value).toBe("15"));
+    input(number(), "25");
+    await pressSave();
+    vi.mocked(api.app).mockImplementationOnce(() => new Promise(() => {}));
+    await act(async () => { render(view("dev.test.new"), root); });
+    await vi.waitFor(() => expect(api.app).toHaveBeenLastCalledWith("dev.test.new"));
+    expect(root.querySelector("[data-app-section=settings]")).toBeNull();
+    const reads = vi.mocked(api.app).mock.calls.length;
+    await act(async () => { oldSave.resolve({ templates: { weekly: false }, autosave: 25 }); });
+    expect(toast).not.toHaveBeenCalled();
+    expect(api.app).toHaveBeenCalledTimes(reads);
+  });
 
   it("clears a rejected JSON alert on correction, then accepts good JSON and an in-range number", async () => {
     await mount(true);

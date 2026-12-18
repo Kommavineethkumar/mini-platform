@@ -114,6 +114,10 @@ export function installSwipes(win: Window = window, onSwipe: (dir: SwipeDir) => 
   const live = new Map<number, Track>();
   let all: Track[] = [];
   let spoilt = false;
+  const watchSheet = effect(() => {
+    // Opening the modal invalidates a touch sequence already underway, even if it closes before release.
+    if (roomsSheetOpen.value && live.size) spoilt = true;
+  });
   const down = (e: PointerEvent) => {
     if (e.pointerType !== "touch") return;
     if (!live.size) { all = []; spoilt = false; }
@@ -147,6 +151,7 @@ export function installSwipes(win: Window = window, onSwipe: (dir: SwipeDir) => 
   win.addEventListener("pointerup", up, true);
   win.addEventListener("pointercancel", up, true);
   return () => {
+    watchSheet();
     win.removeEventListener("pointerdown", down, true);
     win.removeEventListener("pointermove", move, true);
     win.removeEventListener("pointerup", up, true);

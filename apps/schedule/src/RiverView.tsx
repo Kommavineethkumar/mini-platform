@@ -93,22 +93,25 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   const setDragging = (id: string | null) => { activeDrag.current = id; paintDragging(id); };
   const [over, setOver] = useState<number | null>(null);
   const [wholeDay, setWholeDay] = useState(false);
-  const closingDirection = useRef<Element | null>(null);
-  const rememberDirectionFocus = useCallback((width: number) => {
-    const control = view.current?.querySelector(".river-direction");
-    const active = control?.ownerDocument.activeElement;
-    closingDirection.current = width <= NARROW_PX && active && control?.contains(active) ? active : null;
+  const closingLayoutControl = useRef<Element | null>(null);
+  const rememberLayoutFocus = useCallback((width: number) => {
+    const losing = width <= NARROW_PX ? ".river-direction" : ".river-compact > button";
+    const control = view.current?.querySelector(losing);
+    const doc = control?.ownerDocument;
+    const active = doc?.activeElement;
+    closingLayoutControl.current = doc?.hasFocus() && active && control?.contains(active) ? active : null;
   }, []);
-  const width = useFrameWidth(rememberDirectionFocus);
+  const width = useFrameWidth(rememberLayoutFocus);
   const narrow = width <= NARROW_PX;
   useLayoutEffect(() => {
-    const previous = closingDirection.current;
-    closingDirection.current = null;
-    if (!narrow || !previous || previous.isConnected) return;
+    const previous = closingLayoutControl.current;
+    closingLayoutControl.current = null;
+    if (!previous || previous.isConnected) return;
     const doc = previous.ownerDocument;
-    // The narrow view removes its direction tabs. Move only focus lost by that removal.
-    if (doc.activeElement === doc.body || doc.activeElement === doc.documentElement || doc.activeElement === previous) {
-      view.current?.querySelector<HTMLButtonElement>(".river-compact > button")?.focus();
+    // Resizing swaps the layout controls. Move only focus lost by that removal.
+    if (doc.hasFocus() && (doc.activeElement === doc.body || doc.activeElement === doc.documentElement || doc.activeElement === previous)) {
+      const replacement = narrow ? ".river-compact > button" : '.river-direction button[aria-selected="true"]';
+      view.current?.querySelector<HTMLButtonElement>(replacement)?.focus();
     }
   }, [narrow]);
   const across = layoutFor(layout, width) === "horizontal";
