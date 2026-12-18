@@ -205,6 +205,15 @@ describe("the Agent's skills as palette rows (SRC-21)", () => {
     expect(paletteOpen.value).toBe(false);
   });
 
+  it("lists Browse skills among the first rows when you type skill, not at the bottom", async () => {
+    skills.frames = [{ itemId: "ag2", appId: "dev.mini.agent", ready: true }];
+    await open("skill");
+    const ids = [...root.querySelectorAll('[role="option"]')].map((o) => o.textContent ?? "");
+    const at = ids.findIndex((t) => t.includes("Browse skills"));
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(at).toBeLessThan(5);
+  });
+
   it("opens an Agent beside the current view with the skills sheet when none is open", async () => {
     await open("browse");
     await act(async () => { must(option("Browse skills")).click(); });

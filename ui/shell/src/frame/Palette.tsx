@@ -834,7 +834,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // One row that opens the Agent's Skills sheet: found by typing skills, browse or try, and last in the idle skills list.
     if (scope === "all" && !locked && agent) {
       const browse = browseRow(skills.length && !query ? "skills" : query, true);
-      if (browse) skills.push(browse);
+      if (browse) { if (query) skills.unshift(browse); else skills.push(browse); }
     }
     // Nothing in Mini matches (lab on): say so, ask the agent first, and offer the web.
     // Plain words for the pane's verbs (lab on, over a pane): "search ring" fills Search notes with "ring" (barWords.ts).

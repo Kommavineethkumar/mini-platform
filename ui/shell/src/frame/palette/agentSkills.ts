@@ -105,11 +105,14 @@ const TRAILING = new Set(["verb", "agent", "web"]);
 /**
  * Where the skills group goes. With nothing typed, or when a skill's name starts with what was typed, it leads: after
  * the calculation and quicklinks, and after the pane's own commands, recent answers and undo when the bar lists them.
- * Otherwise it waits near the end, before the quick verbs and the ask, so a better match elsewhere stays first.
+ * It also leads when the person is plainly looking for the skills themselves ("ski", "skills", "brows", "browse"), so the
+ * Browse skills row is not buried under every other match. Otherwise it waits near the end, before the quick verbs and
+ * the ask, so a better match elsewhere stays first.
  */
 export function placeSkills(groups: readonly PaletteGroup[], skills: PaletteGroup, query: string): PaletteGroup[] {
   const word = query.trim().replace(/^\//, "").toLowerCase().split(/\s+/)[0] ?? "";
-  const strong = !word || skills.items.some((i) => i.title.slice(1).toLowerCase().startsWith(word));
+  const lookingForSkills = skills.items.some((i) => i.id === BROWSE_ROW_ID) && ((word.length >= 3 && "skills".startsWith(word)) || (word.length >= 5 && "browse".startsWith(word)));
+  const strong = !word || lookingForSkills || skills.items.some((i) => i.title.slice(1).toLowerCase().startsWith(word));
   const at = (i: number) => [...groups.slice(0, i), skills, ...groups.slice(i)];
   if (strong) {
     const bar = groups.reduce((last, g, i) => (g.key === OWN_GROUP_KEY || g.key === ANSWERS_GROUP_KEY || g.key === UNDO_GROUP_KEY ? i : last), -1);

@@ -78,6 +78,11 @@ describe("the Agent's skills as rows", () => {
     expect(keys(placeSkills([g("action", OWN_GROUP_KEY), g("app")], skills, "tri"))).toEqual([OWN_GROUP_KEY, SKILLS_GROUP_KEY, "app"]);
     expect(keys(placeSkills([g("action"), g("chat"), g("verb"), g("agent")], skills, "inbox"))).toEqual(["action", "chat", SKILLS_GROUP_KEY, "verb", "agent"]);
     expect(keys(placeSkills([g("action")], skills, "inbox"))).toEqual(["action", SKILLS_GROUP_KEY]);
+    // Looking for the skills themselves: the group leads when it holds Browse skills, not buried at the end.
+    const withBrowse = { ...skills, items: [...skills.items, browseRow("skills", true) as PaletteItem] };
+    for (const q of ["ski", "skill", "skills", "brows", "browse"]) expect(keys(placeSkills([g("action"), g("chat"), g("verb")], withBrowse, q))).toEqual([SKILLS_GROUP_KEY, "action", "chat", "verb"]);
+    // "bro" and "edit" also find Browse skills, but must not outrank the Browser app or an Edit command.
+    for (const q of ["bro", "edit", "reset"]) expect(keys(placeSkills([g("action"), g("verb")], withBrowse, q))).toEqual(["action", SKILLS_GROUP_KEY, "verb"]);
   });
 });
 
