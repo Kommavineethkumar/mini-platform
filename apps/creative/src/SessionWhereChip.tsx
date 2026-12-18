@@ -23,9 +23,13 @@
 //
 // Motion: the panel fades and scales in as every kit pop-up does, and not with reduced motion; the rows do not move. Kit tokens
 // only (SessionWhereChip.css). Off, or with nothing known: no button and no panel.
+//
+// Leave as one motion (docs/design/trail.md): a row's Open or Update gives the kit's send-off where the row's button was (the panel
+// has closed by then), and its way back carries `from` (Creative and the session's title, as the chip shows it), so the board or
+// the app it opens can say "From Creative · Spring launch".
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
-import { Icon, linkButtonClass, Popover, TRAIL_APP_ICON, type TrailHereOpen, type TrailStop } from "@mini/kit";
+import { Icon, linkButtonClass, Popover, TRAIL_APP_ICON, trailSendOff, withTrailFrom, type TrailHereOpen, type TrailStop } from "@mini/kit";
 import { mini, workFeedbackSource, type MiniLink, type WorkBoards } from "@mini/sdk";
 import { readBack } from "./handoff";
 import type { Kind } from "./model";
@@ -192,6 +196,8 @@ export function useSessionWhere(o: UseSessionWhere): { chip: TrailHereOpen | und
       setAsked((n) => n + 1);
     },
   } : undefined;
-  const sheet = has && at ? <SessionWhere title={o.title} places={places} x={at.x} y={at.y} width={at.w} onOpen={o.onOpen} onClose={close} /> : null;
+  // Leave as one motion: the send-off on the row pressed, and the session's title for the arrival there.
+  const leave = (to: SessionPlace["app"], params: Record<string, unknown>) => { trailSendOff(to); o.onOpen(to, withTrailFrom(params, "creative", o.title)); };
+  const sheet = has && at ? <SessionWhere title={o.title} places={places} x={at.x} y={at.y} width={at.w} onOpen={leave} onClose={close} /> : null;
   return { chip, sheet };
 }

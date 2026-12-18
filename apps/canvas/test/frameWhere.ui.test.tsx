@@ -306,7 +306,8 @@ describe("Where this frame went, on a board (Labs, Trail)", () => {
     await tick();
     await act(async () => { must(document.querySelector<HTMLButtonElement>('.frame-where-row[data-place="app"] button'), "Open").click(); });
     await tick(60);
-    expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.builder", params: { project: "p1" } }));
+    // Leave as one motion: the way back also names the board it came from, in words.
+    expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.builder", params: { project: "p1", from: { app: "canvas", place: expect.any(String) } } }));
   });
 
   it("with the lab off, there is no mark and no panel", async () => {

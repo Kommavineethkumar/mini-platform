@@ -1,0 +1,56 @@
+/* Leave as one motion (trailLeave.ts, docs/design/trail.md): the send-off of a Trail hand-off, the mirror of the arrival
+   (trailArrive.css). Tokens only, so it reads in light and dark and every theme pack restyles it.
+
+   One clock, --dur-settle on --ease-settle (the arrival's landing, played the other way), in percent of it:
+     0-40   a ring in the receiving app's tint gathers in from just outside the thing (by as much as the arrival's ring breathes
+            out) to its edge, while the thing dips as a press does (--press-scale);
+     40-100 the thing lifts the first --motion-shift up, the way it will arrive in the other app (from below, rising), and settles
+            back; the ring goes up and out with it and clears.
+   The thing ends where it was, so a hand-off that did not go leaves nothing moved. */
+
+/* The receiving app's tint: the same kit hue per app as the arrival's ring (trailArrive.css), so the ring that leaves here is
+   the colour of the ring that lands there. */
+.mini-trail-leave { --trail-tint: var(--accent); --trail-wash: color-mix(in srgb, var(--trail-tint) 16%, transparent); }
+.mini-trail-leave[data-to="canvas"] { --trail-tint: var(--peer-6, var(--accent)); }
+.mini-trail-leave[data-to="creative"] { --trail-tint: var(--peer-3, var(--accent)); }
+.mini-trail-leave[data-to="builder"] { --trail-tint: var(--peer-1, var(--accent)); }
+
+/* Over everything the app draws, under its dialogs; it never takes a pointer. */
+.mini-trail-leave { position: fixed; inset: 0; z-index: calc(var(--z-dialog-scrim) - 1); overflow: hidden; pointer-events: none; }
+.mini-trail-leave-at { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.mini-trail-leave-ring {
+  position: absolute; inset: calc(-1 * var(--sp-1)); border-radius: var(--r-md);
+  outline: 2px solid var(--trail-tint); box-shadow: 0 0 0 var(--sp-1) var(--trail-wash);
+  transform-origin: center; animation: mini-trail-leave-ring var(--dur-settle) var(--ease-settle) both;
+}
+@keyframes mini-trail-leave-ring {
+  0% { opacity: 0; transform: scale(calc(2 - var(--motion-settle-sm))); }
+  40% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(calc(-1 * var(--motion-shift))) scale(var(--motion-settle)); }
+}
+
+/* The thing sent dips and lifts once (trailLeave.ts marks it for one --dur-settle), and ends where it was. */
+[data-trail-leaving] { transform-origin: center; animation: mini-trail-leave-lift var(--dur-settle) var(--ease-settle); }
+@keyframes mini-trail-leave-lift {
+  0% { transform: none; }
+  40% { transform: scale(var(--press-scale)); }
+  70% { transform: translateY(calc(-1 * var(--motion-shift))); }
+  100% { transform: none; }
+}
+
+/* Reduced motion: nothing moves. The ring is drawn still and fades. */
+@keyframes mini-trail-leave-still { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
+.mini-trail-leave[data-still] .mini-trail-leave-ring { animation-name: mini-trail-leave-still; }
+:root[data-motion="reduced"] .mini-trail-leave-ring { animation-name: mini-trail-leave-still; }
+:root[data-motion="reduced"] [data-trail-leaving] { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .mini-trail-leave-ring { animation-name: mini-trail-leave-still; }
+  :root:not([data-motion="full"]) [data-trail-leaving] { animation: none; }
+}
+/* Nobody is looking at a hidden frame. */
+:root[data-frame-hidden] .mini-trail-leave { display: none; }
+:root[data-frame-hidden] [data-trail-leaving] { animation: none; }
+
+@media (forced-colors: active) {
+  .mini-trail-leave-ring { outline-color: Highlight; box-shadow: none; }
+}

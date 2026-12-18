@@ -27,7 +27,7 @@
 // And over everything that crossed between the apps (every link message, call, answer and hand-off): no person's name, id,
 // presence or vote, by a deny-list of keys and the values planted in the fixtures.
 import { afterEach, describe, expect, it } from "vitest";
-import { keepTrail, TRAIL_BOARD_NOT_CONFIRMED, TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, withTrail } from "@mini/kit";
+import { keepTrail, readTrailFrom, TRAIL_BOARD_NOT_CONFIRMED, TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, withTrail, withTrailFrom } from "@mini/kit";
 import {
   serveWorkCards, serveWorkFeedback, workCardsSource, workFeedbackSource, type CollabRoomOptions, type Kv, type LinkProvider,
   type MiniCollab, type MiniLink, type WorkFeedbackSource, type WorkOutlineUpdate, type WorkUpdateCounts,
@@ -59,6 +59,7 @@ import { readTalkBoard } from "../../../../apps/canvas/src/talkBoard";
 import { talkedLine } from "../../../../apps/canvas/src/talkGoing";
 import { toCreativeTalk } from "../../../../apps/canvas/src/talkOver";
 import { boardTrail, keepArrival, readBook as readCanvasBook, TRAIL_BOOK_KEY as CANVAS_TRAIL_BOOK } from "../../../../apps/canvas/src/trail";
+import { backArrived as canvasBackArrived } from "../../../../apps/canvas/src/trailArrive";
 // Creative
 import { aboutLane } from "../../../../apps/creative/src/aboutPart";
 import { askSession } from "../../../../apps/creative/src/askLink";
@@ -74,6 +75,7 @@ import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionHere, talkSessionIn, un
 import { keepSessionListing, listedTalkKey, talkBoardAfter, talkBoardOf } from "../../../../apps/creative/src/talkBoard";
 import { arrivalSeeds, type SeedCard } from "../../../../apps/creative/src/talkOver";
 import { openRoomEntries, openRoomOf, readBook as readCreativeBook, sessionTrail, TRAIL_BOOK_KEY as CREATIVE_TRAIL_BOOK } from "../../../../apps/creative/src/trail";
+import { backArrived as creativeBackArrived } from "../../../../apps/creative/src/trailArrive";
 // Builder
 import { keepSketch as builderKeepSketch, madeArgs, markTold, missingParts, sketchFor, type SketchBook } from "../../../../apps/builder/src/core/arrivedSketch";
 import { canvasOutline, readPromptArrival, screenOf, sendTo as builderSendTo, type AppSummary } from "../../../../apps/builder/src/core/handoff";
@@ -551,8 +553,13 @@ describe("Trail, end to end", () => {
     const rowB = placesB[0];
     if (!rowB?.open || !rowA?.open) throw new Error("both devices offer Open");
     expect(rowB.open.params).toEqual(rowA.open.params);
-    expect(await creativeSendTo(rowB.open.to, rowB.open.params, host)).toEqual({ ok: true });
-    expect(lastOpened("dev.mini.canvas")).toEqual({ go: F });
+    // Leave as one motion (SessionWhereChip.tsx): the row's way back also says where it came from, the session's title in words.
+    const talkTitle = (sessions.get(talkSession) as SessionInfo).title;
+    expect(await creativeSendTo(rowB.open.to, withTrailFrom(rowB.open.params, "creative", talkTitle), host)).toEqual({ ok: true });
+    expect(lastOpened("dev.mini.canvas")).toEqual({ go: F, from: { app: "creative", place: talkTitle } });
+    // Canvas (App.tsx `linkOpen`): the board opens at the frame, and the arrival is around it, saying where it came from.
+    expect(canvasBackArrived(lastOpened("dev.mini.canvas"), true)).toMatchObject({ arrival: { from: "creative", place: talkTitle }, ids: [F] });
+    expect(canvasBackArrived({ go: F }, true)).toBeNull();
     expect(frameTalkKey(doc.get(F))).toBe(keyB);
     // A key no frame on the board carries: Canvas says none, and there is no row.
     const noneB = await creativeAsksB.talkBoard("0000000000000000");
@@ -598,8 +605,12 @@ describe("Trail, end to end", () => {
     expect(talkRow && actionWords(talkRow)).toEqual({ text: "Open", label: "Open the talk about the differences in Creative" });
     // Open (App.tsx `openBack`): Builder's own `sendTo`, and Creative opens that very session.
     if (!talkRow?.back) throw new Error("the talk has a way back");
-    expect(await builderSendTo(talkRow.back.app, talkRow.back.params, host)).toEqual({ ok: true });
+    // Leave as one motion (App.tsx `openBack`): the way back also says where it came from, the app's name in words.
+    expect(await builderSendTo(talkRow.back.app, withTrailFrom(talkRow.back.params, "builder", APP.name), host)).toEqual({ ok: true });
     expect(parseParams(lastOpened("dev.mini.creative"))).toMatchObject({ session: talkSession, kind: "review" });
+    expect(creativeBackArrived(lastOpened("dev.mini.creative"), true)).toMatchObject({ from: "builder", place: "Tally" });
+    // A `from` that would carry anything more (a person) is no `from`: the session opens as before, with no moment.
+    expect(readTrailFrom({ ...(lastOpened("dev.mini.creative") as object), from: { app: "builder", place: "Tally", by: ASHA.name } })).toBeNull();
 
     // ---------------------------------------------------------------- 7. the board knows the session
 

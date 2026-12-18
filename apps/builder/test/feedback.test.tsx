@@ -206,7 +206,8 @@ describe("Feedback comes home on the working screen (Labs, Trail)", () => {
     const list = await openList();
     await act(async () => { button("Creative · Review: Launch tracker", list ?? root)?.click(); });
     await settle();
-    expect(f.opened.at(-1)).toEqual({ app: "dev.mini.creative", view: "main", params: SESSION.back });
+    // Leave as one motion: the way back also says where it came from, the open app's name, in words.
+    expect(f.opened.at(-1)).toEqual({ app: "dev.mini.creative", view: "main", params: { ...SESSION.back, from: { app: "builder", place: "Tally" } } });
   });
 
   it("works from the keyboard: Escape closes the list and gives the line the focus back", async () => {
