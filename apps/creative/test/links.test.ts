@@ -127,3 +127,21 @@ describe("the tidy map layout", () => {
     expect([...mapLayout(["a", "b", "c", "d"], links).spots]).toEqual([...mapLayout(["a", "b", "c", "d"], [...links].reverse()).spots]);
   });
 });
+
+describe("the idea map's drawing", () => {
+  it("runs a line out of the right side into the left, or over the tops when it goes back", async () => {
+    const { mapCurve, TILE } = await import("../src/IdeaMap");
+    const fwd = mapCurve({ x: 0, y: 0 }, { x: 300, y: 0 });
+    expect(fwd.d.startsWith(`M${TILE.w} ${TILE.h / 2}`)).toBe(true);
+    expect(fwd.end).toEqual({ x: 300, y: TILE.h / 2 });
+    const back = mapCurve({ x: 300, y: 0 }, { x: 0, y: 0 });
+    expect(back.d.startsWith(`M${300 + TILE.w / 2} 0`)).toBe(true);
+    expect(back.mid.y).toBeLessThan(0);
+  });
+
+  it("counts what is on the map in words", async () => {
+    const { mapCountText } = await import("../src/IdeaMap");
+    expect(mapCountText(2, 0, 1)).toBe("2 cards, 1 link");
+    expect(mapCountText(1, 3, 2)).toBe("1 card, 2 links, 3 not connected yet");
+  });
+});

@@ -64,6 +64,7 @@ import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
 import { CONNECT_TO, LinksLayer } from "./LinksLayer";
+import { IdeaMap, SHOW_MAP } from "./IdeaMap";
 import { linksLab } from "./links";
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
@@ -1974,6 +1975,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [linksOn, setLinksOn] = useState(() => { try { return linksLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setLinksOn(linksLab(s))); } catch { return undefined; } }, []);
   const linkPick = useRef<((id: string) => void) | null>(null);
+  // "Tidy as a map" (IdeaMap.tsx): the linked cards laid out left to right over the lanes until it is closed.
+  const [mapOpen, setMapOpen] = useState(false);
+  useEffect(() => { if (!linksOn) setMapOpen(false); }, [linksOn]);
   // Session marks (Labs, marks.ts): the header's mark lights a glyph for each card, and this device keeps the count so the
   // list shows the session as full as it was when this person last looked.
   const marksOn = useMarksLab();
@@ -2644,6 +2648,19 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setEnterFrom(to > at ? "next" : "prev");
     setLaneAt(to);
   }, [at, laneCount]);
+  // Leaving the map: a pressed card is shown on the board (its lane first, with one lane at a time) and gets the keyboard;
+  // otherwise the keyboard goes back to the session's More button, where the map was opened.
+  const closeMap = useCallback((card: string | null) => {
+    setMapOpen(false);
+    const lane = card ? board.lanes.findIndex((l) => l.cards.some((c) => c.id === card)) : -1;
+    if (narrow && lane >= 0) showLane(lane);
+    requestAnimationFrame(() => {
+      const el = card ? lanesRef.current?.querySelector<HTMLElement>(`li.card[data-card="${CSS.escape(card)}"]`) : null;
+      const to = el ?? screen.current?.querySelector<HTMLElement>('.bar button[aria-label="More"]');
+      to?.focus({ preventScroll: !!el });
+      el?.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+    });
+  }, [board, narrow, showLane]);
   // A card about a part (Trail, Labs; aboutPart.ts): a press on a part in the sketch starts a card about it in the lane where
   // such cards go (a review's "To change"), with a chip the person can take off before posting. Nothing is written until they
   // write and post the card as any other. Only where they can write, and not once the session has ended.
@@ -3015,6 +3032,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {/* The actions people reach for most come first, then the order of the cards as one checked pair. A row
               that does not apply here is left out, not greyed. */}
           {copyable && <MenuItem icon="copy" onClick={() => { setMenu(null); void copy(); }}>Copy summary</MenuItem>}
+          {linksOn && board.cards > 1 && <MenuItem icon="map" check={mapOpen} onClick={() => { setMenu(null); setMapOpen(!mapOpen); }}>{SHOW_MAP}</MenuItem>}
           {copyable && <MenuItem icon="note" onClick={() => { setMenu(null); void putOnBoard(); }}>Put on a board</MenuItem>}
           {copyable && <MenuItem icon="puzzle" onClick={() => { setMenu(null); void makeApp(null); }}>Make an app from this</MenuItem>}
           {canRun && veiled && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
@@ -3146,6 +3164,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {linksOn && room && !loading && (
               <LinksLayer room={room} entries={entries} board={board} stacks={stacks} openStacks={openStacks} cards={cards} me={me} hues={hues} readOnly={rs.readOnly}
                 narrow={narrow} touchOnly={touchOnly} lanesRef={lanesRef} showLane={showLane} pickRef={linkPick} track={track} failed={failed} said={setSaid} offerUndo={offerUndo} />
+            )}
+            {linksOn && mapOpen && room && !loading && (
+              <IdeaMap entries={entries} board={board} cards={cards} hues={hues} lanesRef={lanesRef} onClose={closeMap} />
             )}
             {live && <ReactionFloatM live={live} floats={!playOn} />}
             {live && playOn && <PlayAir live={live} host={lanesRef} />}

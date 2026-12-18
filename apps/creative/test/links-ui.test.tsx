@@ -133,4 +133,33 @@ describe("Idea maps", () => {
     expect(room.batch).toHaveBeenLastCalledWith([{ op: "del", id: link.id }]);
     expect(root.textContent).toContain("Link taken off");
   });
+  it("tidies the linked cards into a map and back: a card pressed there is shown on the board", async () => {
+    layOut();
+    const link = { id: linkId("a", "b"), value: { t: "link", from: "a", to: "b", by, at: 5, label: "leads to" } };
+    await open({ labsLinks: true }, [cardRow("a", "Faster sign-up"), cardRow("b", "More people stay", "shortlist"), cardRow("c", "Dark mode"), link]);
+    await click(root.querySelector('.bar button[aria-label="More"]'));
+    await click(item("Tidy as a map"));
+    const map = root.querySelector('section[aria-label="Idea map"]');
+    expect(map).not.toBeNull();
+    const tiles = [...root.querySelectorAll<HTMLButtonElement>(".map-tile")];
+    expect(tiles.map((t) => t.dataset.mapCard)).toEqual(["a", "b"]);
+    // Left to right: the card that leads comes first.
+    expect(Number.parseFloat(tiles[0]?.style.left ?? "")).toBeLessThan(Number.parseFloat(tiles[1]?.style.left ?? ""));
+    expect(tiles[0]?.getAttribute("aria-label")).toContain("Faster sign-up leads to More people stay");
+    expect(root.querySelector(".map-label")?.textContent).toBe("leads to");
+    expect(root.querySelector(".map-loose")?.textContent).toContain("Dark mode");
+    expect(map?.textContent).toContain("2 cards, 1 link, 1 not connected yet");
+
+    await click(tiles[1]);
+    // The cards fly back to the board first.
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); await new Promise((r) => requestAnimationFrame(() => r(null))); });
+    expect(root.querySelector(".idea-map")).toBeNull();
+    expect(document.activeElement?.closest("li.card")?.getAttribute("data-card")).toBe("b");
+
+    await click(root.querySelector('.bar button[aria-label="More"]'));
+    await click(item("Tidy as a map"));
+    await act(async () => { root.querySelector(".idea-map")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(root.querySelector(".idea-map")).toBeNull();
+  });
 });
