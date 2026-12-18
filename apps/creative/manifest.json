@@ -114,6 +114,13 @@
       "default": false
     },
     {
+      "key": "labsRemix",
+      "type": "boolean",
+      "title": "Labs: Remix a session",
+      "description": "Remix a Creative session into a new one of your own. A Remix button under the session's title opens an invitation: choose which cards come along (every card, the ones people voted for, or just the lanes), what kind of session it becomes and its title. Every card keeps the name of the person who wrote it, and the new session says under its title which session it came from and who made it. Press that line to see how the session travelled: a family tree of every remix, back to the first one, where any of them opens. Votes, reactions and stacks stay with the original. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",
