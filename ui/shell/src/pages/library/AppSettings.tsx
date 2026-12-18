@@ -133,7 +133,7 @@ export function AppSettings(props: {
     setPurge(false); setUninstallNeedsCheck(false); uninstall.setError(undefined); setReviewedInstall(installKey);
   }, [props.askUninstall, installKey]);
   const defs: SettingDef[] = a?.manifest.settings ?? [];
-  // The rows the form lists: a lab's switch lives in Settings › Labs, so it is not listed here as well. Save still sends every setting.
+  // The rows the form lists: a lab's switch lives in Settings › Labs, so it is not listed here as well. Save still checks hidden settings.
   const formDefs = a ? libraryFormDefs(a.id, defs) : defs;
   // Pointing opened this page for a part: once it has loaded, bring that section (and row) into view and light it.
   const loaded = !!a;
@@ -282,7 +282,9 @@ export function AppSettings(props: {
   const doSave = async () => {
     const current = () => liveSettings.current === settingsVisit && labTypedFields.peek() === typed;
     if (!readyToSave || !current() || pendingApps.current.has(a.id)) return;
-    const { payload, errors: errs } = (typed ? typedBuildSettings : buildSettings)(defs, values);
+    // A plain field stringifies its value for display. Don't write that lossy string back for an untouched JSON setting.
+    const fields = typed ? defs : defs.filter((d) => !isJsonDef(d) || values[d.key] !== saved[d.key]);
+    const { payload, errors: errs } = (typed ? typedBuildSettings : buildSettings)(fields, values);
     setErrors(errs);
     if (Object.keys(errs).length) return;
     pendingApps.current.add(a.id);
@@ -302,7 +304,7 @@ export function AppSettings(props: {
     }
   };
 
-  // The app's own settings, every row or only a part's (Save still saves every row, so nothing hidden is lost). On the whole page,
+  // The app's own settings, every row or only a part's (Save still includes edits to rows not shown). On the whole page,
   // the rows of the part it was opened from are marked, with a line naming them.
   const marked = new Set(markDefs.map((d) => d.key));
   const markWords = marks ? partMarksSay(marks.name, markDefs.map((d) => d.title)) : "";

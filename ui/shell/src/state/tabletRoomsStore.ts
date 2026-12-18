@@ -2,13 +2,13 @@
 // the slide-over in, and the swipes that move between rooms. The pure part is state/tabletRooms.ts; the views are
 // frame/TabletRooms.tsx and the slide-over in frame/Panes.tsx. `tabletMode` (store.ts) is false with the lab off, so none of
 // this does anything then, at any width.
-import { effect, signal } from "@preact/signals";
+import { effect, signal, untracked } from "@preact/signals";
 import type { Context } from "@mini/types";
 import { sameContext } from "./contextSwitch";
 import { announce } from "./announce";
 import { labTabletRooms } from "./labSignals";
 import { columnSlots, dockOf } from "./layout";
-import { enterRoom, rooms, stepRoom } from "./roomsStore";
+import { enterRoom, roomEntriesApplied, rooms, stepRoom } from "./roomsStore";
 import { clearStep, noteStep } from "./stepMotion";
 import { appName } from "./sidebar";
 import { activeContext, coarsePointer, dragging, focusView, focusedId, layout, phoneMode, swapItems, tabletMode } from "./store";
@@ -203,6 +203,18 @@ export function wireTabletRooms(win: Window | undefined = typeof window === "und
     const f = focusedId.value;
     if (!v || (f && f !== v.id && columnSlots(layout.peek(), layout.peek().mode).slice(0, SIDE_BY_SIDE).some((c) => c?.id === f))) slideOpen.value = false;
   });
-  wired = () => { stop(); tidy(); watch(); wired = null; };
+  // A Room may remember its third pane as focused. Reveal it on entry so room focus never points behind the fold.
+  // Entering via the sheet, palette, sidebar or a swipe all apply the same saved arrangement.
+  let applied = roomEntriesApplied.peek();
+  const followRoomEntry = effect(() => {
+    const next = roomEntriesApplied.value;
+    if (next === applied) return;
+    applied = next;
+    const v = untracked(slideView);
+    const open = !!v && focusedId.peek() === v.id;
+    beforeSlide = open ? { context: activeContext.peek(), slide: v.id, focus: null } : null;
+    slideOpen.value = open;
+  });
+  wired = () => { stop(); tidy(); watch(); followRoomEntry(); wired = null; };
   return wired;
 }

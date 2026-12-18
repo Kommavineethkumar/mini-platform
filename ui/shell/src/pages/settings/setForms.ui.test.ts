@@ -185,7 +185,7 @@ describe("Typed Fields focused synthetic form", () => {
   let oldTouch = false;
   const mockedSave = vi.fn(async (app: string, values: Record<string, unknown>) => {
     expect(app).toBe(id);
-    savedSettings = { ...values };
+    savedSettings = { ...savedSettings, ...values };
     return savedSettings;
   });
 
@@ -352,6 +352,19 @@ describe("Typed Fields focused synthetic form", () => {
     expect(jsonError()).toBeNull();
     expect(rangeError()).toBeNull();
     expect(forbidden).not.toHaveBeenCalled();
+  });
+
+  it("preserves an untouched JSON setting when another field is saved with the Lab off", async () => {
+    await mount(true);
+    await vi.waitFor(() => expect(JSON.parse(box().value)).toEqual({ weekly: false }));
+    await act(() => { labTypedFields.value = false; });
+    await vi.waitFor(() => expect(jsonRow().querySelector("textarea")).toBeNull());
+    input(number(), "18");
+    await pressSave();
+    expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith(id, { autosave: 18 });
+    expect(toast).toHaveBeenCalledExactlyOnceWith("Settings saved");
+    await act(() => { labTypedFields.value = true; });
+    await vi.waitFor(() => expect(JSON.parse(box().value)).toEqual({ weekly: false }));
   });
 
   it("keeps the ordinary text fields when the Lab is off without writing", async () => {

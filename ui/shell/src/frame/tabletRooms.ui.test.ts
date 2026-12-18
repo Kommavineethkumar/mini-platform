@@ -11,7 +11,7 @@ import type { ViewItem } from "../state/layout";
 import { columns, maxPanesFor } from "../state/layout";
 import { emptyHistory } from "../state/layoutHistory";
 import { labTabletRooms } from "../state/labs";
-import { __resetRoomsForTests, currentRoomId, deleteRoomWithUndo, rooms, saveAsRoom } from "../state/roomsStore";
+import { __resetRoomsForTests, currentRoomId, deleteRoomWithUndo, enterRoom, rooms, saveAsRoom } from "../state/roomsStore";
 import { folded, sidebarEntries } from "../state/sidebar";
 import { apps, coarsePointer, contexts, focusedId, layout, layoutHistory, maxPanes, tabletMode, winH, winW } from "../state/store";
 import { closeRoomsSheet, installSwipes, openRoomsSheet, roomsSheetOpen, slideOpen, wireTabletRooms } from "../state/tabletRoomsStore";
@@ -95,6 +95,10 @@ beforeEach(() => {
   unwire = wireTabletRooms(window);
 });
 afterEach(() => {
+  // A fixture has no native transitionend. Retire any pane flights before the document goes away.
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  visibility.mockRestore();
   act(() => render(null, root));
   root.remove();
   unwire?.();
@@ -463,6 +467,39 @@ describe("the Rooms sheet", () => {
     expect(document.activeElement).toBe(q(`.tr-card[data-room="${ferry.id}"]`));
     act(() => { expect(deleteRoomWithUndo(ferry.id)).toBe(true); outside.focus(); });
     expect(document.activeElement).toBe(outside);
+  });
+
+  it.each(["sheet", "direct", "wide"] as const)("entering a three-pane room keeps saved focus visible (%s)", (via) => {
+    focusedId.value = "t";
+    const saved = saveAsRoom({ name: "Folded editor" });
+    if (!saved) throw new Error("room not saved");
+    expect(saved.focus).toBe("c2");
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    focusedId.value = "n";
+    if (via === "wide") sizeWindow(1440);
+    draw(h("div", null, h(Panes, {}), h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+
+    if (via === "sheet") {
+      act(() => q<HTMLButtonElement>(".tr-band-btn").click());
+      act(() => q<HTMLButtonElement>(`.tr-card[data-room="${saved.id}"]`).click());
+    } else act(() => { expect(enterRoom(saved.id)).toBe(true); });
+    expect(currentRoomId.value).toBe(saved.id);
+    expect(roomsSheetOpen.value).toBe(false);
+    const focusedPane = q<HTMLElement>('.pane[data-focus="1"]');
+    expect(focusedId.value).toBe(focusedPane.dataset.pane);
+    expect(at(order(), 2)).toBe(focusedId.value);
+
+    if (via === "wide") {
+      expect(slideOpen.value).toBe(false);
+      expect(root.querySelector("[data-slide-over], .tr-slide-tab")).toBeNull();
+    } else {
+      expect(focusedPane.dataset.slideOver).toBe("open");
+      const close = q<HTMLButtonElement>('.tr-slide-bar [title="Close"]');
+      act(() => { close.focus(); close.click(); });
+      expect(focusedId.value).toBe(at(order(), 0));
+      expect(focusedPane.dataset.slideOver).toBe("shut");
+      expect(document.activeElement).toBe(q(".tr-slide-tab"));
+    }
   });
 
   it("a card enters its room and the sheet goes away", () => {
