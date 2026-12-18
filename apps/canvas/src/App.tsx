@@ -107,6 +107,8 @@ import { boardHere, boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOO
 import { arrivalsFrom, useServeBoardFeedback } from "./feedbackLink";
 import { askBoardRoom } from "./askLink";
 import { arrivalRecord, INSTEP_KEY, inStepPlan, inStepWords, keepInStep, readInStep } from "./boardInStep";
+import { clearOnNextTouch, useSketchSince } from "./SketchSinceLine";
+import { sinceSpoken } from "./sketchSince";
 import { sketchInStepPlan } from "./screenSketch";
 import { MadeMarks, useMadeMarks } from "./MadeMark";
 import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, putBackOps, LINE_UP_MAX, type LineUpPlan, type LineUpWay } from "./lineup";
@@ -554,7 +556,7 @@ export function App() {
   }, [dupActs]);
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
-  const { invalidate, arrive, leave, rejoin, glide, grow, light, moved, localRect, pinsRef, placePins } = useDrawLoop({
+  const { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
@@ -1758,6 +1760,31 @@ export function App() {
     });
     say(`${text}.`);
   };
+  // The board's sketch since you looked (Labs, Trail; sketchSince.ts): on returning to the board, one quiet line says what Builder
+  // changed on a sketch here while you were away. Show me brings the frame into view and haloes the changed parts, all at once
+  // (an overlay, never the board); with reduced motion the view jumps and the outline stays still until the next touch.
+  const sketchSince = useSketchSince({
+    on: trailOn, kv, board: newsBoard, blocked: past.open || nav.presenting, doc: () => store.current.doc,
+    inView: (frame) => {
+      const b = store.current.bounds(frame), s = stageRef.current, v = vpRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
+      return !!b && w > 0 && hh > 0 && b.x < v.x + w / v.zoom && b.x + b.w > v.x && b.y < v.y + hh / v.zoom && b.y + b.h > v.y;
+    },
+    watch: [vp, store.current.doc],
+  });
+  const haloStop = useRef<() => void>(() => {});
+  const showSince = () => {
+    const shown = sketchSince.shown;
+    if (!shown) return;
+    const b = store.current.bounds(shown.frame), s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
+    if (b && w && hh) easeTo(fitViewport(b, { width: w, height: hh, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+    const still = reducedMotion();
+    haloStop.current();
+    haloStop.current = still ? clearOnNextTouch(() => halo([], true)) : () => {};
+    halo(shown.since.halo as ShapeId[], still);
+    say(`${shown.text}. ${sinceSpoken(shown.since.changes)}`);
+    sketchSince.seen();
+    canvasRef.current?.focus({ preventScroll: true });
+  };
   // A question from Builder (askLink.ts) is in the comments, not the board's history: its own Undo takes it back.
   const undoArrival = () => { const was = landed; setLanded(null); if (was?.undo) { was.undo(); return; } travel("undo"); was?.undone?.(); };
   /** Open the app a hand-off came from, where it came from (only the view params the sender gave for that). */
@@ -2092,6 +2119,7 @@ export function App() {
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { const b = landed?.back; if (b) void openBack(b); }}
       madeMarks={trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })} />}
       sessionNews={sessionNews.news && { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn() }}
+      sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { sketchSince.seen(); canvasRef.current?.focus({ preventScroll: true }); } }}
       sendSelection={(to) => void sendSelection(to)}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{

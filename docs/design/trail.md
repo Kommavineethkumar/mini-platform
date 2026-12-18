@@ -733,6 +733,53 @@ and the `notesFrom` place filter of the notes list in `ui/AroundThisApp.tsx` (wi
 `core/whereItIs.ts`). Tests:
 `apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`, `ui/kit/src/trail.test.tsx`.
 
+## The board's sketch since you looked
+
+Part of the same lab (Canvas `labsTrail`), with no switch of its own and no new Labs entry. Builder's Update keeps a sketch of an
+app's screen on a board in step (Keeping the board and session in step, A sketch of the screen), and the person with the board in
+front of them sees "Updated from Builder: 2 new, 1 not in the app now". But an Update often runs while that person is away:
+Canvas hidden behind another app, or parked by the shell. Coming back, the board had simply changed. This is the board's
+counterpart of Since you last looked in the review session (`apps/creative/src/peekSince.ts`):
+
+- **The line.** On coming back to the board, one quiet line in the board's notice place, where "3 new cards in Spring launch ·
+  Bring them in" shows: Builder's icon and "Builder changed 3 parts of “Screen” since you looked · **Show me**", with a Dismiss.
+  It names the frame by its own name, so a sketch someone drew and made into an app reads as theirs ("of “Sign-up idea”"). One
+  frame at a time; the next frame with changes, if any, takes the line once this one is seen. It waits behind every other notice,
+  so the arrival's own note or an Undo always comes first.
+- **Show me.** Brings the frame into view, gently (the board's usual ease; with reduced motion, the Settings choice, else the
+  system's, it jumps), and draws a soft accent halo around every part that changed, the way new parts light up after an Update:
+  the parts added, a renamed part and the dimmed part it replaced, and the parts taken off. The halo comes up, holds about three
+  seconds and fades. With reduced motion it is a still outline that stays until the next press, key or scroll. A screen reader
+  hears the line, then each change: "Field “Date”, new. Button “Sign in”, renamed from “Log in”. Button “Delete”, taken off."
+  The focus goes to the board.
+- **All at once, not one by one.** A sketch is about as wide as a phone and fits on one screen, so every changed part is in view
+  together once the frame is. Stepping through them would add a mode, keys to learn and a way out of it, for three or four parts
+  the eye takes in at a glance; one move, one halo, gone by itself, is the calmer choice.
+- **What counts as seen.** A sketch frame that has been on screen for 1.5 seconds with Canvas shown (the same moment as the review
+  session's sketch); pressing Show me; Dismiss. The line already up stays while someone may be reading it, until Show me, Dismiss
+  or the next return. The first look at a frame keeps what the board shows then and marks nothing.
+- **Only what Builder did.** Builder changes a sketch in three ways only: it adds a part, dims one as "Not in the app now", or
+  lifts the dim when the part comes back. It never rewrites a part's words or deletes a shape. So the parts are compared by the
+  board's own ids against the in-step record (`mini.canvas.instep.v1`, its `sketch`), which knows which shapes are the app's and
+  the app's words for them: words people wrote over a part keep the app's words here, so their edit is never news; a part people
+  deleted, moved out of the frame or drew themselves is left out; and a shape people had drawn in the frame that the app later took
+  up is not news either. What is left is read with the review session's rule: the same kind and words is the same part; of the
+  rest, a part added and a part taken off of the same kind at the same place among the parts of that kind (the second button then
+  and now) were renamed, "Log in" to "Sign in"; the rest were added or taken off. A rename is one change.
+- **Where it is kept.** On this device only (`mini.canvas.sketchseen.v1`): per board and frame, the app's parts as last seen, each
+  its id, kind and the app's words, and the ids of the other shapes with words in the frame then; the newest 40 frames. Read
+  strictly: another version, an unknown key, an id, kind or word off the rules drops the entry, and with nothing kept the next
+  look is a first look. Nothing is sent and nothing is written into the board: the halo is drawn over the board's picture by its
+  draw loop (`halo` beside `light`), never into the doc, and other people on the board see nothing of it.
+- **When it looks.** When a board opens here and has loaded, and when Canvas is shown again after being hidden. Not
+  with Board history open, while presenting, or for a sketch this device does not keep in step (another device's
+  arrival).
+- **Lab off.** Nothing is kept, nothing is looked at, and no line shows.
+
+Code: `apps/canvas/src/sketchSince.ts` (the rule `sinceSeen`, `appView`, `heldSketches`, the kept record `readSeen`/`keepSeen`,
+the words and the halo's curve), `SketchSinceLine.tsx` (`useSketchSince`, `SketchSinceLine`, `clearOnNextTouch`), `useDrawLoop.ts`
+(`halo`), `BoardView.tsx` (the notice place) and `App.tsx` (Show me). Tests: `apps/canvas/test/sketchSince.test.tsx`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -758,7 +805,8 @@ come home); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/c
 `apps/builder/src/core/arrivedSketch.ts`, `ui/ArrivedSketch.tsx`, `ArrivedSketch.css` and `ui/sketchHome.ts` (Make an app from a
 sketch); `apps/canvas/src/sketchMade.ts`, `madeIn.ts`, `MadeMark.tsx` and `madeMark.css`, with `madeArgs` in `apps/builder/src/core/arrivedSketch.ts`
 and `useTellMade` in `ui/sketchHome.ts` (The sketch knows its app); `apps/builder/src/core/whereItIs.ts`, `ui/WhereItIs.tsx` and
-`WhereItIs.css` (Where this app is); the Labs
+`WhereItIs.css` (Where this app is); `apps/canvas/src/sketchSince.ts` and `SketchSinceLine.tsx` (The board's sketch since you
+looked); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -776,6 +824,6 @@ a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.t
 `apps/canvas/test/sketchToApp.test.tsx` and `apps/builder/test/arrivedSketch.test.tsx`; for The sketch knows its app
 `apps/canvas/test/sketchMade.test.tsx`, `apps/canvas/test/madeIn.test.ts`, `apps/builder/test/sketchMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and
 `ui/shell/src/state/workFeedbackMixed.test.ts`; for Where this app is `apps/builder/test/whereItIs.test.ts` and
-`whereItIs.ui.test.tsx`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
+`whereItIs.ui.test.tsx`; for The board's sketch since you looked `apps/canvas/test/sketchSince.test.tsx`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

@@ -67,6 +67,7 @@ import { addedShapes, addedWords, toolWords, zoomWords } from "./boardSay";
 import { freshSince, markerOf, newFromOthers, replay } from "./commentMotion";
 import { SessionNewsLine } from "./SessionNews";
 import { LineUpNote, type LineUpNoteProps } from "./LineUpNote";
+import { SketchSinceLine } from "./SketchSinceLine";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
 const AGENT_HUE = 5;
@@ -239,6 +240,8 @@ export interface BoardViewProps {
   madeMarks?: ComponentChildren;
   /** New cards from the session (Trail, Labs; sessionInStep.ts): the quiet line, when a session has cards the board does not. */
   sessionNews?: { arrival: string; text: string; onBring: () => void } | null;
+  /** The board's sketch since you looked (Labs, Trail; sketchSince.ts): what Builder changed on a sketch while you were away. */
+  sketchSince?: { frame: string; text: string; onShow: () => void; onDismiss: () => void } | null;
   /** Make an app from this (Builder), Start a session about this (Creative): the selection's words to another app. */
   sendSelection?: (to: "builder" | "creative") => void;
   setToast: Dispatch<StateUpdater<string | null>>;
@@ -595,7 +598,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         : null;
   // Last, and quiet: new cards from a session on this board (Labs, Trail; sessionInStep.ts) wait behind every other notice.
   const news = p.sessionNews ? { key: `session-news:${p.sessionNews.arrival}`, cls: "toast-wrap", node: <SessionNewsLine {...p.sessionNews} /> } : null;
-  const bottomNotice = useLeavingValue(notice ?? news, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
+  // Quieter still: what Builder changed on a sketch since you looked (Labs, Trail; SketchSinceLine.tsx).
+  const since = p.sketchSince ? { key: `sketch-since:${p.sketchSince.frame}`, cls: "toast-wrap", node: <SketchSinceLine {...p.sketchSince} /> } : null;
+  const bottomNotice = useLeavingValue(notice ?? news ?? since, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 
   // The notes under the toolbar share one slot, most urgent first; the rest wait behind "Show N more notes".
   const notes: { key: string; node: JSX.Element }[] = [];
