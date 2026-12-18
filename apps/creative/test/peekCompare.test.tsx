@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", async (original) => {
 });
 import { SKETCH_ID, type CardAbout, type ScreenWords } from "../src/model";
 import { PEEK_SIDES, ScreenPeek } from "../src/ScreenPeek";
-import { compareSummary, markNote, markText, peekCompare } from "../src/peekCompare";
+import { COMPARE_EMPTY, compareSummary, markNote, markState, markText, peekCompare } from "../src/peekCompare";
 import { markLooked } from "../src/peekSince";
 
 const SKETCH: ScreenWords = [
@@ -131,6 +131,24 @@ describe("the peek with both the app and the sketch", () => {
     await show([sketchRow(APP), appRow()]);
     expect(summary()).toBe("The app keeps all 5 sketched parts.");
     expect(marks()).toEqual([null, null, null, null, null]);
+  });
+
+  it("each mark carries its state for the shape beside the words, and its whole words in its title", async () => {
+    await show([sketchRow(), appRow()]);
+    const vs = [...root.querySelectorAll<HTMLElement>(".screen-peek-vs")];
+    expect(vs.map((m) => m.dataset.state)).toEqual(["renamed", "added"]);
+    expect(vs.map((m) => m.title)).toEqual(["Sketch: Log in", "Not in the sketch"]);
+    expect(markState({ kind: "app", words: "Sign in" })).toBe("renamed");
+    expect(markState({ kind: "missing" })).toBe("missing");
+  });
+
+  it("a sketch with no parts with words: one calm sentence where the line would be, and no marks", async () => {
+    await show([sketchRow([{ k: "button", t: "+" }, { k: "button", t: "…" }]), appRow()]);
+    const said = root.querySelector(".screen-peek-compare-empty");
+    expect(said?.textContent).toBe(COMPARE_EMPTY);
+    expect(COMPARE_EMPTY).toBe("There are no parts with words to compare in the sketch or the app.");
+    expect(summary()).toBeNull();
+    expect(root.querySelector(".screen-peek-vs")).toBeNull();
   });
 
   it("no sketch, only a sketch, or the lab off: nothing new", async () => {

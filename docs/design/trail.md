@@ -1079,6 +1079,28 @@ Code: `apps/canvas/src/talkGoing.ts` (`talkedLine`, `talkProgressWords`, `useTal
 (`readTalkStatus`, served as `talk`); `sdk/js/src/workFeedback.ts` (1.6). Tests: `apps/canvas/test/talkGoing.test.tsx`;
 `apps/creative/test/talkGoing.test.tsx`; `sdk/js/test/workFeedback.test.ts`.
 
+## Polish: one look for the comparisons
+
+Canvas's kept sketch, Builder's Sketch panel and Creative's peek now show a comparison the same way. Each surface keeps its own
+words (Canvas: "this frame", "the saved sketch"; Builder and Creative: "the app").
+
+- **Words, then meta.** A row is its words (at most two lines, the whole words in a `title` and for screen readers), then its
+  kind and state in one quiet line. Creative's phone sketch keeps its own layout, with the mark after the part's words.
+- **A mark that is not colour alone.** The state line starts with a small mark whose shape says the state: a dot (same), a
+  ring (other words), a dashed ring (not there yet), a diamond (only on one side). It uses kit colours only (`--muted`,
+  `--accent-text`, `--warn-ink`) and is drawn with borders, so it keeps its shape in forced colours (`CanvasText` there).
+- **Narrow and empty.** Rows wrap at about 260 px; Canvas's panel narrows to fit the window. With nothing to compare, each surface
+  says so in one calm sentence instead of showing an empty list.
+- **Parts with no words.** One rule in `compareWorkScreens`: a part whose words are empty, spaces or only punctuation (an icon
+  button read as "", "+", "…") is left out on both sides. It is never same, renamed, missing or added, and it is not counted.
+  `readWorkParts` keeps such a part in its place (as "" when it is empty), so `at` and `appAt` still point into the lists as read.
+  A sketch with no part with words compares as nothing. Builder's "From the sketch" note uses the same answer.
+
+Code: `sdk/js/src/workScreenCompare.ts` (`hasWorkWords`); `apps/canvas/src/KeptLine.tsx`, `sketchKept.css`;
+`apps/builder/src/ui/SketchBeside.tsx`, `.css`; `apps/creative/src/ScreenPeek.tsx`, `.css`, `peekCompare.ts` (`markState`).
+Tests: `sdk/js/test/workScreenCompare.test.ts`, `apps/canvas/test/keptLineEmpty.test.tsx`, `apps/builder/test/sketchDiff.test.ts`,
+`sketchBesideEmpty.test.tsx`, `apps/creative/test/peekCompare.test.tsx`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one

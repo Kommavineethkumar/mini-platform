@@ -6,6 +6,7 @@ import type { WorkScreenPart } from "@mini/sdk";
 import {
   addItRequest, readSketchParts, rowAppWords, rowMeta, rowWords, SKETCH_DIFF_APP_PARTS, sketchDiff, sketchSummary, type SketchRow,
 } from "../src/core/sketchDiff";
+import { missingParts } from "../src/core/arrivedSketch";
 
 const H = (t: string): WorkScreenPart => ({ k: "heading", t });
 const B = (t: string): WorkScreenPart => ({ k: "button", t });
@@ -70,9 +71,13 @@ describe("sketchDiff: matching", () => {
     expect(d?.rows.map((r) => r.state)).toEqual(["missing", "missing"]);
   });
 
-  it("matches words of punctuation only by the words themselves", () => {
-    const d = sketchDiff([B("+")], [B("+")]);
-    expect(d?.rows[0]?.state).toBe("same");
+  it("leaves parts with no words (empty, punctuation only) out, as the SDK does, so the panel and the note agree", () => {
+    const d = sketchDiff([B("+"), B("Export")], [B(""), B("×")]);
+    expect(states(d?.rows ?? [])).toEqual(["missing:Export"]);
+    expect(d?.counts.sketched).toBe(1);
+    expect(sketchDiff([B("+")], [B("+")])).toBeNull();
+    // The "From the sketch" note reads the same: only the part with words is missing.
+    expect(missingParts([B("+"), B("Export")], [{ kind: "button", text: "" }, { kind: "button", text: "×" }])).toEqual([B("Export")]);
   });
 });
 
@@ -90,9 +95,9 @@ describe("sketchDiff: reading", () => {
     expect(readSketchParts([{ k: "heading", t: "  Two\nlines\t" }])).toEqual([{ k: "heading", t: "Two lines" }]);
   });
 
-  it("refuses a malformed part outright: another key, a missing key, an unknown kind, no words, not an object", () => {
+  it("refuses a malformed part outright: another key, a missing key, an unknown kind, words that aren't text, not an object", () => {
     for (const bad of [
-      { k: "button", t: "Add", id: "x" }, { k: "button" }, { t: "Add" }, { k: "image", t: "Logo" }, { k: "button", t: "   " },
+      { k: "button", t: "Add", id: "x" }, { k: "button" }, { t: "Add" }, { k: "image", t: "Logo" },
       { k: "button", t: 3 }, null, "Add", ["button", "Add"],
     ]) {
       expect(readSketchParts([B("Fine"), bad])).toBeNull();
