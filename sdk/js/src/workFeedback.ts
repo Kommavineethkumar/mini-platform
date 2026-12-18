@@ -74,6 +74,15 @@
 // board it can read holds it, `{ ok: false }` when it cannot tell. Nothing else: no frame contents, card words, people or ids beyond
 // what the way back carries. Creative asks only a Canvas that says `talk-board`, and reads the way back again by its own rule.
 //
+// 1.10 ("Live across apps") adds `talk-live` with exactly `{ key }`, Creative only (feature `talk-live`): the same opaque talk key.
+// Creative answers how many people are in that talk's session right now, `{ ok: true, here }`, a whole number from 0 to 999, read
+// only from the presence of a session room this Creative already has open (it never opens a room to look, which would put the person
+// in it), or `{ ok: true }` when it cannot see who is there (the session is not open here, not live, or there is no such session).
+// `{ ok: false }` when it cannot tell at all. A count and nothing else: no names, ids, colours, cursors, cards or votes. It is a
+// call of its own, not part of `talk`, because the asker repeats it while its mark is on screen, and `talk` opens the session's room
+// to count cards; `talk-live` only looks at what is already open, so asking it again is cheap. Creative asks nobody for it, and a
+// consumer asks only a Creative that says `talk-live`. Missing `here` never means nobody is there: it means Creative cannot see.
+//
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
 //
@@ -89,7 +98,7 @@
 import type { LinkConsumer, LinkProvider, LinkStatus, MiniLink } from "./link";
 import { LINK_LIMITS } from "./link";
 
-export const WORK_FEEDBACK_VERSION = "1.9.0";
+export const WORK_FEEDBACK_VERSION = "1.10.0";
 export const WORK_FEEDBACK_RANGE = "^1.0.0";
 /** The link each providing app serves. */
 export const WORK_FEEDBACK_LINKS = { canvas: "work.feedback.canvas", creative: "work.feedback.creative" } as const;
@@ -836,6 +845,69 @@ export function parseWorkFeedbackTalkBoard(v: unknown): WorkTalkBoard {
   }
 }
 
+// ------------------------------------------------------------------ 1.10: live across apps
+
+/** 1.10: the call that asks Creative how many people are in a talk's session right now, by the talk's key (Creative). */
+export const WORK_FEEDBACK_TALK_LIVE_CALL = "talk-live";
+/** The feature a 1.10 Creative that answers `talk-live` says it has. */
+export const WORK_FEEDBACK_TALK_LIVE_FEATURE = "talk-live";
+/** The largest count an answer may carry; a provider says at most this many. */
+export const WORK_TALK_LIVE_LIMITS = { here: 999 } as const;
+
+/** What a provider says of who is in a talk's session now: how many (`here`), or `{}` when it cannot see who is there. */
+export type WorkTalkLiveAnswer = { here?: number };
+/**
+ * What came of a `talk-live`: a count Creative confirmed now (`known`, 0 included), Creative answered but cannot see who is there
+ * (`unseen`), or no answer (older, absent, late, could not tell). Only `known` with `here` of 1 or more says anyone is there; nothing
+ * else says nobody is.
+ */
+export type WorkTalkLive = { state: "known"; here: number } | { state: "unseen" } | { state: "absent" };
+
+/** The `talk-live` call's args, as a provider reads them: exactly `{ key }`, a talk's key. Null otherwise; never throws. */
+export function parseWorkFeedbackTalkLiveAsk(args: unknown): string | null {
+  try {
+    const o = rec(args);
+    return o && exactly(o, ["key"]) ? parseWorkSketchKey(o.key) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A handler's count as it goes on the wire: a finite number, rounded and kept within 0 and the limit. Null for anything else. */
+export function workTalkLiveCount(v: unknown): number | null {
+  if (typeof v !== "number" || !Number.isFinite(v)) return null;
+  return Math.min(WORK_TALK_LIVE_LIMITS.here, Math.max(0, Math.round(v)));
+}
+
+/** What a provider's handler gave, as it goes on the wire: `{ ok: true, here }`, `{ ok: true }` when it cannot see, else `{ ok: false }`. */
+function talkLiveReply(v: unknown): { ok: true; here?: number } | { ok: false } {
+  const o = rec(v);
+  if (!o || !(exactly(o, []) || exactly(o, ["here"]))) return { ok: false };
+  if (!("here" in o)) return { ok: true };
+  const here = workTalkLiveCount(o.here);
+  return here === null ? { ok: false } : { ok: true, here };
+}
+
+/**
+ * A provider's reply to `talk-live`, as the consumer reads it: exactly `{ ok: true, here }` with `here` a whole number from 0 to 999,
+ * or exactly `{ ok: true }` (Creative cannot see who is there). Anything else is no answer; never throws.
+ */
+export function parseWorkFeedbackTalkLive(v: unknown): WorkTalkLive {
+  try {
+    const o = rec(v);
+    if (o?.ok !== true) return { state: "absent" };
+    if (exactly(o, ["ok"])) return { state: "unseen" };
+    if (!exactly(o, ["ok", "here"])) return { state: "absent" };
+    const here = o.here;
+    return typeof here === "number" && Number.isInteger(here) && here >= 0 && here <= WORK_TALK_LIVE_LIMITS.here ? { state: "known", here } : { state: "absent" };
+  } catch {
+    return { state: "absent" };
+  }
+}
+
+/** How many people a `talk-live` answer says are there now, only when it confirmed at least one; null otherwise (never "nobody"). */
+export const workTalkLiveHere = (live: WorkTalkLive | null | undefined): number | null => (live?.state === "known" && live.here >= 1 ? live.here : null);
+
 export interface ServeOptions {
   /** How long a call waits for a fresh answer before it answers with the last one (or nothing). Below the shell's 2.5 s. */
   deadlineMs?: number;
@@ -908,6 +980,12 @@ export interface WorkFeedbackHandlers {
    * the feature `talk-board`. It only reads.
    */
   talkBoard?: (key: string) => WorkTalkBoardAnswer | null | Promise<WorkTalkBoardAnswer | null>;
+  /**
+   * 1.10 on Creative (Live across apps): how many people are in the session of the talk with this key right now, `{ here }`, from
+   * the presence of a session room already open here only, or `{}` when it cannot see who is there. Null when it cannot tell. Says
+   * so with the feature `talk-live`. It only reads, and must never open a room to look.
+   */
+  talkLive?: (key: string) => WorkTalkLiveAnswer | null | Promise<WorkTalkLiveAnswer | null>;
 }
 
 /**
@@ -933,6 +1011,7 @@ export function serveWorkFeedback(
   const backs = typeof handlers === "function" ? false : handlers.talkBack === true && !!handlers.talk;
   const keyOf = typeof handlers === "function" ? undefined : handlers.talkKey;
   const boardOf = typeof handlers === "function" ? undefined : handlers.talkBoard;
+  const liveOf = typeof handlers === "function" ? undefined : handlers.talkLive;
   const deadlineMs = o.deadlineMs ?? 2000, freshMs = o.freshMs ?? 5000, now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; value: WorkFeedback | null }>();
   const reading = new Map<string, Promise<WorkFeedback | null>>();
@@ -1035,6 +1114,15 @@ export function serveWorkFeedback(
     clearTimeout(timer);
     return talkBoardReply(out);
   };
+  const counted = async (args: unknown): Promise<ReturnType<typeof talkLiveReply>> => {
+    const key = parseWorkFeedbackTalkLiveAsk(args);
+    if (!key || !liveOf) return { ok: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), deadlineMs); });
+    const out = await Promise.race([Promise.resolve().then(() => liveOf(key)).catch(() => null), late]);
+    clearTimeout(timer);
+    return talkLiveReply(out);
+  };
   const listed = async (args: unknown): Promise<ReturnType<typeof boardsReply>> => {
     const session = parseWorkFeedbackBoardsAsk(args);
     if (!session || !shown) return { ok: false };
@@ -1048,7 +1136,7 @@ export function serveWorkFeedback(
     ...(mark ? [WORK_FEEDBACK_ANSWER_FEATURE] : []), ...(bring ? [WORK_FEEDBACK_UPDATE_FEATURE] : []), ...(put ? [WORK_FEEDBACK_ASK_FEATURE] : []),
     ...(screens ? [WORK_FEEDBACK_SCREEN_FEATURE] : []), ...(keep || follow ? [WORK_FEEDBACK_MADE_FEATURE] : []), ...(tell ? [WORK_FEEDBACK_TALK_FEATURE] : []),
     ...(shown ? [WORK_FEEDBACK_BOARDS_FEATURE] : []), ...(backs ? [WORK_FEEDBACK_TALK_BACK_FEATURE] : []), ...(keyOf ? [WORK_FEEDBACK_TALK_KEY_FEATURE] : []),
-    ...(boardOf ? [WORK_FEEDBACK_TALK_BOARD_FEATURE] : []),
+    ...(boardOf ? [WORK_FEEDBACK_TALK_BOARD_FEATURE] : []), ...(liveOf ? [WORK_FEEDBACK_TALK_LIVE_FEATURE] : []),
   ];
   return link.provide(WORK_FEEDBACK_LINKS[app], {
     version: WORK_FEEDBACK_VERSION,
@@ -1063,6 +1151,7 @@ export function serveWorkFeedback(
       if (name === WORK_FEEDBACK_BOARDS_CALL) return shown ? listed(args) : null;
       if (name === WORK_FEEDBACK_TALK_KEY_CALL) return keyOf ? keyed(args) : null;
       if (name === WORK_FEEDBACK_TALK_BOARD_CALL) return boardOf ? found(args) : null;
+      if (name === WORK_FEEDBACK_TALK_LIVE_CALL) return liveOf ? counted(args) : null;
       if (name !== WORK_FEEDBACK_CALL) return null;
       const project = parseWorkFeedbackAsk(args);
       if (!project) return null;
@@ -1145,6 +1234,11 @@ export interface WorkFeedbackSource {
    * a bad key, no provider, a Canvas without the feature `talk-board`, an error or a timeout; never throws.
    */
   talkBoard(key: string): Promise<WorkTalkBoard>;
+  /**
+   * 1.10 on Creative: ask how many people are in the session of the talk with this key right now (`parseWorkFeedbackTalkLive`).
+   * "absent" for a bad key, no provider, a Creative without the feature `talk-live`, an error or a timeout; never throws.
+   */
+  talkLive(key: string): Promise<WorkTalkLive>;
   /** Close the links, until the next ask opens them again. */
   rest(): void;
 }
@@ -1343,6 +1437,22 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         // Only a Canvas that says it has `talk-board` is asked: an older one would answer the unknown call with nothing.
         if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_TALK_BOARD_FEATURE)) return absent;
         return parseWorkFeedbackTalkBoard(await held.c.call(WORK_FEEDBACK_TALK_BOARD_CALL, { key: k }, timeoutMs));
+      } catch {
+        return absent;
+      }
+    },
+    async talkLive(key) {
+      const absent: WorkTalkLive = { state: "absent" };
+      const k = parseWorkSketchKey(key);
+      if (!k) return absent;
+      try {
+        const held = consumer("creative");
+        if (!held) return absent;
+        await held.known;
+        const st = held.c.status;
+        // Only a Creative that says it has `talk-live` is asked: an older one would answer the unknown call with nothing.
+        if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_TALK_LIVE_FEATURE)) return absent;
+        return parseWorkFeedbackTalkLive(await held.c.call(WORK_FEEDBACK_TALK_LIVE_CALL, { key: k }, timeoutMs));
       } catch {
         return absent;
       }

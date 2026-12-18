@@ -16,6 +16,8 @@ import {
   parseWorkFeedbackBoards, parseWorkFeedbackBoardsAsk, WORK_BOARDS_LIMITS, WORK_FEEDBACK_BOARDS_CALL, WORK_FEEDBACK_BOARDS_FEATURE,
   parseWorkFeedbackTalkArgs, parseWorkFeedbackTalkKey, parseWorkFeedbackTalkKeyAsk, WORK_FEEDBACK_TALK_BACK_FEATURE, WORK_FEEDBACK_TALK_KEY_CALL,
   WORK_FEEDBACK_TALK_KEY_FEATURE, parseWorkFeedbackTalkBoard, parseWorkFeedbackTalkBoardAsk, WORK_FEEDBACK_TALK_BOARD_CALL, WORK_FEEDBACK_TALK_BOARD_FEATURE,
+  parseWorkFeedbackTalkLive, parseWorkFeedbackTalkLiveAsk, workTalkLiveCount, workTalkLiveHere, WORK_FEEDBACK_TALK_LIVE_CALL, WORK_FEEDBACK_TALK_LIVE_FEATURE,
+  WORK_TALK_LIVE_LIMITS,
 } from "../src/workFeedback";
 
 const PLACE = { title: "Launch tracker", back: { go: "a:1,a:2" } };
@@ -486,14 +488,14 @@ describe("1.3, ask the board: `ask` on work.feedback.canvas", () => {
     expect(await workFeedbackSource(none.link).question("p1", Q, "agent" as never)).toEqual({ state: "absent" });
     expect(none.opened).toEqual([]);
   });
-  it("Canvas's manifest and the catalog announce 1.9.0 with answered, update, ask, screen, made, boards, talk-key and talk-board", async () => {
+  it("Canvas's manifest and the catalog announce 1.10.0 with answered, update, ask, screen, made, boards, talk-key and talk-board", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/canvas/manifest.json", import.meta.url), "utf8"));
     const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
     const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
     for (const m of [manifest, entry]) {
       const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas);
-      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.9.0", features: ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board"] });
+      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.10.0", features: ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board"] });
     }
   });
 });
@@ -588,14 +590,14 @@ describe("1.4, a sketch of the screen: `screen` on `update`", () => {
     await workFeedbackSource(old.link).update("p1", OUTLINE, "creative", SCREEN);
     expect(old.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} update`, { project: "p1", outline: OUTLINE }]]);
   });
-  it("Creative's manifest and the catalog announce 1.9.0 with answered, update, ask, screen, made, talk and talk-back", async () => {
+  it("Creative's manifest and the catalog announce 1.10.0 with answered, update, ask, screen, made, talk, talk-back and talk-live", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/creative/manifest.json", import.meta.url), "utf8"));
     const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
     const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
     for (const m of [manifest, entry]) {
       const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.creative);
-      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.creative, version: "1.9.0", features: ["answered", "update", "ask", "screen", "made", "talk", "talk-back"] });
+      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.creative, version: "1.10.0", features: ["answered", "update", "ask", "screen", "made", "talk", "talk-back", "talk-live"] });
     }
   });
   it("says whether the board's Canvas takes the page order, without calling anything; an older, absent or silent one does not", async () => {
@@ -981,7 +983,7 @@ describe("1.8, the talk in Where this app is: `talk-key` on Canvas, `talk` with 
   const SESSION = { appId: "dev.mini.creative", version: "1.8.0", features: ["answered", "update", "ask", "screen", "made", "talk", "talk-back"] };
 
   it("is 1.8 or later, a minor version a 1.0 consumer still takes", () => {
-    expect(WORK_FEEDBACK_VERSION).toBe("1.9.0");
+    expect(WORK_FEEDBACK_VERSION).toBe("1.10.0");
     expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
     expect([WORK_FEEDBACK_TALK_KEY_CALL, WORK_FEEDBACK_TALK_KEY_FEATURE, WORK_FEEDBACK_TALK_BACK_FEATURE]).toEqual(["talk-key", "talk-key", "talk-back"]);
   });
@@ -1096,8 +1098,8 @@ describe("1.9, the talk finds its board everywhere: `talk-board` on Canvas", () 
   const BOARD = { name: "Design team", back: { go: "f:1" } };
   const CANVAS = { appId: "dev.mini.canvas", version: "1.9.0", features: ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board"] };
 
-  it("is 1.9, a minor version a 1.0 consumer still takes, with its own call and feature", () => {
-    expect(WORK_FEEDBACK_VERSION).toBe("1.9.0");
+  it("is 1.9 or later, a minor version a 1.0 consumer still takes, with its own call and feature", () => {
+    expect(WORK_FEEDBACK_VERSION).toBe("1.10.0");
     expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
     expect([WORK_FEEDBACK_TALK_BOARD_CALL, WORK_FEEDBACK_TALK_BOARD_FEATURE]).toEqual(["talk-board", "talk-board"]);
     expect(WORK_FEEDBACK_TALK_BOARD_FEATURE).toMatch(/^[a-z0-9.-]{1,40}$/);
@@ -1179,5 +1181,116 @@ describe("1.9, the talk finds its board everywhere: `talk-board` on Canvas", () 
     const down = fakeConsume({ status: "down", peer: CANVAS, answer: () => ({ ok: true, board: BOARD }) });
     expect(await workFeedbackSource(down.link).talkBoard(KEY)).toEqual({ state: "absent" });
     expect(await workFeedbackSource(null).talkBoard(KEY)).toEqual({ state: "absent" });
+  });
+});
+
+describe("1.10, live across apps: `talk-live` on Creative", () => {
+  const KEY = "a1b2c3d4e5f6g7h8";
+  const CREATIVE = { appId: "dev.mini.creative", version: "1.10.0", features: ["answered", "update", "ask", "screen", "made", "talk", "talk-back", "talk-live"] };
+
+  it("is 1.10, a minor version a 1.0 consumer still takes, with its own call and feature", () => {
+    expect(WORK_FEEDBACK_VERSION).toBe("1.10.0");
+    expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
+    expect([WORK_FEEDBACK_TALK_LIVE_CALL, WORK_FEEDBACK_TALK_LIVE_FEATURE]).toEqual(["talk-live", "talk-live"]);
+    expect(WORK_FEEDBACK_TALK_LIVE_FEATURE).toMatch(/^[a-z0-9.-]{1,40}$/);
+    expect(WORK_TALK_LIVE_LIMITS.here).toBe(999);
+  });
+  it("Creative reads exactly { key }; anything else is nothing, and nothing throws", () => {
+    expect(parseWorkFeedbackTalkLiveAsk({ key: KEY })).toBe(KEY);
+    const bad: unknown[] = [null, undefined, [], KEY, {}, { key: "" }, { key: "short" }, { key: 7 }, { key: KEY, back: true }, { key: KEY, live: true }, { key: KEY, session: "s1" }, { session: "s1" }];
+    for (const b of bad) expect(parseWorkFeedbackTalkLiveAsk(b)).toBeNull();
+    const hostile = { get key() { throw new Error("x"); } };
+    expect(() => parseWorkFeedbackTalkLiveAsk(hostile)).not.toThrow();
+    expect(parseWorkFeedbackTalkLiveAsk(hostile)).toBeNull();
+  });
+  it("a provider's count is rounded and kept within 0 and 999; anything but a finite number is no count", () => {
+    expect([0, 1, 3, 2.4, 2.5, -1, -0.4, 999, 1000, 1e9].map(workTalkLiveCount)).toEqual([0, 1, 3, 2, 3, 0, 0, 999, 999, 999]);
+    for (const b of [Number.NaN, Number.POSITIVE_INFINITY, "3", null, undefined, true, [3], { n: 3 }]) expect(workTalkLiveCount(b)).toBeNull();
+  });
+  it("a consumer reads exactly { ok, here } with a whole number from 0 to 999, or { ok } for unseen; anything else is no answer", () => {
+    expect(parseWorkFeedbackTalkLive({ ok: true, here: 3 })).toEqual({ state: "known", here: 3 });
+    expect(parseWorkFeedbackTalkLive({ ok: true, here: 0 })).toEqual({ state: "known", here: 0 });
+    expect(parseWorkFeedbackTalkLive({ ok: true, here: 999 })).toEqual({ state: "known", here: 999 });
+    expect(parseWorkFeedbackTalkLive({ ok: true })).toEqual({ state: "unseen" });
+    const bad: unknown[] = [
+      null, undefined, true, [], {}, { ok: false }, { ok: false, here: 2 }, { ok: "true", here: 2 }, { ok: true, here: -1 }, { ok: true, here: 1000 },
+      { ok: true, here: 2.5 }, { ok: true, here: "2" }, { ok: true, here: null }, { ok: true, here: Number.NaN }, { ok: true, here: 2, hues: [3] },
+      { ok: true, here: 2, people: ["Asha"] }, { ok: true, count: 2 }, { ok: true, here: 2, key: KEY }, { ok: true, here: [2] },
+    ];
+    for (const b of bad) expect(parseWorkFeedbackTalkLive(b)).toEqual({ state: "absent" });
+    const hostile = { ok: true, get here() { throw new Error("x"); } };
+    expect(parseWorkFeedbackTalkLive(hostile)).toEqual({ state: "absent" });
+  });
+  it("only a confirmed count of one or more says anyone is there; nothing ever says nobody is", () => {
+    expect(workTalkLiveHere({ state: "known", here: 3 })).toBe(3);
+    expect(workTalkLiveHere({ state: "known", here: 1 })).toBe(1);
+    expect(workTalkLiveHere({ state: "known", here: 0 })).toBeNull();
+    expect(workTalkLiveHere({ state: "unseen" })).toBeNull();
+    expect(workTalkLiveHere({ state: "absent" })).toBeNull();
+    expect(workTalkLiveHere(null)).toBeNull();
+    expect(workTalkLiveHere(undefined)).toBeNull();
+  });
+  it("Creative with a talkLive handler says `talk-live` and answers a count alone, or unseen; anything more is refused", async () => {
+    const { link, served } = fakeProvide();
+    const seen: string[] = [];
+    serveWorkFeedback(link, "creative", {
+      notes: () => null,
+      talkLive: (k) => {
+        seen.push(k);
+        if (k === KEY) return { here: 3 };
+        if (k === "b1b2c3d4e5f6g7h8") return {};
+        if (k === "c1b2c3d4e5f6g7h8") return { here: 3, people: ["Asha"] } as never;
+        if (k === "e1b2c3d4e5f6g7h8") return { here: 1234.6 };
+        if (k === "f1b2c3d4e5f6g7h8") return { here: "3" } as never;
+        return null;
+      },
+    });
+    expect(served[0]?.opts.features).toEqual([WORK_FEEDBACK_TALK_LIVE_FEATURE]);
+    const call = (args: unknown) => served[0]?.opts.onCall?.(WORK_FEEDBACK_TALK_LIVE_CALL, args, { appId: "dev.mini.canvas" });
+    expect(await call({ key: KEY })).toEqual({ ok: true, here: 3 });
+    expect(await call({ key: "b1b2c3d4e5f6g7h8" })).toEqual({ ok: true });
+    // The handler gave more than a count: refused, never passed on.
+    expect(await call({ key: "c1b2c3d4e5f6g7h8" })).toEqual({ ok: false });
+    expect(await call({ key: "d1b2c3d4e5f6g7h8" })).toEqual({ ok: false });
+    // A count past the limit goes as the limit, whole.
+    expect(await call({ key: "e1b2c3d4e5f6g7h8" })).toEqual({ ok: true, here: 999 });
+    expect(await call({ key: "f1b2c3d4e5f6g7h8" })).toEqual({ ok: false });
+    expect(await call({ key: KEY, back: true })).toEqual({ ok: false });
+    expect(await call({ key: "nope" })).toEqual({ ok: false });
+    expect(seen).toEqual([KEY, "b1b2c3d4e5f6g7h8", "c1b2c3d4e5f6g7h8", "d1b2c3d4e5f6g7h8", "e1b2c3d4e5f6g7h8", "f1b2c3d4e5f6g7h8"]);
+    const slow = fakeProvide();
+    serveWorkFeedback(slow.link, "creative", { notes: () => null, talkLive: () => new Promise(() => {}) }, { deadlineMs: 5 });
+    expect(await slow.served[0]?.opts.onCall?.(WORK_FEEDBACK_TALK_LIVE_CALL, { key: KEY }, { appId: "a" })).toEqual({ ok: false });
+    const failing = fakeProvide();
+    serveWorkFeedback(failing.link, "creative", { notes: () => null, talkLive: () => { throw new Error("x"); } });
+    expect(await failing.served[0]?.opts.onCall?.(WORK_FEEDBACK_TALK_LIVE_CALL, { key: KEY }, { appId: "a" })).toEqual({ ok: false });
+    // A Creative without the handler does not say the feature, and the call is not served.
+    const older = fakeProvide();
+    serveWorkFeedback(older.link, "creative", { notes: () => null, talk: () => ({ started: false }), talkBack: true });
+    expect(older.served[0]?.opts.features).toEqual([WORK_FEEDBACK_TALK_FEATURE, WORK_FEEDBACK_TALK_BACK_FEATURE]);
+    expect(await older.served[0]?.opts.onCall?.(WORK_FEEDBACK_TALK_LIVE_CALL, { key: KEY }, { appId: "a" })).toBeNull();
+  });
+  it("the consumer asks Creative's link with the key alone, only where Creative says `talk-live`", async () => {
+    const f = fakeConsume({ peer: CREATIVE, answer: () => ({ ok: true, here: 2 }) });
+    expect(await workFeedbackSource(f.link).talkLive(KEY)).toEqual({ state: "known", here: 2 });
+    expect(f.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} talk-live`, { key: KEY }]]);
+    expect(f.opened).toEqual([`${WORK_FEEDBACK_LINKS.creative} ${WORK_FEEDBACK_RANGE}`]);
+    const unseen = fakeConsume({ peer: CREATIVE, answer: () => ({ ok: true }) });
+    expect(await workFeedbackSource(unseen.link).talkLive(KEY)).toEqual({ state: "unseen" });
+    const refused = fakeConsume({ peer: CREATIVE, answer: () => ({ ok: false }) });
+    expect(await workFeedbackSource(refused.link).talkLive(KEY)).toEqual({ state: "absent" });
+    const older = fakeConsume({ peer: { ...CREATIVE, version: "1.9.0", features: ["talk", "talk-back"] }, answer: () => ({ ok: true, here: 2 }) });
+    expect(await workFeedbackSource(older.link).talkLive(KEY)).toEqual({ state: "absent" });
+    expect(older.calls).toEqual([]);
+    const badKey = fakeConsume({ peer: CREATIVE });
+    expect(await workFeedbackSource(badKey.link).talkLive("../k")).toEqual({ state: "absent" });
+    expect(badKey.opened).toEqual([]);
+    const down = fakeConsume({ status: "down", peer: CREATIVE, answer: () => ({ ok: true, here: 2 }) });
+    expect(await workFeedbackSource(down.link).talkLive(KEY)).toEqual({ state: "absent" });
+    expect(await workFeedbackSource(null).talkLive(KEY)).toEqual({ state: "absent" });
+    // `talk` is asked as before: the live count never rides on it.
+    const talk = fakeConsume({ peer: CREATIVE, answer: () => ({ ok: true, started: true }) });
+    await workFeedbackSource(talk.link).talk(KEY, { back: true });
+    expect(talk.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} talk`, { key: KEY, back: true }]]);
   });
 });

@@ -17,9 +17,13 @@
 // "Review started in Creative"; when a later ask gets no answer, the row keeps its Open and says "Creative review not confirmed"
 // rather than the answer before (`talkAfter`).
 //
+// Live across apps (docs/design/trail.md "Live across apps"): while the sheet is open, Builder asks Creative how many people are in
+// that talk right now (`talk-live`, work.feedback 1.10), by the key Canvas gave. With 1 or more the talk's row says "Live in
+// Creative · 3 here" under its state (`liveOn`); with no one there, no answer, or a talk not confirmed now, it says nothing more.
+//
 // Pure: which places, the words of each row, and which action.
 import { TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, trailCardsDone } from "@mini/kit";
-import type { WorkBoardUpdate, WorkFeedback, WorkFeedbackApp, WorkTalk, WorkTalkKey } from "@mini/sdk";
+import { workTalkLiveHere, type WorkBoardUpdate, type WorkFeedback, type WorkFeedbackApp, type WorkTalk, type WorkTalkKey, type WorkTalkLive } from "@mini/sdk";
 import { askedTo, waitingQuestions, type AskedQuestion } from "./ask";
 import { isSketchNoteId, type SketchRecord } from "./arrivedSketch";
 import { noteCount, noteOf, type HomeNote } from "./feedback";
@@ -148,6 +152,8 @@ export function talkOf(answer: WorkTalk | null | undefined): WhereTalk | null {
 export interface TalkAsker {
   talkKey?(project: string): Promise<WorkTalkKey>;
   talk?(key: string, o?: { back?: boolean }): Promise<WorkTalk>;
+  /** Live across apps (work.feedback 1.10): how many are in the talk now; only a Creative that says `talk-live` is asked. */
+  talkLive?(key: string): Promise<WorkTalkLive>;
 }
 
 /**
@@ -155,14 +161,30 @@ export interface TalkAsker {
  * row), null when there is none (no talk from that frame, or Creative never started one, or it is gone), or undefined when either
  * app gave no answer (not there, older, late), so whoever asks keeps what it last knew. Only the talk's opaque key goes to Creative.
  */
-export async function askTalk(s: TalkAsker, project: string): Promise<WhereTalk | null | undefined> {
+export async function askTalk(s: TalkAsker, project: string, seen?: (key: string) => void): Promise<WhereTalk | null | undefined> {
   if (!s.talkKey || !s.talk) return undefined;
   const k = await s.talkKey(project).catch(() => ({ state: "absent" as const }));
   if (k.state === "none") return null;
   if (k.state !== "known") return undefined;
+  // The key stays with whoever asked, so it can ask how many are in that talk now (`askTalkLive`) without asking Canvas again.
+  seen?.(k.key);
   const t = await s.talk(k.key, { back: true }).catch(() => ({ state: "absent" as const }));
   if (t.state === "absent") return undefined;
   return talkOf(t);
+}
+
+/**
+ * Live across apps: how many people Creative says are in the talk with this key right now, a whole number of 1 or more; null for
+ * no one, no answer, an older Creative, or anything else (never "nobody is there": missing is not a fact).
+ */
+export async function askTalkLive(s: TalkAsker, key: string): Promise<number | null> {
+  if (!s.talkLive) return null;
+  return workTalkLiveHere(await s.talkLive(key).catch((): WorkTalkLive => ({ state: "absent" })));
+}
+
+/** The count a row shows under its state: only on the talk's row, and only a whole number of 1 or more. */
+export function liveOn(p: Pick<WherePlace, "kind">, here: unknown): number | null {
+  return p.kind === "talk" && typeof here === "number" && Number.isInteger(here) && here >= 1 ? here : null;
 }
 
 const isSketchNote = (n: HomeNote): boolean => { const k = noteOf(n.key); return !!k && isSketchNoteId(k.id); };

@@ -19,9 +19,12 @@
 // confirmed" while there is none; the saved sketch is the board's own. A talk known only from the key the frame carries on the board
 // (The talk travels with the board) is listed the same way: the key says which talk, never how it is going.
 //
+// Live across apps (docs/design/trail.md "Live across apps"): when Creative confirms people are in the talk's session right now, the
+// talk's row carries the count (`live`), drawn as "Live in Creative · 3 here", and the mark's name says it too. No count, no word.
+//
 // Words only: the app's name, the review's name as it was offered, counts. No people, ids or votes.
 import type { WorkTalk } from "@mini/sdk";
-import { trailCardsDone, type TrailApp } from "@mini/kit";
+import { trailCardsDone, trailLiveHere, type TrailApp } from "@mini/kit";
 import { TALKED_LINE } from "./talkAgain";
 import { TALK_UNCONFIRMED } from "./talkGoing";
 
@@ -47,6 +50,8 @@ export interface WhereRow {
   name: string;
   state: string;
   action: { act: WhereAct; label: string; title: string } | null;
+  /** The talk only: how many people Creative says are in its session right now, when 1 or more. */
+  live?: number;
 }
 
 /** What this device knows of one frame. */
@@ -63,7 +68,12 @@ export interface FrameWhereInput {
   going?: WorkTalk | null;
   /** The kept line's words, when the frame keeps its sketch and no longer shows exactly it. */
   kept?: string | null;
+  /** How many people Creative says are in the talk's session right now (Live across apps); null or absent: nothing is said. */
+  live?: number | null;
 }
+
+/** A count worth saying: a whole number of 1 or more, else null. */
+const liveCount = (n: unknown): number | null => (typeof n === "number" && Number.isInteger(n) && n >= 1 ? n : null);
 
 /** The talk's state in words: use only the progress or start Creative confirmed. */
 export function talkState(going: WorkTalk | null | undefined): string {
@@ -83,7 +93,11 @@ export function frameWhere(i: FrameWhereInput): WhereRow[] {
   }
   // Creative says no session was started for the talk: it went nowhere.
   if (i.talked && i.going?.state !== "none") {
-    rows.push({ place: "talk", app: "creative", name: TALK_NAME, state: talkState(i.going), action: { act: "open-talk", label: "Open the talk", title: "Open the talk in Creative" } });
+    const live = liveCount(i.live);
+    rows.push({
+      place: "talk", app: "creative", name: TALK_NAME, state: talkState(i.going), action: { act: "open-talk", label: "Open the talk", title: "Open the talk in Creative" },
+      ...(live ? { live } : {}),
+    });
   }
   if (i.kept) rows.push({ place: "kept", app: "canvas", name: KEPT_NAME, state: i.kept, action: { act: "compare", label: "Compare", title: "Compare the saved sketch with this frame" } });
   return rows;
@@ -92,5 +106,16 @@ export function frameWhere(i: FrameWhereInput): WhereRow[] {
 /** Whether the mark opens the panel: only when the frame went somewhere besides the app (a review or a talk known here). */
 export const whereOpens = (i: Pick<FrameWhereInput, "review" | "talked">): boolean => !!i.review || !!i.talked;
 
-/** What the mark's button is called when it opens the panel: its words, then what pressing it does. */
-export const whereLabel = (app: string): string => `${madeWords(app)}, see where this frame went`;
+/** Whether the talk is live: the count the mark shows, only for a frame whose talk is a place (known here, not "never started"). */
+export function liveOf(i: Pick<FrameWhereInput, "talked" | "going" | "live">): number | null {
+  return i.talked && i.going?.state !== "none" ? liveCount(i.live) : null;
+}
+
+/**
+ * What the mark's button is called when it opens the panel: its words, then whether people are in the talk now, then what pressing
+ * it does: "Made in Builder · Tally, Live in Creative · 3 here, see where this frame went".
+ */
+export const whereLabel = (app: string, live?: number | null): string => {
+  const now = trailLiveHere(live);
+  return `${madeWords(app)}${now ? `, ${now}` : ""}, see where this frame went`;
+};

@@ -1619,6 +1619,57 @@ Code: `ui/kit/src/trailLeave.ts` (`trailSendOff`) and `trailLeave.css`; `ui/kit/
 `apps/builder/test/trailLeave.test.tsx`, `apps/creative/test/trailLeave-ui.test.tsx`, and the way backs with `from` in
 `ui/shell/src/state/trailEndToEnd.test.ts` (read on the other side, and covered by its privacy check).
 
+## Live across apps
+
+Part of the same lab (each app's `labsTrail`), with no switch of its own and no new Labs entry. The place that started a talk in
+Creative (Canvas's made mark under the frame, Builder's "Where this app is") said how the talk was going, but not whether anyone
+was in it. Now it says so, quietly, while it can be seen: a small dot in Creative's tint and "Live in Creative · 3 here".
+
+- **What shows.** On Canvas, the frame's made mark gains the dot and "3 here" after "Made in Builder · Tally", and its name reads
+  "Made in Builder · Tally, Live in Creative · 3 here, see where this frame went"; in Where this frame went the talk's row says
+  "Live in Creative · 3 here" under how the talk is going. In Builder, the talk's row in Where this app is says the same under its
+  state. One person is "1 here". The words are the kit's (`trailLiveHere`, `trailLiveShort` in `trailSaid.ts`), so both apps say it
+  the same way. Only the talk's row has it: Canvas's review row is a review of the sketch, and this device does not keep that
+  session's key with the mark (Not covered).
+- **A count only.** Never a name, face, colour, id, card or vote: who is there is the session's business; the board and the app only
+  learn that the talk is live, and how many. The count is one per person, however many windows or devices they have: by their id,
+  or by their connection when a peer has none. The person on the device Creative answers from counts while their session screen is
+  on screen there (a hidden frame sends no heartbeat, so the others no longer see them either). At most 999.
+- **Say only what was confirmed.** A count of 1 or more shows. 0, no answer (Creative closed, older, its lab off, late), a session
+  Creative cannot see, or a talk Builder could not confirm at its latest ask: nothing more shows, and nothing ever says nobody is
+  there, because missing is not a fact. Creative can count only from a session room it already has open on that device: it never
+  opens a room to look, which would put the person in it. So the line shows when the talk's session is open in Creative on the same
+  device (two panes, or Creative left open in the background), and says nothing otherwise.
+- **When it asks.** Only while it could be seen: Canvas while the mark is on the board and the board is on screen, Builder while
+  its panel is open. At once, then every 30 s (a glance, not a roster, so slower than presence's own 20 s heartbeat), when the
+  window gets focus (at most every 2 s) and when the panel opens. Nothing while hidden: a hidden frame drops its count and asks
+  again when it shows. An answer to an earlier ask, for another talk, or after the mark went, is dropped (`useTrailLive`).
+- **Quiet.** The dot settles in once as the line appears and one ring breathes out from it on the kit's settling curve, then it is
+  still: it never loops, and a new count only changes its words. With reduced motion, motion off or a hidden frame it simply
+  appears. The dot is a border, so it keeps its shape in forced colours (CanvasText). The words carry the meaning, never the colour
+  alone. It is not a live region: a count that changes every half a minute would talk over the person; it is read when reached, in
+  the mark's name or the row.
+- **How it travels.** `work.feedback.creative` 1.10, feature `talk-live`: Canvas and Builder call `talk-live` with exactly `{ key }`,
+  the talk's 16-letter key (Builder has it from Canvas's `talk-key`, 1.8). Creative answers `{ ok: true, here }`, `here` a whole
+  number 0 to 999, `{ ok: true }` when it cannot tell, or `{ ok: false }`; read strictly on both sides (`parseWorkFeedbackTalkLiveAsk`,
+  `parseWorkFeedbackTalkLive`): extra keys, a fraction, a negative or anything over 999 is no answer, and a provider handler's own
+  number is rounded and clamped before it goes. A separate call, not a flag on 1.6's `talk`: `talk` reads the session's cards (opening
+  its room with presence off when it is not open), which is too much to repeat every half a minute; `talk-live` only looks at a room
+  already open, so it is cheap. Only a Creative that lists `talk-live` is asked; an older one keeps the line away.
+- **Lab off.** Canvas or Builder with `labsTrail` off asks nothing; Creative with it off serves nothing, so nothing shows.
+
+Not covered: the review row (Where this frame went's "Sketch sent for review") has no live line; the made mark does not keep that
+session's key. Nobody watched it in a running Mini.
+
+Code: `ui/kit/src/trailLive.tsx` (`useTrailLive`, `TrailLive`) and `trailLive.css`, `trailSaid.ts` (`trailLiveHere`, `trailLiveShort`);
+`sdk/js/src/workFeedback.ts` (1.10, `talkLive` on the consumer, `workTalkLiveHere`); `apps/creative/src/talkAgain.ts`
+(`talkLiveCount`) and `feedbackLink.ts` (`readTalkLive`, served as `talk-live`); `apps/canvas/src/talkGoing.ts` (`useTalkLive`),
+`frameWhere.ts` (`liveOf`, `whereLabel`), `FrameWhereMark.tsx`, `frameWhere.css`, `MadeMark.tsx` and `App.tsx`;
+`apps/builder/src/core/whereItIs.ts` (`askTalkLive`, `liveOn`), `ui/talkHome.ts`, `ui/WhereItIs.tsx`, `WhereItIs.css` and `ui/App.tsx`.
+Tests: `ui/kit/src/trailLive.test.tsx`, `trailSaid.test.ts`; `sdk/js/test/workFeedback.test.ts`; `apps/creative/test/talkLive.test.tsx`;
+`apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx`; `apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`; and
+`ui/shell/src/state/trailEndToEnd.test.ts` (both passes, and its privacy check over the answers).
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -1630,7 +1681,7 @@ Code: `ui/kit/src/trailLeave.ts` (`trailSendOff`) and `trailLeave.css`; `ui/kit/
 ## Files
 
 `ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`, `trailArrive.tsx` and `trailArrive.css` (Arrive where you were sent), `trailLeave.ts` and `trailLeave.css` (Leave as one motion), `trailSaid.ts` (the shared
-words for another app's state, Say only what was confirmed); `apps/canvas/src/trail.ts`,
+words for another app's state, Say only what was confirmed), `trailLive.tsx` and `trailLive.css` (Live across apps); `apps/canvas/src/trail.ts`,
 `apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; `sdk/js/src/workHere.ts` (the `work.here` link);
 `sdk/js/src/workFeedback.ts` (the `work.feedback` link), `apps/canvas/src/feedbackLink.ts`, `apps/creative/src/feedbackLink.ts`,
 `apps/builder/src/ui/AroundThisApp.tsx` (the one strip under the app's name, which draws all of Builder's Trail lines);
@@ -1687,12 +1738,14 @@ session is `apps/creative/test/sessionWhere.test.ts`, `sessionWhere-ui.test.tsx`
 session is tests in Creative; for The talk in Where this app is `apps/canvas/test/talkKey.test.ts`, the Where this app is and How
 the talk is going tests and `sdk/js/test/workFeedback.test.ts`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`; for The talk travels with the board `apps/canvas/test/talkTravels.test.tsx` and
 `apps/creative/test/talkTravels.test.tsx`; for The talk finds its board everywhere `apps/canvas/test/talkBoard.test.ts`,
-`apps/creative/test/talkBoard.test.ts`, `sessionWhere-ui.test.tsx` and `sdk/js/test/workFeedback.test.ts`.
+`apps/creative/test/talkBoard.test.ts`, `sessionWhere-ui.test.tsx` and `sdk/js/test/workFeedback.test.ts`; for Live across apps
+`ui/kit/src/trailLive.test.tsx`, `apps/creative/test/talkLive.test.tsx`, the Where this frame went and Where this app is tests and
+`sdk/js/test/workFeedback.test.ts`.
 
 End to end: `ui/shell/src/state/trailEndToEnd.test.ts` walks the whole chain once with the three apps together: a frame drawn as a
 screen to Builder, the sketch reviewed before it's built, the review following it into the app, the board kept in step (and what it
-kept), Talk it over twice, the talk on a second device (The talk travels with the board, and its board found there in Creative's Where this session is), how the talk is going, the talk in Builder's Where this app is (and opening it), where the session is, and
-Update from the session. A second pass runs the asking side with nobody serving the link and checks that each app's rows say
+kept), Talk it over twice, the talk on a second device (The talk travels with the board, and its board found there in Creative's Where this session is), how the talk is going, the talk in Builder's Where this app is (and opening it), where the session is,
+Update from the session, and who is in the talk now (Live across apps: unseen until Creative has the session open, then a count). A second pass runs the asking side with nobody serving the link and checks that each app's rows say
 "Creative review not confirmed" or "Canvas board not confirmed" in the same words, and that nothing claims the other app's state
 (Say only what was confirmed). Each app's real link and pure code
 runs in its own frame on the real SDK link client, with the shell's real broker between them and the apps' own manifests; only the host

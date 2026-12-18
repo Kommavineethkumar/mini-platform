@@ -1,0 +1,41 @@
+/* Live across apps (trailLive.tsx, docs/design/trail.md): one quiet line, a small dot in the other app's tint and "Live in Creative ·
+   3 here". Tokens only, so it reads in light and dark and every theme pack restyles it. The words carry the meaning; the dot only
+   says where, in the same kit hue per app as the Trail's arrival and send-off rings (trailArrive.css, trailLeave.css).
+
+   It moves once, when the line appears: the dot settles in (--dur-settle on --ease-settle) and one ring breathes out from it and
+   clears over --dur-loop-slow, as the arrival's ring opens into the window. It never loops: a count that changes later changes
+   only its words. Reduced motion, motion off or a hidden frame: it simply appears. */
+.mini-trail-live { --trail-tint: var(--accent); }
+.mini-trail-live[data-app="canvas"] { --trail-tint: var(--peer-6, var(--accent)); }
+.mini-trail-live[data-app="creative"] { --trail-tint: var(--peer-3, var(--accent)); }
+.mini-trail-live[data-app="builder"] { --trail-tint: var(--peer-1, var(--accent)); }
+
+.mini-trail-live { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; color: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mini-trail-live-words { overflow: hidden; text-overflow: ellipsis; }
+/* A border, not a fill, so the dot keeps its shape in forced colours. */
+.mini-trail-live-dot {
+  position: relative; flex: none; width: 0; height: 0; border: 3px solid var(--trail-tint); border-radius: var(--r-round);
+  animation: mini-settle var(--dur-settle) var(--ease-settle) backwards;
+}
+.mini-trail-live-dot::after {
+  content: ""; position: absolute; inset: -6px; border: 1.5px solid var(--trail-tint); border-radius: var(--r-round); opacity: 0;
+  animation: mini-trail-live-ring var(--dur-loop-slow) var(--ease-settle) var(--dur-settle) backwards;
+}
+@keyframes mini-trail-live-ring {
+  0% { opacity: .7; transform: scale(.4); }
+  100% { opacity: 0; transform: scale(1.4); }
+}
+
+/* Reduced motion: nothing moves; the dot is simply there. */
+:root[data-motion="reduced"] .mini-trail-live-dot, :root[data-motion="reduced"] .mini-trail-live-dot::after { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .mini-trail-live-dot, :root:not([data-motion="full"]) .mini-trail-live-dot::after { animation: none; }
+}
+:root[data-motion-off] .mini-trail-live-dot, :root[data-motion-off] .mini-trail-live-dot::after { animation: none; }
+/* Nobody is looking at a hidden frame (data-frame="hidden" is what apps built before data-frame-hidden still write). */
+:root[data-frame-hidden] .mini-trail-live-dot, :root[data-frame-hidden] .mini-trail-live-dot::after,
+:root[data-frame="hidden"] .mini-trail-live-dot, :root[data-frame="hidden"] .mini-trail-live-dot::after { animation: none; }
+
+@media (forced-colors: active) {
+  .mini-trail-live-dot, .mini-trail-live-dot::after { border-color: CanvasText; }
+}

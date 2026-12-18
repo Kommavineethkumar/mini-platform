@@ -1,7 +1,7 @@
 // Say only what was confirmed (Trail; trailSaid.ts): the shared words Canvas, Creative and Builder use for another app's state.
 import { describe, expect, it } from "vitest";
 import {
-  TRAIL_BOARD_NOT_CONFIRMED, TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, trailCardsDone, trailNotConfirmed, trailReviewGoing,
+  TRAIL_BOARD_NOT_CONFIRMED, TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, trailCardsDone, trailLiveHere, trailLiveShort, trailNotConfirmed, trailReviewGoing,
 } from "./index";
 
 describe("the shared words", () => {
@@ -34,5 +34,23 @@ describe("the shared words", () => {
 
   it("never claim a talk was talked over", () => {
     for (const w of [TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, trailReviewGoing(4, 4)]) expect(w).not.toMatch(/talked over/i);
+  });
+});
+
+describe("live across apps", () => {
+  it("say how many are there now, as a small whole number, and the app's name", () => {
+    expect(trailLiveHere(3)).toBe("Live in Creative · 3 here");
+    expect(trailLiveHere(1)).toBe("Live in Creative · 1 here");
+    expect(trailLiveHere(999)).toBe("Live in Creative · 999 here");
+    expect(trailLiveHere(2, "canvas")).toBe("Live in Canvas · 2 here");
+    expect(trailLiveShort(3)).toBe("3 here");
+    expect(trailLiveShort(1)).toBe("1 here");
+  });
+
+  it("say nothing for no one, no count or anything but a whole number: never that nobody is there", () => {
+    for (const n of [0, -1, 2.5, Number.NaN, Number.POSITIVE_INFINITY, "3", null, undefined, true, [3]]) {
+      expect(trailLiveHere(n)).toBe("");
+      expect(trailLiveShort(n)).toBe("");
+    }
   });
 });

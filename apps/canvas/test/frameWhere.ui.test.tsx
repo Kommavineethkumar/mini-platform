@@ -60,10 +60,10 @@ describe("the made mark as the frame's way in", () => {
   document.body.append(root);
   afterEach(() => { render(null, root); for (const n of document.querySelectorAll('[role="dialog"]')) n.remove(); });
   const tick = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
-  const show = async (marks: ShownMark[], o: { ask?: (key: string) => Promise<WorkTalk>; withWhere?: boolean } = {}) => {
-    const s = { open: vi.fn(), talk: vi.fn(), openReview: vi.fn(), openTalk: vi.fn(), ask: vi.fn(o.ask ?? (async (): Promise<WorkTalk> => ({ state: "absent" }))) };
+  const show = async (marks: ShownMark[], o: { ask?: (key: string) => Promise<WorkTalk>; withWhere?: boolean; live?: (key: string) => Promise<number | null> } = {}) => {
+    const s = { open: vi.fn(), talk: vi.fn(), openReview: vi.fn(), openTalk: vi.fn(), ask: vi.fn(o.ask ?? (async (): Promise<WorkTalk> => ({ state: "absent" }))), live: o.live ? vi.fn(o.live) : undefined };
     const where = o.withWhere === false ? {} : { openReview: s.openReview, openTalk: s.openTalk };
-    await act(async () => { render(<MadeMarks marks={marks} layer={createRef()} place={() => {}} open={s.open} talk={s.talk} askTalk={s.ask} {...where} />, root); });
+    await act(async () => { render(<MadeMarks marks={marks} layer={createRef()} place={() => {}} open={s.open} talk={s.talk} askTalk={s.ask} askLive={s.live} {...where} />, root); });
     return s;
   };
   const button = () => must(root.querySelector<HTMLButtonElement>("button.made-mark"), "mark");
@@ -135,6 +135,43 @@ describe("the made mark as the frame's way in", () => {
     expect(panel()).toBeNull();
     expect(document.activeElement).toBe(button());
     expect(button().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("live across apps: with people in the talk now, the mark shows a dot and the count, and its name and the talk's row say it", async () => {
+    const s = await show([mark({ kept, talked })], { live: async () => 3 });
+    await tick();
+    expect(s.live).toHaveBeenCalledWith(KEY);
+    const pill = must(button().querySelector<HTMLElement>(".mini-trail-live"), "live pill");
+    expect(pill.textContent).toBe("3 here");
+    expect(pill.dataset.app).toBe("creative");
+    expect(pill.querySelector(".mini-trail-live-dot")?.getAttribute("aria-hidden")).toBe("true");
+    // The words carry it, not the colour; and nothing announces each answer.
+    expect(button().getAttribute("aria-label")).toBe("Made in Builder · Tally, Live in Creative · 3 here, see where this frame went");
+    expect(root.querySelector("[aria-live]")).toBeNull();
+    await act(async () => { button().click(); });
+    await tick();
+    // Opening the panel asks again, and the talk's row says it under how the talk is going.
+    expect(s.live).toHaveBeenCalledTimes(2);
+    const talkRow = must(panel()?.querySelector<HTMLElement>('.frame-where-row[data-place="talk"]'), "talk row");
+    expect(talkRow.querySelector(".mini-trail-live")?.textContent).toBe("Live in Creative · 3 here");
+    expect(panel()?.querySelectorAll(".mini-trail-live")).toHaveLength(1);
+    await pressEscape();
+  });
+
+  it("live across apps: with no one there, no answer or no talk, the mark says nothing more and never that nobody is there", async () => {
+    for (const live of [async () => 0, async () => null, () => Promise.reject(new Error("gone"))]) {
+      await show([mark({ kept, talked })], { live });
+      await tick();
+      expect(root.querySelector(".mini-trail-live")).toBeNull();
+      expect(button().getAttribute("aria-label")).toBe("Made in Builder · Tally, see where this frame went");
+      expect(root.textContent).not.toMatch(/no one|nobody|0 here/i);
+      render(null, root);
+    }
+    // A frame with a review only has no talk to ask about.
+    const s = await show([mark({ review: { title: "Sign-up idea" } })], { live: async () => 3 });
+    await tick();
+    expect(s.live).not.toHaveBeenCalled();
+    expect(root.querySelector(".mini-trail-live")).toBeNull();
   });
 
   it("Tab stays inside the frame's places so keyboard users can reach more than the first action", async () => {

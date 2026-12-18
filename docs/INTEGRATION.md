@@ -158,10 +158,10 @@ at most three presence colours and never a name or id. No provider, `down`, an e
 
 ## `work.feedback`: a frame link for what people said about work Builder sent out
 
-Status: v1.9, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
+Status: v1.10, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
 shapes and parsers are `@mini/sdk` `workFeedback.ts`. Canvas provides `work.feedback.canvas`, Creative `work.feedback.creative`
 (one id per provider, as for `work.here`); Builder consumes both, `optional`, Canvas consumes `work.feedback.creative`,
-`optional`, for 1.6's `talk`, and Creative consumes `work.feedback.canvas`, `optional`, for 1.7's `boards`. One call, `notes` with `{ project }`; the answer is
+`optional`, for 1.6's `talk` and 1.10's `talk-live`, and Creative consumes `work.feedback.canvas`, `optional`, for 1.7's `boards`. One call, `notes` with `{ project }`; the answer is
 `{ notes: [{ id, text, part?, at, resolved?, answered?, answers? }], place: { title, back } }`, text only, at most 50 notes and 8 KB.
 Providers read their own stored rooms with presence off, so nobody is put in a room to be asked; a slow read answers with the
 last answer. No provider, `down`, an error or a timeout all read as nothing came back.
@@ -182,7 +182,7 @@ being cut or joined). Creative puts it in the newest review session started from
 (`fromApp: { app: "builder", at, ask: true }`) and answers `{ ok: true, id }`, `id` an opaque hash of that card, or `{ ok: false }`
 for no such session, a view-only or ended one, or three questions there still without an answer. A note that answers it (a card
 right under it in its lane, or stacked on it) comes back from `notes` with `answers: <that id>`; the question itself never does.
-Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.9.0` with `answered`, `update`, `ask`,
+Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.10.0` with `answered`, `update`, `ask`,
 `screen`, `made`, `boards`, `talk-key`, `talk-board`; 1.9's `talk-board` with exactly `{ key }` answers which board holds the frame
 that talk is about, `{ ok: true, board: { name, back } }`, `{ ok: true }` or `{ ok: false }`, asked by Creative's "Where this session is"):
 it opens one comment thread with no author (`fromApp: { app: "builder", at, ask: true }`) on that project's newest arrival on the
@@ -256,6 +256,17 @@ only when Creative lists `talk-back`; a started talk's answer then also carries 
 refuses `back`. Builder asks when the app's working screen opens and when its "Where this app is" panel opens ("The talk in Where
 this app is" in [design/trail.md](design/trail.md)). Only the project id and the talk key travel out; no card words, names, ids of
 people or votes come back.
+1.10 (Creative feature `talk-live`; both manifests and the catalog say `1.10.0`, Creative's list ending in `talk`, `talk-back`,
+`talk-live`) says whether anyone is in a talk right now. Canvas (the frame's made mark) and Builder ("Where this app is") call
+`talk-live` on Creative with exactly `{ key }` (`parseWorkFeedbackTalkLiveAsk`), only when Creative lists `talk-live`; Creative
+answers `{ ok: true, here }` with `here` a whole number 0 to 999 (people in that talk's session now, one per person, counted from
+a session room it already has open on that device), `{ ok: true }` when it cannot tell (no such talk, or the session is not open
+there: Creative never opens a room to look, which would put the person in it), or `{ ok: false }`. `parseWorkFeedbackTalkLive` reads
+exactly those keys and anything else as no answer; `workTalkLiveHere` gives the count to show, 1 or more, else nothing. It is a
+separate read-only call rather than a flag on `talk`, because `talk` reads the session's cards and `talk-live` is asked again while
+a mark is on screen (every 30 s, on focus, never while hidden). With no count, the asker shows nothing more and never says nobody
+is there ("Live across apps" in [design/trail.md](design/trail.md)). Only the talk key travels out and only the count comes back:
+no names, ids, colours or presence entries.
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
 ## `work.cards`: a frame link for the cards a session has now

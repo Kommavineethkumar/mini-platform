@@ -200,7 +200,7 @@ describe("the talk in Where this app is (1.8, `talk-back`): the session's way ba
     const drop = keepOpenRoom("s1", { status: "live", presence: () => [], scope: { self: null }, entries: () => ITEMS } as never);
     await act(async () => { render(h(Serve, { pane: () => ({ collab: undefined, kv: kv as never, listed: (s: string) => LISTED[s] }) }), root); });
     const link = served.get("work.feedback.creative");
-    expect(link?.features).toEqual(["answered", "update", "ask", "screen", "made", "talk", "talk-back"]);
+    expect(link?.features).toEqual(["answered", "update", "ask", "screen", "made", "talk", "talk-back", "talk-live"]);
     const call = (args: unknown) => link?.onCall?.("talk", args, { appId: "dev.mini.builder" });
     const withBack = await call({ key: KEY, back: true });
     expect(withBack).toEqual({ ok: true, started: true, cards: 3, done: 2, back: { session: "s1", title: "Review: Tally", kind: "review" } });

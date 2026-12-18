@@ -27,9 +27,9 @@
 // And over everything that crossed between the apps (every link message, call, answer and hand-off): no person's name, id,
 // presence or vote, by a deny-list of keys and the values planted in the fixtures.
 import { afterEach, describe, expect, it } from "vitest";
-import { keepTrail, readTrailFrom, TRAIL_BOARD_NOT_CONFIRMED, TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, withTrail, withTrailFrom } from "@mini/kit";
+import { keepTrail, readTrailFrom, TRAIL_BOARD_NOT_CONFIRMED, TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, trailLiveHere, withTrail, withTrailFrom } from "@mini/kit";
 import {
-  serveWorkCards, serveWorkFeedback, workCardsSource, workFeedbackSource, type CollabRoomOptions, type Kv, type LinkProvider,
+  serveWorkCards, serveWorkFeedback, workCardsSource, workFeedbackSource, workTalkLiveHere, type CollabRoomOptions, type Kv, type LinkProvider,
   type MiniCollab, type MiniLink, type WorkFeedbackSource, type WorkOutlineUpdate, type WorkUpdateCounts,
 } from "@mini/sdk";
 import { makeLink, parseLinkMessage } from "@mini/sdk/link";
@@ -47,7 +47,7 @@ import { isBox, transact, type BoxShape, type Doc, type DocOp, type ShapeId } fr
 import { sketchInStepPlan } from "../../../../apps/canvas/src/screenSketch";
 import { readSessionBoards } from "../../../../apps/canvas/src/sessionBoards";
 import { arrivalCardIds, keepSessionCards, readSessionCards as readCanvasSessionCards, SESSION_CARDS_KEY, sessionArrivalRecord, sessionArrivals } from "../../../../apps/canvas/src/sessionInStep";
-import { frameWhere, talkState as canvasTalkState } from "../../../../apps/canvas/src/frameWhere";
+import { frameWhere, liveOf as canvasLiveOf, talkState as canvasTalkState, whereLabel as canvasWhereLabel } from "../../../../apps/canvas/src/frameWhere";
 import { readInStepHint, wantedFirst } from "../../../../apps/canvas/src/sessionUpdate";
 import { keepSketchReviewIn as canvasKeepSketchReview, newSketchKey, sketchReviewIn } from "../../../../apps/canvas/src/sketchReview";
 import { keptCompare } from "../../../../apps/canvas/src/sketchKept";
@@ -64,7 +64,7 @@ import { backArrived as canvasBackArrived } from "../../../../apps/canvas/src/tr
 import { aboutLane } from "../../../../apps/creative/src/aboutPart";
 import { askSession } from "../../../../apps/creative/src/askLink";
 import { readSessionCards as readCreativeSessionCards, cardIdOf } from "../../../../apps/creative/src/cardsLink";
-import { markSessionNote, readSessionFeedback, readTalkStatus } from "../../../../apps/creative/src/feedbackLink";
+import { markSessionNote, readSessionFeedback, readTalkLive, readTalkStatus } from "../../../../apps/creative/src/feedbackLink";
 import { handoffId as creativeHandoffId, readBack as creativeReadBack, sendTo as creativeSendTo, toCanvas as creativeToCanvas } from "../../../../apps/creative/src/handoff";
 import { appOutlineId, boardOf, isAppOutline, newSessionId, parseParams, validItem, type Card, type Item, type Kind, type SessionInfo, type Vote } from "../../../../apps/creative/src/model";
 import { arrivalSketchKey, followSketch, keepSketchReviewIn as creativeKeepSketchReview, readSketchReviews, SKETCH_REVIEWS_KEY } from "../../../../apps/creative/src/reviewFollows";
@@ -74,13 +74,13 @@ import { arrivalSketch, keepSketch as creativeKeepSketch, keptSketch } from "../
 import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionHere, talkSessionIn, unseenSeeds } from "../../../../apps/creative/src/talkAgain";
 import { keepSessionListing, listedTalkKey, talkBoardAfter, talkBoardOf } from "../../../../apps/creative/src/talkBoard";
 import { arrivalSeeds, type SeedCard } from "../../../../apps/creative/src/talkOver";
-import { openRoomEntries, openRoomOf, readBook as readCreativeBook, sessionTrail, TRAIL_BOOK_KEY as CREATIVE_TRAIL_BOOK } from "../../../../apps/creative/src/trail";
+import { keepOpenRoom, openRoomEntries, openRoomOf, readBook as readCreativeBook, sessionTrail, TRAIL_BOOK_KEY as CREATIVE_TRAIL_BOOK } from "../../../../apps/creative/src/trail";
 import { backArrived as creativeBackArrived } from "../../../../apps/creative/src/trailArrive";
 // Builder
 import { keepSketch as builderKeepSketch, madeArgs, markTold, missingParts, sketchFor, type SketchBook } from "../../../../apps/builder/src/core/arrivedSketch";
 import { canvasOutline, readPromptArrival, screenOf, sendTo as builderSendTo, type AppSummary } from "../../../../apps/builder/src/core/handoff";
 import { markReviewTold, reviewMadeArgs } from "../../../../apps/builder/src/core/reviewFollows";
-import { actionWords, askTalk, rowUpdated, talkAfter, talkState as builderTalkState, wherePlaces } from "../../../../apps/builder/src/core/whereItIs";
+import { actionWords, askTalk, askTalkLive, liveOn, rowUpdated, talkAfter, talkState as builderTalkState, wherePlaces } from "../../../../apps/builder/src/core/whereItIs";
 import { behindShort, behindWords, inStepSaid } from "../../../../apps/builder/src/core/inStep";
 
 // ------------------------------------------------------------------ the people in the fixtures, who must never cross
@@ -342,6 +342,8 @@ describe("Trail, end to end", () => {
       reviewMade: (m, until) => followSketch(m, until, { ...creativePane(), openRoom: openRoomOf }),
       talk: (key, o) => readTalkStatus(key, { ...creativePane(), openEntries: openRoomEntries }, o),
       talkBack: true,
+      // Live across apps (1.10): Creative's session screen is on screen here (not hidden).
+      talkLive: (key) => readTalkLive(key, { ...creativePane(), openEntries: openRoomEntries }, { hidden: () => false }),
     }));
     served.push(serveWorkCards(creativeLink, (back) => readCreativeSessionCards(back, { ...creativePane(), openEntries: openRoomEntries })));
 
@@ -612,6 +614,39 @@ describe("Trail, end to end", () => {
     // A `from` that would carry anything more (a person) is no `from`: the session opens as before, with no moment.
     expect(readTrailFrom({ ...(lastOpened("dev.mini.creative") as object), from: { app: "builder", place: "Tally", by: ASHA.name } })).toBeNull();
 
+    // ---------------------------------------------------------------- 6c. live across apps
+
+    // Nobody has the talk's session open on this device's Creative: it cannot see who is there, and never opens the room to look
+    // (that would put the person in it). Canvas and Builder show nothing more, and never say that nobody is there.
+    const opensBefore = creativeRooms.opened.length;
+    expect(await canvasAsks.talkLive(talk1.mark.key)).toEqual({ state: "unseen" });
+    expect(await askTalkLive(builder, talk1.mark.key)).toBeNull();
+    expect(creativeRooms.opened.length).toBe(opensBefore);
+    // Asha has the session open here (Session.tsx keeps its room open); Ben is in it on his device, and Asha on another one too.
+    const liveRoom = {
+      scope: creativeScope, status: "live",
+      presence: () => [{ id: BEN.id, name: BEN.name, hue: 3, session: PRESENCE_ID }, { id: ASHA.id, name: ASHA.name, hue: 1, session: "pr_asha_2" }],
+    };
+    const leaveRoom = keepOpenRoom(talkSession, liveRoom as unknown as Parameters<typeof keepOpenRoom>[1]);
+    try {
+      // A count, one per person: Asha (here and on her other device) and Ben. Only the key went; only the count came back.
+      expect(await canvasAsks.talkLive(talk1.mark.key)).toEqual({ state: "known", here: 2 });
+      const n = await askTalkLive(builder, talk1.mark.key);
+      expect(n).toBe(2);
+      // Canvas's mark and Builder's row say it in the same shared words.
+      expect(canvasLiveOf({ talked: true, going, live: n })).toBe(2);
+      expect(canvasWhereLabel(APP.name, n)).toBe("Made in Builder · Tally, Live in Creative · 2 here, see where this frame went");
+      expect(liveOn({ kind: "talk" }, n)).toBe(2);
+      expect(trailLiveHere(n)).toBe("Live in Creative · 2 here");
+      // A key no talk has, or a session not listed here: nothing seen, nothing said.
+      expect(await canvasAsks.talkLive("0000000000000000")).toEqual({ state: "unseen" });
+      // The answers that crossed carry the count alone.
+      const liveAnswers = crossed.filter((c) => JSON.stringify(c.data).includes("talk-live"));
+      expect(liveAnswers.length).toBeGreaterThan(0);
+    } finally { leaveRoom(); }
+    // The session screen closed here: no count again, not "nobody".
+    expect(await canvasAsks.talkLive(talk1.mark.key)).toEqual({ state: "unseen" });
+
     // ---------------------------------------------------------------- 7. the board knows the session
 
     // The talk's session is put on the board (Session.tsx "Put on a board", Canvas App.tsx `arrivalPut`).
@@ -706,6 +741,12 @@ describe("Trail, end to end", () => {
       ["talk", "Creative review not confirmed", "Open the talk"],
       ["kept", "Keeps 3 of 4 sketched parts", "Compare"],
     ]);
+    // Live across apps: no answer is not "nobody is there". The mark and the talk's row say nothing more.
+    const live = await canvasAsks.talkLive(KEY);
+    expect(live).toEqual({ state: "absent" });
+    expect(canvasWhereLabel("Tally", canvasLiveOf({ talked: true, going, live: workTalkLiveHere(live) }))).toBe("Made in Builder · Tally, see where this frame went");
+    expect(frameWhere({ app: "Tally", talked: true, going, live: workTalkLiveHere(live) }).some((r) => r.live !== undefined)).toBe(false);
+    expect(await askTalkLive(builder, KEY)).toBeNull();
 
     // Builder: Creative counted the talk when the working screen opened; now Canvas (and Creative) give no answer.
     expect(await builder.talkKey("prj_tally")).toEqual({ state: "absent" });

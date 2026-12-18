@@ -229,3 +229,38 @@ export function talkProgress(kind: Kind, entries: Iterable<{ id: string; value: 
   }
   return { cards, done };
 }
+
+// ------------------------------------------------------------------ live across apps (docs/design/trail.md "Live across apps")
+
+/** What the live count reads of a session room a session screen here has open: its state, the presence it holds, who this device is. */
+export interface LiveRoom {
+  status: string;
+  presence(): readonly { id?: string; session?: string }[];
+  freshPresence?(): readonly { id?: string; session?: string }[];
+  scope: { self?: { id?: string } | null };
+}
+
+/** The most a live count says; more than that is said as this many. */
+export const TALK_LIVE_MAX = 999;
+
+/**
+ * How many people are in a session right now, from a room this Creative already has open (never one opened to look, which would
+ * put the person in it): one per person, however many windows or devices they have, by their id, or by their connection where a
+ * peer has no id. This device's person counts only while the session screen is on screen here (`hidden` false): a hidden frame
+ * sends no heartbeat, so the others no longer see them in it. Null when it cannot be known (no room open here, or one that is not
+ * live: loading, offline, closed, access removed). A count only: no names, ids, colours or anything else leaves this function.
+ */
+export function talkLiveCount(room: LiveRoom | null | undefined, hidden: boolean): number | null {
+  if (room?.status !== "live") return null;
+  let peers: readonly { id?: string; session?: string }[];
+  try { peers = room.freshPresence?.() ?? room.presence(); } catch { return null; }
+  const people = new Set<string>();
+  const self = typeof room.scope?.self?.id === "string" ? room.scope.self.id.trim() : "";
+  if (self && !hidden) people.add(`user:${self}`);
+  for (const p of peers) {
+    const id = typeof p?.id === "string" ? p.id.trim() : "";
+    if (id) people.add(`user:${id}`);
+    else if (typeof p?.session === "string" && p.session.trim()) people.add(`session:${p.session}`);
+  }
+  return Math.min(people.size, TALK_LIVE_MAX);
+}

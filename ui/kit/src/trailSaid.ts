@@ -33,3 +33,23 @@ export function trailReviewGoing(cards?: number, done?: number): string {
   const counted = cards !== undefined && done !== undefined ? trailCardsDone(cards, done, true) : "";
   return counted ? `${TRAIL_REVIEW_STARTED} · ${counted}` : TRAIL_REVIEW_STARTED;
 }
+
+// ------------------------------------------------------------------ live across apps (docs/design/trail.md "Live across apps")
+
+/** A count another app confirmed: a whole number of 1 or more, else null (no count is never "nobody"). */
+const liveCount = (n: unknown): number | null => (typeof n === "number" && Number.isInteger(n) && n >= 1 ? n : null);
+
+/** How many are there, in two words: "3 here", "1 here". Empty for no count. */
+export function trailLiveShort(n: unknown): string {
+  const c = liveCount(n);
+  return c === null ? "" : `${c} here`;
+}
+
+/**
+ * People are in the other app's place right now, as that app counted them: "Live in Creative · 3 here", "Live in Creative · 1 here".
+ * Empty for no count, 0, or anything but a whole number: with no one there, or no answer, nothing is said, never "no one is there".
+ */
+export function trailLiveHere(n: unknown, app: TrailApp = "creative"): string {
+  const short = trailLiveShort(n);
+  return short ? `Live in ${TRAIL_APP_NAME[app]} · ${short}` : "";
+}
