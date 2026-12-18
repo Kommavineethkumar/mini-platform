@@ -12,7 +12,8 @@ import { currentRoomId, rooms, saveAsRoom } from "../state/roomsStore";
 import { appName } from "../state/sidebar";
 import { layout, phoneMode, tabletMode } from "../state/store";
 import { paneCountWords, roomCardLabel, stepCard } from "../state/tabletRooms";
-import { closeRoomsSheet, enterFromSheet, openRoomsSheet, pinSlideIn, roomsSheetMode, roomsSheetOpen, setSlide } from "../state/tabletRoomsStore";
+import { closeRoomsSheet, enterFromSheet, openRoomsSheet, pinSlideIn, roomsSheetMode, roomsSheetOpen, setSlide, slideOpen, slideView } from "../state/tabletRoomsStore";
+import { returnFocus } from "./focusReturn";
 import { Miniature } from "./sidebar/Miniature";
 import "./sidebar/rooms.css";
 import "./tabletRooms.css";
@@ -72,11 +73,22 @@ function RoomsSheet() {
   const canSave = columns(layout.value).length > 0 || !!dockOf(layout.value);
   const [saved, setSaved] = useState<string | null>(null);
 
-  // Focus the room you are in (else the first card, else Save) when the sheet comes up; give it back when it goes.
+  // Focus the current card when the sheet opens. On close, restore only focus the sheet still owns.
   useLayoutEffect(() => {
-    focusFirstRoomControl(box.current);
+    const sheet = box.current;
     const back = returnTo.current;
-    return () => { if (back?.isConnected) back.focus(); };
+    focusFirstRoomControl(sheet);
+    return () => {
+      if (!sheet) return;
+      const doc = sheet.ownerDocument;
+      const active = doc.activeElement;
+      if (!unplacedFocus(active) && !sheet.contains(active)) return;
+      // A connected opener may now be folded behind the slide-over tab, even before the DOM reflects its new state.
+      const pane = back?.closest<HTMLElement>(".pane[data-pane]");
+      const folded = pane?.dataset.slideOver === "shut" || (pane && !slideOpen.peek() && slideView()?.id === pane.dataset.pane);
+      if (!folded && returnFocus(back)) return;
+      returnFocus(doc.querySelector<HTMLButtonElement>(".tr-band-btn"));
+    };
   }, []);
   // Room changes (including another window's deletion) or a layout change can remove the active button.
   // Keep the modal operable without replacing any focus that intentionally moved elsewhere.

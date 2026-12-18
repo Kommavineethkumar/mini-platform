@@ -13,7 +13,7 @@ import { emptyHistory } from "../state/layoutHistory";
 import { labTabletRooms } from "../state/labs";
 import { __resetRoomsForTests, currentRoomId, deleteRoomWithUndo, enterRoom, rooms, saveAsRoom } from "../state/roomsStore";
 import { folded, sidebarEntries } from "../state/sidebar";
-import { apps, coarsePointer, contexts, focusedId, layout, layoutHistory, maxPanes, tabletMode, winH, winW } from "../state/store";
+import { apps, coarsePointer, contexts, focusedId, focusView, layout, layoutHistory, maxPanes, tabletMode, winH, winW } from "../state/store";
 import { closeRoomsSheet, installSwipes, openRoomsSheet, roomsSheetOpen, slideOpen, wireTabletRooms } from "../state/tabletRoomsStore";
 import { paneRunners } from "./paneCommands";
 import { Panes } from "./Panes";
@@ -467,6 +467,53 @@ describe("the Rooms sheet", () => {
     expect(document.activeElement).toBe(q(`.tr-card[data-room="${ferry.id}"]`));
     act(() => { expect(deleteRoomWithUndo(ferry.id)).toBe(true); outside.focus(); });
     expect(document.activeElement).toBe(outside);
+  });
+
+  it("keeps newer Browser focus when a saved-room card closes the sheet over a folded Terminal", () => {
+    const ownerParams = { browser: { fixtureOwner: "browser" }, term: { fixtureOwner: "terminal" } };
+    layout.value = { ...THREE, items: THREE.items.map(item => ({ ...item, params: ownerParams[item.appId as keyof typeof ownerParams] })) };
+    focusedId.value = "t";
+    const target = saveAsRoom({ name: "Saved focus in Terminal" });
+    if (!target) throw new Error("missing target room");
+    focusedId.value = "b";
+    saveAsRoom({ name: "Temporary Browser focus" });
+    draw(h("div", null, h(Panes, {}), h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+    const opener = q<HTMLButtonElement>(".tr-band-btn");
+    const browser = q<HTMLButtonElement>('[aria-label="View options"]', pane("b"));
+    act(() => { opener.focus(); opener.click(); });
+    const card = q<HTMLButtonElement>(`.tr-card[data-room="${target.id}"]`);
+    act(() => {
+      card.click();
+      focusView("b");
+      browser.focus();
+    });
+    expect(currentRoomId.value).toBe(target.id);
+    expect(root.querySelector(".tr-sheet")).toBeNull();
+    expect(document.activeElement).toBe(browser);
+    expect(focusedId.value).toBe("b");
+    expect(pane("t").dataset.slideOver).toBe("shut");
+    expect(layout.value.items.find(item => item.id === "b")?.params).toEqual(ownerParams.browser);
+    expect(layout.value.items.find(item => item.id === "t")?.params).toEqual(ownerParams.term);
+  });
+
+  it("does not restore keyboard focus to the Terminal opener after Rooms folded its slide-over", () => {
+    draw(h("div", null, h(Panes, {}), h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    const terminal = q<HTMLButtonElement>('[aria-label="View options"]', pane("t"));
+    act(() => terminal.focus());
+    expect(document.activeElement).toBe(terminal);
+    const refocus = vi.spyOn(terminal, "focus");
+    try {
+      act(() => { openRoomsSheet(); });
+      expect(pane("t").dataset.slideOver).toBe("shut");
+      const close = q<HTMLButtonElement>(".tr-grab");
+      act(() => { close.focus(); close.click(); });
+      expect(root.querySelector(".tr-sheet")).toBeNull();
+      expect(terminal.isConnected).toBe(true);
+      expect(refocus).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(q(".tr-band-btn"));
+      expect(focusedId.value).toBe("b");
+    } finally { refocus.mockRestore(); }
   });
 
   it.each(["sheet", "direct", "wide"] as const)("entering a three-pane room keeps saved focus visible (%s)", (via) => {
