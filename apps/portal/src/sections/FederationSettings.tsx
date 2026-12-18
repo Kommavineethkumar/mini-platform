@@ -43,7 +43,7 @@ function Peers({ v }: { v: OrgFederation }) {
   const [query, setQuery] = useState("");
   const rows = peerRows(v.policy);
   const needle = query.trim().toLowerCase();
-  const visible = needle ? rows.filter(row => [row.entry, row.peer, row.policy].some(text => text.toLowerCase().includes(needle))) : rows;
+  const visible = needle ? rows.filter(row => [row.entry, row.peer, row.covers, row.policy].some(text => text.toLowerCase().includes(needle))) : rows;
   return (
     <Section title="Saved federation peers" sub="Saved policy, not delivery status">
       {(rows.length > 5 || query) && <SearchBox placeholder="Find saved peer" value={query} onInput={setQuery} />}

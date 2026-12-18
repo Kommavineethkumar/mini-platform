@@ -139,6 +139,32 @@ it.each([false, true])("finds only matching saved federation allow entries witho
   expect(world.writes).toEqual([]);
 });
 
+it.each([false, true])("finds the saved scope already shown in the Covers column (editor: %s)", async canEdit => {
+  world.canEdit = canEdit;
+  world.allow = ["riverbend.example", "riverbend.example/studio", "northshore.example", "local/research", "ocean.example", "ridge.example", "bay.example"];
+  world.deny = ["riverbend.example/studio"];
+  setAccount("acct");
+  await act(async () => { render(<FederationSettings />, root); });
+  await vi.waitFor(() => expect(table()?.querySelectorAll("tbody tr")).toHaveLength(7));
+  const find = root.querySelector<HTMLInputElement>('input[aria-label="Find saved peer"]');
+  if (!find) throw new Error("Missing saved peer search");
+  const rows = () => [...(table()?.querySelectorAll("tbody tr") ?? [])].map(row => row.textContent);
+  const type = async (query: string) => await act(() => { find.value = query; find.dispatchEvent(new Event("input", { bubbles:true })); });
+  await type("  ONE ORGANISATION  ");
+  expect(rows()).toEqual([
+    "riverbend.example/studioOne organisation thereDenied: a deny entry wins",
+    "research (this portal)One organisation on this portalAllowed",
+  ]);
+  await type("on this portal");
+  expect(rows()).toEqual(["research (this portal)One organisation on this portalAllowed"]);
+  find.focus();
+  await act(() => { find.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true })); });
+  expect(rows()).toHaveLength(7);
+  expect(document.activeElement).toBe(find);
+  expect(world.reads).toEqual([["acct", "GET", "/orgs/org/federation", undefined]]);
+  expect(world.writes).toEqual([]);
+});
+
 it.each([false, true])("shows the empty saved-peer next step only to someone who can take it (editor: %s)", async canEdit => {
   world.canEdit = canEdit;
   world.allow = [];
