@@ -14,6 +14,35 @@ async function click(label: string) {
   await act(() => { b.click(); });
 }
 
+it("announces the exact changed-line totals in the same status as the pending read", async () => {
+  let finish: (pair: readonly [string, string]) => void = () => {};
+  const load = vi.fn(() => new Promise<readonly [string, string]>(resolve => { finish = resolve; }));
+  await act(() => render(<AgentPlanComparison from={2} to={3} current={() => true} load={load} />, root));
+  await click("Compare versions 2 and 3");
+  const status = root.querySelector('[role="status"]');
+  expect(status?.textContent).toBe("Checking both published plans…");
+  expect(root.querySelector('[aria-label="Added lines in version 3"]')).toBeNull();
+  await act(async () => finish(["Keep\nFirst owner", "Keep\nOther owner\nCheck coverage"]));
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Added lines in version 3"]')).not.toBeNull());
+  expect(root.querySelector('[role="status"]')).toBe(status);
+  expect(status?.textContent).toBe("2 lines added, 1 line removed.");
+  expect(root.querySelector('[aria-label="Added lines in version 3"]')?.textContent).toContain("Check coverage");
+  expect(root.querySelector('[aria-label="Removed lines in version 2"]')?.textContent).toContain("First owner");
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ["same plan", "Same words", "Same words", "The published plan text is unchanged."],
+  ["large plan", "x".repeat(24_001), "Different words", "These plans are too long for a line comparison. Read both published plans above."],
+] as const)("does not present line totals for a %s", async (_label, before, after, message) => {
+  const load = vi.fn(async () => [before, after] as const);
+  await act(() => render(<AgentPlanComparison from={2} to={3} current={() => true} load={load} />, root));
+  await click("Compare versions 2 and 3");
+  expect(root.querySelector('[role="status"]')?.textContent).toBe(message);
+  expect(root.querySelector('[aria-label^="Added lines"]')).toBeNull();
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
 it("retries the same plan pair without showing any partial comparison", async () => {
   const load = vi.fn<() => Promise<readonly [string, string]>>()
     .mockRejectedValueOnce(new Error("Fixture could not read the later plan"))
@@ -23,6 +52,7 @@ it("retries the same plan pair without showing any partial comparison", async ()
   await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
   expect(root.textContent).not.toContain("Original owner");
   expect(root.textContent).not.toContain("New owner");
+  expect(root.querySelector('[role="status"]:not([hidden])')).toBeNull();
 
   expect(button("Retry comparison")).toBeDefined();
   await click("Retry comparison");
@@ -46,6 +76,7 @@ it("does not show a late comparison if you close while retrying", async () => {
   await act(() => finish(["Old plan", "Later plan"]));
   expect(button("Compare versions 1 and 2")).toBeDefined();
   expect(root.textContent).not.toContain("Later plan");
+  expect(root.querySelector('[role="status"]')).toBeNull();
   expect(load).toHaveBeenCalledTimes(2);
 });
 
