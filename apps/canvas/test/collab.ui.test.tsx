@@ -6845,6 +6845,32 @@ describe("Comments on frames", () => {
     expect(host.querySelector(".fb-thread[data-orphan]")).toBeNull();
   });
 
+  it("keeps read-only keyboard focus with the shared thread when its frame link retires", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Keep the original warning", 1));
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Review the second design", 2));
+    await mount(teamScope("viewer"));
+    await waitFor(() => expect(pins()).toHaveLength(2));
+    await click(must(pins().find(pin => pin.dataset.frame === "asha1:1")));
+    await waitFor(() => expect(button("All comments")).toBeTruthy());
+    await click(button("All comments"));
+    await waitFor(() => expect(host.querySelectorAll(".fb-thread")).toHaveLength(2));
+    const thread = must([...host.querySelectorAll<HTMLElement>(".fb-thread")].find(row => row.textContent?.includes("Keep the original warning")));
+    const link = must(thread.querySelector<HTMLButtonElement>(".fb-frame button"));
+    link.focus();
+    expect(document.activeElement).toBe(link);
+    const before = notes.entries();
+    await act(async () => { await asha.remove("asha1:1"); });
+    await waitFor(() => expect(thread.hasAttribute("data-orphan")).toBe(true));
+    expect(thread.textContent).toContain("Frame removed");
+    expect(thread.textContent).toContain("Keep the original warning");
+    expect(link.isConnected).toBe(false);
+    expect(document.activeElement).toBe(thread);
+    expect(notes.entries()).toEqual(before);
+  });
+
   it("a view-only role sees the markers and threads but cannot add, and says so", async () => {
     const asha = await teammate();
     await twoFrames(asha);
