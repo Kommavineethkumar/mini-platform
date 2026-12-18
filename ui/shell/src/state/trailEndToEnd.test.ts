@@ -1,0 +1,547 @@
+// Trail, end to end (docs/design/trail.md, "End to end"): one run through the whole documented chain with the real link and pure
+// code of Canvas, Creative and Builder together, the real SDK link client (`makeLink`) in each app's frame and the real shell
+// broker (`LinkBroker`) between them, bound by the apps' own manifests. Only the host is faked: each app's kv, the rooms
+// (`mini.collab`, in memory), `mini.ui.openView` (each app's own `sendTo` runs against it) and the time.
+//
+// Where an app's own glue lives in a component or a hook (App.tsx, Session.tsx, `useServe…` in feedbackLink.ts and cardsLink.ts),
+// this file repeats that glue in a few lines around the same pure functions, and says so where it does. The steps:
+//
+//   1. A Canvas frame drawn as a screen goes to Builder (`toBuilder` with `screen`); Builder reads it (`readPromptArrival`).
+//   2. The sketch is reviewed before it's built (`toCreative` with `screen` and a sketch key); Creative keeps the key.
+//   3. The review follows the sketch into the app: Builder tells Creative `made`; the session's cards come home to Builder.
+//   4. Builder tells Canvas `made` and Updates: the frame is kept in step, it remembers the sketch, and `keptCompare` says how.
+//   5. Talk it over (`toCreativeTalk`), then again: the same key, only the new difference in `add`.
+//   6. How the talk is going: Canvas asks Creative `talk {key}` and gets counts.
+//   7. The board knows the session: Creative asks Canvas `boards {session}`; Canvas asks Creative's cards and says `older`.
+//   8. Update from the session: Creative's Update link carries `inStep`; Canvas's `readInStepHint` takes it.
+//
+// And over everything that crossed between the apps (every link message, call, answer and hand-off): no person's name, id,
+// presence or vote, by a deny-list of keys and the values planted in the fixtures.
+import { afterEach, describe, expect, it } from "vitest";
+import { keepTrail, withTrail } from "@mini/kit";
+import {
+  serveWorkCards, serveWorkFeedback, workCardsSource, workFeedbackSource, type CollabRoomOptions, type Kv, type LinkProvider,
+  type MiniCollab, type MiniLink, type WorkFeedbackSource, type WorkOutlineUpdate, type WorkUpdateCounts,
+} from "@mini/sdk";
+import { makeLink, parseLinkMessage } from "@mini/sdk/link";
+import { personalCollabScope, type CollabScope } from "@mini/types";
+import { LinkBroker, type BrokerApp, type BrokerFrame } from "./islandLink";
+// Canvas
+import { arrivalsFrom, readBoardFeedback, markBoardNote, sessionBoardsPane, type BoardFeedbackPane } from "../../../../apps/canvas/src/feedbackLink";
+import {
+  arrivalOps, handoffId as canvasHandoffId, readBoardArrival, selectionOutline, sendTo as canvasSendTo, toBuilder as canvasToBuilder,
+  toCreative as canvasToCreative, type CanvasBack,
+} from "../../../../apps/canvas/src/handoff";
+import { INSTEP_KEY, inStepPlan, keepInStep, readInStep } from "../../../../apps/canvas/src/boardInStep";
+import { madeInOf, madeInOps } from "../../../../apps/canvas/src/madeIn";
+import { isBox, transact, type BoxShape, type Doc, type DocOp, type ShapeId } from "../../../../apps/canvas/src/model";
+import { sketchInStepPlan } from "../../../../apps/canvas/src/screenSketch";
+import { readSessionBoards } from "../../../../apps/canvas/src/sessionBoards";
+import { arrivalCardIds, keepSessionCards, readSessionCards as readCanvasSessionCards, SESSION_CARDS_KEY, sessionArrivalRecord, sessionArrivals } from "../../../../apps/canvas/src/sessionInStep";
+import { readInStepHint, wantedFirst } from "../../../../apps/canvas/src/sessionUpdate";
+import { keepSketchReviewIn as canvasKeepSketchReview, newSketchKey, sketchReviewIn } from "../../../../apps/canvas/src/sketchReview";
+import { keptCompare } from "../../../../apps/canvas/src/sketchKept";
+import { keepMade } from "../../../../apps/canvas/src/sketchMade";
+import { selectionScreen } from "../../../../apps/canvas/src/sketchToApp";
+import { Layout } from "../../../../apps/canvas/src/spatial";
+import { talkAgainIn } from "../../../../apps/canvas/src/talkAgain";
+import { talkedLine } from "../../../../apps/canvas/src/talkGoing";
+import { toCreativeTalk } from "../../../../apps/canvas/src/talkOver";
+import { boardTrail, keepArrival, readBook as readCanvasBook, TRAIL_BOOK_KEY as CANVAS_TRAIL_BOOK } from "../../../../apps/canvas/src/trail";
+// Creative
+import { aboutLane } from "../../../../apps/creative/src/aboutPart";
+import { askSession } from "../../../../apps/creative/src/askLink";
+import { readSessionCards as readCreativeSessionCards, cardIdOf } from "../../../../apps/creative/src/cardsLink";
+import { markSessionNote, readSessionFeedback, readTalkStatus } from "../../../../apps/creative/src/feedbackLink";
+import { handoffId as creativeHandoffId, readBack as creativeReadBack, sendTo as creativeSendTo, toCanvas as creativeToCanvas } from "../../../../apps/creative/src/handoff";
+import { appOutlineId, boardOf, isAppOutline, newSessionId, validItem, type Card, type Item, type Kind, type SessionInfo, type Vote } from "../../../../apps/creative/src/model";
+import { arrivalSketchKey, followSketch, keepSketchReviewIn as creativeKeepSketchReview, readSketchReviews, SKETCH_REVIEWS_KEY } from "../../../../apps/creative/src/reviewFollows";
+import { updateSession } from "../../../../apps/creative/src/sessionInStep";
+import { sessionFacts, sessionWhere, type SessionBoard } from "../../../../apps/creative/src/sessionWhere";
+import { arrivalSketch, keepSketch as creativeKeepSketch, keptSketch } from "../../../../apps/creative/src/sketchSession";
+import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionIn, unseenSeeds } from "../../../../apps/creative/src/talkAgain";
+import { arrivalSeeds, type SeedCard } from "../../../../apps/creative/src/talkOver";
+import { openRoomEntries, openRoomOf, readBook as readCreativeBook, sessionTrail, TRAIL_BOOK_KEY as CREATIVE_TRAIL_BOOK } from "../../../../apps/creative/src/trail";
+// Builder
+import { keepSketch as builderKeepSketch, madeArgs, markTold, missingParts, sketchFor, type SketchBook } from "../../../../apps/builder/src/core/arrivedSketch";
+import { canvasOutline, readPromptArrival, screenOf, type AppSummary } from "../../../../apps/builder/src/core/handoff";
+import { markReviewTold, reviewMadeArgs } from "../../../../apps/builder/src/core/reviewFollows";
+
+// ------------------------------------------------------------------ the people in the fixtures, who must never cross
+
+/** A person in Creative's rooms and scope: her name and id are on her cards and votes, and must never leave Creative. */
+const ASHA = { id: "u_asha_7f3k", name: "Asha Verma" };
+/** Another person, whose vote is on a card and whose presence id sits in the room's presence. */
+const BEN = { id: "u_ben_2m9q", name: "Ben Okafor" };
+const PRESENCE_ID = "pr_9c41e7";
+/** Keys that would carry a person, their presence or their votes. */
+const DENY_KEYS = new Set(["by", "author", "who", "person", "people", "user", "userId", "self", "presence", "presenceId", "voter", "voters", "vote", "votes", "reactions", "hues"]);
+const PLANTED = [ASHA.id, ASHA.name, BEN.id, BEN.name, PRESENCE_ID, "Asha", "Okafor"];
+
+// ------------------------------------------------------------------ the faked host
+
+/** One app's kv on this device, in memory. */
+function memoryKv(): Kv & { data: Map<string, unknown> } {
+  const data = new Map<string, unknown>();
+  const copy = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+  return {
+    data,
+    get: async <T>(key: string) => copy(data.get(key)) as T | undefined,
+    set: async (key: string, value: unknown) => { data.set(key, copy(value)); },
+    delete: async (key: string) => { data.delete(key); },
+  } as Kv & { data: Map<string, unknown> };
+}
+
+/** The rooms of one scope, in memory: every write goes through the room's own validator, and every open is recorded. */
+function memoryCollab(scope: CollabScope) {
+  const stores = new Map<string, Map<string, { value: unknown; at: number }>>();
+  const opened: { name: string; presenceMs: number | undefined }[] = [];
+  const store = (name: string) => { let s = stores.get(name); if (!s) { s = new Map(); stores.set(name, s); } return s; };
+  const collab = {
+    scope: () => scope,
+    onScope: () => () => {},
+    setMode: () => {},
+    async room<T>(name: string, opts: CollabRoomOptions<T> = {}) {
+      opened.push({ name, presenceMs: opts.presenceMs });
+      const s = store(name);
+      return {
+        scope, status: "live", readOnly: false, capabilities: { canRead: true, canWrite: true },
+        // Someone is in the room: the code must not read them out of here.
+        presence: [{ id: PRESENCE_ID, name: BEN.name, hue: 3 }],
+        get: (id: string) => { const e = s.get(id); return e ? { id, value: e.value, at: e.at } : undefined; },
+        entries: () => [...s].map(([id, e]) => ({ id, value: e.value, at: e.at })),
+        arrangement: () => new Map(),
+        async update(id: string, value: unknown) {
+          const problem = (opts.validate as ((id: string, v: unknown) => string | null) | undefined)?.(id, value);
+          if (problem) throw new Error(problem);
+          s.set(id, { value: JSON.parse(JSON.stringify(value)), at: Date.now() });
+        },
+        async batch(ops: { op: string; id: string; value?: unknown }[]) { for (const o of ops) if (o.op === "del") s.delete(o.id); else s.set(o.id, { value: o.value, at: Date.now() }); },
+        subscribe: () => () => {},
+        close() {},
+      };
+    },
+  };
+  return { collab: collab as unknown as MiniCollab, store, opened };
+}
+
+/** Everything that crossed between the apps in the run, for the privacy check at the end. */
+const crossed: { what: string; data: unknown }[] = [];
+const closers: (() => void)[] = [];
+afterEach(() => { for (const c of closers.splice(0)) c(); crossed.length = 0; });
+
+/**
+ * The shell's link broker with each app as a frame: the app side is the real SDK client (`makeLink`) over a bridge that hands
+ * each message to the broker the way the shell's message handler does (validated with `parseLinkMessage`), and the broker's posts
+ * and commands back to it. Apps and their links come from the apps' own manifests.
+ */
+async function world() {
+  const manifest = async (app: string) => (await import(`../../../../apps/${app}/manifest.json`)).default as BrokerApp & { provides?: BrokerApp["provides"] };
+  const apps: BrokerApp[] = (await Promise.all(["canvas", "creative", "builder"].map(manifest))).map((m) => ({
+    id: m.id, version: m.version, enabled: true, ...(m.provides ? { provides: m.provides } : {}), ...(m.consumes ? { consumes: m.consumes } : {}),
+  }));
+  const frames = new Map<string, BrokerFrame>();
+  const broker = new LinkBroker({ now: () => Date.now(), apps: () => apps, frame: (id) => frames.get(id), schedule: (fn) => fn(), after: () => () => {} });
+  const frame = (frameId: string, appId: string): MiniLink => {
+    const listeners = new Map<string, Set<(m: Record<string, unknown>) => void>>();
+    const handlers = new Map<string, (args: unknown) => unknown>();
+    const f: BrokerFrame = {
+      frameId, appId,
+      post(m) { crossed.push({ what: `shell → ${appId}`, data: m }); for (const fn of [...(listeners.get(String(m.type)) ?? [])]) fn(m); },
+      async command(name, args) {
+        crossed.push({ what: `shell → ${appId} ${name}`, data: args });
+        const h = handlers.get(name);
+        if (!h) return { error: { code: "not_found", message: "no handler" } };
+        try { const output = await h(args); crossed.push({ what: `${appId} answers ${name}`, data: output }); return { output }; }
+        catch (e) { return { error: { code: (e as { code?: string }).code ?? "upstream_error", message: String(e) } }; }
+      },
+    };
+    frames.set(frameId, f);
+    const bridge = {
+      on(type: string, fn: (m: Record<string, unknown>) => void) { let s = listeners.get(type); if (!s) { s = new Set(); listeners.set(type, s); } s.add(fn); return () => s?.delete(fn); },
+      post(type: string, payload: Record<string, unknown> = {}) {
+        const raw = { ...payload, mini: 1, type };
+        crossed.push({ what: `${appId} → shell`, data: raw });
+        const m = parseLinkMessage(raw);
+        if (!m) return;
+        if (m.type === "link.hello") broker.hello(f, m);
+        else if (m.type === "link.call") void broker.call(frameId, m);
+        else if (m.type === "link.bye") broker.bye(frameId, m.link, m.role);
+        else if (m.type === "link.ping") broker.ping(frameId, m.link, m.role);
+        else broker.publish(frameId, m);
+      },
+    };
+    return makeLink(() => bridge as never, (name, fn) => { handlers.set(name, fn); return () => { handlers.delete(name); }; });
+  };
+  return { frame };
+}
+
+/** The apps installed here, as each app's `sendTo` asks the host; and what each opened, as `mini.ui.openView` was asked. */
+const INSTALLED = [{ id: "dev.mini.canvas", enabled: true }, { id: "dev.mini.creative", enabled: true }, { id: "dev.mini.builder", enabled: true }];
+const opened: { app: string; view: string; params: unknown }[] = [];
+const host = {
+  request: async () => INSTALLED,
+  openView: (o: { app: string; view: string; params: unknown }) => { opened.push(o); crossed.push({ what: `open ${o.app}`, data: o.params }); },
+};
+const lastOpened = (app: string) => opened.filter((o) => o.app === app).at(-1)?.params;
+
+// ------------------------------------------------------------------ the board
+
+const shape = (o: Partial<BoxShape>): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 40, rot: 0, fill: "accent", stroke: "accent", ...o });
+const F = "f:1" as ShapeId;
+const inF = (pos: string) => ({ id: F, pos });
+/** A screen drawn by hand on the board: the app's name, a field, a button, a second field, top to bottom. */
+const drawn = (): Doc => new Map<ShapeId, BoxShape>([
+  [F, shape({ kind: "frame", x: 0, y: 0, w: 360, h: 480, fill: "none", stroke: "neutral", text: "Tally" })],
+  ["t:1" as ShapeId, shape({ kind: "text", parent: inF("V"), x: 20, y: 20, w: 300, fill: "none", stroke: "none", text: "Tally" })],
+  ["r:1" as ShapeId, shape({ parent: inF("W"), x: 20, y: 80, fill: "none", stroke: "neutral", text: "Name" })],
+  ["b:1" as ShapeId, shape({ parent: inF("X"), x: 20, y: 140, text: "Add" })],
+  ["r:2" as ShapeId, shape({ parent: inF("Y"), x: 20, y: 200, fill: "none", stroke: "neutral", text: "Due date" })],
+]);
+const SKETCH = [{ k: "heading", t: "Tally" }, { k: "field", t: "Name" }, { k: "button", t: "Add" }, { k: "field", t: "Due date" }];
+
+/** The app Builder made from the sketch: the field "Due date" left out, "Add" became "Add item", an "Export" button of its own. */
+const APP: AppSummary = {
+  name: "Tally", ask: "Make an app for Tally", project: "prj_tally",
+  parts: [{ kind: "heading", text: "Tally" }, { kind: "field", text: "Name" }, { kind: "button", text: "Add item" }, { kind: "button", text: "Export" }],
+};
+
+describe("Trail, end to end", () => {
+  it("walks the whole documented chain through Canvas, Creative and Builder's real link code, and nothing about people crosses", async () => {
+    const { frame } = await world();
+    const canvasLink = frame("f-canvas", "dev.mini.canvas");
+    const creativeLink = frame("f-creative", "dev.mini.creative");
+    const builderLink = frame("f-builder", "dev.mini.builder");
+
+    // ---------------------------------------------------------------- the three apps on one device
+
+    // Canvas: the shared board of a personal workspace, open here.
+    const canvasScope = personalCollabScope("ws_1", { workspace: "Design team" });
+    const canvasKv = memoryKv();
+    const canvasRooms = memoryCollab(canvasScope);
+    const boardKey = `${canvasScope.key}|`;
+    let doc = drawn();
+    let n = 0;
+    const nextId = () => `z:${++n}` as ShapeId;
+    /** The board's one commit (App.tsx `commit`): the ops in one step. */
+    const commit = (ops: DocOp[]): boolean => { if (!ops.length) return true; doc = transact(doc, ops).doc; return true; };
+    const layout = () => { const l = new Layout(doc); return { doc, tree: l.tree, bounds: (id: ShapeId) => l.bounds(id) }; };
+    // App.tsx `inStepActs`, around the same pure functions (Keeping the board in step): the newest arrival from that app on the
+    // board open here, a sketch kept in step by `sketchInStepPlan`, else its stickies by `inStepPlan`.
+    const canvasUpdate = async (u: WorkOutlineUpdate, until: number): Promise<WorkUpdateCounts | null> => {
+      const [book, records] = [readCanvasBook(await canvasKv.get(CANVAS_TRAIL_BOOK)), readInStep(await canvasKv.get(INSTEP_KEY))];
+      const entry = arrivalsFrom(book, boardKey, u.project).at(-1);
+      if (!entry || Date.now() > until) return null;
+      const l = layout();
+      const stepInput = { ...l, ids: entry.ids ?? [], key: entry.key, record: records.find((x) => x.key === entry.key) ?? null, outline: u.outline, nextId, now: Date.now() };
+      const plan = sketchInStepPlan({ ...stepInput, ...(u.screen ? { screen: u.screen } : {}), editedAt: () => undefined }) ?? inStepPlan(stepInput);
+      if (!plan) return null;
+      commit(plan.ops);
+      await canvasKv.set(INSTEP_KEY, keepInStep(records, plan.record));
+      if (plan.frames.length || plan.titled) {
+        const trail = entry.trail.map((stop, i) => (i === entry.trail.length - 1 && plan.titled ? { ...stop, title: u.outline.title } : stop));
+        await canvasKv.set(CANVAS_TRAIL_BOOK, keepTrail(book, { key: entry.key, trail, ids: [...(entry.ids ?? []), ...plan.frames] }));
+      }
+      return { added: plan.added.length + plan.back.length, gone: plan.gone.length };
+    };
+    const canvasPane = (): BoardFeedbackPane => ({
+      collab: canvasRooms.collab, kv: canvasKv, feedbackRoom: null, doc,
+      update: canvasUpdate,
+      // App.tsx `madeActs`: the made mark on the board open here, as one step.
+      mark: (f, name, board, sketched) => {
+        if ((board ?? null) !== null) return null;
+        const ops = madeInOps(doc, f, name, Date.now(), sketched);
+        return Promise.resolve(!ops.length ? !!madeInOf(doc.get(f)) : commit(ops));
+      },
+    });
+    // `useServeBoardFeedback` (apps/canvas/src/feedbackLink.ts), its handlers as written there; `ask` is not wired here.
+    const canvasCards = workCardsSource(canvasLink);
+    let asking = 0;
+    const served: LinkProvider[] = [];
+    served.push(serveWorkFeedback(canvasLink, "canvas", {
+      notes: (project) => readBoardFeedback(project, canvasPane()),
+      answered: (a) => markBoardNote(a, canvasPane()),
+      update: (u, until) => canvasPane().update?.(u, until) ?? null,
+      screen: true,
+      made: (m, until) => keepMade(m, canvasPane(), until),
+      boards: async (session, until) => {
+        asking++;
+        try { return await readSessionBoards(session, sessionBoardsPane(canvasPane(), canvasCards), until); } finally { if (--asking === 0) canvasCards.rest(); }
+      },
+    }));
+
+    // Creative: a shared workspace with Asha in it, the sessions listed in its index.
+    const creativeScope: CollabScope = { ...personalCollabScope("ws_1", { workspace: "Design team" }), self: ASHA };
+    const creativeKv = memoryKv();
+    const creativeRooms = memoryCollab(creativeScope);
+    const sessions = new Map<string, SessionInfo>();
+    const listed = (s: string) => sessions.get(s);
+    const room = (session: string) => creativeRooms.store(`s.${session}`);
+    const entries = (session: string) => [...room(session)].map(([id, e]) => ({ id, value: e.value }));
+    /** A card as Session.tsx `add` writes it: by the person, in a lane, maybe about a part. */
+    let cards = 0;
+    const writeCard = (session: string, lane: string, text: string, about?: Card["about"], by = ASHA): string => {
+      const id = `00000000-0000-4000-8000-${String(++cards).padStart(12, "0")}`;
+      const card: Card = { t: "card", text, lane, by, at: Date.now(), ...(about ? { about } : {}) };
+      expect(validItem(id, card)).toBeNull();
+      room(session).set(id, { value: card, at: Date.now() });
+      return id;
+    };
+    const vote = (session: string, card: string, by = BEN) => {
+      const v: Vote = { t: "vote", card, by, at: Date.now() };
+      room(session).set(`v.${card}.${by.id}`, { value: v, at: Date.now() });
+    };
+    // App.tsx `startOffered`, around the same pure functions: list the session, keep its sketch, key, talk and path.
+    const startSession = async (params: unknown, title: string, kind: Kind): Promise<string> => {
+      const session = newSessionId(Date.now(), Math.random());
+      sessions.set(session, { title, kind, by: ASHA, at: Date.now() });
+      const sketch = arrivalSketch(params), sketchKey = sketch ? arrivalSketchKey(params) : null, talk = arrivalTalk(params);
+      const h = (params as { handoff: { title: string } }).handoff;
+      if (sketch) await creativeKeepSketch(creativeRooms.collab, session, h.title, sketch, Date.now(), sketchKey);
+      if (sketch && sketchKey) await creativeKeepSketchReview(creativeKv, sketchKey, session);
+      if (talk) await keepTalkIn(creativeKv, talk.key, session);
+      const trail = sessionTrail(params);
+      if (trail?.length) await creativeKv.set(CREATIVE_TRAIL_BOOK, keepTrail(readCreativeBook(await creativeKv.get(CREATIVE_TRAIL_BOOK)), { key: session, trail }));
+      return session;
+    };
+    // Session.tsx's starting cards: the seeded cards the session does not have yet, each in the lane a card about a part starts in.
+    const seed = (session: string, seeds: readonly SeedCard[]) => {
+      const kind = sessions.get(session)?.kind ?? "review";
+      const fresh = unseenSeeds(seeds, entries(session));
+      for (const s of fresh) writeCard(session, aboutLane(kind), s.text, s.about);
+      return fresh;
+    };
+    // `useServeSessionFeedback` (apps/creative/src/feedbackLink.ts) and `useServeSessionCards` (cardsLink.ts), as written there.
+    const creativePane = () => ({ collab: creativeRooms.collab, kv: creativeKv, listed });
+    served.push(serveWorkFeedback(creativeLink, "creative", {
+      notes: (project) => readSessionFeedback(project, { ...creativePane(), openEntries: openRoomEntries }),
+      answered: (a) => markSessionNote(a, { ...creativePane(), openRoom: openRoomOf }),
+      update: (u, until) => updateSession(u, until, { ...creativePane(), openRoom: openRoomOf }),
+      screen: true,
+      ask: (q, until) => askSession(q, until, { ...creativePane(), openRoom: openRoomOf }),
+      reviewMade: (m, until) => followSketch(m, until, { ...creativePane(), openRoom: openRoomOf }),
+      talk: (key) => readTalkStatus(key, { ...creativePane(), openEntries: openRoomEntries }),
+    }));
+    served.push(serveWorkCards(creativeLink, (back) => readCreativeSessionCards(back, { ...creativePane(), openEntries: openRoomEntries })));
+
+    // Builder: asks both, through the SDK's consumer source, as its working screen does.
+    let sketches: SketchBook = [];
+    const builder: WorkFeedbackSource = workFeedbackSource(builderLink);
+    const canvasAsks = workFeedbackSource(canvasLink);
+    const creativeAsks = workFeedbackSource(creativeLink);
+    closers.push(() => { for (const s of served) s.close(); for (const s of [builder, canvasAsks, creativeAsks]) s.rest(); canvasCards.rest(); });
+
+    // ---------------------------------------------------------------- 1. a frame drawn as a screen goes to Builder
+
+    const src = layout();
+    const screen = selectionScreen(src, [F]);
+    expect(screen).toEqual(SKETCH);
+    const outline = selectionOutline(src, [F], () => "Frame");
+    if (!screen || !outline) throw new Error("the frame reads as a screen");
+    const back: CanvasBack = { go: F };
+    expect(await canvasSendTo("builder", canvasToBuilder(outline, canvasHandoffId(), Date.now(), back, screen), host)).toEqual({ ok: true });
+    const first = readPromptArrival(lastOpened("dev.mini.builder"), Date.now(), { screen: true });
+    expect(first).toMatchObject({ ok: true, value: { from: "canvas", title: "Tally", screen: SKETCH, back: { app: "canvas", params: { go: F } } } });
+    expect(first?.ok && first.value.prefill).toBe("Make an app for \"Tally\". In this order, top to bottom:\n- Heading “Tally”\n- Field “Name”\n- Button “Add”\n- Field “Due date”");
+    // No review yet, so no key travels with the sketch.
+    expect(first?.ok && first.value.review).toBeUndefined();
+
+    // ---------------------------------------------------------------- 2. the sketch is reviewed before it's built
+
+    const sketchKey = newSketchKey();
+    expect(await canvasSendTo("creative", canvasToCreative(outline, canvasHandoffId(), Date.now(), back, screen, sketchKey), host)).toEqual({ ok: true });
+    await canvasKeepSketchReview(canvasKv, { board: boardKey, frame: F, sketchKey, at: Date.now(), title: "Tally" });
+    const toReview = lastOpened("dev.mini.creative");
+    expect(arrivalSketch(toReview)).toEqual(SKETCH);
+    expect(arrivalSketchKey(toReview)).toBe(sketchKey);
+    expect((toReview as { handoff: { kind: string; cards: string[] } }).handoff).toMatchObject({ kind: "review", cards: [] });
+    const review = await startSession(toReview, "Tally", "review");
+    expect(keptSketch(entries(review))).toMatchObject({ t: "sketch", from: "canvas", title: "Tally", screen: SKETCH, sketchKey });
+    expect(readSketchReviews(await creativeKv.get(SKETCH_REVIEWS_KEY))).toEqual([{ sketchKey, session: review, at: expect.any(Number) }]);
+    // People review the sketch: a card about a part, a general card, and someone's vote.
+    const dueCard = writeCard(review, aboutLane("review"), "Due date should be optional", { k: "field", t: "Due date" });
+    writeCard(review, "good", "Clear and short");
+    vote(review, dueCard);
+
+    // "Make an app from this" on the same frame now carries the review's key.
+    const keyNow = await sketchReviewIn(canvasKv, boardKey, F);
+    expect(keyNow).toBe(sketchKey);
+    expect(await canvasSendTo("builder", canvasToBuilder(outline, canvasHandoffId(), Date.now(), back, screen, keyNow), host)).toEqual({ ok: true });
+    const arrival = readPromptArrival(lastOpened("dev.mini.builder"), Date.now(), { screen: true });
+    if (!arrival?.ok) throw new Error("Builder reads the hand-off");
+    expect(arrival.value.review).toEqual({ sketchKey });
+    // Make it: the app is built and named; Builder keeps the sketch with it (App.tsx), and its note says what it left out.
+    sketches = builderKeepSketch(sketches, {
+      project: "prj_tally", at: Date.now(), title: arrival.value.title, screen: arrival.value.screen ?? [],
+      ...(arrival.value.back?.app === "canvas" ? { back: arrival.value.back.params } : {}), ...(arrival.value.review ? { review: arrival.value.review } : {}),
+    });
+    // "Add" became "Add item": a rename is kept, so only "Due date" is missing.
+    expect(missingParts(SKETCH as never, APP.parts)).toEqual([{ k: "field", t: "Due date" }]);
+
+    // ---------------------------------------------------------------- 3. the review follows the sketch into the app
+
+    const told = reviewMadeArgs(sketchFor(sketches, "prj_tally"), APP.name, screenOf(APP));
+    expect(told).toEqual({ sketchKey, project: "prj_tally", name: "Tally", screen: screenOf(APP) });
+    if (!told) throw new Error("Builder has a review to tell");
+    expect(await builder.reviewMade(told)).toBe("made");
+    sketches = markReviewTold(sketches, "prj_tally");
+    expect(reviewMadeArgs(sketchFor(sketches, "prj_tally"), APP.name, screenOf(APP))).toBeNull();
+    // The session is the app's review session now: it keeps the app's screen beside the sketch, and the device knows which app.
+    const kept = room(review).get(appOutlineId("builder"))?.value;
+    expect(isAppOutline(kept) && kept.screen).toEqual(screenOf(APP));
+    expect(readSketchReviews(await creativeKv.get(SKETCH_REVIEWS_KEY))[0]?.made).toMatchObject({ project: "prj_tally", name: "Tally" });
+    // A key Creative does not know reaches nothing.
+    expect(await builder.reviewMade({ ...told, sketchKey: "zzzzzzzzzzzzzzzz" })).toBe("refused");
+    // The cards people wrote on the sketch now come home to Builder, words only.
+    const home = await builder.ask("prj_tally");
+    // (Their order follows when each card was written, which the fixture doesn't pin to the millisecond.)
+    expect(home.creative?.notes.map((x) => [x.text, x.part]).sort()).toEqual([["Clear and short", undefined], ["Due date should be optional", "Due date"]]);
+    expect(home.creative?.place).toMatchObject({ title: "Tally", back: { session: review, kind: "review" } });
+
+    // ---------------------------------------------------------------- 4. the board keeps the frame in step, and remembers the sketch
+
+    const made = madeArgs(sketchFor(sketches, "prj_tally"), APP.name);
+    expect(made).toEqual({ frame: F, project: "prj_tally", name: "Tally" });
+    if (!made) throw new Error("Builder has a frame to tell");
+    expect(await builder.made(made)).toBe("made");
+    sketches = markTold(sketches, "prj_tally");
+    expect(madeArgs(sketchFor(sketches, "prj_tally"), APP.name)).toBeNull();
+    const frameNow = doc.get(F);
+    expect(isBox(frameNow) && frameNow.madeIn).toMatchObject({ app: "builder", name: "Tally" });
+    expect(isBox(frameNow) && frameNow.sketched).toEqual(SKETCH);
+    // Nothing changed on the board yet, so there is nothing to compare.
+    expect(keptCompare(doc, F)).toBeNull();
+    // Builder's Update brings the board (and the review session) in step with the app.
+    expect(await builder.screens("canvas")).toBe(true);
+    expect(await builder.update("prj_tally", canvasOutline(APP), "canvas", screenOf(APP))).toEqual({ state: "updated", added: 2, gone: 2 });
+    expect(await builder.update("prj_tally", canvasOutline(APP), "creative", screenOf(APP))).toMatchObject({ state: "updated" });
+    // The sketch it was made from is still what the frame remembers; the frame shows the app.
+    expect(isBox(doc.get(F)) && (doc.get(F) as BoxShape).sketched).toEqual(SKETCH);
+    const compared = keptCompare(doc, F);
+    expect(compared?.counts).toEqual({ sketched: 4, same: 2, renamed: 1, missing: 1, added: 1 });
+    expect(compared?.sketch.map((r) => [r.state, r.words])).toEqual([["same", "Tally"], ["same", "Name"], ["renamed", "Sketch: Add · Frame: Add item"], ["missing", "Due date"]]);
+    expect(compared?.added.map((r) => [r.state, r.words])).toEqual([["added", "Export"]]);
+
+    // ---------------------------------------------------------------- 5. talk it over, then again
+
+    const talkCards1 = compared?.talk ?? [];
+    expect(talkCards1.map((c) => c.text)).toEqual([
+      "Sketch said “Add”, this frame says “Add item”", "Not in this frame now: the field “Due date”", "Only in this frame: the button “Export”",
+    ]);
+    const talk1 = await talkAgainIn(canvasKv, boardKey, F, talkCards1);
+    if (!talk1) throw new Error("Canvas makes a talk");
+    expect(talk1.mark.add).toBeUndefined();
+    const nowScreen = selectionScreen(layout(), [F]);
+    expect(await canvasSendTo("creative", toCreativeTalk(outline, canvasHandoffId(), Date.now(), back, nowScreen, talkCards1, talk1.mark), host)).toEqual({ ok: true });
+    await talk1.keep();
+    const talkParams1 = lastOpened("dev.mini.creative");
+    const t1 = arrivalTalk(talkParams1);
+    expect(t1).toEqual({ key: talk1.mark.key });
+    expect(await talkSessionIn(creativeKv, talk1.mark.key)).toBeNull();
+    const talkSession = await startSession(talkParams1, "Talk: Tally", "review");
+    expect(await talkSessionIn(creativeKv, talk1.mark.key)).toBe(talkSession);
+    expect(seed(talkSession, arrivalSeeds(talkParams1) ?? []).map((s) => s.text)).toEqual(talkCards1.map((c) => c.text));
+    // The app grows a "Share" button; the board is brought in step, and the frame has one more difference.
+    const grown: AppSummary = { ...APP, parts: [...APP.parts, { kind: "button", text: "Share" }] };
+    expect(await builder.update("prj_tally", canvasOutline(grown), "canvas", screenOf(grown))).toEqual({ state: "updated", added: 1, gone: 0 });
+    const talkCards2 = keptCompare(doc, F)?.talk ?? [];
+    expect(talkCards2).toHaveLength(4);
+    const talk2 = await talkAgainIn(canvasKv, boardKey, F, talkCards2);
+    expect(talk2?.mark).toEqual({ v: 1, key: talk1.mark.key, add: ["Only in this frame: the button “Share”"] });
+    if (!talk2) throw new Error("Canvas picks the talk up");
+    expect(await canvasSendTo("creative", toCreativeTalk(outline, canvasHandoffId(), Date.now(), back, selectionScreen(layout(), [F]), talkCards2, talk2.mark), host)).toEqual({ ok: true });
+    await talk2.keep();
+    // Creative (App.tsx): the talk is still here, so it opens again and adds only the new difference.
+    const talkParams2 = lastOpened("dev.mini.creative");
+    const t2 = arrivalTalk(talkParams2);
+    expect(await talkSessionIn(creativeKv, t2?.key ?? "")).toBe(talkSession);
+    const toAdd = seedsToAdd(arrivalSeeds(talkParams2), t2?.add);
+    expect(toAdd).toEqual([{ text: "Only in this frame: the button “Share”", about: { k: "button", t: "Share" } }]);
+    expect(seed(talkSession, toAdd)).toHaveLength(1);
+    // Pressed again with nothing new: the same key, nothing to add, and the session gets nothing twice.
+    const talk3 = await talkAgainIn(canvasKv, boardKey, F, talkCards2);
+    expect(talk3?.mark).toEqual({ v: 1, key: talk1.mark.key, add: [] });
+    expect(seed(talkSession, seedsToAdd(arrivalSeeds(talkParams2), talk3?.mark.add))).toEqual([]);
+
+    // ---------------------------------------------------------------- 6. how the talk is going
+
+    const talkCardIds = [...room(talkSession)].filter(([, e]) => (e.value as Item).t === "card").map(([id]) => id);
+    expect(talkCardIds).toHaveLength(4);
+    // Someone settles one of them in "Works well".
+    const settled = talkCardIds[0] as string;
+    room(talkSession).set(settled, { value: { ...(room(talkSession).get(settled)?.value as Card), lane: "good" }, at: Date.now() });
+    const going = await canvasAsks.talk(talk1.mark.key);
+    expect(going).toEqual({ state: "started", cards: 4, done: 1 });
+    expect(talkedLine(going)).toBe("Talked over in Creative · 1 of 4 cards done");
+    expect(await canvasAsks.talk("0000000000000000")).toEqual({ state: "none" });
+
+    // ---------------------------------------------------------------- 7. the board knows the session
+
+    // The talk's session is put on the board (Session.tsx "Put on a board", Canvas App.tsx `arrivalPut`).
+    const talkInfo = sessions.get(talkSession) as SessionInfo;
+    const talkTrail = readCreativeBook(await creativeKv.get(CREATIVE_TRAIL_BOOK)).find((e) => e.key === talkSession)?.trail ?? [];
+    const valid = entries(talkSession).filter((e) => validItem(e.id, e.value) === null) as { id: string; value: Item }[];
+    const putOn = withTrail(creativeToCanvas({ session: talkSession, title: talkInfo.title, kind: talkInfo.kind }, boardOf(valid, talkInfo.kind, "", false), false, creativeHandoffId(), Date.now(), (e) => cardIdOf(talkSession, e)), talkTrail);
+    expect(await creativeSendTo("canvas", putOn, host)).toEqual({ ok: true });
+    const onBoard = lastOpened("dev.mini.canvas");
+    const read = readBoardArrival(onBoard, Date.now(), { screen: true });
+    if (!read?.ok) throw new Error("Canvas reads the session");
+    const l = layout();
+    const placed = arrivalOps(read.value, { doc: l.doc, tree: l.tree, beside: { x: 0, y: 0, w: 360, h: 480 }, anchor: { x: 0, y: 0 }, nextId, source: "From Creative" });
+    commit(placed.ops);
+    const trail = boardTrail(onBoard);
+    expect(trail?.map((s) => s.from)).toEqual(["canvas", "creative"]);
+    await canvasKv.set(CANVAS_TRAIL_BOOK, keepArrival(readCanvasBook(await canvasKv.get(CANVAS_TRAIL_BOOK)), boardKey, read.value.id, placed.top, trail ?? []));
+    const cardIds = arrivalCardIds(onBoard);
+    if (!cardIds) throw new Error("the cards' ids came along");
+    await canvasKv.set(SESSION_CARDS_KEY, keepSessionCards(readCanvasSessionCards(await canvasKv.get(SESSION_CARDS_KEY)), sessionArrivalRecord(`${boardKey}#${read.value.id}`, placed.ops, cardIds)));
+    // As put: the board shows this session.
+    const shown = await creativeAsks.boards(talkSession);
+    expect(shown).toEqual({ state: "known", boards: [{ name: "Design team", older: false, back: { go: expect.any(String) } }] });
+    // A new card in the session: the board shows an older version now.
+    writeCard(talkSession, "question", "Who can export?");
+    const older = await creativeAsks.boards(talkSession);
+    expect(older).toMatchObject({ state: "known", boards: [{ name: "Design team", older: true }] });
+    // Creative's chip (SessionWhereChip.tsx `boardsOf`): each way back read again by Creative's own rule.
+    const boards: SessionBoard[] = older.state === "known" ? older.boards.flatMap((b) => {
+      const ok = creativeReadBack("canvas", b.back)?.params;
+      return ok ? [{ name: b.name, ...(b.older === undefined ? {} : { older: b.older }), back: ok }] : [];
+    }) : [];
+    const places = sessionWhere({ session: talkSession, trail: talkTrail, ...sessionFacts("review", entries(talkSession)), talk: true, boards });
+    const row = places.find((p) => p.kind === "board");
+    expect(row).toMatchObject({ name: "Design team", state: "Older version on the board", open: { label: "Update", to: "canvas" } });
+
+    // ---------------------------------------------------------------- 8. update from the session
+
+    const update = row?.open;
+    if (!update) throw new Error("the row offers Update");
+    expect(await creativeSendTo(update.to, update.params, host)).toEqual({ ok: true });
+    const hintParams = lastOpened("dev.mini.canvas");
+    expect(hintParams).toMatchObject({ go: boards[0]?.back.go, inStep: { v: 1, session: talkSession } });
+    const hint = readInStepHint(hintParams);
+    expect(hint).toEqual({ session: talkSession, board: null });
+    // Canvas looks at that session's arrival first (App.tsx `findNews`).
+    const arrivals = sessionArrivals(readCanvasBook(await canvasKv.get(CANVAS_TRAIL_BOOK)), boardKey);
+    expect(wantedFirst(arrivals, hint?.session ?? null)[0]?.session).toBe(talkSession);
+    // A hint with anything more, or without a link, is no hint.
+    expect(readInStepHint({ ...(hintParams as object), inStep: { v: 1, session: talkSession, by: ASHA.name } })).toBeNull();
+    expect(readInStepHint({ inStep: { v: 1, session: talkSession } })).toBeNull();
+
+    // ---------------------------------------------------------------- privacy: nothing about people crossed
+
+    // Every room another app's call opened was opened with presence off.
+    for (const o of [...creativeRooms.opened, ...canvasRooms.opened]) expect(o, o.name).toMatchObject({ presenceMs: 0 });
+    expect(crossed.length).toBeGreaterThan(50);
+    const leaks: string[] = [];
+    const walk = (v: unknown, path: string) => {
+      if (typeof v === "string") { for (const p of PLANTED) if (v.includes(p)) leaks.push(`${path}: “${p}”`); return; }
+      if (Array.isArray(v)) { for (const [i, x] of v.entries()) walk(x, `${path}[${i}]`); return; }
+      if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { if (DENY_KEYS.has(k)) leaks.push(`${path}.${k}`); walk(x, `${path}.${k}`); }
+    };
+    for (const c of crossed) walk(c.data, c.what);
+    expect(leaks).toEqual([]);
+    // The fixtures did hold them, so the check above could have failed.
+    const held = JSON.stringify([...room(review).values(), ...room(talkSession).values(), creativeScope]);
+    for (const p of [ASHA.name, ASHA.id, BEN.id]) expect(held).toContain(p);
+  });
+});
