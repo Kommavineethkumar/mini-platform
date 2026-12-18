@@ -12,6 +12,7 @@ import { UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { ProfileButton, ProfileSheet, useProfileLab } from "./ProfileSheet";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -208,6 +209,9 @@ export interface HomeProps {
 export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
+  // Your Creative profile (Labs; ProfileSheet.tsx): the avatar on the bar opens it.
+  const profileOn = useProfileLab();
+  const [profileOpen, setProfileOpen] = useState(false);
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
   const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
@@ -511,8 +515,13 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         </div>
         <span class="grow" />
         {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
+        {profileOn && room && <ProfileButton me={room.scope.self ?? ME} onClick={() => setProfileOpen(true)} />}
         <IconButton icon="keyboard" label={SHORTCUTS_TITLE} haspopup="dialog" onClick={openKeys} />
       </header>
+      {profileOn && profileOpen && room && (
+        <ProfileSheet list={rs.entries} person={room.scope.self ?? ME} me={room.scope.self ?? ME} scopeKey={room.scope.key} now={now}
+          onOpen={(o) => { setProfileOpen(false); onOpen(o); }} onClose={() => setProfileOpen(false)} />
+      )}
       {keysOpen && <KeyboardSheet groups={HOME_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
 
       {/* One message at a time, the most pressing first. */}

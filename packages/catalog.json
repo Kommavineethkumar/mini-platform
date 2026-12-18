@@ -11085,6 +11085,13 @@
           "default": false
         },
         {
+          "key": "labsProfile",
+          "type": "boolean",
+          "title": "Labs: Your Creative profile",
+          "description": "The avatar on the list of sessions opens your profile: a sky with a star for each session you were in (in its kind's colour, higher the more you did there, twinkling while it is on), what you made in each, twelve weeks of making, the people you made things with most and the remixes of your work. Press someone you made things with to open their profile. It shows only what people did in a session (starting it, writing, voting, reacting, stacking), read from the sessions themselves; nothing new is kept. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsMarks",
           "type": "boolean",
           "title": "Labs: Session marks",
