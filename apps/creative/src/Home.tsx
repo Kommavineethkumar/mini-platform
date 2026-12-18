@@ -14,6 +14,8 @@ import { UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { LiveTiles, SoonTiles, TemplateDeck, useWelcomeLab, WelcomeHero } from "./WelcomeHome";
+import { freshRows, insideRows, placedCards, soonRows, templateTitle, type Template, type TemplateSeed } from "./welcome";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -85,6 +87,10 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
     </div>
   );
 }
+/** Welcome home (Labs): at most this many sessions on now show as tiles; more stay a list. */
+const TILE_CAP = 6;
+/** A template's name and the cards it places once its session opens. */
+const seedOf = (t: Template): TemplateSeed => ({ name: t.name, cards: placedCards(t) });
 /** A long list shows this many rows a section until the person asks for the rest. */
 const ROW_CAP = 8;
 /** A search that leaves at most this many rows shows them all, whatever the cap. */
@@ -192,8 +198,15 @@ export interface HomeProps {
   state: CollabRoomState<SessionInfo, unknown>;
   error: string | null;
   now: number;
-  /** `via` "form": started from the form's title field. */
-  onOpen: (o: Opening, via?: "form") => void;
+  /** `via` "form": started from the form's title field. `seed`: a template's cards to place once the session opens. */
+  onOpen: (o: Opening, via?: "form", seed?: TemplateSeed) => void;
+  /**
+   * Welcome home: how many people are inside each session right now (from presence on the sessions list), so a session
+   * people are in joins the live tiles even when its time is not now. Left out, only times and fresh starts count.
+   */
+  inside?: ReadonlyMap<string, number>;
+  /** Welcome home: what each live tile shows of who is inside it (faces, who is writing); nothing by default. */
+  tileHere?: (row: Listed) => ComponentChildren;
   /** Another app sent the person to a session whose link Creative does not understand. */
   refused?: boolean;
   /** A hand-off from another app that could not be used (handoff.ts), in plain words. */
@@ -211,9 +224,10 @@ export interface HomeProps {
   aheadSessions?: ReadonlySet<string>;
 }
 
-export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions }: HomeProps) {
+export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
+  const welcome = useWelcomeLab();
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
   const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
@@ -331,7 +345,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     if (!pane || !doc) return;
     const active = doc.activeElement;
     const idle = !active || active === doc.body || active === doc.documentElement;
-    const row = backTo === "title" ? null : pane.querySelector<HTMLElement>(`[data-session="${CSS.escape(id)}"] .session-open`);
+    const row = backTo === "title" ? null : pane.querySelector<HTMLElement>(`[data-session="${CSS.escape(id)}"] .session-open`)
+      ?? screen.current?.querySelector<HTMLElement>(`:is(.live-tile, .soon-tile)[data-session="${CSS.escape(id)}"] .session-open`) ?? null;
     if (!row && idle && revealCappedReturn && backTo !== "title" && !searching &&
         room?.status === "live" && rs.status === "live" && doc.hasFocus() && !frameHidden(doc)) {
       const entry = room.get(id);
@@ -353,7 +368,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   });
 
   // The form and the start cards share this one path: one start at a time, the same notice when it fails, the same open.
-  const start = async (named: string, of: Kind, fromForm: boolean, trigger: HTMLButtonElement | null) => {
+  const start = async (named: string, of: Kind, fromForm: boolean, trigger: HTMLButtonElement | null, seed?: TemplateSeed) => {
     if (!room || room.status === "closed" || rs.readOnly || pending.current || named === "") return;
     const field = titleInput();
     const doc = field?.ownerDocument;
@@ -379,7 +394,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       }
       reveal.current = session;
       const opening = { session, title: named, kind: of };
-      if (fromForm) onOpen(opening, "form"); else onOpen(opening);
+      if (fromForm && seed) onOpen(opening, "form", seed); else if (fromForm) onOpen(opening, "form"); else if (seed) onOpen(opening, undefined, seed); else onOpen(opening);
     } catch (e) {
       // Say it beside the form and keep the title. Only the same foreground start can return the keyboard there.
       if (pending.current === request) {
@@ -464,7 +479,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     nextRow.current = undefined;
     const to = (next ? lists.current?.querySelector<HTMLElement>(`[data-session="${CSS.escape(next)}"] .session-open`) : null)
       ?? lists.current?.querySelector<HTMLElement>(".session-open")
-      ?? screen.current?.querySelector<HTMLElement>(".kind-start:not(:disabled)")
+      ?? screen.current?.querySelector<HTMLElement>(".kind-start:not(:disabled), .tpl-open:not(:disabled)")
       ?? titleInput();
     const pending = undoFocus.current;
     if (pending?.from === lost) pending.fallback = to ?? null;
@@ -508,6 +523,18 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     );
   };
 
+  // Welcome home (Labs): the sessions on now leave the list for tiles, unless a search is narrowing the list or there are
+  // more than a screenful of them; who else has Creative open shows in the greeting.
+  // Sessions someone made a few minutes ago join them as "Just started", and the ones starting within 12 hours show as
+  // tiles of their own; each leaves its place in the list while it is a tile.
+  const tiles = welcome && !searching && all.now.length <= TILE_CAP;
+  const fresh = useMemo(() => (tiles ? freshRows(all, now).slice(0, TILE_CAP - all.now.length) : []), [tiles, all, now]);
+  const occupied = useMemo(() => (tiles ? insideRows(all, now, inside).slice(0, Math.max(0, TILE_CAP - all.now.length - fresh.length)) : []), [tiles, all, now, inside, fresh]);
+  const soon = useMemo(() => (welcome && !searching ? soonRows(all, now).filter((r) => !occupied.some((o) => o.session === r.session) && !aheadSessions?.has(r.session)) : []), [welcome, searching, all, now, occupied, aheadSessions]);
+  const tiled = useMemo(() => new Set([...fresh, ...occupied, ...soon].map((r) => r.session)), [fresh, occupied, soon]);
+  const selfId = room?.scope.self?.id;
+  const here = useMemo(() => (welcome ? rs.peers.filter((p) => p.id !== selfId && p.id !== ME.id) : []), [welcome, rs.peers, selfId]);
+
   return (
     <main ref={screen} class="creative-app home">
       <header class="bar">
@@ -529,6 +556,11 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         : refused ? <Banner class="creative-notice" tone="danger" role="alert">The session you were sent to could not be opened: its link is not one Creative understands. Ask for a new link.</Banner>
         : null}
 
+      {welcome && room && rs.status !== "loading" && (
+        <WelcomeHero now={now} name={room.scope.self?.name} selfId={selfId} list={all} here={here} personal={room.scope.kind === "personal"} />
+      )}
+      {tiles && <LiveTiles rows={all.now} fresh={fresh} inside={occupied} insideCount={inside} now={now} onOpen={onOpen} here={tileHere} />}
+      {soon.length > 0 && <SoonTiles rows={soon} now={now} onOpen={onOpen} />}
       {room && (rs.readOnly ? (
         <p class="hint">You can join the sessions here. Your role cannot start one.</p>
       ) : (
@@ -545,12 +577,16 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
           {failed && <p id={failedId} class="start-failed" role="alert"><Icon name="warn" size={14} />
             <span class="start-failed-words">Could not start. Try again.{failedWhy && <> <span class="start-failed-why">{failedWhy}</span></>}</span></p>}
           {/* An empty list already offers each kind as a start card below, so the form shows only the title then. */}
-          {!empty && <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />}
+          {(!empty || welcome) && <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />}
         </form>
       ))}
 
       {!room && !error && <p class="hint"><Spinner /> Opening…</p>}
       {ahead}
+      {welcome && room && !rs.readOnly && (
+        <TemplateDeck disabled={busy || room.status === "closed"} personal={room.scope.kind === "personal"} place={place}
+          onPick={(t, from) => { const typed = title.trim(); void start(typed || templateTitle(t, Date.now()), t.kind, typed !== "", from, seedOf(t)); }} />
+      )}
       {searchable && (
         <search ref={searchBox} class="session-search"
           onKeyDown={(e) => {
@@ -578,16 +614,16 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         </search>
       )}
       <div ref={lists} class="session-lists">
-        {section("On now", list.now, true)}
-        {section("Coming up", aheadSessions ? list.next.filter((r) => !aheadSessions.has(r.session)) : list.next)}
-        {section("Earlier", list.earlier)}
+        {!tiles && section("On now", list.now, true)}
+        {section("Coming up", tiled.size || aheadSessions ? list.next.filter((r) => !tiled.has(r.session) && !aheadSessions?.has(r.session)) : list.next)}
+        {section("Earlier", tiled.size ? list.earlier.filter((r) => !tiled.has(r.session)) : list.earlier)}
       </div>
       {count > 0 && searching && found === 0 && (
         <div class="no-match">
           <Empty icon="search" title="No sessions match" sub={query.trim() === "" ? "No session of that kind is on the list." : "No session title has those words."} action={<Button size="sm" onClick={clearSearch}>{query.trim() === "" ? "Show all sessions" : "Clear search"}</Button>} />
         </div>
       )}
-      {room && rs.status !== "loading" && count === 0 && (
+      {room && rs.status !== "loading" && count === 0 && !(welcome && !rs.readOnly) && (
         <Empty
           icon="zap"
           title="No sessions yet"

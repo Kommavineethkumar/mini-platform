@@ -1,0 +1,175 @@
+/* Welcome home (Labs; Welcome.tsx). Kit tokens only, so it reads in light, dark and high contrast. Motion: the greeting's
+   lines rise in one after another, three kind-coloured cards drift in its corner, live tiles breathe their kind's colour,
+   and a template's cards fan out of its deck when pointed at. Reduced motion keeps every state and drops the movement. */
+
+/* ---------------------------------------------------------------- greeting */
+.creative-app .welcome-hero {
+  position: relative; flex: none; display: flex; align-items: flex-start; gap: var(--sp-4); overflow: hidden;
+  margin: var(--sp-3) var(--sp-3) 0; padding: var(--sp-4) var(--sp-4) var(--sp-35); border: 1px solid var(--hair); border-radius: var(--r-xl);
+  background: linear-gradient(135deg, var(--wash-a) 0%, var(--wash-b) 55%, var(--ground) 100%);
+}
+/* The wash follows the hour: a warm dawn, a clear day, a violet dusk, a quiet night. */
+.creative-app .welcome-hero.dawn { --wash-a: var(--warn-wash); --wash-b: var(--mark-wash); }
+.creative-app .welcome-hero.day { --wash-a: var(--progress-wash); --wash-b: var(--info-wash); }
+.creative-app .welcome-hero.dusk { --wash-a: var(--agent-wash); --wash-b: var(--danger-wash); }
+.creative-app .welcome-hero.night { --wash-a: var(--fill2); --wash-b: var(--agent-wash); }
+.creative-app .welcome-words { position: relative; z-index: 1; /* style-ok: local stacking, the words sit above the drifting cards */ display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; max-width: 34em; }
+.creative-app .welcome-words > * { animation: welcome-rise var(--dur-slow) var(--e-settle, var(--ease)) both; }
+.creative-app .welcome-words > :nth-child(2) { animation-delay: var(--t-stagger); }
+.creative-app .welcome-words > :nth-child(3) { animation-delay: calc(var(--t-stagger) * 2); }
+.creative-app .welcome-words > :nth-child(4) { animation-delay: calc(var(--t-stagger) * 3); }
+.creative-app .welcome-date { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.creative-app .welcome-hello { font-family: var(--font-display, inherit); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight, normal); line-height: var(--lh-tight); text-wrap: balance; }
+.creative-app .welcome-line { color: var(--ink2); font-size: var(--fs-lead); line-height: var(--lh); text-wrap: pretty; }
+.creative-app .welcome-here { display: flex; align-items: center; gap: var(--sp-15); margin-top: var(--sp-1); font-size: var(--fs-sm); }
+@keyframes welcome-rise { from { opacity: 0; transform: translateY(var(--sp-2)); } to { opacity: 1; transform: none; } }
+
+/* The picture in the corner: three small cards, one of each kind's colour, that drift as if on a table. */
+.creative-app .welcome-drift { position: relative; flex: none; width: 9rem; height: 5.5rem; margin-left: auto; }
+.creative-app .drift-card {
+  position: absolute; display: grid; place-items: center; width: 3rem; height: 3rem; border: 1px solid var(--k); border-radius: var(--r-lg);
+  background: var(--k-wash); color: var(--k-ink); box-shadow: var(--card-shadow);
+  animation: welcome-drift var(--dur-loop-slow) var(--ease-in-out) infinite alternate;
+}
+.creative-app .drift-card.brainstorm { left: 0; top: 1.5rem; --r0: -10deg; }
+.creative-app .drift-card.meeting { left: 3rem; top: 0; --r0: 6deg; animation-delay: calc(var(--t-stagger) * 4); }
+.creative-app .drift-card.build { left: 6rem; top: 2rem; --r0: -4deg; animation-delay: calc(var(--t-stagger) * 8); }
+@keyframes welcome-drift {
+  from { transform: rotate(var(--r0)) translateY(0); }
+  to { transform: rotate(calc(var(--r0) * -0.6)) translateY(calc(var(--sp-1) * -1)); }
+}
+
+/* ---------------------------------------------------------------- live tiles */
+.creative-app .live-tiles { flex: none; margin: var(--sp-3) var(--sp-3) 0; }
+.creative-app .live-tiles > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--sp-25); }
+.creative-app .live-tiles.one > ul { grid-template-columns: minmax(0, 32rem); }
+.creative-app .live-tile { animation: welcome-rise var(--dur-enter) var(--e-settle, var(--ease)) both; animation-delay: calc(var(--t-stagger) * var(--i, 0)); }
+.creative-app .live-tile-open {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); width: 100%; height: 100%; min-height: 8.5rem;
+  padding: var(--sp-3) var(--sp-35); border: 1px solid var(--k); border-inline-start-width: var(--bw-heavy, 4px); border-radius: var(--r-lg);
+  background: linear-gradient(160deg, var(--k-wash), var(--raised) 75%); color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+  box-shadow: var(--card-shadow);
+  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+/* The tile breathes its kind's colour while the session is on: a slow ring, never a flash. */
+.creative-app .live-tile-open::after {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 0 var(--k-wash); /* style-ok: kind-coloured breathing ring, no shadow token is a coloured ring */
+  animation: welcome-breathe var(--dur-loop-slow) var(--ease-in-out) infinite;
+}
+@keyframes welcome-breathe { 0%, 100% { box-shadow: 0 0 0 0 var(--k-wash); } 50% { box-shadow: 0 0 0 6px var(--k-wash); } } /* style-ok: the breathing ring's two sizes */
+.creative-app .live-tile-open:hover { transform: translateY(-2px); box-shadow: var(--hover-shadow); }
+.creative-app .live-tile-open:active { transform: scale(var(--press-scale, .98)); }
+.creative-app .live-tile-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .live-tile-top { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); }
+.creative-app .live-tile-top .live-mark { color: var(--danger-ink); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: var(--tracking-ui, normal); }
+.creative-app .live-left { color: var(--muted); font-variant-numeric: tabular-nums; }
+.creative-app .live-tile-title { font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; text-wrap: balance; }
+.creative-app .live-tile-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); }
+.creative-app .live-tile-go {
+  display: inline-flex; align-items: center; gap: var(--sp-05); margin-top: auto; padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill);
+  background: var(--k); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold);
+  transition: gap var(--dur-fast) var(--ease);
+}
+.creative-app .live-tile-open:hover .live-tile-go { gap: var(--sp-1); }
+
+/* A session made a few minutes ago with no time: the same tile, marked in its kind's ink, breathing more gently. */
+.creative-app .live-tile:is(.fresh, .inside) .live-tile-top .live-mark { color: var(--k-ink); }
+.creative-app .live-tile:is(.fresh, .inside) .live-dot { background: var(--k); }
+.creative-app .live-tile:is(.fresh, .inside) .live-tile-open::after { animation-duration: calc(var(--dur-loop-slow) * 1.5); }
+
+/* ---------------------------------------------------------------- starting soon */
+.creative-app .soon-tiles { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-3) var(--sp-3) 0; }
+.creative-app .soon-tiles > h2 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.creative-app .soon-tiles > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--sp-2); }
+.creative-app .soon-tile { animation: welcome-rise var(--dur-enter) var(--e-settle, var(--ease)) both; animation-delay: calc(var(--t-stagger) * (var(--i, 0) + 2)); }
+.creative-app .soon-tile-open {
+  display: flex; align-items: center; gap: var(--sp-25); width: 100%; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--line); border-radius: var(--r-lg);
+  background: var(--raised); color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+.creative-app .soon-tile-open:hover { border-color: var(--k); background: var(--k-wash); }
+.creative-app .soon-tile-open:active { transform: scale(var(--press-scale, .98)); }
+.creative-app .soon-tile-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@property --ring { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+/* The ring fills in the kind's colour over the last hour before the start, like a clock face closing. */
+.creative-app .soon-ring {
+  --ring: calc(var(--near, 0) * 360deg);
+  flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: var(--r-round); color: var(--k-ink);
+  background:
+    radial-gradient(circle closest-side, var(--raised) calc(100% - 3px), transparent calc(100% - 2px)), /* style-ok: the ring's stroke width */
+    conic-gradient(var(--k) var(--ring), var(--k-wash) 0);
+  transition: --ring var(--dur-slow) var(--ease);
+}
+.creative-app .soon-words { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; flex: 1; font-size: var(--fs-sm); }
+.creative-app .soon-when { color: var(--k-ink); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.creative-app .soon-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); overflow-wrap: anywhere; }
+.creative-app .soon-go { flex: none; font-size: var(--fs-sm); color: var(--muted); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.creative-app .soon-tile-open:is(:hover, :focus-visible) .soon-go { opacity: 1; }
+/* Five minutes out the tile wakes: the ring glows and the invitation stays shown. */
+.creative-app .soon-tile.imminent .soon-tile-open { border-color: var(--k); }
+.creative-app .soon-tile.imminent .soon-go { opacity: 1; color: var(--k-ink); }
+.creative-app .soon-tile.imminent .soon-ring { animation: welcome-breathe var(--dur-loop-slow) var(--ease-in-out) infinite; }
+
+/* ---------------------------------------------------------------- templates */
+.creative-app .templates { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-3) var(--sp-3) 0; }
+.creative-app .templates > h2 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.creative-app .tpl-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: var(--sp-25); }
+.creative-app .tpl { animation: welcome-rise var(--dur-enter) var(--e-settle, var(--ease)) both; }
+.creative-app .tpl:nth-child(2) { animation-delay: var(--t-stagger); }
+.creative-app .tpl:nth-child(3) { animation-delay: calc(var(--t-stagger) * 2); }
+.creative-app .tpl:nth-child(4) { animation-delay: calc(var(--t-stagger) * 3); }
+.creative-app .tpl:nth-child(5) { animation-delay: calc(var(--t-stagger) * 4); }
+.creative-app .tpl:nth-child(6) { animation-delay: calc(var(--t-stagger) * 5); }
+.creative-app .tpl-open {
+  display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); width: 100%; height: 100%; padding: var(--sp-25);
+  border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.creative-app .tpl-open:hover:not(:disabled), .creative-app .tpl-open:focus-visible { border-color: var(--k); background: var(--k-wash); }
+.creative-app .tpl-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .tpl-open:active:not(:disabled) { transform: scale(var(--press-scale, .98)); }
+.creative-app .tpl-open:disabled { cursor: default; opacity: var(--op-disabled); }
+.creative-app .tpl-name { font-weight: var(--fw-semibold); }
+.creative-app .tpl-line { font-size: var(--fs-sm); text-wrap: pretty; }
+
+/* The deck: the template's cards lie stacked, a little askew. Pointing at it fans them out, so the session can be seen
+   before it is opened; once pressed, they lift off towards the board. */
+.creative-app .tpl-deck { position: relative; display: block; height: 4.25rem; margin-bottom: var(--sp-1); }
+.creative-app .tpl-card {
+  position: absolute; left: 50%; bottom: 0; width: 7.5rem; max-width: 80%; height: 3.25rem; padding: var(--sp-1) var(--sp-15); overflow: hidden;
+  border: 1px solid var(--k); border-radius: var(--r-md); background: var(--raised); color: var(--k-ink); box-shadow: var(--card-shadow);
+  font-size: var(--fs-micro); font-weight: var(--fw-medium); line-height: var(--lh-tight); text-wrap: pretty;
+  transform-origin: 50% 120%;
+  transform: translateX(-50%) translateY(calc(var(--n) * -3px)) rotate(calc((var(--n) - 1) * 3deg));
+  transition: transform var(--dur-base) var(--e-settle, var(--ease));
+  transition-delay: calc(var(--n) * var(--t-stagger));
+}
+.creative-app .tpl-card:nth-child(1) { z-index: 3; /* style-ok: local stacking, the first card is on top of its deck */ }
+.creative-app .tpl-card:nth-child(2) { z-index: 2; /* style-ok: local stacking, the second card under the first */ }
+.creative-app .tpl-open:is(:hover, :focus-visible):not(:disabled) .tpl-card {
+  transform: translateX(calc(-50% + (var(--n) - 1) * 2.6rem)) translateY(calc(var(--sp-1) * -1 + (var(--n) - 1) * (var(--n) - 1) * 4px)) rotate(calc((var(--n) - 1) * 11deg));
+}
+.creative-app .tpl.picked .tpl-card {
+  transform: translateX(-50%) translateY(-3rem) scale(.9) rotate(0deg); opacity: 0;
+  transition: transform var(--dur-slow) var(--e-glide, var(--ease)), opacity var(--dur-slow) var(--ease);
+  transition-delay: calc(var(--n) * var(--t-stagger));
+}
+.creative-app .tpl-who { font-size: var(--fs-sm); }
+
+/* ---------------------------------------------------------------- reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .creative-app :is(.welcome-words > *, .drift-card, .live-tile, .live-tile-open::after, .tpl, .soon-tile, .soon-ring) { animation: none; }
+  .creative-app :is(.tpl-card, .tpl-open, .live-tile-open, .live-tile-go, .soon-tile-open, .soon-ring, .soon-go) { transition: none; }
+}
+:root[data-motion="reduced"] .creative-app :is(.welcome-words > *, .drift-card, .live-tile, .live-tile-open::after, .tpl, .soon-tile, .soon-ring) { animation: none; }
+:root[data-motion="reduced"] .creative-app :is(.tpl-card, .tpl-open, .live-tile-open, .live-tile-go, .soon-tile-open, .soon-ring, .soon-go) { transition: none; }
+
+/* Narrow panes: the picture goes, the tiles and templates take one column. */
+@media (max-width: 560px) {
+  .creative-app .welcome-drift { display: none; }
+  .creative-app .welcome-hero { padding: var(--sp-3); }
+}
+
+/* The welcome keeps the Home's measure: centred, as wide as the form and the list. */
+.creative-app.home :is(.welcome-hero, .live-tiles, .soon-tiles, .templates) { box-sizing: border-box; max-width: var(--home-measure); margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }

@@ -194,6 +194,17 @@ Rest a finger on a card for about a third of a second. A soft ring gathers round
 - A finger that moves before the hold is a scroll or a lane swipe, as before, and picks nothing up. Holding a button, a field or a card being edited does nothing new, and a second finger lets the press go.
 
 A screen reader hears what was picked up and where it went (`Picked up “Try a shorter standup”…`, `Moved to Shortlist.`, `Shortlist is open.`, `Put back.`). Under reduced motion the copy follows without leaning, the board does not scroll by itself, and it goes when you let go, without flying. In forced colours the target tab and card are outlined in the system highlight.
+### Welcome home (Labs)
+
+`Labs: Welcome home` (off by default, also in Settings › Labs) turns the top of Home into a welcome. It greets you for the time of day (`Morning, Asha.`, `Evening, Asha.`, `Still up, Asha?`), shows who else has Creative open, and says in one sentence what is going on: one session on now (`“Retro” is on now, 12 min left. Hop in.`), several, one starting within 12 hours, who is here, or how to begin. The light behind it follows the hour, from a warm morning wash to a deep night one, and three small cards drift in the corner.
+
+Sessions on now become tiles under the greeting, each with its time left, kind, who started it and a `Hop in` button, with a soft ring that breathes while it is live. They take the place of `On now` while there are six or fewer and nothing is searched. A session someone made in the last 15 minutes without a time joins them as `Just started · 3 min ago`, and the greeting says so (`Asha just started “Quick retro”. Hop in.`). A session people are inside right now joins them too, whatever its time, as `People inside · 3 people inside`: presence is the truest sign a session is live. Each tile has room for who is inside it (faces, who is writing), which the live activity work fills in.
+
+Sessions starting within 12 hours (up to three) show under `Starting soon`, each with a ring in its kind's colour that fills over the last hour (`Starts in 25 min`). Five minutes out the ring breathes and `Open early` stays shown, so people can gather before the time. Each tile leaves its row in the list while it is a tile.
+
+Below the start form sits a deck of templates: `Quick retro`, `Wild ideas`, `Weekly check-in`, `Pick what to build`, `Name it` and `Show and tell`. Each one is a small stack of the cards it starts with, which fans out when you point at it or move to it with the keyboard. One press starts the session (with the typed title, or the template's name and today's date) and puts those cards in their lanes, with `Quick retro: 3 cards to get you going. Change or remove any of them.` A line under the deck says who will see the new session. Under reduced motion nothing drifts, breathes or fans.
+
+The idea comes from Vinny's own "Apps made together" prototype, whose home feed greets you, shows who is building and offers live rooms to hop into. Mini takes it to Creative's own sessions and goes further with templates that show their first cards before you pick one.
 
 ### Labs: Live sessions from the Schedule
 
@@ -350,5 +361,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Live sessions from the Schedule (Labs) | `apps/creative/src/liveAhead.ts` (reading Schedule's answer, warmth, answers, nudges), `LiveTickets.tsx`, `liveAhead.css`, `App.tsx`, `Home.tsx`; Schedule's side: `apps/schedule/src/liveAhead.ts` (action `schedule.live.upcoming.v1`), `planLive.ts` |
 | Life on the lane tabs (Labs) | `apps/creative/src/laneLife.ts` (who is in each lane, what is new, words), `LaneLifeWatch.tsx` (follows the board and the live session), `laneLife.css`, `LaneSwitch.tsx` (draws it in each tab), `Session.tsx` |
 | Within thumb reach (Labs) | `apps/creative/src/thumbReach.ts` (what the dock offers, dots, slide side), `ThumbDock.tsx` (draws it, Raise hand), `thumbDock.css`, `Session.tsx` |
+| Welcome home (Labs) | `apps/creative/src/welcome.ts` (greeting, headline, templates), `WelcomeHome.tsx`, `WelcomeHome.css`, `Home.tsx`, `App.tsx`, `Session.tsx` (placing a template's cards) |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |
