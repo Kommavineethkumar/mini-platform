@@ -2529,6 +2529,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const caught = catchUp && (veiled ? catchUp.cardsOnly : catchUp.initial);
   const [visited, setVisited] = useState(NONE);
   const [pulse, setPulse] = useState<{ id: string; n: number } | null>(null);
+  const catchScroll = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useLayoutEffect(() => {
+    // A visibility change retires the queued scroll and its old highlight, even if votes are shown again.
+    setPulse(null);
+    return () => clearTimeout(catchScroll.current);
+  }, [caught, catchUpOn, room]);
   useEffect(() => {
     if (!catchUpOn || !ready || !room || seenRead.current) return;
     seenRead.current = true;
@@ -2567,7 +2573,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [caught, catchUpOn, steps, visited]);
   // Remaining marks are in board order. A hidden or removed stop must not consume the next card.
   const walked = steps.length - (marks?.size ?? 0);
-  const closeCatchUp = useCallback(() => { setCatchUp(null); setVisited(NONE); setPulse(null); }, []);
+  const closeCatchUp = useCallback(() => {
+    clearTimeout(catchScroll.current);
+    setCatchUp(null);
+    setVisited(NONE);
+    setPulse(null);
+  }, []);
   // Each press brings the next card into sight (its lane first, on a narrow window), lights it for a moment and says
   // it in the status line; the keyboard stays on the button, so the next press is one key away.
   const stepCatchUp = () => {
@@ -2579,7 +2590,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setPulse((p) => ({ id, n: (p?.n ?? 0) + 1 }));
     const text = cards.get(id)?.card.text;
     setSaid(`${walked + 1} of ${steps.length}: ${text ? oneLine(text, 60) : ""}`.trim());
-    setTimeout(() => {
+    clearTimeout(catchScroll.current);
+    catchScroll.current = setTimeout(() => {
       const el = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
       el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
     }, 0);
