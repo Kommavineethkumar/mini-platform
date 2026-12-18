@@ -78,7 +78,7 @@
   .creative-app[data-faces] .people-here > li[data-here="arriving"] .peer-chip, .creative-app[data-faces] .face-hello { animation: none; }
   .creative-app[data-faces] .face-ripple { display: none; }
 }
-:root[data-motion="reduced"] .creative-app[data-faces] .people-here > li, :root[data-motion="reduced"] .creative-app[data-faces] .peer-chip { transition: none; }
+:root[data-motion="reduced"] .creative-app[data-faces] .people-here > li, :root[data-motion="reduced"] .creative-app[data-faces] .people-here .peer-chip { transition: none; }
 :root[data-motion="reduced"] .creative-app[data-faces] .people-here > li[data-here="arriving"] .peer-chip, :root[data-motion="reduced"] .creative-app[data-faces] .face-hello { animation: none; }
 :root[data-motion="reduced"] .creative-app[data-faces] .face-ripple { display: none; }
 
