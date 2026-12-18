@@ -1749,7 +1749,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "unfold",
     name: "Unfold",
-    sentence: "When Mini starts, its glass flower lifts out of Mini's icon in the Dock (on a Mac; elsewhere it rises from the bottom of the window), glides to the middle of the screen, blinks, opens, and its warm centre grows into the window as Mini appears. It takes about two seconds; any key or click ends it at once. With reduced motion the flower simply shows and fades.",
+    sentence: "When Mini starts, its glass flower pops out of Mini's icon in the Dock (on a Mac; elsewhere it rises from the bottom of the window), shoots up to the middle of the screen like jelly, squashes, blinks, and melts into warm glass that spreads into the window as Mini appears. Your desktop stays in view behind it. Any key or click ends it at once. With reduced motion the flower simply shows and fades.",
     where: "Each time Mini starts; turning it on here plays it once now",
     switch: { kind: "core", key: "labs.unfold" },
   },

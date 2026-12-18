@@ -107,4 +107,34 @@ describe("the opening in index.html", () => {
     expect(play()).toBe(false);
     expect(shown()).not.toBeNull();
   });
+
+  it("draws each petal exactly as the mark does: its place, and its gradient from the light tip to the warm centre", () => {
+    const svg = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "assets", "brand", "mini", "icon.svg"), "utf8");
+    const num = (tag: string, name: string) => Number(new RegExp(`\\s${name}="([^"]+)"`).exec(tag)?.[1]);
+    const grads = [...svg.matchAll(/<linearGradient[^>]*>/g)].map((m) => m[0]);
+    const circles = [...svg.matchAll(/<circle[^>]*>/g)].map((m) => m[0]);
+    localStorage.setItem("mini.unfold", "1");
+    boot();
+    const petals = [...(shown()?.querySelectorAll<HTMLElement>(".uf-p") ?? [])];
+    expect(petals.length).toBe(6);
+    petals.forEach((el, i) => {
+      const c = circles[i] ?? "", g = grads[i] ?? "";
+      const [cx, cy] = [num(c, "cx"), num(c, "cy")];
+      expect(Number(el.style.getPropertyValue("--x"))).toBeCloseTo(cx - 14, 6);
+      expect(Number(el.style.getPropertyValue("--y"))).toBeCloseTo(cy - 14, 6);
+      const m = /linear-gradient\(([-\d.]+)deg, #ffe489 ([-\d.]+)%, #fc9e3d ([-\d.]+)%\)/.exec(el.style.getPropertyValue("--g"));
+      expect(m, `petal ${i + 1}`).not.toBeNull();
+      const [a, t1, t2] = [Number(m?.[1]), Number(m?.[2]), Number(m?.[3])];
+      const [dx, dy] = [Math.sin((a * Math.PI) / 180), -Math.cos((a * Math.PI) / 180)];
+      const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((k) => num(g, k)) as [number, number, number, number];
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      expect(dx).toBeCloseTo((x2 - x1) / len, 3);
+      expect(dy).toBeCloseTo((y2 - y1) / len, 3);
+      const L = 28 * (Math.abs(dx) + Math.abs(dy)), sx = cx - (dx * L) / 2, sy = cy - (dy * L) / 2;
+      expect(t1).toBeCloseTo((((x1 - sx) * dx + (y1 - sy) * dy) / L) * 100, 1);
+      expect(t2).toBeCloseTo((((x2 - sx) * dx + (y2 - sy) * dy) / L) * 100, 1);
+    });
+    expect(svg.match(/stop-color="#FFE489"/g)?.length).toBe(6);
+    expect(svg.match(/stop-color="#FC9E3D"/g)?.length).toBe(6);
+  });
 });
