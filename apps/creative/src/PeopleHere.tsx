@@ -5,8 +5,12 @@
 // Newcomers take the left end of the row (the row runs right to left from the controls beside it), so nobody already
 // there moves. Under reduced motion people simply appear and go.
 // The Doorway lab draws its own stack (kit doorway.tsx) and does not use this.
+// With Faces on (Labs, faces.ts) the faces are pebbles (faces.css), a newcomer drops in with a ripple in their colour and
+// a "Ben is here" tag under the row, and a person who leaves rolls away rather than fading.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { motionLevel, peerHue, peerInitials, peerName, peerShape, type CollabPeerLike } from "@mini/kit";
+import { addHello, FACE_LEAVE_MS, HELLO_MS, helloLine, type Hello } from "./faces";
+import "./faces.css";
 
 /** At most this many faces; the rest are "+N". */
 export const PEOPLE_MAX = 4;
@@ -55,7 +59,23 @@ export function peopleRow(prev: readonly HereRow[] | null, peers: readonly Colla
   return next;
 }
 
-export function PeopleHere({ peers, max = PEOPLE_MAX, onOverflow }: { peers: CollabPeerLike[]; max?: number; onOverflow?: () => void }) {
+/**
+ * The newcomers to greet: faces now arriving that have not been greeted since they last came. `greeted` is updated in
+ * place: a face that is no longer drawn is forgotten, so coming back later is greeted again.
+ */
+export function toGreet(rows: readonly HereRow[], greeted: Set<string>): CollabPeerLike[] {
+  const drawn = new Set(rows.filter((r) => r.state !== "leaving").map((r) => r.key));
+  for (const k of [...greeted]) if (!drawn.has(k)) greeted.delete(k);
+  const out: CollabPeerLike[] = [];
+  for (const r of rows) {
+    if (r.state !== "arriving" || greeted.has(r.key)) continue;
+    greeted.add(r.key);
+    out.push(r.peer);
+  }
+  return out;
+}
+
+export function PeopleHere({ peers, max = PEOPLE_MAX, onOverflow, faces = false }: { peers: CollabPeerLike[]; max?: number; onOverflow?: () => void; faces?: boolean }) {
   const [rows, setRows] = useState<HereRow[]>(() => peopleRow(null, peers, max));
   const first = useRef(true);
   useLayoutEffect(() => {
@@ -65,13 +85,27 @@ export function PeopleHere({ peers, max = PEOPLE_MAX, onOverflow }: { peers: Col
   const fading = rows.some((r) => r.state === "leaving");
   useEffect(() => {
     if (!fading) return;
-    const t = setTimeout(() => setRows((prev) => prev.filter((r) => r.state !== "leaving")), LEAVE_MS);
+    const t = setTimeout(() => setRows((prev) => prev.filter((r) => r.state !== "leaving")), faces ? FACE_LEAVE_MS : LEAVE_MS);
     return () => clearTimeout(t);
-  }, [rows, fading]);
+  }, [rows, fading, faces]);
+
+  // Faces: "Ben is here" under the row for a moment, folded with anyone else who arrives meanwhile.
+  const greeted = useRef(new Set<string>());
+  const [hello, setHello] = useState<Hello | null>(null);
+  useEffect(() => {
+    const fresh = toGreet(rows, greeted.current);
+    if (!faces || !fresh.length) return;
+    setHello((h) => addHello(h, fresh.map((p) => ({ name: p.name, hue: p.hue })), Date.now()));
+  }, [rows, faces]);
+  useEffect(() => {
+    if (!hello) return;
+    const t = setTimeout(() => setHello(null), Math.max(0, hello.since + HELLO_MS - Date.now()));
+    return () => clearTimeout(t);
+  }, [hello]);
 
   if (!peers.length && !fading) return null;
   const more = Math.max(0, peers.length - Math.max(0, Math.floor(max)));
-  return (
+  const list = (
     <ul class="presence-stack people-here" aria-label={peopleHereText(peers.length)} title={peopleNames(peers) || undefined}>
       {rows.map((r) => (
         <li key={r.key} data-here={r.state === "here" ? undefined : r.state} aria-hidden={r.state === "leaving" ? "true" : undefined}>
@@ -79,6 +113,7 @@ export function PeopleHere({ peers, max = PEOPLE_MAX, onOverflow }: { peers: Col
             <span class="peer-glyph" aria-hidden="true">{peerShape(r.peer.hue)}</span>
             <span aria-hidden="true">{peerInitials(r.peer.name)}</span>
           </span>
+          {faces && r.state === "arriving" && <span class="face-ripple" data-peer-hue={peerHue(r.peer.hue)} aria-hidden="true" />}
         </li>
       ))}
       {more > 0 && (
@@ -87,5 +122,13 @@ export function PeopleHere({ peers, max = PEOPLE_MAX, onOverflow }: { peers: Col
         </li>
       )}
     </ul>
+  );
+  if (!faces) return list;
+  // The tag is for the eye: the people row's own name already says how many are here, and the People list says who.
+  return (
+    <span class="faces-row">
+      {list}
+      {hello && <span key={hello.since} class="face-hello" data-peer-hue={hello.hue} aria-hidden="true">{helloLine(hello.names)}</span>}
+    </span>
   );
 }
