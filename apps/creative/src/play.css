@@ -1,0 +1,159 @@
+/* Playful sessions (Labs, play.ts and PlayLayer.tsx). Every mark takes no pointer: the board stays in reach under it.
+   Durations come from the kit's motion tokens, so Mini's own Reduce Motion setting and the system's both reach them. */
+
+/* ---------------------------------------------------------------- reactions in the air */
+
+.creative-app .play-air { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: visible; } /* style-ok: local stacking, the marks float over the cards of these lanes and nothing else */
+.creative-app .play-float { position: absolute; display: grid; justify-items: center; gap: var(--sp-05); transform: translate(-50%, -50%); }
+.creative-app .play-float-run { position: relative; display: grid; place-items: center; animation: play-rise calc(var(--dur-loop) * 1.1) var(--ease-exit, ease-out) both; }
+.creative-app .play-float-mark { font-size: var(--fs-head); line-height: var(--lh-flat, 1); filter: drop-shadow(0 2px 6px color-mix(in oklab, var(--peer, var(--accent)) 35%, transparent)); } /* style-ok: a soft glow in the person's own colour under the mark */
+.creative-app .play-float-who { padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent, var(--ground))); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-tight); animation: play-who calc(var(--dur-loop) * 1.1) var(--ease) both; }
+.creative-app .play-combo { position: absolute; inset-inline-start: 72%; top: -6%; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--ink); color: var(--ground); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; animation: play-combo var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+
+/* Each reaction moves its own way: a nod, a clap, a slow warm float, a wobble, a pause and a tilt. */
+.creative-app .play-float[data-kind="agree"] .play-float-mark { animation: play-nod calc(var(--dur-loop) * 1.1) var(--ease-in-out) both; }
+.creative-app .play-float[data-kind="applause"] .play-float-mark { animation: play-clap calc(var(--dur-loop) * 1.1) var(--ease-in-out) both; }
+.creative-app .play-float[data-kind="love"] .play-float-run { animation-duration: calc(var(--dur-loop-slow) * 0.9); }
+.creative-app .play-float[data-kind="love"] .play-float-mark { animation: play-sway calc(var(--dur-loop-slow) * 0.9) var(--ease-in-out) both; }
+.creative-app .play-float[data-kind="laugh"] .play-float-mark { animation: play-wobble calc(var(--dur-loop) * 1.1) var(--ease-in-out) both; }
+.creative-app .play-float[data-kind="unsure"] .play-float-run { animation-name: play-hesitate; }
+.creative-app .play-float[data-kind="unsure"] .play-float-mark { animation: play-tilt calc(var(--dur-loop) * 1.1) var(--ease-in-out) both; }
+
+@keyframes play-rise {
+  0% { opacity: 0; transform: translate(0, 6px) scale(.6); }
+  14% { opacity: 1; transform: translate(0, -6px) scale(1.12); }
+  24% { transform: translate(calc(var(--dx, 0px) * .2), -12px) scale(1); }
+  78% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--dx, 0px), -72px) scale(.92); }
+}
+@keyframes play-hesitate {
+  0% { opacity: 0; transform: translate(0, 6px) scale(.6); }
+  14% { opacity: 1; transform: translate(0, -6px) scale(1.06); }
+  45% { transform: translate(calc(var(--dx, 0px) * .3), -26px) scale(1); }
+  62% { transform: translate(calc(var(--dx, 0px) * .3), -22px) scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--dx, 0px), -58px) scale(.9); }
+}
+@keyframes play-who { 0%, 10% { opacity: 0; transform: translateY(-2px); } 22%, 60% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-10px); } }
+@keyframes play-combo { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.25); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes play-nod { 0%, 20% { transform: rotate(0); } 32% { transform: rotate(-10deg) translateY(2px); } 44% { transform: rotate(6deg); } 56%, 100% { transform: rotate(0); } }
+@keyframes play-clap { 0%, 16% { transform: scale(1); } 22% { transform: scale(.82); } 28% { transform: scale(1.12); } 34% { transform: scale(.86); } 40% { transform: scale(1.1); } 46% { transform: scale(.9); } 54%, 100% { transform: scale(1); } }
+@keyframes play-sway { 0% { transform: translateX(0) scale(1); } 30% { transform: translateX(-6px) scale(1.06); } 60% { transform: translateX(6px) scale(1); } 100% { transform: translateX(0) scale(1.04); } }
+@keyframes play-wobble { 0%, 14% { transform: rotate(0); } 24% { transform: rotate(-14deg); } 34% { transform: rotate(12deg); } 44% { transform: rotate(-8deg); } 54% { transform: rotate(5deg); } 64%, 100% { transform: rotate(0); } }
+@keyframes play-tilt { 0%, 40% { transform: rotate(0); } 52%, 70% { transform: rotate(16deg); } 100% { transform: rotate(4deg); } }
+
+/* ---------------------------------------------------------------- the chorus */
+
+.creative-app .play-chorus { position: absolute; left: 50%; top: 42%; display: grid; justify-items: center; gap: var(--sp-1); transform: translate(-50%, -50%); animation: play-chorus calc(var(--dur-loop-slow) * 1.08) var(--ease) both; }
+.creative-app .play-chorus-mark { font-size: var(--fs-head); line-height: var(--lh-flat, 1); transform: scale(2.2); animation: play-chorus-mark calc(var(--dur-loop-slow) * 1.08) var(--ease-pop, var(--ease)) both; }
+.creative-app .play-chorus-ring { position: absolute; left: 50%; top: 38%; width: 0; height: 0; }
+.creative-app .play-chorus-ring > i { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: var(--r-round); background: var(--peer, var(--accent)); outline: 2px solid var(--ground); animation: play-chorus-dot calc(var(--dur-loop-slow) * 1.08) var(--ease-exit, ease-out) both; }
+.creative-app .play-chorus-line { margin-top: var(--sp-6); padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; box-shadow: var(--pop-shadow, none); }
+@keyframes play-chorus { 0% { opacity: 0; } 10% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes play-chorus-mark { 0% { transform: scale(.4); } 18% { transform: scale(2.6); } 30% { transform: scale(2.1); } 42% { transform: scale(2.3); } 100% { transform: scale(2.2) translateY(-6px); } }
+/* The dots of everyone who joined in open out from the mark like a ring of voices, then settle. */
+@keyframes play-chorus-dot {
+  0% { opacity: 0; transform: rotate(var(--a)) translateY(0) scale(.4); }
+  22% { opacity: 1; transform: rotate(var(--a)) translateY(-58px) scale(1.2); }
+  60% { opacity: 1; transform: rotate(var(--a)) translateY(-50px) scale(1); }
+  100% { opacity: 0; transform: rotate(calc(var(--a) + 24deg)) translateY(-64px) scale(.6); }
+}
+/* Still: one line where the chorus would be, no ring. */
+.creative-app .play-chorus[data-still] { animation: none; }
+.creative-app .play-chorus[data-still] .play-chorus-mark, .creative-app .play-chorus[data-still] .play-chorus-ring { display: none; }
+
+/* ---------------------------------------------------------------- the tray of waves */
+
+.creative-app .play-tray { position: fixed; inset-inline-start: var(--sp-4); bottom: var(--sp-4); z-index: 3; display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; } /* style-ok: the tray sits over the board, below dialogs and menus */
+.creative-app .play-note { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--pop-shadow, none); animation: play-note-in var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .play-note-hand { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-round); background: color-mix(in oklab, var(--peer, var(--accent)) 22%, var(--raised)); }
+.creative-app .play-note-wave { display: inline-block; transform-origin: 70% 80%; animation: play-wave calc(var(--dur-loop) * .8) var(--ease-in-out) both; }
+.creative-app .play-note[data-glyph="here"] .play-note-wave { animation-delay: var(--dur-slow); }
+.creative-app .play-note-act { padding: var(--sp-05) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--ground); color: var(--ink); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), transform var(--t-press) var(--e-press, var(--ease)); }
+.creative-app .play-note-act:hover { background: color-mix(in oklab, var(--accent) 12%, var(--ground)); }
+.creative-app .play-note-act:active { transform: scale(.96); }
+.creative-app .play-note-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes play-note-in { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes play-wave { 0% { transform: rotate(0); } 15%, 45% { transform: rotate(18deg); } 30%, 60% { transform: rotate(-10deg); } 75%, 100% { transform: rotate(0); } }
+
+/* ---------------------------------------------------------------- reduced motion: nothing moves */
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .play-float-run, .creative-app .play-float-mark, .creative-app .play-float-who, .creative-app .play-combo,
+  .creative-app .play-chorus, .creative-app .play-chorus-mark, .creative-app .play-chorus-ring > i,
+  .creative-app .play-note, .creative-app .play-note-wave { animation: none; }
+}
+:root[data-motion="reduced"] .creative-app .play-float-run, :root[data-motion="reduced"] .creative-app .play-float-mark,
+:root[data-motion="reduced"] .creative-app .play-float-who, :root[data-motion="reduced"] .creative-app .play-combo,
+:root[data-motion="reduced"] .creative-app .play-chorus, :root[data-motion="reduced"] .creative-app .play-chorus-mark,
+:root[data-motion="reduced"] .creative-app .play-chorus-ring > i, :root[data-motion="reduced"] .creative-app .play-note,
+:root[data-motion="reduced"] .creative-app .play-note-wave { animation: none; }
+
+/* High contrast: the person's colour wash is dropped, so the hand and chips keep an edge. */
+@media (forced-colors: active) {
+  .creative-app .play-note-hand, .creative-app .play-float-who, .creative-app .play-chorus-ring > i { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+}
+
+/* ---------------------------------------------------------------- a high five in the tray */
+
+.creative-app .play-note-five { position: relative; display: inline-flex; width: 22px; justify-content: center; }
+.creative-app .play-note-five > i { position: absolute; font-style: normal; animation: play-five-l calc(var(--dur-loop) * .7) var(--ease-pop, var(--ease)) both; }
+.creative-app .play-note-five > i + i { transform: scaleX(-1); animation-name: play-five-r; }
+@keyframes play-five-l { 0% { transform: translateX(-9px) rotate(-14deg); } 40% { transform: translateX(-2px) rotate(-4deg); } 52% { transform: translateX(-4px) rotate(-8deg) scale(1.12); } 100% { transform: translateX(-5px) rotate(-6deg); } }
+@keyframes play-five-r { 0% { transform: scaleX(-1) translateX(-9px) rotate(-14deg); } 40% { transform: scaleX(-1) translateX(-2px) rotate(-4deg); } 52% { transform: scaleX(-1) translateX(-4px) rotate(-8deg) scale(1.12); } 100% { transform: scaleX(-1) translateX(-5px) rotate(-6deg); } }
+
+/* ---------------------------------------------------------------- saying something at a card */
+
+.creative-app .play-saybox { position: fixed; left: 50%; bottom: var(--sp-4); z-index: 4; display: flex; align-items: center; gap: var(--sp-1); width: min(420px, calc(100vw - 2 * var(--sp-4))); padding: var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pop-shadow, none); transform: translateX(-50%); animation: play-saybox-in var(--dur-base) var(--ease-pop, var(--ease)) both; } /* style-ok: the field floats over the board, below dialogs and menus */
+.creative-app .play-saybox-field { flex: 1; min-width: 0; min-height: 36px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.creative-app .play-saybox-field:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.creative-app .play-saybox-send { min-height: 32px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); cursor: pointer; transition: opacity var(--dur-fast) var(--ease), transform var(--t-press) var(--e-press, var(--ease)); }
+.creative-app .play-saybox-send:disabled { opacity: .45; cursor: default; }
+.creative-app .play-saybox-send:not(:disabled):active { transform: scale(.96); }
+.creative-app .play-saybox-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes play-saybox-in { from { opacity: 0; transform: translateX(-50%) translateY(12px) scale(.97); } to { opacity: 1; transform: translateX(-50%); } }
+
+.creative-app .play-says { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: visible; } /* style-ok: notes ride over the cards, under menus */
+.creative-app .play-say { position: absolute; display: inline-flex; align-items: baseline; gap: var(--sp-1); max-width: min(260px, 70vw); padding: var(--sp-1) var(--sp-15); border-radius: var(--r-lg) var(--r-lg) var(--r-lg) var(--r-2xs); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent)); font-size: var(--fs-sm); line-height: var(--lh-tight); transform: translateY(-100%); transform-origin: 0 100%; animation: play-say-in var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .play-say[data-centre] { transform: translate(-50%, -100%); transform-origin: 50% 100%; animation-name: play-say-in-c; }
+.creative-app .play-say[data-me] { background: var(--accent); color: var(--on-accent); }
+.creative-app .play-say-who { flex: none; font-weight: var(--fw-semibold); }
+.creative-app .play-say-text { overflow-wrap: anywhere; }
+.creative-app .play-dots { display: inline-flex; gap: var(--sp-05); align-self: center; }
+.creative-app .play-dots > i { width: 5px; height: 5px; border-radius: var(--r-round); background: currentColor; opacity: .5; animation: play-dot var(--dur-loop) var(--ease-in-out) infinite; }
+.creative-app .play-dots > i:nth-child(2) { animation-delay: calc(var(--dur-loop) * .15); }
+.creative-app .play-dots > i:nth-child(3) { animation-delay: calc(var(--dur-loop) * .3); }
+@keyframes play-say-in { from { opacity: 0; transform: translateY(-100%) translateY(6px) scale(.85); } to { opacity: 1; transform: translateY(-100%); } }
+@keyframes play-say-in-c { from { opacity: 0; transform: translate(-50%, -100%) translateY(6px) scale(.85); } to { opacity: 1; transform: translate(-50%, -100%); } }
+@keyframes play-dot { 0%, 60%, 100% { opacity: .4; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+
+/* ---------------------------------------------------------------- group moments */
+
+.creative-app .play-moment { position: fixed; left: 50%; top: calc(var(--sp-4) + var(--safe-top, 0px)); z-index: 4; display: grid; place-items: center; pointer-events: none; transform: translateX(-50%); } /* style-ok: the moment floats over the board, under dialogs */
+.creative-app .play-moment-line { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); box-shadow: var(--pop-shadow, none); animation: play-moment var(--dur-loop-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .play-moment-spark { color: var(--accent); animation: play-spark calc(var(--dur-loop) * 1.2) var(--ease-in-out) both; }
+.creative-app .play-bits { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.creative-app .play-bits > i { position: absolute; left: -4px; top: -5px; width: 8px; height: 10px; border-radius: var(--r-2xs); background: var(--peer, var(--accent)); opacity: 0; animation: play-bit calc(var(--dur-loop) * 1.6) var(--ease) both; animation-delay: calc(var(--dur-fast) * .25 * var(--k, 0)); }
+.creative-app .play-bits > i[data-me] { background: var(--accent); }
+@keyframes play-moment { 0% { opacity: 0; transform: translateY(-8px) scale(.9); } 12% { opacity: 1; transform: translateY(0) scale(1.04); } 20% { transform: scale(1); } 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-6px); } }
+@keyframes play-spark { 0% { transform: rotate(-90deg) scale(.4); } 40% { transform: rotate(20deg) scale(1.3); } 100% { transform: rotate(0) scale(1); } }
+@keyframes play-bit {
+  0% { opacity: 0; transform: rotate(var(--a)) translateX(0) rotate(0); }
+  12% { opacity: 1; }
+  55% { opacity: 1; transform: rotate(var(--a)) translateX(var(--d)) rotate(var(--s)); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateX(var(--d)) translateY(28px) rotate(calc(var(--s) * 2)); }
+}
+.creative-app .play-moment[data-still] .play-moment-line, .creative-app .play-moment[data-still] .play-moment-spark { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .play-note-five > i, .creative-app .play-saybox, .creative-app .play-say, .creative-app .play-dots > i,
+  .creative-app .play-moment-line, .creative-app .play-moment-spark, .creative-app .play-bits { animation: none; }
+  .creative-app .play-bits { display: none; }
+}
+:root[data-motion="reduced"] .creative-app .play-note-five > i, :root[data-motion="reduced"] .creative-app .play-saybox,
+:root[data-motion="reduced"] .creative-app .play-say, :root[data-motion="reduced"] .creative-app .play-dots > i,
+:root[data-motion="reduced"] .creative-app .play-moment-line, :root[data-motion="reduced"] .creative-app .play-moment-spark { animation: none; }
+:root[data-motion="reduced"] .creative-app .play-bits { display: none; }
+@media (forced-colors: active) {
+  .creative-app .play-say, .creative-app .play-moment-line { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+}

@@ -104,3 +104,37 @@ describe("pair a phone: one primary, the rest under More pairing options", () =>
     expect(devices?.textContent).toContain("Same network");
   });
 });
+
+describe("separate Direct pairing setup from connection status", () => {
+  const directUrl = "https://desktop.example.test/pairing";
+  const relayUrl = "https://relay.example.test/pairing";
+  const phone: PairingStatus["devices"][number] = { id: "sample", name: "Test phone", via: "direct", pairedAt: 1, lastSeenAt: 2 };
+  const scenarios = [
+    { case: "Direct link exists with no paired phone", mode: "direct", url: directUrl, relayConnected: false, paired: false, pill: null },
+    { case: "Direct link was not supplied", mode: "direct", url: null, relayConnected: false, paired: false, pill: null },
+    { case: "Direct setup has a recorded phone", mode: "direct", url: directUrl, relayConnected: false, paired: true, pill: null },
+    { case: "Relay itself is connected", mode: "relay", url: relayUrl, relayConnected: true, paired: false, pill: "live" },
+    { case: "Relay itself is connecting", mode: "relay", url: relayUrl, relayConnected: false, paired: false, pill: "reconnecting" },
+  ] as const;
+  it.each(scenarios)("renders $case without touching the pairing", ({ mode, url, relayConnected, paired, pill }) => {
+    const { root, pairing } = mount({ active: true, mode, relayConnected,
+      pairingUrl: mode === "relay" ? url : null, directPairingUrl: mode === "direct" ? url : null,
+      devices: paired ? [phone] : [],
+    });
+    const badge = root.querySelector(".pair-conn");
+    const input = root.querySelector<HTMLInputElement>('[aria-label="Pairing link"]');
+    expect(input?.value ?? null).toBe(url);
+    expect(!!root.querySelector('[aria-label="Pairing QR code"]')).toBe(Boolean(url));
+    expect(!!root.querySelector('[role="alert"]')).toBe(!url);
+    expect(button(root, "Get a new code").disabled).toBe(false);
+    expect(button(root, "Stop sharing").disabled).toBe(false);
+    expect(root.querySelector(".devices")?.textContent).toContain(paired ? "Test phone" : "No phone has connected yet.");
+    expect(pairing.status).toHaveBeenCalledTimes(1);
+    expect([pairing.start, pairing.rotate, pairing.stop, pairing.revoke].every(fn => fn.mock.calls.length === 0)).toBe(true);
+    expect(badge?.querySelector('[role="status"]')?.getAttribute("data-state") ?? null).toBe(pill);
+    if (mode === "direct") {
+      expect(badge?.textContent).toContain("Direct pairing");
+      expect(badge?.textContent).not.toContain("Live");
+    } else expect(badge?.querySelector('[role="status"]')?.textContent).toContain("Relay");
+  });
+});

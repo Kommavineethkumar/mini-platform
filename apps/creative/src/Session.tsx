@@ -24,6 +24,8 @@ import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
 import { copyText, explain, ME, sessionPeople, SessionScope, useRoom, type Room } from "./rooms";
 import { ReactionFloat } from "./liveSignals";
+import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
+import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
@@ -42,6 +44,8 @@ import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, R
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 import { PLAN_ID, planOf, type Plan } from "./hostPlan";
 import { calledLane, HostPlan, useHostPlanLab } from "./SessionPlan";
+import { SessionHelper, useHelperLab } from "./SessionHelper";
+import { helperInvite, helperOf, HELPER_ID } from "./helper";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
@@ -1910,6 +1914,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // people write in it are left out of this person's board and gather face down at the foot of their lane; off, or once
   // the round is over, every card shows as before.
   const roundLabOn = useRoundLab();
+  // Playful sessions (Labs, PlayLayer.tsx): reactions from where people are, combos, a chorus, and waves.
+  const playOn = usePlayLab();
+  // Who is here for the board's group moments (PlayMore.tsx): everyone's id, me included, and their colours (mine null).
+  const hereIds = useMemo(() => [...new Set([me.id, ...peers.map((p) => p.id)])], [peers, me.id]);
+  const hereHues = useMemo(() => hereIds.map((id) => (id === me.id ? null : peers.find((p) => p.id === id)?.hue ?? null)), [hereIds, peers, me.id]);
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
@@ -2812,6 +2821,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     track(r.update(PLAN_ID, next)).then(() => retried(PLAN_ID, PLAN_FAILED), failed(PLAN_FAILED, PLAN_ID));
   }, [failed, retried, track]);
   const startRound = (minutes: number) => setRound(newRound(minutes, ctxRef.current.me, Date.now()));
+  // Session helper (Labs, helper.ts): invited from More, it then keeps its own line above the board.
+  const helperOn = useHelperLab();
+  const helper = useMemo(() => (helperOn ? helperOf(rs.entries) : null), [helperOn, rs.entries]);
+  const inviteHelper = () => {
+    const { room: r, me: self } = ctxRef.current;
+    if (r) track(r.update(HELPER_ID, helperInvite(self, Date.now()))).catch(failed("The helper was not invited"));
+  };
+  const here = useMemo(() => peers.map((p) => p.id), [peers]);
   const finishRound = useCallback(() => { if (round) setRound(finished(round, ctxRef.current.me, Date.now())); }, [round, setRound]);
   // A round starting or ending is said once to everyone. When it ends, the cards that were face down turn over into their
   // lanes one after another, in the order they were written (not under reduced motion). A round already on or over when
@@ -2972,6 +2989,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {copyable && <MenuItem icon="puzzle" onClick={() => { setMenu(null); void makeApp(null); }}>Make an app from this</MenuItem>}
           {canRun && veiled && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
           {toBuild.length > 0 && <MenuItem icon="wand" onClick={() => { setMenu(null); void fanOutToBuilder(); }}>{fanOutLabel(toBuild.length)}</MenuItem>}
+          {live && playOn && peers.some((p) => p.id !== me.id) && (
+            <MenuItem icon="hand" onClick={() => { setMenu(null); sendWave(live, null); }}>Wave at everyone</MenuItem>
+          )}
+          {live && playOn && peers.some((p) => p.id !== me.id) && (
+            <MenuItem icon="send" onClick={() => { setMenu(null); setTimeout(() => openSay(live), 0); }}>Say something</MenuItem>
+          )}
           {live && (
             <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>
           )}
@@ -2979,6 +3002,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {canRun && roundLabOn && (roundLive
             ? <MenuItem icon="check" onClick={() => { setMenu(null); finishRound(); }}>Finish the writing round</MenuItem>
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
+          {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -3049,6 +3073,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && catchUpShown && caught && (
         <CatchUpLine caught={caught} steps={total} walked={walked.size} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
       )}
+      {room && !loading && helper && (
+        <SessionHelper room={room} helper={helper} entries={rs.entries} board={board} kind={kind} veiled={veiled} roundOn={roundLive} roundStarts={round?.starts ?? null}
+          ended={ended} me={me} readOnly={rs.readOnly} here={here} stacks={stacks} spot={spot} track={track} failed={failed} said={setSaid} />
+      )}
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
           {room && <ReconnectingM reconnecting={reconnecting} />}
@@ -3079,7 +3107,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}
               />
             ))}
-            {live && <ReactionFloatM live={live} />}
+            {live && <ReactionFloatM live={live} floats={!playOn} />}
+            {live && playOn && <PlayAir live={live} host={lanesRef} />}
+            {room && live && playOn && <PlaySays live={live} room={room} me={me.id} host={lanesRef} />}
           </div>
           {showPeople && live && (
             <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
@@ -3102,6 +3132,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
       {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
+      {room && live && playOn && <PlayTray live={live} room={room} me={me.id} />}
+      {room && live && playOn && <PlaySayBox live={live} />}
+      {room && playOn && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room} />}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>
