@@ -32,8 +32,11 @@ export function reactedText(names: readonly string[]): string {
 
 interface Float { key: string; kind: LiveReactionLike }
 
-/** Reactions near the bottom of the board. Draws nothing until someone else reacts. */
-export function ReactionFloat({ live }: { live: LiveSessionLike }) {
+/**
+ * Reactions near the bottom of the board. Draws nothing until someone else reacts. With `floats` off (Playful sessions in
+ * Labs draws its own marks, PlayLayer.tsx) only the reduced-motion line and the screen reader's sentence are left.
+ */
+export function ReactionFloat({ live, floats: drawFloats = true }: { live: LiveSessionLike; floats?: boolean }) {
   const snap = useLiveSession(live);
   const seen = useRef<Set<string> | null>(null);
   const pending = useRef<string[]>([]);
@@ -61,7 +64,7 @@ export function ReactionFloat({ live }: { live: LiveSessionLike }) {
     const fresh = bursts.filter((b) => !b.me && !before.has(b.key));
     if (fresh.length === 0) return;
     const full = motionLevel() === "full";
-    if (full) {
+    if (full && drawFloats) {
       setFloats((was) => [...was, ...fresh.map((b) => ({ key: b.key, kind: b.kind }))].slice(-FLOAT_MAX));
       for (const b of fresh) {
         const t = setTimeout(() => {
@@ -91,7 +94,7 @@ export function ReactionFloat({ live }: { live: LiveSessionLike }) {
     <>
       {(floats.length > 0 || line) && (
         <div class="react-float" aria-hidden="true">
-          {floats.map((f) => <span key={f.key} class="react-float-mark">{LIVE_REACTION_MARKS[f.kind].glyph}</span>)}
+          {floats.map((f) => <span key={f.key} class="react-float-mark" data-kind={f.kind}>{LIVE_REACTION_MARKS[f.kind].glyph}</span>)}
           {line && <span class="react-float-line">{line}</span>}
         </div>
       )}
