@@ -646,4 +646,4 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   .studyDot { forced-color-adjust: none; background: Highlight; opacity: 1; }
   .study-card::before, .study-swatch { forced-color-adjust: none; background: CanvasText; }
 }
-@media print { .studyMark, .studyDot, .excerpt-chip { display: none !important; } }
+@media print { .studyMarks, .studyDot, .excerpt-chip { display: none; } }

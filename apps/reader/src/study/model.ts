@@ -96,7 +96,7 @@ function readExcerpt(v: unknown, pages: number): Excerpt | null {
  */
 export function readStudy(stored: unknown, pages = 0): Study {
   const r = rec(stored);
-  if (!r || r.v !== 1 || !Array.isArray(r.excerpts)) return EMPTY_STUDY;
+  if (r?.v !== 1 || !Array.isArray(r.excerpts)) return EMPTY_STUDY;
   const seen = new Set<string>();
   const out: Excerpt[] = [];
   for (const raw of r.excerpts) {
@@ -272,18 +272,19 @@ export function mapOrder(branches: readonly MapBranch[]): Excerpt[] {
 export function siblingAbove(s: Study, branches: readonly MapBranch[], id: string): string | null {
   const order = mapOrder(branches), at = order.findIndex((e) => e.id === id);
   if (at <= 0) return null;
-  const me = order[at]!;
+  const me = order[at];
+  if (!me) return null;
   // The nearest card above with the same parent: hanging under it moves this card one step in.
   for (let i = at - 1; i >= 0; i--) {
-    const o = order[i]!;
-    if (o.parent === me.parent) return sameBranch(s, branches, o.id, me.id) ? o.id : null;
+    const o = order[i];
+    if (!o) continue;
+    if (o.parent === me.parent) return sameBranch(branches, o.id, me.id) ? o.id : null;
     if (depthOf(s, o.id) < depthOf(s, me.id)) return null;
   }
   return null;
 }
 
-function sameBranch(s: Study, branches: readonly MapBranch[], a: string, b: string): boolean {
-  void s;
+function sameBranch(branches: readonly MapBranch[], a: string, b: string): boolean {
   const branchOf = (id: string) => branches.findIndex((br) => mapOrder([br]).some((e) => e.id === id));
   return branchOf(a) === branchOf(b);
 }
@@ -355,7 +356,7 @@ export function canvasMap(title: string, branches: readonly MapBranch[]): { map:
     const children = c.children.map(node).filter((n): n is MapNode => n !== null);
     return { t: nodeText(c.excerpt), x: c.excerpt.id, p: c.excerpt.page, ...(children.length ? { c: children } : {}) };
   };
-  const flat = branches.length === 1 && !branches[0]!.title;
+  const flat = branches.length === 1 && !branches[0]?.title;
   const kids: MapNode[] = [];
   for (const b of branches) {
     if (flat) { kids.push(...b.cards.map(node).filter((n): n is MapNode => n !== null)); continue; }

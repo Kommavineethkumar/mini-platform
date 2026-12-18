@@ -8,6 +8,8 @@ import {
   keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, studyPath, studyRefusal, studySentence, studyWays, wayWords,
 } from "../src/studyArrival";
 
+const must = <T>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("expected a value"); return v; };
+
 const NOW = 1_800_000_000_000;
 const map = {
   t: "Cell biology",
@@ -32,10 +34,10 @@ describe("reading a map from Reader", () => {
     expect(v.title).toBe("Cell biology");
     expect(v.path).toBe("/Books/cells.pdf");
     expect(v.tree.children.map((c) => c.label)).toEqual(["1 The cell", "2 Energy"]);
-    expect(v.tree.children[0]!.children[0]!.children[0]!.label).toBe("My note\n“Membranes”");
+    expect(v.tree.children[0]?.children[0]?.children[0]?.label).toBe("My note\n“Membranes”");
     // Each branch has its own colour, its nodes share it.
-    expect(v.tree.children[0]!.color).toBe(v.tree.children[0]!.children[0]!.color);
-    expect(v.tree.children[0]!.color).not.toBe(v.tree.children[1]!.color);
+    expect(v.tree.children[0]?.color).toBe(v.tree.children[0]?.children[0]?.color);
+    expect(v.tree.children[0]?.color).not.toBe(v.tree.children[1]?.color);
     const back = [...v.sources.values()];
     expect(back).toContainEqual({ page: 4, excerpt: "xaaaaaaaaaa" });
     expect(back).toContainEqual({ page: 3 });
@@ -83,11 +85,11 @@ describe("putting it on the board", () => {
     const links = linksFor(r.value.sources, placed.nodes);
     expect(links).toHaveLength(5);
     const book = readStudyLinks(keepStudyLinks([], { board: "ws|", at: NOW, path: r.value.path, links }));
-    const excerptShape = placed.nodes.get([...r.value.sources].find(([, s]) => s.excerpt === "xcccccccccc")![0])!;
+    const excerptShape = must(placed.nodes.get(must([...r.value.sources].find(([, s]) => s.excerpt === "xcccccccccc"))[0]));
     const ways = studyWays(book, "ws|", after, [excerptShape]);
     expect(ways).toEqual([{ shape: excerptShape, path: "/Books/cells.pdf", page: 21, excerpt: "xcccccccccc" }]);
-    expect(readerParams(ways[0]!)).toEqual({ path: "/Books/cells.pdf", page: 21, excerpt: "xcccccccccc" });
-    expect(wayWords(ways[0]!)).toBe("Open in Reader · p. 21");
+    expect(readerParams(must(ways[0]))).toEqual({ path: "/Books/cells.pdf", page: 21, excerpt: "xcccccccccc" });
+    expect(wayWords(must(ways[0]))).toBe("Open in Reader · p. 21");
     // Another board, or a shape since deleted, has no way back.
     expect(studyWays(book, "other|", after, [excerptShape])).toEqual([]);
     expect(studyWays(book, "ws|", new Map(), [excerptShape])).toEqual([]);
@@ -97,8 +99,8 @@ describe("putting it on the board", () => {
     let book = readStudyLinks(null);
     for (let i = 0; i < 45; i++) book = readStudyLinks(keepStudyLinks(book, { board: "b", at: i, path: "/a.pdf", links: [] }));
     expect(book).toHaveLength(40);
-    expect(book[0]!.at).toBe(5);
-    expect(readStudyLinks({ v: 1, arrivals: [{ board: "b", at: 1, path: "/a.pdf", links: [["a:1", 0], ["a:2", 3, "nope"]] }] })[0]!.links).toEqual([["a:2", 3]]);
+    expect(book[0]?.at).toBe(5);
+    expect(readStudyLinks({ v: 1, arrivals: [{ board: "b", at: 1, path: "/a.pdf", links: [["a:1", 0], ["a:2", 3, "nope"]] }] })[0]?.links).toEqual([["a:2", 3]]);
   });
 
   it("says why the board cannot take it, and what arrived", () => {

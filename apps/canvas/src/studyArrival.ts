@@ -56,7 +56,7 @@ export function studyPath(v: unknown): string | null {
 export function readStudyArrival(params: unknown, now: number): Read<StudyArrival> {
   const p = rec(params);
   const h = p ? rec(p[HANDOFF_KEY]) : null;
-  if (!h || h.from !== "reader") return null;
+  if (h?.from !== "reader") return null;
   const refuse = (why: string): Read<StudyArrival> => ({ ok: false, reason: `${why} Try again from ${READER_NAME}.` });
   if (h.v !== HANDOFF_V || typeof h.id !== "string" || !ID.test(h.id)) return refuse("Canvas could not read the map that was sent.");
   if (typeof h.at !== "number" || !Number.isFinite(h.at) || Math.abs(now - h.at) > HANDOFF_MAX_AGE_MS) return refuse("That was sent a while ago, so Canvas left the board as it is.");
@@ -123,7 +123,7 @@ export interface StudyLinks { board: string; at: number; path: string; links: [S
 
 export function readStudyLinks(stored: unknown): StudyLinks[] {
   const s = rec(stored);
-  if (!s || s.v !== 1 || !Array.isArray(s.arrivals)) return [];
+  if (s?.v !== 1 || !Array.isArray(s.arrivals)) return [];
   const out: StudyLinks[] = [];
   for (const a of s.arrivals.slice(-MAX_ARRIVALS)) {
     const r = rec(a), path = studyPath(r?.path);
@@ -160,8 +160,8 @@ export function studyWays(book: readonly StudyLinks[], board: string | null, doc
   if (!board || !ids.length) return [];
   const want = new Set(ids), out: StudyWay[] = [], done = new Set<ShapeId>();
   for (let i = book.length - 1; i >= 0 && out.length < max; i--) {
-    const a = book[i]!;
-    if (a.board !== board) continue;
+    const a = book[i];
+    if (a?.board !== board) continue;
     for (const [shape, at, excerpt] of a.links) {
       if (out.length >= max) break;
       if (!want.has(shape) || done.has(shape) || !doc.has(shape)) continue;

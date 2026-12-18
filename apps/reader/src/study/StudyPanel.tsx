@@ -66,12 +66,12 @@ export function StudyPanel({ api, title, onClose, onGoChapter }: { api: StudyApi
     const e = c.excerpt;
     const depth = depthOf(api.study, e.id);
     return (
-      <li key={e.id} class="study-node" role="treeitem" aria-level={depth + 2} aria-selected={api.focus === e.id} aria-expanded={c.children.length ? true : undefined}>
+      <li key={e.id} class="study-node" data-depth={depth}>
         <StudyCard e={e} focused={api.focus === e.id} fresh={api.fresh === e.id} canHang={!!siblingAbove(api.study, api.map, e.id)}
           onFocus={() => api.setFocus(e.id)} onGo={() => api.go(e.id)} onNote={(t) => api.change((s) => setNote(s, e.id, t))}
           onHue={(h) => api.change((s) => setHue(s, e.id, h))} onHang={() => hangUnder(e.id)} onBack={() => backOut(e)} onRemove={() => remove(e)}
           onStep={(by) => step(e.id, by)} />
-        {c.children.length > 0 && <ul class="study-kids" role="group">{c.children.map(card)}</ul>}
+        {c.children.length > 0 && <ul class="study-kids">{c.children.map(card)}</ul>}
       </li>
     );
   };
@@ -98,23 +98,23 @@ export function StudyPanel({ api, title, onClose, onGoChapter }: { api: StudyApi
             <p>Each excerpt becomes a card here, under its chapter, and stays softly lit on its page. Add your own words to a card, hang one card under another, and map the whole PDF in Canvas.</p>
           </div>
         ) : (
-          <ul class="study-tree" role="tree" aria-label={`Excerpts from ${title}`}>
+          <ul class="study-tree" aria-label={`Excerpts from ${title}`}>
             {api.map.map((b) => (
-              <li key={`${b.page}:${b.title}`} class="study-branch" role="treeitem" aria-level={1} aria-expanded={true}>
+              <li key={`${b.page}:${b.title}`} class="study-branch">
                 {b.title
                   ? <button type="button" class="study-chapter" disabled={!b.page} onClick={() => b.page && onGoChapter(b.page)} title={b.page ? `Go to page ${b.page}` : undefined}>{b.title}</button>
                   : api.map.length > 1 ? <span class="study-chapter quiet">Before the first chapter</span> : null}
-                <ul class="study-kids" role="group">{b.cards.map(card)}</ul>
+                <ul class="study-kids">{b.cards.map(card)}</ul>
               </li>
             ))}
           </ul>
         )}
       </div>
       {gone && (
-        <div class="study-undo" role="status">
+        <output class="study-undo">
           <span>Card removed</span>
           <button type="button" class="study-undo-btn" onClick={undo}>Undo</button>
-        </div>
+        </output>
       )}
       {api.keeps && count > 0 && (
         <div class="study-foot">
@@ -142,10 +142,11 @@ function StudyCard(p: {
     if (pending.current !== null) { p.onNote(pending.current); pending.current = null; }
   };
   useEffect(() => () => flush(), []);
-  const nextHue = HUES[(HUES.indexOf(e.hue) + 1) % HUES.length]!;
+  const nextHue = HUES[(HUES.indexOf(e.hue) + 1) % HUES.length] ?? "amber";
 
   return (
     <article class="study-card" data-excerpt={e.id} data-hue={e.hue} data-focused={p.focused ? "" : undefined} data-fresh={p.fresh ? "" : undefined}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: each card is one stop in the list; Enter goes to its passage, the arrows to the next card
       tabIndex={0} aria-label={`Excerpt from page ${e.page}`}
       onFocus={(ev) => { if (ev.target === ev.currentTarget) p.onFocus(); }}
       onClick={() => p.onFocus()}

@@ -754,8 +754,8 @@ function StudyLayer({ layout, near, study }: { layout: Layout; near: ReadonlySet
     <>
       {study.marks.map((m) => {
         const b = boxes.get(m.page);
-        if (!b || !near.has(m.page) || !m.rects.length) return null;
-        const first = m.rects[0]!;
+        const first = m.rects[0];
+        if (!b || !near.has(m.page) || !first) return null;
         return (
           <div key={m.id} class="studyMarks" data-hue={m.hue} data-focused={m.focused ? "" : undefined}>
             {m.rects.map((r, i) => (

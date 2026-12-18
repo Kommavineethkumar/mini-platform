@@ -5,6 +5,8 @@ import { chipPlace } from "../src/study/ExcerptChip";
 import { addExcerpt, studyMap, type NewExcerpt, type Study } from "../src/study/model";
 import { excerptLight, handoffId, studyHandoff, studyOn } from "../src/study/useStudy";
 
+const must = <T>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("expected a value"); return v; };
+
 const n = (page: number, quote: string): NewExcerpt => ({ page, quote, rects: [{ x: 0.1, y: 0.2, w: 0.5, h: 0.02 }, { x: 0.1, y: 0.23, w: 0.3, h: 0.02 }], rot: 0, chapter: "" });
 
 describe("study view", () => {
@@ -29,10 +31,10 @@ describe("study view", () => {
 
   it("lights all of an excerpt's lines as one rectangle", () => {
     const s = addExcerpt({ excerpts: [] }, n(3, "words"), "xaaaaaaaaaa", 1);
-    const lit = excerptLight(s.excerpts[0]!, 0);
+    const lit = excerptLight(must(s.excerpts[0]), 0);
     expect(lit).toMatchObject({ page: 3, x: 0.1, y: 0.2, rot: 0 });
-    expect(lit!.w).toBeCloseTo(0.5);
-    expect(lit!.h).toBeCloseTo(0.05);
+    expect(lit?.w).toBeCloseTo(0.5);
+    expect(lit?.h).toBeCloseTo(0.05);
   });
 
   it("puts the Excerpt button under the words, or above them near the bottom, and inside the pane", () => {

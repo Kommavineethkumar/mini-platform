@@ -5,6 +5,8 @@ import {
   removeExcerpt, sameExcerpt, setHue, setNote, siblingAbove, studyKey, studyMap, turnBoxes, writeStudy, type NewExcerpt, type Study,
 } from "../src/study/model";
 
+const must = <T>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("expected a value"); return v; };
+
 const ids = ["xaaaaaaaaaa", "xbbbbbbbbbb", "xcccccccccc", "xdddddddddd", "xeeeeeeeeee"] as const;
 const n = (page: number, quote: string, y = 0.1): NewExcerpt => ({ page, quote, rects: [{ x: 0.1, y, w: 0.5, h: 0.02 }], rot: 0, chapter: "" });
 const build = (...items: [string, NewExcerpt][]): Study => items.reduce<Study>((s, [id, e], i) => addExcerpt(s, e, id, 1000 + i), { excerpts: [] });
@@ -27,7 +29,7 @@ describe("study model", () => {
   });
 
   it("reads each excerpt on its own and drops the bad ones", () => {
-    const good = addExcerpt({ excerpts: [] }, n(2, "  some\nwords  "), ids[0], 9).excerpts[0]!;
+    const good = must(addExcerpt({ excerpts: [] }, n(2, "  some\nwords  "), ids[0], 9).excerpts[0]);
     expect(good.quote).toBe("some words");
     const stored = { v: 1, excerpts: [good, { ...good }, { ...good, id: "nope" }, { ...good, id: ids[1], page: 0 }, { ...good, id: ids[2], quote: "  " }, { ...good, id: ids[3], rects: [{ x: 2, y: 0, w: 1, h: 1 }], hue: "lime", rot: 45 }] };
     const r = readStudy(stored);
@@ -52,16 +54,16 @@ describe("study model", () => {
     expect(sameExcerpt(s, n(3, " The  cell "))?.id).toBe(ids[0]);
     expect(addExcerpt(s, n(3, "The cell"), ids[1], 2)).toBe(s);
     expect(cannotAdd(s, n(3, "   "))).toMatch(/Select some words/);
-    const full: Study = { excerpts: Array.from({ length: STUDY_LIMITS.excerpts }, (_, i) => ({ ...s.excerpts[0]!, id: `x${String(i).padStart(10, "0")}` })) };
+    const full: Study = { excerpts: Array.from({ length: STUDY_LIMITS.excerpts }, (_, i) => ({ ...must(s.excerpts[0]), id: `x${String(i).padStart(10, "0")}` })) };
     expect(cannotAdd(full, n(1, "more"))).toMatch(/already has/);
   });
 
   it("keeps notes and hues, and leaves the study alone when nothing changes", () => {
     const s = build([ids[0], n(1, "a")]);
     const t = setNote(s, ids[0], "  my words\r\n\r\n\r\nmore  ");
-    expect(t.excerpts[0]!.note).toBe("my words\n\nmore");
+    expect(t.excerpts[0]?.note).toBe("my words\n\nmore");
     expect(setNote(t, ids[0], "my words\n\nmore")).toBe(t);
-    expect(setHue(t, ids[0], "blue").excerpts[0]!.hue).toBe("blue");
+    expect(setHue(t, ids[0], "blue").excerpts[0]?.hue).toBe("blue");
     expect(setHue(t, ids[0], "lime" as never)).toBe(t);
   });
 
@@ -75,7 +77,7 @@ describe("study model", () => {
     expect(moveUnder(s, ids[0], "xzzzzzzzzzz")).toBe(s);
     // Removing the middle one moves its card up.
     const r = removeExcerpt(s, ids[1]);
-    expect(r.excerpts.find((e) => e.id === ids[2])!.parent).toBe(ids[0]);
+    expect(r.excerpts.find((e) => e.id === ids[2])?.parent).toBe(ids[0]);
   });
 
   it("maps cards under the PDF's top chapters in reading order", () => {
@@ -83,13 +85,13 @@ describe("study model", () => {
     s = moveUnder(s, ids[3], ids[2]);
     const map = studyMap(s, outline);
     expect(map.map((b) => [b.title, b.page])).toEqual([["One", 1], ["Two", 10]]);
-    expect(map[0]!.cards.map((c) => c.excerpt.quote)).toEqual(["upper", "lower"]);
-    expect(map[0]!.cards[0]!.children[0]!.excerpt.quote).toBe("child");
+    expect(map[0]?.cards.map((c) => c.excerpt.quote)).toEqual(["upper", "lower"]);
+    expect(map[0]?.cards[0]?.children[0]?.excerpt.quote).toBe("child");
     expect(mapOrder(map).map((e) => e.quote)).toEqual(["upper", "child", "lower", "late"]);
     // Without an outline the chapter a card was kept with names its branch.
     const flat = studyMap(s, []);
     expect(flat).toHaveLength(1);
-    expect(flat[0]!.title).toBe("");
+    expect(flat[0]?.title).toBe("");
   });
 
   it("finds the card Tab hangs a card under", () => {
@@ -105,9 +107,9 @@ describe("study model", () => {
 
   it("turns boxes with the page", () => {
     const b = [{ x: 0.1, y: 0.2, w: 0.3, h: 0.05 }];
-    const q = turnBoxes(b, 0, 90)[0]!;
+    const q = must(turnBoxes(b, 0, 90)[0]);
     expect(q.x).toBeCloseTo(0.75); expect(q.y).toBeCloseTo(0.1); expect(q.w).toBeCloseTo(0.05); expect(q.h).toBeCloseTo(0.3);
-    const back = turnBoxes(turnBoxes(b, 0, 270), 270, 0)[0]!;
+    const back = must(turnBoxes(turnBoxes(b, 0, 270), 270, 0)[0]);
     expect(back.x).toBeCloseTo(0.1); expect(back.y).toBeCloseTo(0.2);
     expect(turnBoxes(b, 90, 90)).toEqual(b);
   });
@@ -131,12 +133,12 @@ describe("study model", () => {
     const { map, left } = canvasMap("Biology", studyMap(s, outline));
     expect(left).toBe(0);
     expect(map.t).toBe("Biology");
-    expect(map.c!.map((c) => c.t)).toEqual(["One", "Two"]);
-    expect(map.c![0]!.c![0]).toEqual({ t: "Why it matters\n“upper”", x: ids[0], p: 2 });
-    expect(nodeText(s.excerpts[1]!)).toBe("“late”");
+    expect(map.c?.map((c) => c.t)).toEqual(["One", "Two"]);
+    expect(map.c?.[0]?.c?.[0]).toEqual({ t: "Why it matters\n“upper”", x: ids[0], p: 2 });
+    expect(nodeText(must(s.excerpts[1]))).toBe("“late”");
     // No chapters: the cards hang right under the title.
-    expect(canvasMap("B", studyMap(s, [])).map.c!.map((c) => c.x)).toEqual([ids[0], ids[1]]);
-    const many: Study = { excerpts: Array.from({ length: 200 }, (_, i) => ({ ...s.excerpts[1]!, id: `x${String(i).padStart(10, "0")}`, at: i })) };
+    expect(canvasMap("B", studyMap(s, [])).map.c?.map((c) => c.x)).toEqual([ids[0], ids[1]]);
+    const many: Study = { excerpts: Array.from({ length: 200 }, (_, i) => ({ ...must(s.excerpts[1]), id: `x${String(i).padStart(10, "0")}`, at: i })) };
     const big = canvasMap("B", studyMap(many, []));
     expect(big.left).toBe(200 - 149);
     expect(big.map.c).toHaveLength(149);
