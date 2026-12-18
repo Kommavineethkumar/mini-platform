@@ -96,6 +96,15 @@
 
 /* ---------------------------------------------------------------- motion */
 
+/* Tickets arrive one after another along the row, a beat apart (the kit's stagger is 0 under reduced motion). */
+.creative-app .tickets > .ticket { animation-delay: calc(var(--i, 0) * var(--t-stagger) * 5); }
+.creative-app .tickets > .ticket[data-warmth="now"] { animation-delay: calc(var(--i, 0) * var(--t-stagger) * 5), 0s; }
+/* The bar's bell rings in the minutes before; when the session starts the bell gives way to the live dot in place. */
+.starting-now[data-kind="remind"] .starting-now-mark { animation: starting-now-ring var(--dur-slow) var(--ease-pop) both; transform-origin: 50% 10%; }
+.starting-now.turned { animation: starting-now-turn var(--dur-slow) var(--ease-pop); }
+.starting-now.turned .starting-now-mark { animation: ticket-face-drop var(--dur-slow) var(--ease-pop) both; }
+.starting-now.leaving { animation: starting-now-out var(--dur-exit) var(--ease-exit) both; pointer-events: none; }
+
 @keyframes ticket-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes ticket-punch { 0% { transform: scale(0); } 55% { transform: scale(1.5); } 100% { transform: scale(1); } }
 @keyframes ticket-stamp { 0% { transform: none; } 30% { transform: translateY(2px) rotate(-2deg); } 60% { transform: translateY(-1px) rotate(1deg); } 100% { transform: none; } }
@@ -105,9 +114,19 @@
 @keyframes ticket-lit { 0% { transform: scale(.97); } 60% { transform: scale(1.02); } 100% { transform: none; } }
 @keyframes ticket-ping { 0% { opacity: .7; transform: scale(1); } 100% { opacity: 0; transform: scale(2.6); } }
 @keyframes starting-now-in { from { opacity: 0; transform: translateY(-140%); } to { opacity: 1; transform: none; } }
+@keyframes starting-now-ring { 0% { transform: rotate(0); } 25% { transform: rotate(14deg); } 50% { transform: rotate(-10deg); } 75% { transform: rotate(6deg); } 100% { transform: none; } }
+@keyframes starting-now-turn { 0% { transform: scale(1); } 45% { transform: scale(1.04); } 100% { transform: none; } }
+@keyframes starting-now-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-140%); } }
 @keyframes starting-now-sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 
 @media (forced-colors: active) {
   .creative-app .ticket, .starting-now { border-color: CanvasText; }
   .creative-app .ticket-fuse > i, .creative-app .ticket-live-dot { background: Highlight; }
+}
+
+/* Reduce Motion (Mini's own setting or the system's): the kit's tokens shorten entrances but not loops, so every movement
+   here stops; each state still shows (the fuse as a still line, the lit ticket in its colour, the bar simply there). */
+:root[data-motion="reduced"] :is(.creative-app .ticket, .creative-app .ticket *, .creative-app .ticket *::before, .creative-app .ticket *::after, .creative-app .ticket::before, .starting-now, .starting-now *, .starting-now *::after) { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.creative-app .ticket, .creative-app .ticket *, .creative-app .ticket *::before, .creative-app .ticket *::after, .creative-app .ticket::before, .starting-now, .starting-now *, .starting-now *::after) { animation: none; }
 }
