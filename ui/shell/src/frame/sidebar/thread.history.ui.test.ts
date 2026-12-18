@@ -7,7 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, focusedId, layout } from "../../state/store";
+import { politeText, resetAnnouncements } from "../../state/announce";
+import { apps, contexts, focusedId, layout, toasts } from "../../state/store";
 import { closedRows, entries, folded, lensByApp, now, seedSidebar, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { labClosedTabs } from "../../state/labSignals";
@@ -159,6 +160,67 @@ describe("TAB-11: scrubbing the time ribbon", () => {
     act(() => byLabel("Reopen this hour")?.click());
     expect(cmd).toHaveBeenCalledTimes(1);
     expect(cmd).toHaveBeenCalledWith(expect.objectContaining({ id: "closed:Bulk indexing tips" }), "activate", { ids: ["closed:Bulk indexing tips", "closed:ES bulk API errors"] });
+  });
+
+  it.each([
+    [{ ok: true, ids: ["opened-a", "opened-b"] }, "Reopened 2 tabs from 10 AM."],
+    [{ ok: true, ids: ["opened-a"] }, "Reopened 1 of 2 tabs from 10 AM. The rest could not be confirmed."],
+    [null, "Could not confirm which tabs reopened. Check your open tabs."],
+    [{ ok: false, ids: ["opened-a"] }, "Could not confirm which tabs reopened. Check your open tabs."],
+    [{ ok: true, ids: ["closed:Bulk indexing tips"] }, "Could not confirm which tabs reopened. Check your open tabs."],
+    [{ ok: true, ids: ["opened-a", "opened-a"] }, "Could not confirm which tabs reopened. Check your open tabs."],
+    [{ ok: true, ids: ["opened-a", "opened-b", "opened-c"] }, "Could not confirm which tabs reopened. Check your open tabs."],
+  ])("reports only a confirmed, current batch restore result (%j)", async (receipt, message) => {
+    toasts.value = [];
+    let release: (value: unknown) => void = () => {};
+    cmd.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    list();
+    for (let i = 0; i < 5; i++) key(ribbon(), "ArrowLeft");
+    await act(async () => { await Promise.resolve(); });
+    resetAnnouncements();
+    act(() => byLabel("Reopen this hour")?.click());
+    expect(root.querySelector(".th-hour")).toBeNull();
+    expect(cmd).toHaveBeenCalledTimes(1);
+    expect(toasts.value.map((t) => t.text)).toEqual([]);
+    await act(async () => { await Promise.resolve(); });
+    expect(politeText.value).not.toMatch(/reopen/i);
+    await act(async () => { release(receipt); });
+    expect(toasts.value.map((t) => t.text)).toEqual([message]);
+    expect(politeText.value).toBe(message);
+    expect(cmd).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not announce a batch restore after its history view was replaced", async () => {
+    toasts.value = [];
+    let release: (value: unknown) => void = () => {};
+    cmd.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    list();
+    for (let i = 0; i < 5; i++) key(ribbon(), "ArrowLeft");
+    act(() => byLabel("Reopen this hour")?.click());
+    act(() => render(null, root));
+    list();
+    await act(async () => { release({ ok: true, ids: ["opened-a", "opened-b"] }); });
+    expect(toasts.value.map((t) => t.text)).toEqual([]);
+    expect(cmd).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not report a delayed batch restore after changing workspaces and returning", async () => {
+    const context = contexts.peek();
+    const swap = (workspace: string) => { contexts.value = { local: [], accounts: [], active: { workspace } }; };
+    toasts.value = [];
+    let release: (value: unknown) => void = () => {};
+    cmd.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    try {
+      act(() => swap("w"));
+      list();
+      for (let i = 0; i < 5; i++) key(ribbon(), "ArrowLeft");
+      act(() => byLabel("Reopen this hour")?.click());
+      act(() => swap("different"));
+      act(() => swap("w"));
+      await act(async () => { release({ ok: true, ids: ["opened-a", "opened-b"] }); });
+      expect(toasts.value.map((t) => t.text)).toEqual([]);
+      expect(cmd).toHaveBeenCalledTimes(1);
+    } finally { act(() => { contexts.value = context; }); }
   });
 
   it("Escape comes back to now from the ribbon and from a row of the hour; End does too", () => {

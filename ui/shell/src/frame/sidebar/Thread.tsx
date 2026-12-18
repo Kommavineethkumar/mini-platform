@@ -34,7 +34,7 @@ import { appName, closedRows, sidebarLayoutEntries as entries, folded, lensFor, 
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
 import { filterLine, tabMatches } from "../../state/tabFilter";
 import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, splitEarlierEntries, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
-import { appById, focusView, focused, layout, resolvedTheme, sidebarFocused, sidebarSheet, toast } from "../../state/store";
+import { activeWorkspaceId, appById, focusView, focused, layout, resolvedTheme, sidebarFocused, sidebarSheet, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
   type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
@@ -390,6 +390,9 @@ export function ThreadList({ onMenu, tabScope, search }: {
   const v = viewOf();
   const lens = lensFor(v.appId);
   const root = useRef<HTMLDivElement>(null);
+  // Only the current Sidebar visit may report a delayed batch reopen, even after A → B → A.
+  const reopenVisit = useRef(0);
+  useLayoutEffect(() => activeWorkspaceId.subscribe(() => { reopenVisit.current++; }), []);
   // What needs you, first (lab): the rows carry the shell's own unread mark, and in Stacks and Tabs the ones that call for the
   // person lead. With the lab off (or locked, or presenting) the entries are the sidebar's own and every row is idle, so
   // each lift below hands its input back. Day is a timeline and keeps its order.
@@ -680,7 +683,12 @@ export function ThreadList({ onMenu, tabScope, search }: {
         <div class="th-hour-acts">
           {hv.closed.length > 0 && (
             <Button kind="primary" size="sm" label={`Reopen this hour: ${hv.closed.length} closed ${many} from ${hv.label}`}
-              onClick={() => { reopenClosedRows(hv.closed, hv.label); backToNow(); }}>Reopen this hour</Button>
+              onClick={() => {
+                const visit = ++reopenVisit.current, owner = root.current, workspace = activeWorkspaceId.peek();
+                reopenClosedRows(hv.closed, hv.label, () => reopenVisit.current === visit && root.current === owner &&
+                  !!owner?.isConnected && activeWorkspaceId.peek() === workspace);
+                backToNow();
+              }}>Reopen this hour</Button>
           )}
           <Button kind="ghost" size="sm" label="Back to now" onClick={backToNow}>Back to now</Button>
         </div>

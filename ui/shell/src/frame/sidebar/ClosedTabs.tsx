@@ -19,14 +19,24 @@ export function reopenClosedRow(e: SbEntry) {
 }
 
 /** Reopen every closed tab of an hour in one go (the most recently closed ends up in front). Nothing to do for none. */
-export function reopenClosedRows(list: readonly SbEntry[], hour: string): number {
+export function reopenClosedRows(list: readonly SbEntry[], hour: string, stillHere: () => boolean): number {
   const [first, ...rest] = list;
   if (!first) return 0;
   for (const e of list) hideOptimistically(e);
-  void sidebarCommand(first, "activate", rest.length ? { ids: list.map((e) => e.id) } : {});
-  const said = `Reopened ${list.length === 1 ? first.title : `${list.length} tabs`} from ${hour}`;
-  toast(said, { icon: "history", private: true });
-  announce(said);
+  // Only count distinct live IDs in this command's receipt. They do not identify the original closed rows.
+  const report = (reply: unknown) => {
+    if (!stillHere()) return;
+    const result = reply && typeof reply === "object" && "ok" in reply && reply.ok === true && "ids" in reply ? reply.ids : null;
+    const ids = Array.isArray(result) && result.length > 0 && result.length <= list.length &&
+      result.every((id: unknown) => typeof id === "string" && id.trim() === id && id.length > 0 && !id.startsWith("closed:")) &&
+      new Set(result).size === result.length ? result : null;
+    const said = ids?.length === list.length ? `Reopened ${ids.length} ${ids.length === 1 ? "tab" : "tabs"} from ${hour}.`
+      : ids ? `Reopened ${ids.length} of ${list.length} tabs from ${hour}. The rest could not be confirmed.`
+        : "Could not confirm which tabs reopened. Check your open tabs.";
+    toast(said, { icon: ids ? "history" : "warn", private: true });
+    announce(said);
+  };
+  void sidebarCommand(first, "activate", rest.length ? { ids: list.map((e) => e.id) } : {}).then(report, () => report(null));
   return list.length;
 }
 
