@@ -29403,3 +29403,27 @@ These were synthetic renderer checks. The addenda do not add prompt IDs or imply
 **Task:** Describe the comparison using what this device last sent. Distinguish matching parts from parts changed since that send. Preserve unrecorded locations, available note counts, exact Open targets and the existing deliberate Update action. Do not add a live badge, new reads, storage, sends, or broader permissions.
 
 **Acceptance:** In the actual Trail panel with same-title destinations, check both available, Canvas unavailable, Creative unavailable, and both unavailable. Compare unchanged versus changed local parts against the exact retained send. Neither label claims a destination currently displays any revision; the existing explicit Open and Update identities, empty-state text and note counts remain correct. Use local fixtures without real work or writes, and keep Builder’s normal compatibility gate before release.
+
+## Prompt 3491: Keep a Browser jot attached to the page it was written for
+
+**Status:** Proposed. In the joined Browser and Notes renderer, following the tab from Research to Budget changes the Notes heading but retains Research’s unsent jot. A deliberate Save after the new heading appears sends the jot to the Budget target in an inert fixture. This is distinct from clicking a stale button before repaint.
+
+**Task:** Define the in-memory draft owner from the existing authorized workspace and exact Notes subject. A new subject must not inherit the prior unsent draft. Return to the original subject should recover its own text; do not automatically save, retitle, persist across a session, or discard work. Preserve the existing behavior for private tabs, explicit save, and authorization. If exact ownership cannot be established from current contracts, leave implementation held.
+
+**Acceptance:** At compact and wide widths, type on page A, follow into B, wait for its heading, and verify no A text can be saved as B. Enter separate B text and return to A; the exact respective drafts remain. Exercise Private, same-title pages, workspace switch, an in-flight inert save and composition. No real notes, downloads, external requests, or changes to policy or storage.
+
+## Prompt 3492: Disclose when Creative leaves cards out of a Builder handoff
+
+**Status:** Proposed. In mounted Creative Recap, Make an app from this opens an unsent Builder description. A visible Questions card was omitted by the character limit in one case and by the card limit in another. The latter left no ellipsis. A short review transferred fully.
+
+**Task:** Use the same bounded description formatter to disclose before the deliberate handoff whether visible cards were shortened or omitted. Keep the existing limits, card visibility and ordering, exact backlink, and draft-only behavior. Share the rule across Recap and the whole-session command without changing single-card handoffs. Do not imply that hidden votes or other private content were considered.
+
+**Acceptance:** Compare a short review, a long review shortened by the character limit, and a review over the card limit, with ordinary editor and read-only fixtures. State the omission only when the exact draft is incomplete. The resulting unsent Builder text and backlink must match existing policy; nothing is automatically run, sent, written, or published.
+
+## Prompt 3493: Report a paused Focus timer without inventing an end time
+
+**Status:** Proposed. The current read-only Focus widget emits the same text for active and paused synthetic sessions. Dashboard calls both sessions in progress and Recipes can calculate a finish time from the paused display. Recipes already has a typed paused state with no deadline.
+
+**Task:** Coordinate one backward-compatible paused signal through the existing Focus widget, Dashboard and Recipes consumers. Preserve the established compatibility suffix so older consumers do not fall back to the separate local Session Status action merely to render a view. Do not add calls, timer actions, grants, or scheduler changes.
+
+**Acceptance:** In inert fixtures prove active, paused, idle, failed and older-host responses in both upgrade orders. Dashboard shows Paused; new Recipes does not invent an end for that state. Existing active and idle behavior and private-title handling stay intact. Viewing either consumer issues only its existing read and does not write or start anything. Treat actual routine execution policy as a separate acceptance gate.
