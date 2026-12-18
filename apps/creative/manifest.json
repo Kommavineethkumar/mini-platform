@@ -119,6 +119,13 @@
       "title": "Labs: Where work has been",
       "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsAsks",
+      "type": "boolean",
+      "title": "Labs: Open asks",
+      "description": "Open asks on Creative's home: say what you need help with and what kind (ideas, a co-builder, a second look or a quick talk), and others press to hop in. A small meter fills as people join, and once enough have, the asker starts a session of the right kind with the ask as its first question card; everyone who hopped in sees it go live and can join with one press. The asker can mark an ask sorted or take it down, with undo. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

@@ -275,10 +275,11 @@ describe("labs", () => {
     expect(ROW_IDS.labs?.["fan out"]).toBe(labRowId("fanout"));
     expect(ROW_IDS.labs?.["fan out in builder"]).toBe(labRowId("fanoutcreative"));
   });
-  it("Where work has been has a switch in each of Canvas, Creative and Builder, all off by default, last in the list, and found in Settings", () => {
+  it("Where work has been has a switch in each of Canvas, Creative and Builder, all off by default, side by side in the list, and found in Settings", () => {
     const ids = ["trailcanvas", "trailcreative", "trailbuilder"] as const;
     const labs = ids.map((id) => LABS.find((l) => l.id === id));
-    expect(LABS.slice(-3)).toEqual(labs);
+    const first = LABS.findIndex((l) => l.id === "trailcanvas");
+    expect(LABS.slice(first, first + 3)).toEqual(labs);
     expect(labs.map((l) => l?.switch)).toEqual([
       { kind: "app", app: CANVAS_APP, key: "labsTrail" }, { kind: "app", app: CREATIVE_APP, key: "labsTrail" }, { kind: "app", app: BUILDER_APP, key: "labsTrail" },
     ]);
@@ -287,6 +288,14 @@ describe("labs", () => {
     expect(ROW_IDS.labs?.trail).toBe(labRowId("trailcanvas"));
     expect(ROW_IDS.labs?.["where work has been in creative"]).toBe(labRowId("trailcreative"));
     expect(ROW_IDS.labs?.["where work has been in builder"]).toBe(labRowId("trailbuilder"));
+  });
+  it("Open asks has a Creative switch, off by default, and is found in Settings", () => {
+    const lab = LABS.find((l) => l.id === "asks");
+    expect(lab?.switch).toEqual({ kind: "app", app: CREATIVE_APP, key: "labsAsks" });
+    expect(lab?.defaultOn).toBeUndefined();
+    expect(SECTION_KEYWORDS.labs).toContain("Open asks");
+    expect(ROW_IDS.labs?.["open asks"]).toBe(labRowId("asks"));
+    expect(ROW_IDS.labs?.["ask for help"]).toBe(labRowId("asks"));
   });
 
 
@@ -348,7 +357,7 @@ describe("labs", () => {
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "diagram", "flow", "lantern", "ports", "loops", "tallies", "gaps", "sprout", "turn", "borrow", "cursorchat", "laser", "edgemarks", "follow", "spotlight", "rollcall", "framehop", "mapfaces", "cheer", "peek", "boardtimer", "measure", "focusframe", "dotvote", "tidyup", "boardfind", "listnotes", "speakernotes", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "nocode", "firstlook", "agentids", "reel", "zoom", "readerzoom", "study", "studyreview", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "lightup", "catchup", "reactions", "stacks", "marks", "round", "play", "helper", "pour", "pourcreative", "pourbuilder", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "islandcc", "runcard", "street", "phoneshell", "termdrop", "libblocked", "addonperf", "enginesites", "genui", "rapid", "pointat", "compare", "words", "look", "ideas", "another", "apppics", "appnotes", "otherways", "versions", "askabout", "allsizes", "lineup", "wherechanged", "watchwork", "plansteps", "timesplit", "planactual", "costsplit", "awayrecap", "spendpace", "liveboard", "closedtabs", "stepnarrate", "librollback", "typedfields", "molt", "framerefused", "droplet", "fanout", "fanoutcreative", "fledge", "tilt", "unfold", "trailcanvas", "trailcreative", "trailbuilder"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "diagram", "flow", "lantern", "ports", "loops", "tallies", "gaps", "sprout", "turn", "borrow", "cursorchat", "laser", "edgemarks", "follow", "spotlight", "rollcall", "framehop", "mapfaces", "cheer", "peek", "boardtimer", "measure", "focusframe", "dotvote", "tidyup", "boardfind", "listnotes", "speakernotes", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "nocode", "firstlook", "agentids", "reel", "zoom", "readerzoom", "study", "studyreview", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "lightup", "catchup", "reactions", "stacks", "marks", "round", "play", "helper", "pour", "pourcreative", "pourbuilder", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "islandcc", "runcard", "street", "phoneshell", "termdrop", "libblocked", "addonperf", "enginesites", "genui", "rapid", "pointat", "compare", "words", "look", "ideas", "another", "apppics", "appnotes", "otherways", "versions", "askabout", "allsizes", "lineup", "wherechanged", "watchwork", "plansteps", "timesplit", "planactual", "costsplit", "awayrecap", "spendpace", "liveboard", "closedtabs", "stepnarrate", "librollback", "typedfields", "molt", "framerefused", "droplet", "fanout", "fanoutcreative", "fledge", "tilt", "unfold", "trailcanvas", "trailcreative", "trailbuilder", "asks"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });
