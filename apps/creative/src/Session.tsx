@@ -1448,7 +1448,12 @@ function SessionDoorway({ room, peers, onOverflow }: { room: Room<Item>; peers: 
   const returnSource = useMemo(() => ({
     freshPresence: () => sessionPeople(room.freshPresence?.() ?? room.presence()),
   }), [room]);
-  const door = useDoorway(peers, { returnSource });
+  // The first roster belongs to this enabled Doorway. Parked SDK expiry may leave older people in its cached list.
+  // Start from the fresh roster, then use ordinary updates and the kit's resume handling for this enabled visit.
+  const entry = useRef<{ room: Room<Item>; peers: CollabPeerLike[]; fresh: CollabPeerLike[] } | null | undefined>(undefined);
+  if (entry.current === undefined) entry.current = { room, peers, fresh: returnSource.freshPresence() };
+  if (entry.current && (entry.current.room !== room || entry.current.peers !== peers)) entry.current = null;
+  const door = useDoorway(entry.current?.fresh ?? peers, { returnSource });
   return <DoorwayStack door={door} onOverflow={onOverflow} />;
 }
 

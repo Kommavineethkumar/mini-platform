@@ -9,12 +9,17 @@ const fx = vi.hoisted(() => ({
   room: vi.fn(),
   write: vi.fn(),
   close: vi.fn(),
+  settings: { labsDoorway: true } as Record<string, unknown>,
+  settingListeners: new Set<(s: Record<string, unknown>) => void>(),
 }));
 vi.mock("@mini/sdk", async (original) => ({
   ...(await original<object>()),
   mini: {
-    settings: { labsDoorway: true },
-    on: () => () => {},
+    get settings() { return fx.settings; },
+    on(kind: string, fn: (s: Record<string, unknown>) => void) {
+      if (kind === "settings") fx.settingListeners.add(fn);
+      return () => { fx.settingListeners.delete(fn); };
+    },
     collab: { room: fx.room, onScope: () => () => {} },
     ui: { setTitle: () => {} },
   },
@@ -219,6 +224,49 @@ it("lets Escape leave the People list after its Doorway opener disappears", asyn
   } finally {
     await act(() => render(null, root));
     await hide(false);
+    root.remove();
+  }
+});
+
+it("re-enabling Doorway while parked starts from the fresh roster, not departures while it was off", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const room = fixtureRoom("first", [bob]);
+  fx.room.mockReset().mockResolvedValue(room.room);
+  fx.write.mockClear();
+  const toggle = (enabled: boolean) => act(() => {
+    fx.settings = { labsDoorway: enabled };
+    for (const fn of fx.settingListeners) fn(fx.settings);
+  });
+  try {
+    await show(root);
+    expect(root.querySelector(".bar .door-stack [aria-label^=Bob]")).not.toBeNull();
+    const editor = root.querySelector<HTMLTextAreaElement>("main.session .lane-add textarea");
+    expect(editor).toBeTruthy();
+    editor?.focus();
+    expect(document.activeElement).toBe(editor);
+
+    await hide(true);
+    await toggle(false);
+    expect(root.querySelector(".bar .door-wrap")).toBeNull();
+    // Parked SDK expiry timers have not published a new cached list yet. Only the fresh read sees the expiry.
+    room.setFresh([]);
+    await toggle(true);
+    await hide(false);
+    expect(away(root)).toBeNull();
+    expect(said(root)?.textContent ?? "").toBe("");
+    expect(document.activeElement).toBe(editor);
+
+    const charlie = { ...bob, id: "fixture-charlie", name: "Charlie", session: "new" };
+    await act(() => { room.setFresh([charlie]); room.notify([charlie]); });
+    expect(root.querySelector(".bar .door-stack [aria-label^=Charlie]")).not.toBeNull();
+    expect(said(root)?.textContent).toContain("Charlie");
+    expect(said(root)?.textContent).not.toContain("Bob");
+    expect(document.activeElement).toBe(editor);
+    expect(fx.write).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    await hide(false);
+    fx.settings = { labsDoorway: true };
     root.remove();
   }
 });
