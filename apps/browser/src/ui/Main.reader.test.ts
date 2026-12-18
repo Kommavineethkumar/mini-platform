@@ -449,10 +449,33 @@ it("drops an extraction whose returned document differs from the requested one",
   expect(button("Leave reader mode")).toBeNull();
 });
 
+it("keeps Tab in Reader appearance controls before returning to its original opener", async () => {
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Reader fixture settings"));
+  await startReader();
+  await articleVisible("Reader fixture settings");
+  const opener = button("Reader settings");
+  expect(opener).toBeTruthy();
+  opener?.focus();
+  await click("Reader settings");
+  const popup = () => document.querySelector<HTMLElement>('.mini-menu[aria-label="Reader settings"]');
+  await vi.waitFor(() => expect(popup()?.querySelector('[aria-label="Text size"]')).toBeTruthy());
+  const font = [...(popup()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find((b) => b.textContent === "Serif");
+  expect(font).toBeTruthy();
+  font?.focus();
+  await act(async () => { font?.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Text size");
+  expect(popup()?.getAttribute("role")).toBe("dialog");
+  const close = [...(popup()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Close Reader settings");
+  expect(close).toBeTruthy();
+  await act(async () => { close?.focus(); close?.click(); });
+  expect(popup()).toBeNull();
+  expect(document.activeElement).toBe(opener);
+});
+
 it.each(["Reader chip", "hosted Reader settings"] as const)("retires %s and its Ask action when the visible article closes", async from => {
   const openAgent = vi.fn();
   Object.assign(mini, { ui: { ...originalUi, openView: openAgent } });
-  const menu = () => document.querySelector('[role="menu"][aria-label="Reader settings"]');
+  const menu = () => document.querySelector('[role="dialog"][aria-label="Reader settings"]');
   const openSettings = async () => {
     if (from === "Reader chip") await click("Reader settings");
     else {
@@ -466,6 +489,7 @@ it.each(["Reader chip", "hosted Reader settings"] as const)("retires %s and its 
   await startReader();
   await articleVisible("Reader original");
   await openSettings();
+  expect(menu()).not.toBeNull();
   const former = askAboutArticle();
   expect(former).toBeDefined();
   former?.focus();

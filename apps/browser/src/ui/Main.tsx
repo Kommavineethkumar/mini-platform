@@ -50,6 +50,7 @@ import { APP_ID } from "../widgets";
 import { heldTabs as profileHeld, newTabIdentity, profiles } from "../profileState";
 import { Omnibox, type OmniApi } from "./Omnibox";
 import type { ReaderPrefs } from "./Reader";
+import { ReaderControls } from "./ReaderControls";
 import { LoadBar } from "./LoadBar";
 import { BarDryRunView, useBarDryRun, type BarLike } from "./BarDryRun";
 import { useBarFill, type FillBarLike } from "./barFill";
@@ -71,7 +72,6 @@ const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) 
 // BRW-19: mini://extensions, the v1 answer to "add an extension".
 const LazyExtensionsPage = lazyModule(() => import("./ExtensionsPage").then((m) => m.ExtensionsPage));
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
-const LazyReaderControls = lazyModule(() => import("./Reader").then((m) => m.ReaderControls));
 const LazyTypesetView = lazyModule(() => import("./Typeset").then((m) => m.TypesetView));
 const LazyRewriteView = lazyModule(() => import("./Rewrite").then((m) => m.RewriteView));
 const LazyAddProfileDialog = lazyModule(() => import("./Identity").then((m) => m.AddProfileDialog));
@@ -1116,6 +1116,9 @@ export function Main() {
     setMenu((m) => toggle && m?.kind === "reader" ? null : { kind: "reader", ...pos, readerSource });
   }
   const openedReaderMenu = menu?.kind === "reader" ? menu.readerSource : undefined;
+  const closeReaderSettings = () => {
+    if (openedReaderMenu) setMenu((m) => m?.readerSource === openedReaderMenu ? null : m);
+  };
   useLayoutEffect(() => {
     if (!openedReaderMenu) return;
     const off = effect(() => {
@@ -1710,21 +1713,24 @@ export function Main() {
       {/* Labs, X-ray: the address field shield's quick view, with Site information for the rest (BRW-20). */}
       {menu?.kind === "cuts" && tab && <CutQuick tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onMore={() => setMenu({ kind: "site", x: menu.x, y: menu.y })} />}
       {menu?.kind === "reader" && openedReaderMenu && currentReaderMenu(openedReaderMenu) && (
-        <Popup label="Reader settings" x={menu.x} y={menu.y} width={280}
-          onClose={() => setMenu((m) => m?.readerSource === openedReaderMenu ? null : m)}>
-          <LazyReaderControls prefs={prefs} typeset={settings.value.labsTypeset}
-            onChange={(p) => { if (currentReaderMenu(openedReaderMenu)) setPrefs(p); }}
-            onRewrite={settings.value.labsRewrite && tab && !tab.private ? () => {
-              if (!currentReaderMenu(openedReaderMenu)) return;
-              setMenu(null);
-              openRewrite(openedReaderMenu.tabId, openedReaderMenu.visit.article, false);
-            } : undefined}
-            onAsk={() => {
-              if (!currentReaderMenu(openedReaderMenu)) return;
-              setMenu(null);
-              const { article } = openedReaderMenu.visit;
-              ask(`Summarise "${article.title}"`, article);
-            }} />
+        <Popup label="Reader settings" role="dialog" x={menu.x} y={menu.y} width={280} onClose={closeReaderSettings}>
+          <fieldset aria-label="Reader appearance" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <legend class="cap">Reader appearance</legend>
+            <ReaderControls prefs={prefs} typeset={settings.value.labsTypeset}
+              onChange={(p) => { if (currentReaderMenu(openedReaderMenu)) setPrefs(p); }}
+              onRewrite={settings.value.labsRewrite && tab && !tab.private ? () => {
+                if (!currentReaderMenu(openedReaderMenu)) return;
+                setMenu(null);
+                openRewrite(openedReaderMenu.tabId, openedReaderMenu.visit.article, false);
+              } : undefined}
+              onAsk={() => {
+                if (!currentReaderMenu(openedReaderMenu)) return;
+                setMenu(null);
+                const { article } = openedReaderMenu.visit;
+                ask(`Summarise "${article.title}"`, article);
+              }} />
+            <Button onClick={closeReaderSettings}>Close Reader settings</Button>
+          </fieldset>
         </Popup>
       )}
       {pointedOut && <LazyDesignPickDialog />}
