@@ -115,7 +115,7 @@ describe("the made mark as the frame's way in", () => {
     expect(rows()).toEqual([
       { place: "app", name: "Tally", state: "Made from this frame", action: "Open" },
       { place: "review", name: "Sign-up idea", state: "Sketch sent for review", action: "Open" },
-      { place: "talk", name: "Talk about the differences", state: "Talked over", action: "Open the talk" },
+      { place: "talk", name: "Talk about the differences", state: "Creative review not confirmed", action: "Open the talk" },
       { place: "kept", name: "The saved sketch", state: "Keeps 1 of 2 sketched parts", action: "Compare" },
     ]);
     // Real buttons, named for what each does; the focus starts on the first, and the keyboard goes in the order they are seen.

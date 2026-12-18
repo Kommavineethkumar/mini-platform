@@ -8,7 +8,7 @@
 //   done" (or "· all 5 cards done"), counts only, and the action stays "Open the talk" or "Add N new differences";
 // - none was started for that key (or it is gone): the list shows as before the talk, "Talk it over" and no line, and the same key
 //   goes with it, so the session it starts is found next time;
-// - no answer (Creative not there, older, its lab off, late): today's line and action, exactly.
+// - no answer (Creative not there, older, its lab off, late): say it was not confirmed; keep the action.
 //
 // One ask each time the list opens, never on a render and never on a timer; nothing extra shows while it waits, and the button is
 // never held for it. The answer is words-free counts; nothing about the board goes to Creative but the key.
@@ -22,9 +22,13 @@ export function talkProgressWords(cards: number, done: number): string {
   return `${Math.min(done, cards)} of ${cards} ${cards === 1 ? "card" : "cards"} done`;
 }
 
-/** The quiet line once the frame was talked over: with how it is going when Creative said so, else today's line. */
+/** No usable reply cannot confirm whether the earlier offer started a review. */
+export const TALK_UNCONFIRMED = "Creative review not confirmed";
+
+/** The quiet line after a local offer: show progress only when Creative reports it. */
 export function talkedLine(going: WorkTalk | null | undefined): string {
-  if (going?.state !== "started" || going.cards === undefined || going.done === undefined || going.cards === 0) return TALKED_LINE;
+  if (going?.state !== "started") return TALK_UNCONFIRMED;
+  if (going.cards === undefined || going.done === undefined || going.cards === 0) return TALKED_LINE;
   return `Talked over in Creative · ${talkProgressWords(going.cards, going.done)}`;
 }
 

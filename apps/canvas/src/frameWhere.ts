@@ -16,7 +16,8 @@
 // Words only: the app's name, the review's name as it was offered, counts. No people, ids or votes.
 import type { WorkTalk } from "@mini/sdk";
 import type { TrailApp } from "@mini/kit";
-import { talkProgressWords } from "./talkGoing";
+import { TALKED_LINE } from "./talkAgain";
+import { talkProgressWords, TALK_UNCONFIRMED } from "./talkGoing";
 
 /** The made mark's words (MadeMark.tsx). */
 export const madeWords = (app: string): string => `Made in Builder · ${app}`;
@@ -26,7 +27,7 @@ export const WHERE_TITLE = "Where this frame went";
 export const REVIEW_NAME = "Review of the sketch";
 export const REVIEW_STATE = "Sketch sent for review";
 export const TALK_NAME = "Talk about the differences";
-export const TALK_STATE = "Talked over";
+export const TALK_STATE = TALK_UNCONFIRMED;
 export const KEPT_NAME = "The saved sketch";
 export const APP_STATE = "Made from this frame";
 
@@ -60,9 +61,10 @@ export interface FrameWhereInput {
 
 const upper = (s: string): string => (s ? s[0]?.toUpperCase() + s.slice(1) : s);
 
-/** The talk's state in words: how many of its cards are done when Creative said so, else "Talked over". */
+/** The talk's state in words: use only the progress or start Creative confirmed. */
 export function talkState(going: WorkTalk | null | undefined): string {
-  if (going?.state !== "started" || going.cards === undefined || going.done === undefined || going.cards === 0) return TALK_STATE;
+  if (going?.state !== "started") return TALK_STATE;
+  if (going.cards === undefined || going.done === undefined || going.cards === 0) return TALKED_LINE;
   return upper(talkProgressWords(going.cards, going.done));
 }
 

@@ -2,7 +2,7 @@
 // How the talk is going (Trail, Labs; src/talkGoing.ts, KeptLine.tsx). Opening "Saved sketch and current frame" for a frame talked
 // over from this device asks Creative once, by the talk's key (`work.feedback.creative`, `talk`): a session started there says how
 // its cards are going ("Talked over in Creative · 3 of 5 cards done"); none started shows the list as before the talk ("Talk it
-// over", the same key); no answer keeps the line and action of Pick the talk up again. Words first, then the list, then a board.
+// over", the same key); no answer is unconfirmed and keeps the action. Words first, then the list, then a board.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -34,7 +34,7 @@ import { KeptLine } from "../src/KeptLine";
 import { validShape, type BoxShape as Shape, type ShapeId } from "../src/model";
 import type { KeptCompare } from "../src/sketchKept";
 import { TALK_LABEL, type TalkCard } from "../src/talkOver";
-import { OPEN_TALK_LABEL, readTalks, TALKED_LINE, TALKS_KEY, type TalkRecord } from "../src/talkAgain";
+import { OPEN_TALK_LABEL, readTalks, TALKS_KEY, type TalkRecord } from "../src/talkAgain";
 import { talkedLine, talkProgressWords } from "../src/talkGoing";
 
 function must<T>(v: T | null | undefined, what = "value"): T {
@@ -57,12 +57,14 @@ describe("the words", () => {
     expect(talkProgressWords(1, 0)).toBe("0 of 1 card done");
   });
 
-  it("keep today's line without counts, with no cards, or with no answer", () => {
+  it("distinguishes a confirmed start from progress or no answer", () => {
     expect(talkedLine({ state: "started", cards: 5, done: 3 })).toBe("Talked over in Creative · 3 of 5 cards done");
     expect(talkedLine({ state: "started", cards: 2, done: 2 })).toBe("Talked over in Creative · all 2 cards done");
-    for (const g of [{ state: "started" }, { state: "started", cards: 0, done: 0 }, { state: "absent" }, null, undefined] as (WorkTalk | null | undefined)[]) {
-      expect(talkedLine(g)).toBe(TALKED_LINE);
-    }
+    expect(talkedLine({ state: "started" })).toBe("Review started in Creative");
+    expect(talkedLine({ state: "started", cards: 0, done: 0 })).toBe("Review started in Creative");
+    expect(talkedLine({ state: "absent" })).toBe("Creative review not confirmed");
+    expect(talkedLine(null)).toBe("Creative review not confirmed");
+    expect(talkedLine(undefined)).toBe("Creative review not confirmed");
   });
 });
 
@@ -126,20 +128,22 @@ describe("the list's states", () => {
     expect(none.said).toBeNull();
   });
 
-  it("no answer (Creative not there, older, lab off) or one without counts: today's line and action, exactly", async () => {
-    for (const g of [{ state: "absent" }, { state: "started" }] as WorkTalk[]) {
-      const s = await shown([NAME], talk(), async () => g);
-      expect(s.said).toBe(TALKED_LINE);
-      expect(s.buttons).toEqual([OPEN_TALK_LABEL]);
-    }
+  it("shows unconfirmed or confirmed without counts and keeps the exact action", async () => {
+    const absent = await shown([NAME], talk(), async () => ({ state: "absent" }));
+    expect(absent.said).toBe("Creative review not confirmed");
+    expect(absent.buttons).toEqual([OPEN_TALK_LABEL]);
+    const started = await shown([NAME], talk(), async () => ({ state: "started" }));
+    expect(started.said).toBe("Review started in Creative");
+    expect(started.buttons).toEqual([OPEN_TALK_LABEL]);
     const failed = await shown([NAME], talk(), async () => { throw new Error("gone"); });
-    expect(failed.said).toBe(TALKED_LINE);
+    expect(failed.said).toBe("Creative review not confirmed");
+    expect(failed.buttons).toEqual([OPEN_TALK_LABEL]);
   });
 
-  it("while waiting: nothing extra, and the button already works", async () => {
+  it("while waiting: progress is unconfirmed and the button already works", async () => {
     let answer: (g: WorkTalk) => void = () => {};
     const s = await shown([NAME], talk(), () => new Promise<WorkTalk>((r) => { answer = r; }));
-    expect(s.said).toBe(TALKED_LINE);
+    expect(s.said).toBe("Creative review not confirmed");
     expect(s.buttons).toEqual([OPEN_TALK_LABEL]);
     await act(async () => { must(panel()?.querySelector("button"), "action").click(); });
     expect(s.onTalk).toHaveBeenCalledTimes(1);
@@ -302,7 +306,7 @@ describe("how the talk is going, on a board (Labs, Trail)", () => {
       await mount();
       await press();
       const again = await press();
-      expect(again.said).toBe(TALKED_LINE);
+      expect(again.said).toBe("Creative review not confirmed");
       expect(again.label).toEqual([OPEN_TALK_LABEL]);
       expect(l.calls).toEqual([]);
       render(null, root);

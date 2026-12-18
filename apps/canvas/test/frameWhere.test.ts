@@ -4,7 +4,7 @@
 // the app). Also the review's name kept with the device's record (sketchReview.ts) and Open the talk adding nothing (talkAgain.ts).
 import { describe, expect, it } from "vitest";
 import {
-  APP_STATE, frameWhere, KEPT_NAME, madeWords, REVIEW_NAME, REVIEW_STATE, TALK_NAME, TALK_STATE, talkState, WHERE_TITLE, whereLabel, whereOpens,
+  APP_STATE, frameWhere, KEPT_NAME, madeWords, REVIEW_NAME, REVIEW_STATE, TALK_NAME, talkState, WHERE_TITLE, whereLabel, whereOpens,
   type FrameWhereInput,
 } from "../src/frameWhere";
 import { keepSketchReview, readSketchReviews, reviewTitle, sketchReviewEntry, storedSketchReviews, type SketchReview } from "../src/sketchReview";
@@ -19,7 +19,7 @@ describe("the rows", () => {
     expect(brief(frameWhere(all))).toEqual([
       ["app", "builder", "Tally", APP_STATE, "Open"],
       ["review", "creative", "Sign-up idea", REVIEW_STATE, "Open"],
-      ["talk", "creative", TALK_NAME, TALK_STATE, "Open the talk"],
+      ["talk", "creative", TALK_NAME, "Creative review not confirmed", "Open the talk"],
       ["kept", "canvas", KEPT_NAME, "Keeps 4 of 6 sketched parts", "Compare"],
     ]);
     expect(frameWhere(all).map((r) => r.action?.act)).toEqual(["open-app", "open-review", "open-talk", "compare"]);
@@ -50,9 +50,11 @@ describe("the rows", () => {
     expect(frameWhere({ ...all, going: { state: "started", cards: 5, done: 3 } })[2]?.state).toBe("3 of 5 cards done");
     expect(frameWhere({ ...all, going: { state: "started", cards: 5, done: 5 } })[2]?.state).toBe("All 5 cards done");
     expect(frameWhere({ ...all, going: { state: "started", cards: 1, done: 0 } })[2]?.state).toBe("0 of 1 card done");
-    for (const g of [{ state: "started" }, { state: "started", cards: 0, done: 0 }, { state: "absent" }, null, undefined] as FrameWhereInput["going"][]) {
-      expect(talkState(g)).toBe(TALK_STATE);
-    }
+    expect(talkState({ state: "started" })).toBe("Review started in Creative");
+    expect(talkState({ state: "started", cards: 0, done: 0 })).toBe("Review started in Creative");
+    expect(talkState({ state: "absent" })).toBe("Creative review not confirmed");
+    expect(talkState(null)).toBe("Creative review not confirmed");
+    expect(talkState(undefined)).toBe("Creative review not confirmed");
     expect(frameWhere({ ...all, going: { state: "none" } }).map((r) => r.place)).toEqual(["app", "review", "kept"]);
   });
 

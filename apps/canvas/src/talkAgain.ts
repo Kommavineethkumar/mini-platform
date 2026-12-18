@@ -37,8 +37,8 @@ export interface TalkRecord { board: string; frame: string; key: string; sent: s
 /** The hand-off's `talk` field: the talk's key and, when picking it up again, the words of the cards to add (none to just open it). */
 export interface TalkMark { v: typeof TALK_AGAIN_V; key: string; add?: string[] }
 
-/** The line in the list once the frame was talked over. */
-export const TALKED_LINE = "This frame was talked over in Creative.";
+/** The line in the list when Creative confirms a review started but has no progress to show. */
+export const TALKED_LINE = "Review started in Creative";
 export const OPEN_TALK_LABEL = "Open the talk";
 export const addTalkLabel = (n: number): string => (n === 1 ? "Add 1 new difference" : `Add ${n} new differences`);
 
