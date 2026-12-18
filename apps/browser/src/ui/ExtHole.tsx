@@ -37,6 +37,7 @@ export interface HolePanelProps {
   tab: HoleTab;
   /** Runs a script in the tab's page (pages.ts `evalIn`): only the listing read script. */
   run(script: string): Promise<unknown>;
+  isCurrent?(): boolean;
   onMenu(kind: HoleMenu): void;
   onBookmarks(): void;
   onDone(): void;
@@ -60,9 +61,9 @@ const open = (o: Parameters<typeof mini.ui.openView>[0], missing: string) => {
   try { mini.ui.openView(o); } catch { quietToast(missing); }
 };
 
-export function HolePanel({ tab, run, onMenu, onBookmarks, onDone }: HolePanelProps) {
+export function HolePanel({ tab, run, isCurrent, onMenu, onBookmarks, onDone }: HolePanelProps) {
   const hole = holeFor(tab);
-  useEffect(() => { void readHole(tab, run); }, [tab.id, tab.url]);
+  useEffect(() => { if (isCurrent?.() !== false) void readHole(tab, run); }, [tab.id, tab.url]);
   const s = settings.value;
 
   if (!hole || hole.state === "reading" || !hole.listing || !hole.match) {
@@ -78,7 +79,7 @@ export function HolePanel({ tab, run, onMenu, onBookmarks, onDone }: HolePanelPr
 
   const currentListing = () => {
     const current = tabs.peek().tabs.find(item => item.id === tab.id);
-    return current?.url === tab.url && holeFor(current) === hole;
+    return isCurrent?.() !== false && current?.url === tab.url && holeFor(current) === hole;
   };
   const use = (o: Offer) => {
     if (!currentListing()) return;

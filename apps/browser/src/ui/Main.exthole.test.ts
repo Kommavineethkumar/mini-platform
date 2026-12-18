@@ -79,3 +79,41 @@ it("a press on the band's piece opens the same panel", async () => {
   await act(async () => { await must(handlers.get("toolbar.item"))({ id: "exthole" }); await new Promise((r) => setTimeout(r, 30)); });
   await vi.waitFor(() => expect(document.body.querySelector("[data-testid=ext-hole-panel]")).not.toBeNull());
 });
+
+it("does not read another listing until its own piece is pressed after a keyboard tab switch", async () => {
+  const a = "https://chromewebstore.google.com/detail/fixture-a/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const b = "https://chromewebstore.google.com/detail/fixture-b/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  const panel = () => document.body.querySelector("[data-testid=ext-hole-panel]");
+  const listingCalls = () => evalIn.mock.calls.filter(([, script]) => script === LISTING_READ_SCRIPT).map(([id]) => id);
+  let completeA!: (answer: unknown) => void;
+  const readingA = new Promise<unknown>(resolve => { completeA = resolve; });
+  await act(async () => { await must(handlers.get("toolbar.hosted"))({ on: false, tabs: false }); });
+  settings.value = { ...settings.peek(), labsExtHole: true };
+  const tabB = await openAt(b);
+  const tabA = await openAt(a);
+  evalIn.mockImplementation(async (id, script) => (
+    script !== LISTING_READ_SCRIPT ? null
+      : id === tabA ? readingA : { url: b, ogTitle: "Fixture translator", ogDescription: "Translate words.", categories: [] }
+  ));
+  await vi.waitFor(() => expect(piece()).not.toBeNull());
+  const aPiece = must(piece());
+  await act(() => { aPiece.focus(); aPiece.click(); });
+  await vi.waitFor(() => expect(panel()?.textContent).toContain("Reading the listing on this page"));
+  expect(listingCalls()).toEqual([tabA]);
+  try {
+    await act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", ctrlKey: true, shiftKey: true, cancelable: true }));
+    });
+    await vi.waitFor(() => expect(activeTab.peek()?.id).toBe(tabB));
+    await act(async () => {
+      completeA({ url: a, ogTitle: "Fixture archived A", ogDescription: "Store passwords.", categories: [] });
+      await new Promise(resolve => setTimeout(resolve, 80));
+    });
+    expect(listingCalls()).toEqual([tabA]);
+    expect(panel()).toBeNull();
+
+    await act(() => { must(piece()).click(); });
+    await vi.waitFor(() => expect(panel()?.textContent).toContain("Fixture translator"));
+    expect(listingCalls()).toEqual([tabA, tabB]);
+  } finally { completeA(null); }
+});
