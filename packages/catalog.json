@@ -11148,6 +11148,13 @@
           "default": false
         },
         {
+          "key": "labsLaneLife",
+          "type": "boolean",
+          "title": "Labs: Life on the lane tabs",
+          "description": "Life on the lane tabs, when a narrow window shows one Creative lane at a time: each hidden lane's tab shows small faces in the colours of the people in the live session who are on a card in that lane (two, then +N), and how many cards other people added there since you last had it open (+2, up to 9+). Opening the lane clears its count; your own cards and cards added to the lane you have open never count. A screen reader hears the tab's name, its cards, what is new and who is there, and one line when cards arrive out of sight. Wide windows are unchanged. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",
