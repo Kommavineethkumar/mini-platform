@@ -11050,6 +11050,13 @@
           "default": false
         },
         {
+          "key": "labsInvite",
+          "type": "boolean",
+          "title": "Labs: Invite people to a session",
+          "description": "An Invite button in a shared session gives a link and a QR code that bring someone straight into that session, a message to paste into a chat, and a Show to the room card for a shared screen. The link names only the session and its workspace: it opens for people already in that workspace, who paste it into Mini's search. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsLightUp",
           "type": "boolean",
           "title": "Labs: Cards light up with votes",
@@ -11124,6 +11131,13 @@
           "type": "boolean",
           "title": "Labs: Playful sessions",
           "description": "Playful sessions in a live Creative session: reactions rise from the card each person is looking at, each kind with its own motion (a nod, a clap, a slow float for love, a wobble for a laugh, a hesitant tilt for not sure), and quick repeats from one person count up on one mark (×3). When several people send the same reaction within a couple of seconds it becomes a chorus, one larger mark ringed with their colours. More › Wave at everyone waves at the room; a small note at the foot of the screen says who waved (Wave back) or who just arrived (Wave hello), and goes by itself; a wave that answers yours is a high five. More › Say something puts a short line (80 characters) in a bubble on the card you are on for a few seconds, with writing dots there while you type. When everyone here has added a card, everyone has voted, or the board reaches 10, 25, 50 or 100 cards, one line at the top says so and small cards in everyone's colours pop out of it. More › Play sounds adds soft sounds, off unless you turn it on, kept on this device: each person has a note of their own, so reactions, a chorus and a moment play as a small tune. Under reduced motion nothing moves and the same words are said once. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsOccasions",
+          "type": "boolean",
+          "title": "Labs: Occasions",
+          "description": "Occasions in a Creative session: on a few days of the year that belong to everyone, a string of lights hangs across the top of the board with one bulb for each person there, in their colour, and the empty sockets as dark glass. The days follow this device's clock and time zone (the southern hemisphere has the longest day in December): the year's last sessions (24 to 31 December), a new year (1 to 3 January), the longest night and the longest day, and the first days of spring and autumn. Someone coming in lights a bulb; whenever the board celebrates, a ripple of light runs along the wire. A tag says the day's occasion once a day, then folds up to a small label. On any day, the board's moment line also marks when every lane has a card, when everyone here picked the same card (not while votes are hidden), the first card of a new year, and Happy new year when you are together as the clock goes past midnight. It adds to Playful sessions' moment line rather than drawing a second one; turned on alone, only these moments show. Nothing is stored or sent. Under reduced motion the bulbs keep still. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
