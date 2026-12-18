@@ -163,6 +163,35 @@ describe("Find: the bar", () => {
     expect(p.onClose).toHaveBeenCalledWith("keep");
   });
 
+  it.each([
+    ["[aria-label='Next match']", 1],
+    [".find-all", 0],
+  ] as const)("returns to the same search field if %s goes away with %i remaining matches", (selector, count) => {
+    const p = props();
+    mount(h(FindBar, p));
+    const field = must(host.querySelector<HTMLInputElement>(".find-field"));
+    const button = must(host.querySelector<HTMLButtonElement>(selector));
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    act(() => { render(h(FindBar, { ...p, count, index: -1, where: null }), host); });
+    expect(button.isConnected).toBe(false);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe("deploy");
+    expect(p.onStep).not.toHaveBeenCalled();
+    expect(p.onSelectAll).not.toHaveBeenCalled();
+    if (count) { key(field, "Enter"); expect(p.onStep).toHaveBeenCalledWith(1); }
+  });
+
+  it("does not move focus from a Find control that is still available", () => {
+    const p = props();
+    mount(h(FindBar, p));
+    const close = must(host.querySelector<HTMLButtonElement>("[aria-label='Close find']"));
+    close.focus();
+    act(() => { render(h(FindBar, { ...p, count: 1, index: -1, where: null }), host); });
+    expect(document.activeElement).toBe(close);
+    expect(p.onClose).not.toHaveBeenCalled();
+  });
+
   it("says when nothing matches and offers nothing to act on", () => {
     const p = { ...props(), query: "zzz", count: 0, index: -1, where: null };
     mount(h(FindBar, p));

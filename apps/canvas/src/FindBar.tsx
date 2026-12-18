@@ -2,8 +2,8 @@
 // which one is in view, the frame it sits in, Previous and Next, Select all, and Close. Enter and Shift+Enter step
 // through the matches, Alt+Enter selects them all, and Escape closes the bar with the match in view selected, so you
 // can start working on it at once. Everything comes from what the app hands it; it keeps nothing but the field's focus.
-import { Icon } from "@mini/kit";
-import { useEffect, useRef } from "preact/hooks";
+import { frameHidden, Icon } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { FIND_MAX, countWords } from "./find";
 
 export interface FindBarProps {
@@ -23,7 +23,17 @@ export interface FindBarProps {
 }
 
 export function FindBar({ query, index, count, where, ask, onQuery, onStep, onSelectAll, onClose }: FindBarProps) {
-  const field = useRef<HTMLInputElement>(null);
+  const bar = useRef<HTMLElement>(null), field = useRef<HTMLInputElement>(null);
+  const before = bar.current, doc = before?.ownerDocument;
+  const active = doc?.hasFocus() ? doc.activeElement : null;
+  const pressed = active instanceof HTMLButtonElement && before?.contains(active) ? active : null;
+  // A teammate can remove the match a focused control needs. Recover the search field, not the old action.
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (!pressed || pressed.isConnected || before !== bar.current || !doc?.hasFocus() || frameHidden(doc)) return;
+    if (doc.activeElement !== doc.body && doc.activeElement !== pressed) return;
+    if (input?.isConnected && input.ownerDocument === doc && !input.closest("[inert]")) input.focus({ preventScroll: true });
+  });
   useEffect(() => { field.current?.focus(); field.current?.select(); }, [ask]);
   const typed = query.trim().length > 0, many = count > 1;
   const onKey = (e: KeyboardEvent) => {
@@ -36,7 +46,7 @@ export function FindBar({ query, index, count, where, ask, onQuery, onStep, onSe
   };
   const words = countWords(index, count, typed);
   return (
-    <search class="find-bar" aria-label="Find on the board">
+    <search ref={bar} class="find-bar" aria-label="Find on the board">
       <span class="find-icon" aria-hidden="true"><Icon name="search" size={14} /></span>
       <input
         ref={field} class="find-field" type="search" value={query} maxLength={FIND_MAX} placeholder="Find on the board"
