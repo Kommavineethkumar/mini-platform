@@ -840,9 +840,33 @@ describe("a thread", () => {
     expect(note.textContent).toContain("Portal");
     expect(note.textContent).toContain("Not delivered to user:zed@other.example (their organization does not accept mail from yours).");
     expect([...root.querySelectorAll(".msg-who")].map((e) => e.textContent)).toEqual(["You", "zed@other.example"]);
-    expect(root.querySelector(".msg-host")?.textContent).toBe("@other.example");
+    const remote = must(root.querySelector('[data-id="c3-m2"] .msg-meta'));
+    expect(remote.textContent?.split("@other.example").length).toBe(2);
+    expect(remote.querySelector('.msg-who > .msg-host[title="On another portal"]')?.textContent).toBe("@other.example");
     expect(root.querySelector(".msg-subject")?.textContent).toBe("Launch notes");
     expect(root.querySelector('input[aria-label="Subject"]')).not.toBeNull();
+  });
+
+  it("keeps the exact sender origins and attribution of received partner mail", async () => {
+    const east = "rollout-and-document-review.east.partner.test";
+    const west = "rollout-and-document-review.west.partner.test";
+    world.convs[2].head = 4;
+    world.convs[2].mine[0].readSeq = 4;
+    world.messages.c3 = [
+      stored("c3", 1, { from: `user:cal@${east}`, subject: "Launch notes" }),
+      stored("c3", 2, { from: `user:cal@${west}`, subject: "Launch notes" }),
+      stored("c3", 3, { from: `bot:ana/scout@${east}`, via: "Review dispatch", subject: "Launch notes" }),
+      stored("c3", 4, { from: "bot:bea/scout", subject: "Launch notes" }),
+    ];
+    await mount();
+    await open(/^Mail: Launch notes/);
+    const authors = [`cal@${east}`, `cal@${west}`, `scout@${east} (ana's bot)`, "scout (Bea Lund's bot)"];
+    const rows = [...root.querySelectorAll(".msg-item .msg-meta")];
+    expect(rows.map(row => row.querySelector(".msg-who")?.textContent)).toEqual(authors);
+    expect(rows.map(row => [east, west].map(host => row.textContent?.split(`@${host}`).length))).toEqual([[2, 1], [1, 2], [2, 1], [1, 1]]);
+    expect(rows[2]?.querySelector(".msg-via")?.textContent).toBe("via Review dispatch");
+    expect(root.querySelectorAll(".msg-item time")).toHaveLength(4);
+    expect(world.calls.filter(([k]) => k === "send" || k === "mail.send" || k === "create" || k === "markRead")).toEqual([]);
   });
 
   it("shows mail only the reader's bot is in as read-only, and leaves the bot's read mark alone", async () => {

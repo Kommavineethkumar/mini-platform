@@ -901,13 +901,14 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, onSh
   }
   const mine = m.from === me;
   const who = m.from ? whoText(m.from, names, me) : "You";
-  const host = m.from ? addressLabel(m.from, names).host : null;
+  const author = m.from && !mine ? addressLabel(m.from, names) : null;
   const id = m.pending ? undefined : m.id;
   return (
     <li class="msg-item" data-mine={mine ? "" : undefined} data-pending={m.pending ? "" : undefined} data-highlight={highlight ? "" : undefined} data-id={id} tabIndex={-1}>
       <div class="msg-meta">
-        <span class="msg-who">{who}</span>
-        {host && !mine && <span class="msg-host" title="On another portal">@{host}</span>}
+        <span class="msg-who">{author?.host
+          ? <>{author.name}<span class="msg-host" title="On another portal">@{author.host}</span>{author.bot && ` (${author.owner ? `${author.owner}'s` : "a"} bot)`}</>
+          : who}</span>
         {!m.pending && m.via && <span class="msg-via">via {m.via}</span>}
         {m.pending
           ? <span class="msg-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
