@@ -78,6 +78,8 @@ import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFron
 import { claimsAfter, forFrame, leftSearches, toggleLeft, type Tracked, type WatchPhase, watchOn } from "../core/watchWork";
 import { type Toured, whereOn, whereWords } from "../core/whereChanged";
 import { NO_STEPS, planStepsOn } from "../core/planSteps";
+import { type MiniLink, serveWorkTogether, type TogetherAnswer, type TogetherBuild } from "@mini/sdk";
+import { type PublishGate, type TogetherEnd, type TogetherRun, publishGate, readTogetherProject, togetherAsk, togetherOn, togetherRecord, togetherState } from "../core/together";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
@@ -229,6 +231,11 @@ export interface Host {
   feedback?: FeedbackHost;
   /** Ask Mini (`mini.request`): which apps are installed, before a hand-off opens one. Absent outside Mini. */
   request?: (method: string, path: string) => Promise<unknown>;
+  /**
+   * Build an app together (Labs, core/together.ts): the frame link a Creative session on this device asks Builder over, and
+   * which app that link last built, kept on this device. Absent outside Mini.
+   */
+  together?: { link: () => Pick<MiniLink, "provide"> | null; last: { get(): Promise<unknown>; set(v: unknown): Promise<void> } };
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -367,6 +374,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Steps made for each build. Off unless the Builder setting `labsPlanSteps` is on: the model plans each build's or
   // change's own steps and the stage prints them out as they are really written (core/planSteps.ts, ui/Press.tsx).
   const [stepsLab, setStepsLab] = useState(() => { try { return planStepsOn(host.settings?.()); } catch { return false; } });
+  // Labs: Build together from Creative. Off unless the Builder setting `labsTogether` is on: Builder serves
+  // `work.together.builder`, so a Creative session on this device can ask it to build what the group chose, and tells the
+  // session how that turn goes (core/together.ts). `tg` is the session's latest turn; `tgProject` the app it builds.
+  const [togetherLab, setTogetherLab] = useState(() => { try { return togetherOn(host.settings?.()); } catch { return false; } });
+  const togetherLabNow = useRef(togetherLab);
+  togetherLabNow.current = togetherLab;
+  const tg = useRef<(TogetherRun & { ctl: AbortController; project?: string }) | null>(null);
+  const tgGate = useRef<PublishGate | null>(null);
+  const tgProject = useRef<string | null | undefined>(undefined);
   // How the last turn ended, read once when it is over: a kept change lets the line move on, anything else holds it.
   const outcome = useRef<"ok" | LineHold | null>(null);
   const declined = useRef(false);
@@ -424,6 +440,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const where = whereOn(s); setWhereLab(where); if (!where) { setTour(undefined); setToured(undefined); }
     const watch = watchOn(s); setWatchLab(watch); if (!watch) { watchRef.current = []; setWatched({ claims: [], phase: "running" }); }
     setStepsLab(planStepsOn(s));
+    setTogetherLab(togetherOn(s));
     const appNotes = notesOn(s); setNotesLab(appNotes); if (!appNotes) setNotesOpen(false);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
@@ -662,6 +679,23 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     return result;
   }, [smokeRun]);
 
+  // Build together (Labs): what the session sees of its turn. Details go only while the app on screen is the session's app (or
+  // it is still being made); with another app open the session is told idle, so nothing of that app leaves Builder.
+  const screenFor = (html: string) => screenOf({ parts: partsOf(html) });
+  const pushTogether = () => {
+    const gate = tgGate.current;
+    if (!gate) return;
+    const r = tg.current;
+    const d = currentDraft.current;
+    const here = !r?.project || d?.projectId === r.project;
+    const app = r?.project && d?.projectId === r.project ? d.name.trim() || d.app?.header.name || r.read?.plan?.name : r?.read?.plan?.name;
+    gate.push(togetherState(r && { ...r, ...(app ? { app } : {}) }, here, Date.now()));
+  };
+  const endTogether = (r: TogetherRun | null | undefined, end: TogetherEnd) => {
+    if (!r || r.end) return;
+    r.end = end;
+    pushTogether();
+  };
   // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
   // was stopped or another one started meanwhile.
   const runAsk = async (ask: string, base: Draft, ctl = new AbortController(), answered?: { question?: string }) => {
@@ -683,20 +717,39 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const watchSource = base.app?.html ?? "";
     let watchShown = "";
     let watchKept = false;
+    // Build together (Labs): this turn is the one a Creative session sent when it runs under that turn's controller. A turn of
+    // the person's own that takes over ends the session's turn, so the stage does not wait on it.
+    const tgRun = tg.current?.ctl === ctl ? tg.current : null;
+    if (!tgRun) endTogether(tg.current, "stopped");
+    let tgEnd: TogetherEnd = "stopped";
+    if (tgRun) {
+      tgRun.fresh = !base.app;
+      tgRun.screen = base.app ? screenFor(base.app.html) : undefined;
+      if (base.projectId) {
+        tgRun.project = base.projectId;
+        tgProject.current = base.projectId;
+        void host.together?.last.set(togetherRecord(base.projectId)).catch(() => {});
+      }
+      pushTogether();
+    }
     try {
       if (!live()) return;
       const result = await engine.runTurn({
-        ...(watchLab ? {
+        ...(watchLab || tgRun ? {
           onReply: (text: string, round: number) => {
             if (!live()) return;
-            const next = claimsAfter(watchRef.current, round, text, watchSource);
-            const key = JSON.stringify(forFrame(next));
-            if (key === watchShown) { watchRef.current = next; return; }
-            watchShown = key;
-            showWatch(next, "running");
+            if (watchLab) {
+              const next = claimsAfter(watchRef.current, round, text, watchSource);
+              const key = JSON.stringify(forFrame(next));
+              if (key === watchShown) watchRef.current = next;
+              else { watchShown = key; showWatch(next, "running"); }
+            }
+            // Build together: the session's one line of what Builder is changing comes from the same reading, without the
+            // overlay (and with what the person said to leave, when Watch it work is on).
+            if (tgRun) { tgRun.claims = watchLab ? watchRef.current : claimsAfter(tgRun.claims ?? [], round, text, watchSource); pushTogether(); }
           },
-          leave: () => leftSearches(watchRef.current),
         } : {}),
+        ...(watchLab ? { leave: () => leftSearches(watchRef.current) } : {}),
         draft: base,
         ask,
         // App notes (Labs): the person's own lines for this app go below the ask; off, nothing is added.
@@ -705,22 +758,31 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // Plan first: a new app is written from a full brief the model works out from the person's sentence.
         plan: true,
         // One question when the request cannot be built sensibly without it; never a second one once it is answered or skipped.
-        clarify: !answered,
+        // Never for a session's turn: the group is watching the stage, so Builder chooses.
+        clarify: !answered && !tgRun,
         ...(answered?.question ? { answered: answered.question } : {}),
         // The finished app is read once against the plan's "done when" list.
         review: true,
         onPlan: (plan) => { if (live()) setRunning((r) => r && { ...r, plan }); },
-        // Steps made for each build (Labs): what the writing reply says of its own steps, as it streams.
-        ...(stepsLab ? { steps: (read) => { if (live()) setRunning((r) => r && { ...r, steps: read }); } } : {}),
+        // Steps made for each build (Labs): what the writing reply says of its own steps, as it streams. A session's turn always
+        // asks for them, so the stage has the steps; Builder's own stage shows them only with that lab on.
+        ...(stepsLab || tgRun ? { steps: (read) => {
+          if (!live()) return;
+          if (stepsLab) setRunning((r) => r && { ...r, steps: read });
+          if (tgRun) { tgRun.read = read; pushTogether(); }
+        } } : {}),
         signal: ctl.signal,
         emit: (line) => {
           if (!live()) return;
           const step = stepOf(line);
           setRunning((r) => r && { ...r, progress: line, ...(step ? { step } : {}) });
+          if (tgRun && step && step !== tgRun.step) { tgRun.step = step; pushTogether(); }
         },
         smoke: async (html, signal) => {
           // The smoke run is the "Try it out" step: the stage's checklist hears it here, where it really starts.
           if (live()) setRunning((r) => r && { ...r, step: "checking" });
+          // Build together: the stage's sketch follows each version Builder tries.
+          if (tgRun && live()) { tgRun.step = "checking"; tgRun.screen = screenFor(html); pushTogether(); }
           const r = await smokeRun(html, signal);
           smoked.current = { html, result: r };
           if (live()) setSample(r.sample);
@@ -789,19 +851,24 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         update(!next.name.trim() && named ? { ...next, name: named } : next);
         setProblem(result.status === "failed" ? result.problems[0]?.message : undefined);
         outcome.current = result.status === "failed" ? "failed" : declined.current ? "declined" : "ok";
+        if (tgRun) { tgRun.screen = next.app ? screenFor(next.app.html) : tgRun.screen; tgEnd = result.status === "failed" ? "failed" : "done"; }
       } else if (result.status === "failed") {
         setUnsent({ ask, message: result.problems[0]?.message ?? "Nothing came back that could be used." });
         outcome.current = declined.current ? "declined" : "unsent";
+        tgEnd = "failed";
       } else {
         outcome.current = declined.current ? "declined" : "unsent";
       }
     } catch (e) {
       if (!live()) return;
       outcome.current = "unsent";
+      tgEnd = "failed";
       if (e instanceof engine.ModelAccessError) setModelStatus({ access: "denied", message: e.message });
       else setUnsent({ ask, message: e instanceof Error ? e.message : String(e) });
     } finally {
       if (live()) {
+        // A stop ends a session's turn in `stop`, where the controller is let go; here it ends as the turn came out.
+        endTogether(tgRun, tgEnd);
         runCtl.current = null;
         setRunning(undefined);
         // Anything but a kept change (a stop, Not now, a failure, a question) leaves the app as it was: the places fade.
@@ -813,9 +880,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     }
   };
   // An ask from Start makes a new project, so whatever was open stays as it was, saved first.
-  const startApp = async (ask: string) => {
-    const ctl = new AbortController();
-    runCtl.current?.abort();
+  const startApp = async (ask: string, ctl = new AbortController()) => {
+    if (runCtl.current !== ctl) runCtl.current?.abort();
     runCtl.current = ctl;
     setAtStart(false);
     setWorking(true);
@@ -842,6 +908,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       await runAsk(ask, fresh, ctl);
     } catch (e) {
       if (runCtl.current !== ctl) return;
+      if (tg.current?.ctl === ctl) endTogether(tg.current, "failed");
       runCtl.current = null;
       setRunning(undefined);
       setUnsent({ ask, message: e instanceof Error ? e.message : String(e) });
@@ -917,6 +984,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     ctl?.abort();
     if (ctl) outcome.current = "stopped";
     setRunning(undefined);
+    // Build together: a stop of the session's turn, from Builder's own Stop or from the stage, tells the session.
+    if (ctl && tg.current?.ctl === ctl) endTogether(tg.current, "stopped");
   };
   const moveTurn = (dir: "undo" | "redo") => {
     const d = currentDraft.current;
@@ -1109,6 +1178,75 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setAtStart(true);
   };
   useEffect(() => host.onViewParams?.((params) => onParams.current(params)), [host]);
+  // Build together (Labs, core/together.ts): a Creative session on this device sends what the group chose, after the bench
+  // person pressed Build it there. It is built like an ask typed in the chat: in a new app, or in the app the session built
+  // last (kept on this device) when that app is still here. The answer comes as soon as the build has started; the stage then
+  // follows it through what Builder publishes.
+  const togetherBuild = useRef<(b: TogetherBuild) => TogetherAnswer>(() => ({ ok: false, reason: "off" }));
+  togetherBuild.current = (b) => {
+    if (!togetherLabNow.current) return { ok: false, reason: "off" };
+    if (!host.model) return { ok: false, reason: "unavailable" };
+    if (runCtl.current) return { ok: false, reason: "busy" };
+    const ctl = new AbortController();
+    runCtl.current = ctl;
+    const ask = togetherAsk(b);
+    tg.current = { turn: b.turn, fresh: b.fresh, ctl };
+    setRunning({ ask });
+    setUnsent(null);
+    setPlanAsk(null);
+    pushTogether();
+    void (async () => {
+      let project = b.fresh ? null : tgProject.current;
+      if (project === undefined) {
+        try { project = readTogetherProject(await host.together?.last.get()); } catch { project = null; }
+        tgProject.current = project;
+      }
+      // Gone since (deleted, or another device's list): the session's next app is a new one.
+      if (project) { try { if (!(await host.store.projects()).some((a) => a.id === project)) project = null; } catch { project = null; } }
+      if (runCtl.current !== ctl) return;
+      if (project) {
+        if (currentDraft.current?.projectId !== project) await openApp(project);
+        const d = currentDraft.current;
+        if (runCtl.current !== ctl) return;
+        if (d?.projectId === project && d.app) {
+          setAtStart(false);
+          setWorking(true);
+          setProblem(undefined);
+          await runAsk(ask, d, ctl);
+          return;
+        }
+      }
+      await startApp(ask, ctl);
+    })();
+    return { ok: true };
+  };
+  // Stop, from the stage: only the session's own turn, while it runs, the same way Builder's Stop does.
+  const togetherStop = useRef<(turn: string) => boolean>(() => false);
+  togetherStop.current = (turn) => {
+    const r = tg.current;
+    if (!r || r.turn !== turn || r.end || runCtl.current !== r.ctl) return false;
+    stop();
+    return true;
+  };
+  useEffect(() => {
+    if (!togetherLab || !host.together) return;
+    let served: ReturnType<typeof serveWorkTogether>;
+    try {
+      const link = host.together.link();
+      if (!link) return;
+      served = serveWorkTogether(link, { build: (b) => togetherBuild.current(b), stop: (turn) => togetherStop.current(turn) });
+    } catch { return; /* a host without links: no session can reach this Builder */ }
+    const gate = publishGate((s) => served.publish(s));
+    tgGate.current = gate;
+    pushTogether();
+    return () => {
+      gate.close();
+      if (tgGate.current === gate) tgGate.current = null;
+      served.close();
+    };
+  }, [togetherLab, host.together]);
+  // Another app opened here, or the session's app opened again: the session hears idle, or its turn as it last stood.
+  useEffect(() => { pushTogether(); }, [draft.projectId, draft.name]);
   /** Open the app a prompt came from, where it came from (only the view params the sender gave for that). */
   const openBack = async (back: Back | { app: TrailStop["from"]; params: Record<string, unknown> }, say: (message: string) => void = setArrivalProblem) => {
     if (!host.openView) return;
