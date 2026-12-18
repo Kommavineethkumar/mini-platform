@@ -344,6 +344,39 @@ describe("the list", () => {
     } finally { release(); }
   });
 
+  it.each(["keyboard", "pointer", "unfocused", "background"] as const)(
+    "keeps initial conversation Retry focus with its current user gesture: %s", async mode => {
+      world.convs = [world.convs[2]];
+      world.listError = new Error("Fixture initial list unavailable");
+      const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(mode !== "background");
+      let release = () => {};
+      try {
+        await mount();
+        const search = must(root.querySelector<HTMLInputElement>('input[type=search]'));
+        const next = must(button(/^New$/));
+        const retry = must(button(/^Try again$/));
+        await type(search, "Launch");
+        (mode === "unfocused" ? next : retry).focus();
+        world.listError = null;
+        world.blockedList = new Promise<void>(resolve => { release = resolve; });
+        await act(() => { retry.dispatchEvent(new MouseEvent("click", { detail: mode === "pointer" ? 1 : 0, bubbles: true })); });
+        expect(retry.isConnected).toBe(false);
+        if (mode === "keyboard") expect(document.activeElement).toBe(search);
+        else if (mode === "unfocused") expect(document.activeElement).toBe(next);
+        else expect(document.activeElement).not.toBe(search);
+        expect(root.querySelector('input[type=search]')).toBe(search);
+        expect(search.value).toBe("Launch");
+        expect(root.textContent).toContain("Loading your conversations");
+        expect(world.calls).toEqual([["conversations"], ["inbox"], ["conversations"], ["inbox"]]);
+        next.focus();
+        await act(() => release());
+        await vi.waitFor(() => expect(rowFor(/^Mail: Launch notes/)).toBeTruthy());
+        expect(document.activeElement).toBe(next);
+        expect(world.calls).toEqual([["conversations"], ["inbox"], ["conversations"], ["inbox"]]);
+      } finally { release(); foreground.mockRestore(); }
+    },
+  );
+
   it("keeps conversations usable while a failed mail preview awaits Retry", async () => {
     world.convs = world.convs.map(row => ({ ...row, head: row.last?.seq ?? 0 }));
     world.mailError = new Error("Fixture inbox outage");

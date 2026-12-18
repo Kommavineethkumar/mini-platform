@@ -300,6 +300,16 @@ export function Messages() {
   const open = convs.find((c) => c.id === openId);
   const listRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const retryInitialList = (event: MouseEvent) => {
+    const search = searchRef.current;
+    const doc = search?.ownerDocument;
+    // The retry button disappears immediately. Keep deliberate keyboard focus in this list.
+    if (event.detail === 0 && search?.isConnected && doc?.activeElement === event.currentTarget && doc.hasFocus()) {
+      search.focus({ preventScroll: true });
+    }
+    setState("loading");
+    void load();
+  };
   const clearListFilters = (event: MouseEvent) => {
     const field = searchRef.current;
     const doc = field?.ownerDocument;
@@ -393,7 +403,7 @@ export function Messages() {
         <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />
       </div>
       {state === "loading" && <p class="msg-note"><Spinner /> Loading your conversations</p>}
-      {state === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
+      {state === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={retryInitialList}>Try again</Button></div>}
       {state === "ready" && error && <div class="msg-note"><ErrorNote error={error} />
         <Button size="sm" disabled={retryingList} onClick={() => void retryReadyList()}>{retryingList ? "Checking conversations…" : "Retry conversations"}</Button>
       </div>}
