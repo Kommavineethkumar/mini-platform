@@ -8,7 +8,7 @@ import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, la
 import { api } from "../api/client";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "lightup" | "catchup" | "reactions" | "stacks" | "marks" | "round" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tilt" | "fledge" | "tabcards" | "study" | "studyreview";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "lightup" | "catchup" | "reactions" | "stacks" | "marks" | "round" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1729,17 +1729,6 @@ export const LABS: readonly Lab[] = [
   // Fledge (state/fledge.ts, frame/fledge.css, frame/Standalone.tsx; docs/design/fledge.md): like Open in new window, but the
   // app leaves Mini as an app of its own, with its own process, window and icon, borrowing the Mini that is running.
   {
-    // Wave 4, shell/tab-hover-card (Dia: "Keep Tab and Group Previews Open as You Approach"): a tab row at rest in the
-    // sidebar opens a card with its title, site and picture. Core, because the sidebar is the shell's. Off by default:
-    // it adds a pop-up that appears on its own to every tab row, and the pictures are of pages the person has open, so
-    // it waits for a look.
-    id: "tabcards",
-    name: "Preview cards for tabs",
-    sentence: "Rest the pointer on a tab in the sidebar for half a second, or move to it with the keyboard, and a small card opens beside the row.",
-    where: "Sidebar: tab rows",
-    switch: { kind: "core", key: "labs.tabcards" },
-  },
-  {
     id: "fledge",
     name: "Fledge",
     sentence: "Open as an app: a pane becomes an app of its own, with its own window and its own icon in the Dock, taskbar or app launcher, and comes back with Back to Mini. Only in the Mini desktop app.",
@@ -1763,6 +1752,17 @@ export const LABS: readonly Lab[] = [
     sentence: "When Mini starts, its glass flower lifts out of Mini's icon in the Dock (on a Mac; elsewhere it rises from the bottom of the window), glides to the middle of the screen, blinks, opens, and its warm centre grows into the window as Mini appears. It takes about two seconds; any key or click ends it at once. With reduced motion the flower simply shows and fades.",
     where: "Each time Mini starts; turning it on here plays it once now",
     switch: { kind: "core", key: "labs.unfold" },
+  },
+  {
+    // Wave 4, shell/tab-hover-card (Dia: "Keep Tab and Group Previews Open as You Approach"): a tab row at rest in the
+    // sidebar opens a card with its title, site and picture. Core, because the sidebar is the shell's. Off by default:
+    // it adds a pop-up that appears on its own to every tab row, and the pictures are of pages the person has open, so
+    // it waits for a look.
+    id: "tabcards",
+    name: "Preview cards for tabs",
+    sentence: "Rest the pointer on a tab in the sidebar for half a second, or move to it with the keyboard, and a small card opens beside the row.",
+    where: "Sidebar: tab rows",
+    switch: { kind: "core", key: "labs.tabcards" },
   },
   // Trail (ui/kit/src/trail.tsx and each app's trail.ts; docs/design/trail.md): work handed between Canvas, Creative and
   // Builder remembers every app it passed through. Each app has its own switch; an app whose switch is off ignores a trail.
