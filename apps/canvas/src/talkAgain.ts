@@ -23,10 +23,18 @@
 //   the entry. Words and keys only; nothing new travels to other people.
 // - Lab off: "Talk it over" is not offered, so nothing is kept or sent.
 //
-// Pure, but for `talkAgainIn` and `readTalksIn`, which are handed this device's kv, and the `onTalked` signal.
-import type { Kv } from "@mini/sdk";
+// The talk in Where this app is (docs/design/trail.md "The talk in Where this app is"): Builder asks, over `work.feedback.canvas`
+// (`talk-key`, 1.8), with the project of the app it made from a frame, for the key of the talk about that frame. Canvas answers only
+// for a frame it keeps as that app's sketch on this device (sketchMade.ts: Trail's book files it under `madeKey(board, project)`),
+// the newest such talk; never which board or frame, or anything about anyone. Builder then asks Creative how that talk is going.
+//
+// Pure, but for `talkAgainIn`, `readTalksIn` and `readTalkKeyIn`, which are handed this device's kv, and the `onTalked` signal.
+import type { TrailEntry } from "@mini/kit";
+import type { Kv, WorkTalkKeyAnswer } from "@mini/sdk";
+import { madeKey } from "./sketchMade";
 import { newSketchKey } from "./sketchReview";
 import { TALK_LABEL, type TalkCard } from "./talkOver";
+import { readBook, TRAIL_BOOK_KEY } from "./trail";
 
 export const TALKS_KEY = "mini.canvas.talks.v1";
 export const TALKS_LIMITS = { entries: 40, board: 200, sent: 48, text: 500 } as const;
@@ -174,4 +182,32 @@ export async function talkAgainIn(kv: Pick<Kv, "get" | "set"> | undefined, board
     for (const fn of [...listeners]) fn();
   };
   return { mark, keep };
+}
+
+// ------------------------------------------------------------------ the talk in Where this app is
+
+/**
+ * The key of the newest talk about a frame this device keeps as the sketch of Builder app `project`: a talk on a board whose book
+ * files that very frame under `madeKey(board, project)` (one frame per app and board). Null when there is none.
+ */
+export function talkKeyFor(book: readonly TrailEntry[], talks: readonly TalkRecord[], project: string): string | null {
+  let best: TalkRecord | null = null;
+  for (const t of talks) {
+    const made = book.find((e) => e.key === madeKey(t.board, project));
+    const last = made?.trail.at(-1);
+    if (made?.ids?.[0] !== t.frame || last?.from !== "builder" || last.back?.project !== project) continue;
+    if (!best || t.at >= best.at) best = t;
+  }
+  return best?.key ?? null;
+}
+
+/** `talk-key` on `work.feedback.canvas` (1.8): `{ key }`, `{}` when there is no talk, null when this device cannot be read. */
+export async function readTalkKeyIn(kv: Pick<Kv, "get"> | undefined, project: string): Promise<WorkTalkKeyAnswer | null> {
+  if (!kv) return null;
+  try {
+    const key = talkKeyFor(readBook(await kv.get(TRAIL_BOOK_KEY)), readTalks(await kv.get(TALKS_KEY)), project);
+    return key ? { key } : {};
+  } catch {
+    return null;
+  }
 }

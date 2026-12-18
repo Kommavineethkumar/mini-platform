@@ -14,6 +14,8 @@ import {
   fitWorkReviewMade, parseWorkFeedbackReviewMade, parseWorkSketchKey, WORK_REVIEW_MADE_LIMITS, type WorkReviewMade,
   parseWorkFeedbackTalk, parseWorkFeedbackTalkAsk, WORK_FEEDBACK_TALK_CALL, WORK_FEEDBACK_TALK_FEATURE, WORK_TALK_LIMITS,
   parseWorkFeedbackBoards, parseWorkFeedbackBoardsAsk, WORK_BOARDS_LIMITS, WORK_FEEDBACK_BOARDS_CALL, WORK_FEEDBACK_BOARDS_FEATURE,
+  parseWorkFeedbackTalkArgs, parseWorkFeedbackTalkKey, parseWorkFeedbackTalkKeyAsk, WORK_FEEDBACK_TALK_BACK_FEATURE, WORK_FEEDBACK_TALK_KEY_CALL,
+  WORK_FEEDBACK_TALK_KEY_FEATURE,
 } from "../src/workFeedback";
 
 const PLACE = { title: "Launch tracker", back: { go: "a:1,a:2" } };
@@ -484,14 +486,14 @@ describe("1.3, ask the board: `ask` on work.feedback.canvas", () => {
     expect(await workFeedbackSource(none.link).question("p1", Q, "agent" as never)).toEqual({ state: "absent" });
     expect(none.opened).toEqual([]);
   });
-  it("Canvas's manifest and the catalog announce 1.7.0 with answered, update, ask, screen, made and boards", async () => {
+  it("Canvas's manifest and the catalog announce 1.8.0 with answered, update, ask, screen, made, boards and talk-key", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/canvas/manifest.json", import.meta.url), "utf8"));
     const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
     const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
     for (const m of [manifest, entry]) {
       const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas);
-      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.7.0", features: ["answered", "update", "ask", "screen", "made", "boards"] });
+      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.8.0", features: ["answered", "update", "ask", "screen", "made", "boards", "talk-key"] });
     }
   });
 });
@@ -586,14 +588,14 @@ describe("1.4, a sketch of the screen: `screen` on `update`", () => {
     await workFeedbackSource(old.link).update("p1", OUTLINE, "creative", SCREEN);
     expect(old.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} update`, { project: "p1", outline: OUTLINE }]]);
   });
-  it("Creative's manifest and the catalog announce 1.6.0 with answered, update, ask, screen, made and talk", async () => {
+  it("Creative's manifest and the catalog announce 1.8.0 with answered, update, ask, screen, made, talk and talk-back", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/creative/manifest.json", import.meta.url), "utf8"));
     const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
     const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
     for (const m of [manifest, entry]) {
       const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.creative);
-      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.creative, version: "1.6.0", features: ["answered", "update", "ask", "screen", "made", "talk"] });
+      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.creative, version: "1.8.0", features: ["answered", "update", "ask", "screen", "made", "talk", "talk-back"] });
     }
   });
   it("says whether the board's Canvas takes the page order, without calling anything; an older, absent or silent one does not", async () => {
@@ -866,8 +868,8 @@ describe("1.7 on Canvas, the board knows the session: the `boards` call", () => 
   const ONE = { name: "Design team", older: true, back: { go: "f:1,f:2" } };
   const TWO = { name: "Copy of the board", back: { go: "f:9", board: "canvas.copy.abc" } };
 
-  it("is 1.7, a minor version a 1.0 consumer still takes", () => {
-    expect(WORK_FEEDBACK_VERSION).toBe("1.7.0");
+  it("is 1.7 or later, a minor version a 1.0 consumer still takes", () => {
+    expect(satisfies(WORK_FEEDBACK_VERSION, "^1.7.0")).toBe(true);
     expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
     expect([WORK_FEEDBACK_BOARDS_CALL, WORK_FEEDBACK_BOARDS_FEATURE]).toEqual(["boards", "boards"]);
   });
@@ -969,5 +971,122 @@ describe("1.7 on Canvas, the board knows the session: the `boards` call", () => 
     for (const m of [manifest, entry]) {
       expect(m.consumes.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas)).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, range: WORK_FEEDBACK_RANGE, optional: true });
     }
+  });
+});
+
+describe("1.8, the talk in Where this app is: `talk-key` on Canvas, `talk` with `back` on Creative", () => {
+  const KEY = "a1b2c3d4e5f6g7h8";
+  const BACK = { session: "s1", title: "Talk: Tally", kind: "review" };
+  const BOARD = { appId: "dev.mini.canvas", version: "1.8.0", features: ["answered", "update", "ask", "screen", "made", "boards", "talk-key"] };
+  const SESSION = { appId: "dev.mini.creative", version: "1.8.0", features: ["answered", "update", "ask", "screen", "made", "talk", "talk-back"] };
+
+  it("is 1.8, a minor version a 1.0 consumer still takes", () => {
+    expect(WORK_FEEDBACK_VERSION).toBe("1.8.0");
+    expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
+    expect([WORK_FEEDBACK_TALK_KEY_CALL, WORK_FEEDBACK_TALK_KEY_FEATURE, WORK_FEEDBACK_TALK_BACK_FEATURE]).toEqual(["talk-key", "talk-key", "talk-back"]);
+  });
+  it("Canvas reads exactly { project }; anything else is nothing, and nothing throws", () => {
+    expect(parseWorkFeedbackTalkKeyAsk({ project: "prj_tally" })).toBe("prj_tally");
+    const bad: unknown[] = [null, undefined, [], "p1", {}, { project: "" }, { project: "../p" }, { project: 7 }, { project: "p1", frame: "f:1" }, { project: "p1", key: KEY }];
+    for (const b of bad) expect(parseWorkFeedbackTalkKeyAsk(b)).toBeNull();
+    const hostile = { get project() { throw new Error("x"); } };
+    expect(() => parseWorkFeedbackTalkKeyAsk(hostile)).not.toThrow();
+    expect(parseWorkFeedbackTalkKeyAsk(hostile)).toBeNull();
+  });
+  it("a consumer reads exactly { ok, key } or { ok } for none; anything else is no answer", () => {
+    expect(parseWorkFeedbackTalkKey({ ok: true, key: KEY })).toEqual({ state: "known", key: KEY });
+    expect(parseWorkFeedbackTalkKey({ ok: true })).toEqual({ state: "none" });
+    const bad: unknown[] = [
+      null, undefined, true, [], {}, { ok: false }, { ok: "true" }, { ok: true, key: "short" }, { ok: true, key: 7 }, { ok: true, key: KEY, frame: "f:1" },
+      { ok: true, key: KEY, board: "b" }, { ok: true, key: KEY, session: "s1" }, { ok: true, keys: [KEY] },
+    ];
+    for (const b of bad) expect(parseWorkFeedbackTalkKey(b)).toEqual({ state: "absent" });
+  });
+  it("Canvas with a talkKey handler says `talk-key` and answers the key alone, or none; a handler that cannot tell or fails answers { ok: false }", async () => {
+    const { link, served } = fakeProvide();
+    const seen: string[] = [];
+    serveWorkFeedback(link, "canvas", { notes: () => null, talkKey: (p) => { seen.push(p); return p === "p1" ? ({ key: KEY, frame: "f:1" } as never) : p === "p2" ? {} : null; } });
+    expect(served[0]?.opts.features).toEqual([WORK_FEEDBACK_TALK_KEY_FEATURE]);
+    const call = (args: unknown) => served[0]?.opts.onCall?.(WORK_FEEDBACK_TALK_KEY_CALL, args, { appId: "dev.mini.builder" });
+    // The handler gave more than a key: refused, never passed on.
+    expect(await call({ project: "p1" })).toEqual({ ok: false });
+    expect(await call({ project: "p2" })).toEqual({ ok: true });
+    expect(await call({ project: "p3" })).toEqual({ ok: false });
+    expect(await call({ project: "p1", frame: "f:1" })).toEqual({ ok: false });
+    expect(seen).toEqual(["p1", "p2", "p3"]);
+    const good = fakeProvide();
+    serveWorkFeedback(good.link, "canvas", { notes: () => null, talkKey: () => ({ key: KEY }) });
+    expect(await good.served[0]?.opts.onCall?.(WORK_FEEDBACK_TALK_KEY_CALL, { project: "p1" }, { appId: "a" })).toEqual({ ok: true, key: KEY });
+    const badKey = fakeProvide();
+    serveWorkFeedback(badKey.link, "canvas", { notes: () => null, talkKey: () => ({ key: "nope" }) });
+    expect(await badKey.served[0]?.opts.onCall?.(WORK_FEEDBACK_TALK_KEY_CALL, { project: "p1" }, { appId: "a" })).toEqual({ ok: false });
+    const slow = fakeProvide();
+    serveWorkFeedback(slow.link, "canvas", { notes: () => null, talkKey: () => new Promise(() => {}) }, { deadlineMs: 5 });
+    expect(await slow.served[0]?.opts.onCall?.(WORK_FEEDBACK_TALK_KEY_CALL, { project: "p1" }, { appId: "a" })).toEqual({ ok: false });
+    const older = fakeProvide();
+    serveWorkFeedback(older.link, "canvas", { notes: () => null, boards: () => [] });
+    expect(await older.served[0]?.opts.onCall?.(WORK_FEEDBACK_TALK_KEY_CALL, { project: "p1" }, { appId: "a" })).toBeNull();
+  });
+  it("`talk` takes exactly { key } or { key, back: true }", () => {
+    expect(parseWorkFeedbackTalkArgs({ key: KEY })).toEqual({ key: KEY, back: false });
+    expect(parseWorkFeedbackTalkArgs({ key: KEY, back: true })).toEqual({ key: KEY, back: true });
+    for (const b of [{ key: KEY, back: false }, { key: KEY, back: "yes" }, { key: KEY, back: true, project: "p1" }, { back: true }]) expect(parseWorkFeedbackTalkArgs(b)).toBeNull();
+    // The 1.6 reading stays exactly { key }.
+    expect(parseWorkFeedbackTalkAsk({ key: KEY })).toBe(KEY);
+  });
+  it("Creative with `talk-back` answers the way back only when asked, words only; without the feature, asking for it is refused", async () => {
+    const { link, served } = fakeProvide();
+    const asked: boolean[] = [];
+    serveWorkFeedback(link, "creative", { notes: () => null, talkBack: true, talk: (_k, o) => { asked.push(o.back); return { started: true, cards: 4, done: 1, back: BACK }; } });
+    expect(served[0]?.opts.features).toEqual([WORK_FEEDBACK_TALK_FEATURE, WORK_FEEDBACK_TALK_BACK_FEATURE]);
+    const call = (args: unknown) => served[0]?.opts.onCall?.(WORK_FEEDBACK_TALK_CALL, args, { appId: "a" });
+    // A 1.6 asker (Canvas) gets exactly what it got before.
+    expect(await call({ key: KEY })).toEqual({ ok: true, started: true, cards: 4, done: 1 });
+    expect(await call({ key: KEY, back: true })).toEqual({ ok: true, started: true, cards: 4, done: 1, back: BACK });
+    expect(asked).toEqual([false, true]);
+    // A way back that is not words only does not go.
+    const odd = fakeProvide();
+    serveWorkFeedback(odd.link, "creative", { notes: () => null, talkBack: true, talk: () => ({ started: true, back: { session: "s1", by: { id: "u1" } } }) });
+    expect(await odd.served[0]?.opts.onCall?.(WORK_FEEDBACK_TALK_CALL, { key: KEY, back: true }, { appId: "a" })).toEqual({ ok: true, started: true });
+    const old = fakeProvide();
+    serveWorkFeedback(old.link, "creative", { notes: () => null, talk: () => ({ started: true, back: BACK }) });
+    expect(old.served[0]?.opts.features).toEqual([WORK_FEEDBACK_TALK_FEATURE]);
+    expect(await old.served[0]?.opts.onCall?.(WORK_FEEDBACK_TALK_CALL, { key: KEY, back: true }, { appId: "a" })).toEqual({ ok: false });
+    expect(await old.served[0]?.opts.onCall?.(WORK_FEEDBACK_TALK_CALL, { key: KEY }, { appId: "a" })).toEqual({ ok: true, started: true });
+  });
+  it("a consumer reads `back` only when it asked for it, words only", () => {
+    expect(parseWorkFeedbackTalk({ ok: true, started: true, back: BACK }, { back: true })).toEqual({ state: "started", back: BACK });
+    expect(parseWorkFeedbackTalk({ ok: true, started: true, cards: 4, done: 1, back: BACK }, { back: true })).toEqual({ state: "started", cards: 4, done: 1, back: BACK });
+    expect(parseWorkFeedbackTalk({ ok: true, started: true, cards: 4, done: 1 }, { back: true })).toEqual({ state: "started", cards: 4, done: 1 });
+    expect(parseWorkFeedbackTalk({ ok: true, started: false }, { back: true })).toEqual({ state: "none" });
+    // Not asked: a reply with `back` is no answer, as in 1.6.
+    expect(parseWorkFeedbackTalk({ ok: true, started: true, back: BACK })).toEqual({ state: "absent" });
+    const bad: unknown[] = [
+      { ok: true, started: false, back: BACK }, { ok: true, started: true, back: {} }, { ok: true, started: true, back: "s1" },
+      { ok: true, started: true, back: { ...BACK, by: { name: "Asha" } } }, { ok: true, started: true, back: { session: "x".repeat(600) } },
+      { ok: true, started: true, back: BACK, people: ["Asha"] },
+    ];
+    for (const b of bad) expect(parseWorkFeedbackTalk(b, { back: true })).toEqual({ state: "absent" });
+  });
+  it("the consumer asks Canvas's link for the key and Creative's for the way back, each only where the feature is", async () => {
+    const f = fakeConsume({ peer: BOARD, answer: () => ({ ok: true, key: KEY }) });
+    expect(await workFeedbackSource(f.link).talkKey("prj_tally")).toEqual({ state: "known", key: KEY });
+    expect(f.calls).toEqual([[`${WORK_FEEDBACK_LINKS.canvas} talk-key`, { project: "prj_tally" }]]);
+    expect(f.opened).toEqual([`${WORK_FEEDBACK_LINKS.canvas} ${WORK_FEEDBACK_RANGE}`]);
+    const older = fakeConsume({ peer: { ...BOARD, version: "1.7.0", features: ["made", "boards"] }, answer: () => ({ ok: true, key: KEY }) });
+    expect(await workFeedbackSource(older.link).talkKey("prj_tally")).toEqual({ state: "absent" });
+    expect(older.calls).toEqual([]);
+    const badProject = fakeConsume({ peer: BOARD });
+    expect(await workFeedbackSource(badProject.link).talkKey("../p")).toEqual({ state: "absent" });
+    expect(badProject.opened).toEqual([]);
+    expect(await workFeedbackSource(null).talkKey("p1")).toEqual({ state: "absent" });
+
+    const c = fakeConsume({ peer: SESSION, answer: (_id, args) => ({ ok: true, started: true, cards: 4, done: 1, ...((args as { back?: boolean }).back ? { back: BACK } : {}) }) });
+    expect(await workFeedbackSource(c.link).talk(KEY, { back: true })).toEqual({ state: "started", cards: 4, done: 1, back: BACK });
+    expect(c.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} talk`, { key: KEY, back: true }]]);
+    // A 1.6 Creative is asked as before, without `back`, and its answer is read as before.
+    const six = fakeConsume({ peer: { ...SESSION, version: "1.6.0", features: ["made", "talk"] }, answer: () => ({ ok: true, started: true, cards: 4, done: 1 }) });
+    expect(await workFeedbackSource(six.link).talk(KEY, { back: true })).toEqual({ state: "started", cards: 4, done: 1 });
+    expect(six.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} talk`, { key: KEY }]]);
   });
 });

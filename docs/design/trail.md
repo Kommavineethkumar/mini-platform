@@ -696,7 +696,8 @@ adding to the strip:
   words and nothing opens. Left, Right, Home and End reach it like the other chips.
 - **The panel.** Pressed, it opens a small panel under the chip, the kit's Popover as a dialog named "Where Tally is": the focus
   moves to its first action and goes back to the chip when it closes; Escape or a press outside closes it. One row per place,
-  always in this order: the board, the review session, the sketch. Each row is the app's mark (Canvas or Creative), the place's
+  always in this order: the board, the review session, the talk about the differences (when there is one, see The talk in Where
+  this app is), the sketch. Each row is the app's mark (Canvas or Creative), the place's
   name there ("Launch board", "Spring launch review", the sketch's name; "The board" or "The review session" until that place
   has answered), its state in a short phrase, and exactly one action:
   - the state: "Shows this version" or "Shows an older version" (only where this device sent the app, so there is something to
@@ -724,7 +725,8 @@ adding to the strip:
   the kit's link button in the accent, as the strip's own.
 - **Nothing new travels or is kept.** It reads only what Builder already has: the books of what was sent to the board and the
   session (`mini.builder.boards.v1`, `mini.builder.sessions.v1`), the last `notes` answers (their names and ways back), the
-  questions asked here (`mini.builder.asks.v1`) and the sketch (`mini.builder.sketches.v1`). No new link call, no new key.
+  questions asked here (`mini.builder.asks.v1`) and the sketch (`mini.builder.sketches.v1`). No new link call, no new key. (The
+  talk's row, added later, asks two small things; see The talk in Where this app is.)
 - **Lab off.** No button and no panel; the working screen shows no strip at all.
 
 Code: `apps/builder/src/core/whereItIs.ts` (which places, their state and their one action), `ui/WhereItIs.tsx` and
@@ -1263,6 +1265,51 @@ Code: `apps/creative/src/sessionWhere.ts` (`updateOf`, `inStepHint`), `SessionWh
 (`readInStepHint`, `wantedFirst`, `useInStepHint`), with `findNews` in `apps/canvas/src/App.tsx` and the line's focus in
 `SessionNews.tsx`. Tests: `apps/creative/test/sessionWhere.test.ts`, `sessionWhere-ui.test.tsx`; `apps/canvas/test/sessionUpdate.test.tsx`.
 
+## The talk in Where this app is
+
+Part of the same lab (Builder, Canvas and Creative `labsTrail`), with no switch of its own and no new Labs entry. A frame can be
+made into an app in Builder and also talked over in Creative ("Talk it over" on the board), but Builder never knew about the talk:
+someone looking at the app could not see that its frame was being talked over, or open that talk. Now Where this app is shows it.
+
+- **The row.** One more row, in Creative: **Talk about the differences** (the same name Canvas gives it in Where this frame went),
+  its state, and one action, **Open** (read out "Open the talk about the differences in Creative"), which opens that session in
+  Creative through Builder's re-checked way back and closes the panel. The state is how the talk is going, in the words the board
+  uses: "1 of 4 cards done", "All 4 cards done", "1 of 1 card done", or "Started" while Creative cannot count. The talk's cards
+  stay in Creative (they are the board's talk, not the app's notes), so the row has no notes count. With no way back the row says
+  where the talk is and offers nothing.
+- **Order.** Always the board, the review session, the talk, the sketch: the two Creative sessions read together, and the talk sits
+  just before the sketch it compares the app with, the same order Canvas's Where this frame went keeps.
+- **When.** Asked once when the app's working screen opens, so the row is already there when the panel opens, and once each time
+  the panel opens, so it is current; never on a timer or a render. Only for an app made from a sketch that Canvas was told about
+  (The sketch knows its app): only then can Canvas tell which frame. Nothing shows while it asks; the row arrives with the answer.
+- **No talk, no row.** No talk about that frame, a talk Creative never started (the start sheet was closed) or no longer has, or
+  no answer from Canvas or Creative (not there, older, their lab off, late): no row, and the panel is as before. No answer keeps
+  what was last known for this app, so a slow link does not make the row flicker away.
+- **How it travels.** `work.feedback` 1.8, two strict additions, both words only:
+  - Canvas, feature `talk-key`: Builder calls `talk-key` with exactly `{ project }`, the app's Builder project id that Canvas
+    already keeps with the frame (Canvas's Trail book files an app's sketch under the board and project, The sketch knows its app).
+    Canvas answers `{ ok: true, key }` with the key of the newest talk about that very frame from this device, `{ ok: true }` when
+    there is none, or `{ ok: false }` when it cannot tell. The key is the opaque 16-letter talk key Canvas and Creative already use.
+  - Creative, feature `talk-back`: `talk` may also be asked as exactly `{ key, back: true }`, and a started talk's answer then
+    carries `back`, the session's way back (`session`, `title`, `kind`), read with the same words-only check as a `notes` answer's
+    way back. A Creative without the feature is asked as before and refuses `back`; a reply carries `back` only when it was asked
+    for, so Canvas's own `talk` (How the talk is going) sees exactly the 1.6 answer.
+  - Read strictly on both sides (`parseWorkFeedbackTalkKeyAsk`, `parseWorkFeedbackTalkKey`, `parseWorkFeedbackTalkArgs`,
+    `parseWorkFeedbackTalk`); anything else is no answer. Only the project id goes to Canvas and only the talk key goes to Creative;
+    only the key, counts and the session's way back come back: no card words, names, ids of people or votes. Nothing new is kept.
+- **Why this route.** Builder already holds the app's project, and Canvas already files the frame under it, so one small question
+  to Canvas finds the talk without a new hand-off, a new record or a key that travels further. Asking Creative's existing `talk` for
+  its way back, instead of handing Creative the key to open, keeps Open on Builder's one checked way back, the same as every other row.
+- **Motion and contrast.** The row arrives like the others (a beat apart; nothing moves with reduced motion). In forced colours the
+  marks and words take the system's colours and a waiting Update reads as GrayText rather than by opacity alone.
+- **Lab off.** Builder with its lab off has no panel and asks nothing; Canvas or Creative with it off serves nothing, so no row.
+
+Code: `apps/builder/src/core/whereItIs.ts` (`askTalk`, `talkOf`, `talkState`, the talk row in `wherePlaces`), `ui/talkHome.ts`
+(`useTalkHere`), `ui/WhereItIs.tsx` (`onShow`) and `App.tsx`; `apps/canvas/src/talkAgain.ts` (`talkKeyFor`, `readTalkKeyIn`, served
+as `talk-key` in `feedbackLink.ts`); `readTalkStatus` in `apps/creative/src/feedbackLink.ts`; `sdk/js/src/workFeedback.ts` (1.8).
+Tests: `apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`; `apps/canvas/test/talkKey.test.ts`;
+`apps/creative/test/talkGoing.test.tsx`; `sdk/js/test/workFeedback.test.ts`; `ui/shell/src/state/trailEndToEnd.test.ts`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -1298,7 +1345,8 @@ differences); `apps/canvas/src/talkAgain.ts` and `apps/creative/src/talkAgain.ts
 `apps/canvas/src/talkGoing.ts` with `readTalkStatus` in `apps/creative/src/feedbackLink.ts` (How the talk is going);
 `apps/canvas/src/frameWhere.ts`, `FrameWhereMark.tsx` and `frameWhere.css` with `reviewSessionIn` in `apps/creative/src/reviewFollows.ts` (Where this
 frame went); `apps/creative/src/sessionWhere.ts`, `SessionWhereChip.tsx` and `SessionWhereChip.css`, with `apps/canvas/src/sessionBoards.ts`
-(Where this session is); `apps/canvas/src/sessionUpdate.ts` (Update from the session); the Labs
+(Where this session is); `apps/canvas/src/sessionUpdate.ts` (Update from the session); `apps/builder/src/ui/talkHome.ts` with
+`talkKeyFor` in `apps/canvas/src/talkAgain.ts` (The talk in Where this app is); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -1325,11 +1373,13 @@ over the differences `apps/canvas/test/talkOver.test.tsx` and `apps/creative/tes
 frame went `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx` and `apps/creative/test/reviewOpen.test.tsx`; for Where this
 session is `apps/creative/test/sessionWhere.test.ts`, `sessionWhere-ui.test.tsx`, `apps/canvas/test/sessionBoards.test.tsx` and
 `sdk/js/test/workFeedback.test.ts`; for Update from the session `apps/canvas/test/sessionUpdate.test.tsx` and the two Where this
-session is tests in Creative; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
+session is tests in Creative; for The talk in Where this app is `apps/canvas/test/talkKey.test.ts`, the Where this app is and How
+the talk is going tests and `sdk/js/test/workFeedback.test.ts`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
 
 End to end: `ui/shell/src/state/trailEndToEnd.test.ts` walks the whole chain once with the three apps together: a frame drawn as a
 screen to Builder, the sketch reviewed before it's built, the review following it into the app, the board kept in step (and what it
-kept), Talk it over twice, how the talk is going, where the session is, and Update from the session. Each app's real link and pure code
+kept), Talk it over twice, how the talk is going, the talk in Builder's Where this app is (and opening it), where the session is, and
+Update from the session. Each app's real link and pure code
 runs in its own frame on the real SDK link client, with the shell's real broker between them and the apps' own manifests; only the host
 (kv, rooms, opening views, time) is faked, and the few lines of glue that live in an app's component are repeated around the same
 functions. It also checks that nothing which crossed between the apps (link messages, calls, answers, hand-offs) carries a person's

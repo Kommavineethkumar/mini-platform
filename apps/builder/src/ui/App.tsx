@@ -71,6 +71,7 @@ import { ArrivedSketch } from "./ArrivedSketch";
 import { useSketchBook, useSketchNotes, useTellMade } from "./sketchHome";
 import { useTellReviewMade } from "./reviewHome";
 import { useWhereItIs } from "./WhereItIs";
+import { useTalkHere } from "./talkHome";
 import { useSketchBeside } from "./SketchBeside";
 import { wherePlaces, type NotesFrom } from "../core/whereItIs";
 import { sketchFor } from "../core/arrivedSketch";
@@ -1440,15 +1441,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [fillAsk, setFillAsk] = useState<{ ask: string; key: number }>();
   // Where this app is (Labs, Trail; ui/WhereItIs.tsx): the app's own chip opens the places it has gone to, one row each.
   const placesOn = trailLab && working && !atStart;
+  // The talk in Where this app is (ui/talkHome.ts): a talk in Creative about the frame this app was made from.
+  const talkHere = useTalkHere(placesOn, draft.projectId, sketchFor(sketches.book, draft.projectId), host.feedback?.source);
   const placesNow = useMemo(() => (placesOn ? wherePlaces({
     board: { sent: boardInStep.sentTo.includes("canvas"), behind: boardInStep.to.includes("canvas"), answer: feedbackHome.answers.canvas },
     session: { sent: boardInStep.sentTo.includes("creative"), behind: boardInStep.to.includes("creative"), answer: feedbackHome.answers.creative },
-    sketch: sketchFor(sketches.book, draft.projectId), notes: feedbackHome.notes, questions: askSession.questions,
-  }) : []), [placesOn, boardInStep.sentTo.join(), boardInStep.to.join(), feedbackHome.answers, sketches.book, draft.projectId, feedbackHome.notes, askSession.questions]);
+    talk: talkHere.talk, sketch: sketchFor(sketches.book, draft.projectId), notes: feedbackHome.notes, questions: askSession.questions,
+  }) : []), [placesOn, boardInStep.sentTo.join(), boardInStep.to.join(), feedbackHome.answers, talkHere.talk, sketches.book, draft.projectId, feedbackHome.notes, askSession.questions]);
   // Notes from one place: a row's count opens the strip's list showing that place's notes (view state, for this app only).
   const [notesFrom, setNotesFrom] = useState<(NotesFrom & { at: number; project: string | null | undefined }) | null>(null);
   const whereIs = useWhereItIs({ on: placesOn, name: activeTitle, places: placesNow, busy: boardInStep.busy,
-    onUpdate: (to) => boardInStep.update(to).then((r) => r?.[to]), onOpen: (b) => { void openBack(b, setSendNote); },
+    onUpdate: (to) => boardInStep.update(to).then((r) => r?.[to]), onOpen: (b) => { void openBack(b, setSendNote); }, onShow: talkHere.ask,
     onNotes: (kind, name) => setNotesFrom((f) => ({ kind, name, at: (f?.at ?? 0) + 1, project: draft.projectId })) });
   // The sketch beside the app (Labs, Trail; ui/SketchBeside.tsx): an app made from a sketch shows it, part for part, beside the preview.
   const sketchBeside = useSketchBeside({ on: placesOn, sketch: sketchFor(sketches.book, draft.projectId)?.screen, parts: parts0, project: draft.projectId,

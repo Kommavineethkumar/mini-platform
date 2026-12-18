@@ -10446,14 +10446,15 @@
         },
         {
           "id": "work.feedback.canvas",
-          "version": "1.7.0",
+          "version": "1.8.0",
           "features": [
             "answered",
             "update",
             "ask",
             "screen",
             "made",
-            "boards"
+            "boards",
+            "talk-key"
           ]
         }
       ],
@@ -11903,10 +11904,15 @@
         },
         {
           "id": "work.feedback.creative",
-          "version": "1.2.0",
+          "version": "1.8.0",
           "features": [
             "answered",
-            "update"
+            "update",
+            "ask",
+            "screen",
+            "made",
+            "talk",
+            "talk-back"
           ]
         },
         {

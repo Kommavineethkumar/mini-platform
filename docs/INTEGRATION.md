@@ -158,7 +158,7 @@ at most three presence colours and never a name or id. No provider, `down`, an e
 
 ## `work.feedback`: a frame link for what people said about work Builder sent out
 
-Status: v1.7, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
+Status: v1.8, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
 shapes and parsers are `@mini/sdk` `workFeedback.ts`. Canvas provides `work.feedback.canvas`, Creative `work.feedback.creative`
 (one id per provider, as for `work.here`); Builder consumes both, `optional`, Canvas consumes `work.feedback.creative`,
 `optional`, for 1.6's `talk`, and Creative consumes `work.feedback.canvas`, `optional`, for 1.7's `boards`. One call, `notes` with `{ project }`; the answer is
@@ -182,8 +182,8 @@ being cut or joined). Creative puts it in the newest review session started from
 (`fromApp: { app: "builder", at, ask: true }`) and answers `{ ok: true, id }`, `id` an opaque hash of that card, or `{ ok: false }`
 for no such session, a view-only or ended one, or three questions there still without an answer. A note that answers it (a card
 right under it in its lane, or stacked on it) comes back from `notes` with `answers: <that id>`; the question itself never does.
-Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.7.0` with `answered`, `update`, `ask`,
-`screen`, `made`, `boards`):
+Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.8.0` with `answered`, `update`, `ask`,
+`screen`, `made`, `boards`, `talk-key`):
 it opens one comment thread with no author (`fromApp: { app: "builder", at, ask: true }`) on that project's newest arrival on the
 shared board, pinned to the arrival's heading, and answers `{ ok: true, id }`, `id` an opaque hash of the board and the thread,
 or `{ ok: false }` for no arrival, a view-only board, Board history, presenting, or three questions there still open. Each reply
@@ -245,6 +245,16 @@ anything else as no answer; Creative reads each `back` again by its own rule bef
 opens and when its "Where this session is" panel opens, only a Canvas that lists `boards` (`boards(session)` on the consumer source
 answers `known` or `absent`), and with no answer shows what it showed before ("Where this session is" in
 [design/trail.md](design/trail.md)). No card words, names, ids of people or votes travel either way.
+1.8 (Canvas feature `talk-key`, Creative feature `talk-back`; both manifests and the catalog say `1.8.0`, Canvas's list ending in
+`talk-key`, Creative's in `talk`, `talk-back`) lets Builder show the talk about the frame an app was made from. Builder calls
+`talk-key` on Canvas with exactly `{ project }` (`parseWorkFeedbackTalkKeyAsk`); Canvas answers `{ ok: true, key }` with the
+16-letter key of the newest talk about the frame it keeps as that app's sketch, `{ ok: true }` for none, or `{ ok: false }`
+(`parseWorkFeedbackTalkKey`). Builder then calls `talk` on Creative with exactly `{ key, back: true }` (`parseWorkFeedbackTalkArgs`),
+only when Creative lists `talk-back`; a started talk's answer then also carries `back`, the session's way back, words only, as a
+`notes` answer's. A reply carries `back` only when asked, so Canvas's 1.6 `talk` sees no change, and a Creative without the feature
+refuses `back`. Builder asks when the app's working screen opens and when its "Where this app is" panel opens ("The talk in Where
+this app is" in [design/trail.md](design/trail.md)). Only the project id and the talk key travel out; no card words, names, ids of
+people or votes come back.
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
 ## `work.cards`: a frame link for the cards a session has now

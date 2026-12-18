@@ -1,7 +1,8 @@
 // Where this app is (Trail, Labs; core/whereItIs.ts): which places Builder knows for an app, the words of each row and its one
-// action, in a fixed order: the board, the review session, the sketch it was made from.
+// action, in a fixed order: the board, the review session, the talk about the differences from the sketch, the sketch it was made
+// from.
 import { describe, expect, it } from "vitest";
-import type { WorkFeedback } from "@mini/sdk";
+import type { WorkFeedback, WorkTalk, WorkTalkKey } from "@mini/sdk";
 import type { AskedQuestion } from "../src/core/ask";
 import { sketchNoteKey, type SketchRecord } from "../src/core/arrivedSketch";
 import type { HomeNote } from "../src/core/feedback";
@@ -9,6 +10,7 @@ import {
   actionWords, BOARD_NAME, inStepPlace, notesPerPlace, sentState, SESSION_NAME, SHOWS_OLDER, SHOWS_THIS, SKETCHED_HERE, waitingPerPlace,
   waitingWords, whereLabel, wherePlaces, WHERE_TITLE, type WhereInput,
   notesFrom, notesFromLabel, notesFromLine, placeOfNote, rowUpdated, SHOW_ALL_NOTES, stateParts, updatingLabel,
+  askTalk, TALK_NAME, TALK_OPEN_LABEL, TALK_STARTED, talkOf, talkState, WHERE_ORDER,
 } from "../src/core/whereItIs";
 
 const BOARD: WorkFeedback = { notes: [], place: { title: "Launch board", back: { go: "f1:3" } } };
@@ -91,13 +93,13 @@ describe("Where this app is: each place's state", () => {
   ];
 
   it("counts the notes per place, the sketch's own note with the sketch", () => {
-    expect(notesPerPlace(notes)).toEqual({ board: 3, session: 1, sketch: 1 });
+    expect(notesPerPlace(notes)).toEqual({ board: 3, session: 1, talk: 0, sketch: 1 });
   });
 
   it("counts the questions still waiting per place they went to", () => {
-    expect(waitingPerPlace(questions, [])).toEqual({ board: 1, session: 2, sketch: 0 });
+    expect(waitingPerPlace(questions, [])).toEqual({ board: 1, session: 2, talk: 0, sketch: 0 });
     // An answer that came back takes its question off.
-    expect(waitingPerPlace(questions, [note("creative:a", "creative", { answers: "q3" })])).toEqual({ board: 1, session: 1, sketch: 0 });
+    expect(waitingPerPlace(questions, [note("creative:a", "creative", { answers: "q3" })])).toEqual({ board: 1, session: 1, talk: 0, sketch: 0 });
   });
 
   it("says the version first, then the notes, else the questions waiting: two short items at most", () => {
@@ -127,6 +129,7 @@ describe("Where this app is: words", () => {
     expect(inStepPlace("board")).toBe("canvas");
     expect(inStepPlace("session")).toBe("creative");
     expect(inStepPlace("sketch")).toBeNull();
+    expect(inStepPlace("talk")).toBeNull();
   });
 });
 
@@ -169,5 +172,77 @@ describe("What a row's Update did", () => {
   it("reads out that an Update is on its way", () => {
     expect(updatingLabel("Update the board")).toBe("Updating the board");
     expect(updatingLabel("Update the review session")).toBe("Updating the review session");
+  });
+});
+
+describe("The talk in Where this app is", () => {
+  const KEY = "a1b2c3d4e5f6g7h8";
+  const TALK_BACK = { session: "c1abc", title: "Talk: Tally", kind: "review" };
+
+  it("sits after the review session and before the sketch, in Creative, with one Open", () => {
+    expect(WHERE_ORDER).toEqual(["board", "session", "talk", "sketch"]);
+    const places = wherePlaces(input({
+      board: { sent: true, behind: false, answer: BOARD }, session: { sent: true, behind: false, answer: SESSION }, sketch: SKETCH,
+      talk: { cards: 4, done: 1, back: { app: "creative", params: TALK_BACK } },
+    }));
+    expect(places.map((p) => p.kind)).toEqual(["board", "session", "talk", "sketch"]);
+    const talk = places[2];
+    expect(talk).toEqual({ kind: "talk", app: "creative", name: TALK_NAME, state: "1 of 4 cards done", action: "open", back: { app: "creative", params: TALK_BACK }, notes: 0, waiting: 0 });
+    if (!talk) throw new Error("expected the talk");
+    expect(actionWords(talk)).toEqual({ text: "Open", label: TALK_OPEN_LABEL });
+    expect(TALK_NAME).toBe("Talk about the differences");
+    // Its cards stay in Creative: no notes count, so no link to a list of them.
+    expect(stateParts(talk)).toEqual({ lead: "1 of 4 cards done", count: null });
+  });
+
+  it("with no talk, or none known yet, there is no row; with no way back, a row with no action", () => {
+    expect(wherePlaces(input({ sketch: SKETCH })).map((p) => p.kind)).toEqual(["sketch"]);
+    expect(wherePlaces(input({ sketch: SKETCH, talk: null })).map((p) => p.kind)).toEqual(["sketch"]);
+    const [talk] = wherePlaces(input({ talk: {} }));
+    expect(talk).toMatchObject({ kind: "talk", state: TALK_STARTED, action: null });
+    expect(talk?.back).toBeUndefined();
+  });
+
+  it("says how the talk is going in a few words", () => {
+    expect(talkState({ cards: 4, done: 1 })).toBe("1 of 4 cards done");
+    expect(talkState({ cards: 4, done: 4 })).toBe("All 4 cards done");
+    expect(talkState({ cards: 1, done: 1 })).toBe("1 of 1 card done");
+    expect(talkState({ cards: 1, done: 0 })).toBe("0 of 1 card done");
+    expect(talkState({ cards: 3, done: 7 })).toBe("All 3 cards done");
+    expect(talkState({})).toBe("Started");
+    expect(talkState({ cards: 0, done: 0 })).toBe("Started");
+  });
+
+  it("reads Creative's answer: only a started talk is a place, its way back only by Builder's own rule", () => {
+    expect(talkOf({ state: "started", cards: 4, done: 1, back: TALK_BACK })).toEqual({ cards: 4, done: 1, back: { app: "creative", params: TALK_BACK } });
+    expect(talkOf({ state: "started" })).toEqual({});
+    // A way back Builder would not open is left off: the row stays, with no action.
+    expect(talkOf({ state: "started", back: { session: "../x", title: "t", kind: "review" } })).toEqual({});
+    expect(talkOf({ state: "started", back: { go: "f:1" } })).toEqual({});
+    expect(talkOf({ state: "none" })).toBeNull();
+    expect(talkOf({ state: "absent" })).toBeNull();
+    expect(talkOf(null)).toBeNull();
+  });
+
+  it("asks Canvas for the key, then Creative with the key alone and back: true; no answer keeps what was known", async () => {
+    const calls: unknown[] = [];
+    const ask = (k: WorkTalkKey, t: WorkTalk) => ({
+      talkKey: async (p: string) => { calls.push(["talkKey", p]); return k; },
+      talk: async (key: string, o?: { back?: boolean }) => { calls.push(["talk", key, o]); return t; },
+    });
+    const started: WorkTalk = { state: "started", cards: 2, done: 2, back: TALK_BACK };
+    expect(await askTalk(ask({ state: "known", key: KEY }, started), "p1")).toEqual({ cards: 2, done: 2, back: { app: "creative", params: TALK_BACK } });
+    expect(calls).toEqual([["talkKey", "p1"], ["talk", KEY, { back: true }]]);
+    calls.length = 0;
+    // No talk about the sketch here: none, and Creative is not asked.
+    expect(await askTalk(ask({ state: "none" }, started), "p1")).toBeNull();
+    expect(calls).toEqual([["talkKey", "p1"]]);
+    // Creative never started one (the start sheet was closed): none.
+    expect(await askTalk(ask({ state: "known", key: KEY }, { state: "none" }), "p1")).toBeNull();
+    // Canvas or Creative not there, older or late: no answer.
+    expect(await askTalk(ask({ state: "absent" }, started), "p1")).toBeUndefined();
+    expect(await askTalk(ask({ state: "known", key: KEY }, { state: "absent" }), "p1")).toBeUndefined();
+    expect(await askTalk({}, "p1")).toBeUndefined();
+    expect(await askTalk({ talkKey: () => Promise.reject(new Error("gone")), talk: async () => started }, "p1")).toBeUndefined();
   });
 });

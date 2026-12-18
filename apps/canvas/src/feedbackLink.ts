@@ -28,6 +28,9 @@
 //
 // The board knows the session (1.7, `boards`; sessionBoards.ts): Creative asks, with a session's id, which boards on this device
 // show that session's cards; Canvas answers each board's name, whether it shows an older version when it can tell, and its way back.
+//
+// The talk in Where this app is (1.8, `talk-key`; talkAgain.ts): Builder asks, with the project of an app made from a frame here,
+// for the key of the talk about that frame, and Canvas answers that opaque key alone.
 import { useEffect, useRef } from "preact/hooks";
 import type { TrailEntry } from "@mini/kit";
 import { collabScopeKey } from "@mini/types";
@@ -47,6 +50,7 @@ import { fitBoardNotes, keepSketchDone, readSketchDone, SKETCH_DONE_KEY, sketchC
 import { keepMade } from "./sketchMade";
 import { readSessionBoards, type SessionBoardsPane } from "./sessionBoards";
 import { readSessionCards, SESSION_CARDS_KEY } from "./sessionInStep";
+import { readTalkKeyIn } from "./talkAgain";
 import { checkBack, readBook, TRAIL_BOOK_KEY } from "./trail";
 
 /** The key Trail's book files an arrival on the shared board of a scope under (App.tsx `boardKey` with no copy board). */
@@ -346,6 +350,8 @@ export function useServeBoardFeedback(on: boolean, pane: () => BoardFeedbackPane
         made: (m, until) => keepMade(m, now.current(), until),
         // The board knows the session (1.7 feature `boards`, sessionBoards.ts): which boards here show a Creative session.
         boards,
+        // The talk in Where this app is (1.8 feature `talk-key`, talkAgain.ts): the key of the talk about an app's sketch.
+        talkKey: (project) => readTalkKeyIn(now.current().kv, project),
       });
     } catch { return; }
     return () => { served?.close(); cards.rest(); };

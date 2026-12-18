@@ -173,3 +173,41 @@ describe("work.feedback.creative answers `talk` (Labs, Trail)", () => {
     expect(l.served.size).toBe(0);
   });
 });
+
+describe("the talk in Where this app is (1.8, `talk-back`): the session's way back, only when asked", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  afterEach(() => { render(null, root); mocks.link = undefined; });
+  type Served = { features?: string[]; onCall?: (name: string, args: unknown, from: { appId: string }) => unknown };
+  const Serve = ({ pane }: { pane: Parameters<typeof useServeSessionFeedback>[1] }) => { useServeSessionFeedback(true, pane); return null; };
+
+  it("readTalkStatus says the way back of a started talk as Creative's own rule reads it, and nothing for one never started", async () => {
+    const kv = fakeKv();
+    await keepTalkIn(kv as never, KEY, "s1", 5);
+    const pane = { collab: undefined, kv: kv as never, listed: (s: string) => LISTED[s], openEntries: () => ITEMS };
+    expect(await readTalkStatus(KEY, pane, { back: true })).toEqual({ started: true, cards: 3, done: 2, back: { session: "s1", title: "Review: Tally", kind: "review" } });
+    expect(await readTalkStatus(KEY, pane)).toEqual({ started: true, cards: 3, done: 2 });
+    expect(await readTalkStatus("ZZZZZZZZZZZZZZZZ", pane, { back: true })).toEqual({ started: false });
+    // Unreadable counts still say the way back: the talk is there, only its cards could not be read.
+    expect(await readTalkStatus(KEY, { ...pane, openEntries: undefined }, { back: true })).toEqual({ started: true, back: { session: "s1", title: "Review: Tally", kind: "review" } });
+  });
+
+  it("says `talk-back`, answers the way back to Builder's ask and counts alone to Canvas's, nothing about people", async () => {
+    const served = new Map<string, Served>();
+    mocks.link = { provide: (id: string, opts: Served) => { served.set(id, opts); return { publish() {}, signal() {}, close: () => { served.delete(id); } }; } };
+    const kv = fakeKv();
+    await keepTalkIn(kv as never, KEY, "s1", 5);
+    const drop = keepOpenRoom("s1", { status: "live", presence: () => [], scope: { self: null }, entries: () => ITEMS } as never);
+    await act(async () => { render(h(Serve, { pane: () => ({ collab: undefined, kv: kv as never, listed: (s: string) => LISTED[s] }) }), root); });
+    const link = served.get("work.feedback.creative");
+    expect(link?.features).toEqual(["answered", "update", "ask", "screen", "made", "talk", "talk-back"]);
+    const call = (args: unknown) => link?.onCall?.("talk", args, { appId: "dev.mini.builder" });
+    const withBack = await call({ key: KEY, back: true });
+    expect(withBack).toEqual({ ok: true, started: true, cards: 3, done: 2, back: { session: "s1", title: "Review: Tally", kind: "review" } });
+    expect(await call({ key: KEY })).toEqual({ ok: true, started: true, cards: 3, done: 2 });
+    expect(await call({ key: KEY, back: "yes" })).toEqual({ ok: false });
+    const json = JSON.stringify(withBack);
+    for (const leak of ["Asha", "Ben", "u_", "Due date", "c1"]) expect(json).not.toContain(leak);
+    drop();
+  });
+});

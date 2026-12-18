@@ -2,11 +2,16 @@
 // already knows, from its own books and the `work.feedback` answers, where an app it made has gone: the board it was put on, the
 // review session it was sent to, the sketch it was made from. The strip under the app's name says at most one thing about all of
 // that; this gathers it in one quiet place instead, opened from the app's own chip at the end of the Trail path. One row per
-// place, always in the same order (the board, the review session, the sketch), each with its name, its state in a short phrase
-// and exactly one action: Update where that place shows an older version, else Open where Builder has a way back, else none.
+// place, always in the same order (the board, the review session, the talk, the sketch), each with its name, its state in a short
+// phrase and exactly one action: Update where that place shows an older version, else Open where Builder has a way back, else none.
+//
+// The talk (docs/design/trail.md "The talk in Where this app is"): when the frame the app was made from was talked over in Creative
+// ("Talk it over" on the board), Canvas gives Builder that talk's key (`talk-key`, work.feedback 1.8) and Creative says how it is
+// going and its way back (`talk` with `back`). It sits after the review session, so the two Creative sessions read together, and
+// just before the sketch it compares the app with, the order Canvas's "Where this frame went" uses too.
 //
 // Pure: which places, the words of each row, and which action.
-import type { WorkBoardUpdate, WorkFeedback, WorkFeedbackApp } from "@mini/sdk";
+import type { WorkBoardUpdate, WorkFeedback, WorkFeedbackApp, WorkTalk, WorkTalkKey } from "@mini/sdk";
 import { askedTo, waitingQuestions, type AskedQuestion } from "./ask";
 import { isSketchNoteId, type SketchRecord } from "./arrivedSketch";
 import { noteCount, noteOf, type HomeNote } from "./feedback";
@@ -14,10 +19,10 @@ import { readBack, type Back } from "./handoff";
 import { updateLabel, type InStepTo } from "./inStep";
 
 /** The places, in the order the sheet lists them. */
-export type WhereKind = "board" | "session" | "sketch";
-export const WHERE_ORDER: readonly WhereKind[] = ["board", "session", "sketch"];
+export type WhereKind = "board" | "session" | "talk" | "sketch";
+export const WHERE_ORDER: readonly WhereKind[] = ["board", "session", "talk", "sketch"];
 /** The app each place lives in (its icon and the name in "Open … in Canvas"). */
-export const WHERE_APP: Readonly<Record<WhereKind, WorkFeedbackApp>> = { board: "canvas", session: "creative", sketch: "canvas" };
+export const WHERE_APP: Readonly<Record<WhereKind, WorkFeedbackApp>> = { board: "canvas", session: "creative", talk: "creative", sketch: "canvas" };
 
 /** A row's one action: bring that place up to date, open it there, or nothing (Builder knows of it, but has no way back). */
 export type WhereAction = "update" | "open" | null;
@@ -48,9 +53,19 @@ export interface WhereSent {
   answer: WorkFeedback | null | undefined;
 }
 
+/** What Creative said of the talk about the app's sketch: how its cards are going, when it could tell, and its way back. */
+export interface WhereTalk {
+  cards?: number;
+  done?: number;
+  /** The session's way back, read again by Builder's own rule; none when Creative gave none (an older Creative). */
+  back?: Back;
+}
+
 export interface WhereInput {
   board: WhereSent;
   session: WhereSent;
+  /** The talk about the frame the app was made from, once Creative said it was started; else nothing. */
+  talk?: WhereTalk | null;
   /** The sketch the app was made from, kept on this device. */
   sketch: SketchRecord | null;
   /** The notes showing now (core/feedback.ts `homeNotes`, with the sketch's own note among them). */
@@ -66,6 +81,12 @@ export const SHOWS_OLDER = "Shows an older version";
 /** A place that answered but that this device did not send to (sent from another device): no version to compare. */
 export const SENT_HERE = "Sent here";
 export const SKETCHED_HERE = "Sketched here";
+/** The talk's row: the same name Canvas gives it in "Where this frame went". */
+export const TALK_NAME = "Talk about the differences";
+/** A talk Creative started but could not count yet. */
+export const TALK_STARTED = "Started";
+/** Its Open, read out. */
+export const TALK_OPEN_LABEL = "Open the talk about the differences in Creative";
 export const OPEN_WORDS = "Open";
 /** The sheet's title on screen. */
 export const WHERE_TITLE = "Where this app is";
@@ -79,6 +100,48 @@ export const whereLabel = (name: string): string => {
 /** "1 question waiting", "2 questions waiting". */
 export const waitingWords = (n: number): string => (n === 1 ? "1 question waiting" : `${n} questions waiting`);
 
+/** How the talk is going, in words: "1 of 4 cards done", "All 4 cards done", "1 of 1 card done"; "Started" without counts. */
+export function talkState(t: Pick<WhereTalk, "cards" | "done">): string {
+  const { cards, done } = t;
+  if (cards === undefined || done === undefined || cards <= 0) return TALK_STARTED;
+  if (cards >= 2 && done >= cards) return `All ${cards} cards done`;
+  return `${Math.min(done, cards)} of ${cards} ${cards === 1 ? "card" : "cards"} done`;
+}
+
+/**
+ * Creative's answer to `talk` as the talk's row needs it: only a talk Creative says was started is a place; its way back only as
+ * Builder's own rule reads it. Null for none started, no answer, or anything else.
+ */
+export function talkOf(answer: WorkTalk | null | undefined): WhereTalk | null {
+  if (answer?.state !== "started") return null;
+  const back = answer.back ? readBack("creative", answer.back) : undefined;
+  return {
+    ...(answer.cards !== undefined && answer.done !== undefined ? { cards: answer.cards, done: answer.done } : {}),
+    ...(back ? { back } : {}),
+  };
+}
+
+/** What asking about the talk needs of the feedback link (work.feedback 1.8): Canvas's `talk-key`, then Creative's `talk`. */
+export interface TalkAsker {
+  talkKey?(project: string): Promise<WorkTalkKey>;
+  talk?(key: string, o?: { back?: boolean }): Promise<WorkTalk>;
+}
+
+/**
+ * Ask Canvas for the key of the talk about the app's sketch, then Creative how that talk is going and its way back. A talk (its
+ * row), null when there is none (no talk from that frame, or Creative never started one, or it is gone), or undefined when either
+ * app gave no answer (not there, older, late), so whoever asks keeps what it last knew. Only the talk's opaque key goes to Creative.
+ */
+export async function askTalk(s: TalkAsker, project: string): Promise<WhereTalk | null | undefined> {
+  if (!s.talkKey || !s.talk) return undefined;
+  const k = await s.talkKey(project).catch(() => ({ state: "absent" as const }));
+  if (k.state === "none") return null;
+  if (k.state !== "known") return undefined;
+  const t = await s.talk(k.key, { back: true }).catch(() => ({ state: "absent" as const }));
+  if (t.state === "absent") return undefined;
+  return talkOf(t);
+}
+
 const isSketchNote = (n: HomeNote): boolean => { const k = noteOf(n.key); return !!k && isSketchNoteId(k.id); };
 
 /** The place a note came back from: the review session (Creative), the sketch (its own note), else the board. */
@@ -86,7 +149,7 @@ export const placeOfNote = (n: HomeNote): WhereKind => (n.from === "creative" ? 
 
 /** The notes per place: the board's (not the sketch's own), the session's, and the sketch's. */
 export function notesPerPlace(notes: readonly HomeNote[]): Record<WhereKind, number> {
-  const out: Record<WhereKind, number> = { board: 0, session: 0, sketch: 0 };
+  const out: Record<WhereKind, number> = { board: 0, session: 0, talk: 0, sketch: 0 };
   for (const n of notes) out[placeOfNote(n)]++;
   return out;
 }
@@ -114,7 +177,7 @@ export function stateParts(p: Pick<WherePlace, "state" | "notes">): { lead: stri
 
 /** The questions still waiting for a first answer, per place they went to. */
 export function waitingPerPlace(questions: readonly AskedQuestion[], notes: readonly HomeNote[]): Record<WhereKind, number> {
-  const out: Record<WhereKind, number> = { board: 0, session: 0, sketch: 0 };
+  const out: Record<WhereKind, number> = { board: 0, session: 0, talk: 0, sketch: 0 };
   for (const q of waitingQuestions(questions, notes)) out[askedTo(q) === "canvas" ? "board" : "session"]++;
   return out;
 }
@@ -146,6 +209,11 @@ export function wherePlaces(i: WhereInput): WherePlace[] {
   };
   sent("board", i.board, BOARD_NAME);
   sent("session", i.session, SESSION_NAME);
+  // The talk: its cards stay in Creative (they are the board's talk, not the app's notes), so it has no count of notes.
+  if (i.talk) {
+    const back = i.talk.back;
+    out.push({ kind: "talk", app: "creative", name: TALK_NAME, state: talkState(i.talk), action: back ? "open" : null, ...(back ? { back } : {}), notes: 0, waiting: 0 });
+  }
   if (i.sketch) {
     const back: Back | undefined = i.sketch.back ? { app: "canvas", params: i.sketch.back } : undefined;
     const n = notes.sketch;
@@ -168,7 +236,7 @@ export function actionWords(p: Pick<WherePlace, "kind" | "app" | "name" | "actio
     const to = inStepPlace(p.kind);
     return to ? { text: "Update", label: updateLabel([to]) } : null;
   }
-  if (p.action === "open") return { text: OPEN_WORDS, label: `Open ${p.name} in ${APP_NAME[p.app]}` };
+  if (p.action === "open") return { text: OPEN_WORDS, label: p.kind === "talk" ? TALK_OPEN_LABEL : `Open ${p.name} in ${APP_NAME[p.app]}` };
   return null;
 }
 
