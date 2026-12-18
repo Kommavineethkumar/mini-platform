@@ -184,5 +184,8 @@ export function buildBriefing(input: Partial<BriefingInput> | null | undefined):
     botsLine(i.bots ?? none), focusLine(i.focus ?? none), dueLine(i.due ?? none), recipesLine(i.recipes ?? none),
   ];
   const attention = sections.reduce((n, s) => n + s.attention, 0);
-  return { sections, attention, headline: attention ? `${plural(attention, "thing")} ${attention === 1 ? "needs" : "need"} you` : "You're all caught up" };
+  const hasError = sections.some((s) => s.state === "error");
+  const headline = attention ? `${plural(attention, "thing")} ${attention === 1 ? "needs" : "need"} you`
+    : hasError ? "Couldn’t check everything" : "You're all caught up";
+  return { sections, attention, headline };
 }
