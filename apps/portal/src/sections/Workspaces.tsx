@@ -1,11 +1,11 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, MoreMenu, Page, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { can, WS_ROLES } from "../perms";
 import { useSession } from "../session";
-import { bare, plural } from "../util";
+import { bare, plural, workspaceDisplayNames } from "../util";
 import { NameDialog } from "./dialogs";
 import { AgentServicesDirectory } from "./AgentServicesDirectory";
 import { GoalReviews } from "./GoalReviews";
@@ -63,6 +63,8 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   };
 
   const ws = list.data?.find((w) => bare(w.id) === sel);
+  const displayNames = useMemo(() => workspaceDisplayNames(list.data ?? []), [list.data]);
+  const workspaceName = ws ? displayNames.get(ws.id) ?? ws.name : "";
   const missingLinkedWorkspace = keepLinkedSelection && !list.loading && !list.error && list.data !== undefined && !ws;
   const linkedWorkspaceNotice = <p class="muted" role="status">This workspace isn’t in your current list.</p>;
   const myRole = (id: string) => s.org.workspaces.find((w) => bare(w.id) === bare(id))?.role;
@@ -134,14 +136,14 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
               <div style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
                   <div style={{ flex: "1 1 180px", minWidth: 0 }}>
-                    <div style={{ fontSize: textPx(17), fontWeight: 650 }}>{ws.name}</div>
+                    <div style={{ fontSize: textPx(17), fontWeight: 650, overflowWrap: "anywhere" }}>{workspaceName}</div>
                     <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{roleUnconfirmed ? "Workspace role not confirmed" : sessionRole ? <>You are {sessionRole === "admin" ? "a workspace admin" : sessionRole === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
                   </div>
                   {/* "New workspace" is the page's primary when the person can create one. */}
                   {staffs && <Button kind={canCreateWs ? undefined : "primary"} icon="users" onClick={() => setDlg({ kind: "team", ws })}>Edit team</Button>}
-                  {(editable || agentTools.length > 0) && <IconButton icon="more" label={`More for ${ws.name}`} haspopup="menu" expanded={shownMenu?.kind === "more"} onClick={(e) => openMenu("more", e)} />}
+                  {(editable || agentTools.length > 0) && <IconButton icon="more" label={`More for ${workspaceName}`} haspopup="menu" expanded={shownMenu?.kind === "more"} onClick={(e) => openMenu("more", e)} />}
                   {shownMenu?.kind === "more" && (editable || agentTools.length > 0) && (
-                    <Popover x={shownMenu.x} y={shownMenu.y} width={290} label={`More for ${ws.name}`} onClose={() => setMenu(null)}>
+                    <Popover x={shownMenu.x} y={shownMenu.y} width={290} label={`More for ${workspaceName}`} onClose={() => setMenu(null)}>
                       {agentTools.map((t) => <MenuItem key={t.label} icon={t.icon} onClick={() => { if (activeMenu.current !== shownMenu) return; setMenu(null); t.open(); }}><span class="pt-mi-two"><span>{t.label}</span><span class="pt-mi-desc">{t.sub}</span></span></MenuItem>)}
                       {editable && <>{agentTools.length > 0 && <MenuSep />}<MenuItem icon="edit" onClick={() => { if (activeMenu.current !== shownMenu) return; setMenu(null); setDlg({ kind: "renameWs", ws }); }}>Rename</MenuItem></>}
                       {editable && s.isAdmin && <><MenuSep /><MenuItem danger icon="trash" onClick={async () => {
