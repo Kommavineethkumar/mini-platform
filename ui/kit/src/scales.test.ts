@@ -140,7 +140,11 @@ describe("nothing declared before the scales has changed", () => {
       "--badge-red: #ff453a",
       // Increase Contrast no longer resets the focus ring to the raw accent, which undid its contrast clamp (C1;
       // tokens.test.ts holds that no contrast rule declares --focus-ring).
-      "--focus-ring: var(--sys-accent)"]);
+      "--focus-ring: var(--sys-accent)",
+      // Glass reads as glass: the overlay blur went from 12-16px to 20-30px, the range the design-system vision screens
+      // use (docs/design/mini-vision/screens/mini-ui.css); the opaque fills above keep text legible with no blur.
+      "--mat-thin-filter: blur(14px) saturate(1.5)", "--mat-regular-filter: blur(16px) saturate(1.6)",
+      "--mat-chrome-filter: blur(12px) saturate(1.3)", "--ns-glass-filter: blur(16px) saturate(1.4)"]);
     const lost = [...old].filter(([k, c]) => !changed.has(k) && (now.get(k) ?? 0) < c).map(([k]) => k);
     expect(lost).toEqual([]);
   });
