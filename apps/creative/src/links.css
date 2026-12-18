@@ -1,0 +1,60 @@
+/* Idea maps (Labs; LinksLayer.tsx): the links between cards, over the lanes. The layer takes no presses itself; only its
+   pills and the knob do. Lines are quiet until a card they touch is under the pointer or has the keyboard; then its links
+   come forward and the rest step back. */
+.creative-app .links-layer { position: absolute; inset: 0; z-index: 2; /* style-ok: local stacking, the links lie over the lanes they join */ pointer-events: none; }
+.creative-app .links-lines { position: absolute; inset-block-start: 0; inset-inline-start: 0; overflow: visible; }
+.creative-app .link { transition: opacity var(--dur-slow) var(--ease, ease-out); }
+.creative-app .link-line { fill: none; stroke: var(--ink2); stroke-width: 1.5; stroke-linecap: round; opacity: .55; transition: stroke var(--dur-slow) var(--ease, ease-out), stroke-width var(--dur-base) var(--ease, ease-out), opacity var(--dur-base) var(--ease, ease-out); }
+.creative-app .link-head { fill: var(--ink2); opacity: .55; transition: fill var(--dur-slow) var(--ease, ease-out), opacity var(--dur-base) var(--ease, ease-out); }
+.creative-app .link-line.out { stroke-dasharray: 3 5; }
+.creative-app .link.near .link-line { stroke: var(--k-ink, var(--ink)); stroke-width: 2.25; opacity: 1; }
+.creative-app .link.near .link-head { fill: var(--k-ink, var(--ink)); opacity: 1; }
+.creative-app .links-layer.focusing .link:not(.near) { opacity: .2; }
+/* A link someone just made draws itself on from its first card, in their colour, then settles to the board's ink. */
+.creative-app .link.fresh .link-line { stroke: var(--peer, var(--accent)); stroke-width: 2.25; opacity: 1; stroke-dasharray: 1; animation: creative-link-draw calc(var(--dur-slow) * 3) var(--ease, ease-out) both; }
+.creative-app .link.fresh .link-head { fill: var(--peer, var(--accent)); opacity: 1; animation: creative-link-head calc(var(--dur-slow) * 3) var(--ease, ease-out) both; }
+@keyframes creative-link-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes creative-link-head { 0%, 70% { opacity: 0; } to { opacity: 1; } }
+/* "These cards are already connected": the link that is already there gives one short pulse. */
+.creative-app .link.flash .link-line { stroke: var(--accent); stroke-width: 3; opacity: 1; animation: creative-link-pulse calc(var(--dur-slow) * 3) var(--ease, ease-out) both; }
+@keyframes creative-link-pulse { 0%, 100% { stroke-width: 1.5; } 30% { stroke-width: 4; } }
+
+/* The thread being pulled out of a card, and the card it will land on. */
+.creative-app .link-thread { fill: none; stroke: var(--accent); stroke-width: 2.25; stroke-linecap: round; }
+.creative-app .link-target { fill: none; stroke: var(--accent); stroke-width: 2; animation: creative-link-target var(--dur-enter) var(--ease-pop, ease-out) both; }
+@keyframes creative-link-target { from { opacity: 0; transform: scale(.98); } }
+.creative-app .link-target { transform-box: fill-box; transform-origin: center; }
+
+/* The knob on a card's edge: pull it to another card. */
+.creative-app .link-knob { position: absolute; display: grid; place-items: center; width: 22px; height: 22px; margin: 0; padding: 0; border: 1px solid var(--hair2); border-radius: var(--r-round); background: var(--ground); color: var(--k-ink, var(--ink)); box-shadow: var(--c-thumb-sh, none); cursor: grab; pointer-events: auto; touch-action: none; transform: translate(-50%, -50%); animation: creative-link-knob var(--dur-enter) var(--ease-pop, ease-out) both; transition: transform var(--dur-base) var(--ease, ease-out), background var(--dur-base) var(--ease, ease-out); }
+.creative-app .link-knob:hover { background: var(--k-wash, var(--raised)); transform: translate(-50%, -50%) scale(1.15); }
+.creative-app .links-layer.pulling .link-knob { cursor: grabbing; background: var(--accent); border-color: var(--accent); color: var(--accent-text, var(--ground)); transform: translate(-50%, -50%) scale(.85); }
+@keyframes creative-link-knob { from { opacity: 0; transform: translate(-50%, -50%) scale(.4); } }
+
+/* The pill halfway along a link: a small dot, or the link's name. Pressing it names, turns or takes off the link. */
+.creative-app .link-pill { position: absolute; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--sp-05); min-width: 12px; height: 12px; margin: 0; padding: 0; border: 2px solid var(--ground); border-radius: var(--r-pill); background: var(--ink2); color: var(--ink2); font: inherit; font-size: var(--fs-micro); line-height: var(--lh-flat); white-space: nowrap; cursor: pointer; pointer-events: auto; opacity: .75; transform: translate(-50%, -50%); transition: opacity var(--dur-base) var(--ease, ease-out), transform var(--dur-base) var(--ease-pop, ease-out), background var(--dur-slow) var(--ease, ease-out); }
+.creative-app .link-pill.named { height: auto; padding: 1px var(--sp-15); border: 1px solid var(--hair2); background: var(--ground); }
+.creative-app .link-pill:hover, .creative-app .link-pill:focus-visible, .creative-app .link-pill.near, .creative-app .link-pill[aria-expanded="true"] { opacity: 1; transform: translate(-50%, -50%) scale(1.12); }
+.creative-app .link-pill.named:hover, .creative-app .link-pill.named.near { border-color: var(--k-ink, var(--ink)); color: var(--k-ink, var(--ink)); }
+.creative-app .link-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.creative-app .link-pill:disabled { cursor: default; }
+.creative-app .link-pill.fresh { background: var(--peer, var(--accent)); border-color: var(--peer, var(--accent)); color: var(--on-peer, var(--ground)); opacity: 1; animation: creative-link-head calc(var(--dur-slow) * 3) var(--ease, ease-out) both; }
+.creative-app .links-layer.focusing .link-pill:not(.near):not(:focus-visible) { opacity: .2; }
+
+/* On a phone: links to cards in other lanes are tags on the card's lower edge, naming the lane they go to. */
+.creative-app .link-away { position: absolute; display: flex; gap: var(--sp-1); transform: translate(-100%, -50%); }
+.creative-app .link-pill.away { position: static; height: auto; padding: 1px var(--sp-15); border: 1px solid var(--hair2); background: var(--ground); color: var(--k-ink, var(--ink)); opacity: 1; transform: none; }
+.creative-app .link-pill.away:hover, .creative-app .link-pill.away:focus-visible { transform: scale(1.06); }
+
+.mini-menu .link-name { display: flex; gap: var(--sp-2); padding: var(--sp-2); }
+.mini-menu .link-name .inp { flex: 1; min-width: 0; }
+.mini-menu .link-none { padding: var(--sp-2) var(--sp-25); color: var(--muted); font-size: var(--fs-sm); }
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .link.fresh .link-line, .creative-app .link.fresh .link-head, .creative-app .link-pill.fresh, .creative-app .link.flash .link-line, .creative-app .link-knob, .creative-app .link-target { animation: none; }
+}
+@media (forced-colors: active) {
+  .creative-app .link-line, .creative-app .link-thread, .creative-app .link-target { stroke: CanvasText; }
+  .creative-app .link-head { fill: CanvasText; }
+  .creative-app .link-pill { forced-color-adjust: none; border-color: CanvasText; background: Canvas; color: CanvasText; }
+}

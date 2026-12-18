@@ -202,6 +202,17 @@ export const stackNameId = (card: string): string => `sn:${card}`;
 export const STACK_NAME_MAX = 40;
 
 /**
+ * Idea maps (Labs; links.ts): a link from one card to another, maybe named in a few words ("leads to"). One entry per pair
+ * of cards (linkId), so linking the same two cards again only renames or turns the link, and taking it off is deleting it.
+ * It shows only while both cards are there; a card's delete takes its links with it, and its Undo brings them back.
+ */
+export interface CardLink { t: "link"; from: string; to: string; label?: string; by: Person; at: number }
+export const linkId = (x: string, y: string): string => (x < y ? `ln:${x}:${y}` : `ln:${y}:${x}`);
+/** The longest name a link can have: a few words on a line. */
+export const LINK_LABEL_MAX = 40;
+const LINK_KEYS = new Set(["t", "from", "to", "label", "by", "at"]);
+
+/**
  * Review a sketch before it's built (Trail, Labs; sketchSession.ts): the screen a person drew on a board, kept in a review
  * session started from it under `SKETCH_ID`, words only: where it came from, the frame's name, its parts in page order, when.
  */
@@ -213,7 +224,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | CardLink;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -260,6 +271,11 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "react") return isText(x.card, LIMITS.id) && isReaction(x.kind) ? null : "Choose one of the reactions for a card.";
   if (x.t === "stack") return isText(x.card, LIMITS.id) && isText(x.onto, LIMITS.id) && x.card !== x.onto ? null : "Choose another card to stack this one on.";
   if (x.t === "stackname") return isText(x.card, LIMITS.id) && isText(x.name, STACK_NAME_MAX) ? null : `Give the stack a name of up to ${STACK_NAME_MAX} characters.`;
+  // Idea maps (Labs): two different cards, maybe a few words on one line, nothing else.
+  if (x.t === "link") {
+    if (!isText(x.from, LIMITS.id) || !isText(x.to, LIMITS.id) || x.from === x.to || Object.keys(x).some((k) => !LINK_KEYS.has(k))) return "Choose two different cards to connect.";
+    return x.label === undefined || (isText(x.label, LINK_LABEL_MAX) && !/[\n\r]/.test(x.label)) ? null : `Name the link in up to ${LINK_LABEL_MAX} characters on one line.`;
+  }
   // Writing round (Labs; round.ts): when it starts and ends, and who started it.
   if (x.t === "round") return roundProblem(x);
   // Session helper (Labs; helperItems.ts): the helper being in the session, and its notes. Both name the person they came from.
@@ -360,6 +376,10 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // The helper lives under its own id, and its notes under theirs.
   if (((value as { t?: unknown }).t === "helper") !== (id === HELPER_ID)) return id === HELPER_ID ? "This place holds the session helper." : "The session helper has its own place in a session.";
   if (((value as { t?: unknown }).t === "helpnote") !== id.startsWith(NOTE_PREFIX)) return id.startsWith(NOTE_PREFIX) ? "This place holds a note from the session helper." : "A note from the session helper has its own place in a session.";
+  // Idea maps (Labs): a link lives under its pair's id (either way round, one per pair), and that id holds nothing else.
+  const link = (value as { t?: unknown }).t === "link";
+  if (link !== id.startsWith("ln:")) return link ? "A link has its own place in a session." : "This place holds a link between two cards.";
+  if (link && id !== linkId((value as CardLink).from, (value as CardLink).to)) return "A link has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -475,6 +495,14 @@ function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]
         idx.set(e.value.card, list);
       }
       list.push(e.id);
+    }
+    // Idea maps (Labs): a link goes with either of its cards.
+    else if (e.value.t === "link") {
+      for (const card of [e.value.from, e.value.to]) {
+        const list = idx.get(card);
+        if (list) list.push(e.id);
+        else idx.set(card, [e.id]);
+      }
     }
   }
   votesByCardCache.set(entries, idx);
@@ -677,11 +705,12 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    // Its votes, its reactions and its place in a stack (Labs) go with it, and come back with its Undo.
+    // Its votes, its reactions, its place in a stack and its links (Labs) go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
   for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if (e.value.t === "link" && (e.value.from === card || e.value.to === card)) ops.push({ op: "del", id: e.id });
   return ops;
 }
 

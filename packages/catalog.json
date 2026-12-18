@@ -11124,6 +11124,13 @@
           "type": "boolean",
           "title": "Labs: Move cards by holding them",
           "description": "Move cards by holding them in a Creative session on a touch screen, where cards could not be dragged before: rest a finger on a card for a moment and it lifts into a copy that follows the finger, leaning as it moves, while the lanes it can go to light up. Let go over another lane to move it there, or in its own lane to put it back. With one lane shown at a time, hold the card over another lane's name or at the side of the screen and that lane opens; near the top or bottom the board scrolls. Over the middle of another card it joins that card's stack when Card stacks is on. A finger that moves first scrolls as before, and a screen reader hears what was picked up and where it went. Under reduced motion the card moves without flying. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+          "key": "labsLinks",
+          "type": "boolean",
+          "title": "Labs: Idea maps",
+          "description": "Idea maps in a Creative session: draw links between cards to show how the ideas hang together. Hover a card and pull the small knob on its edge onto another card, or use Connect to… in the card's menu. Each line follows both cards wherever they go, across lanes, up a lane as votes reorder it, into a stack or out of sight as the lane scrolls. A pill halfway along names the link in one press (leads to, because, needs, goes with, blocks, instead of) or in your own words, turns it around or takes it off. A link someone else makes draws itself on in their colour. On a phone a link to another lane is a small tag that goes there. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

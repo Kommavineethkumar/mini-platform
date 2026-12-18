@@ -63,6 +63,8 @@ import { AboutChip, AboutDraftChip } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
+import { CONNECT_TO, LinksLayer } from "./LinksLayer";
+import { linksLab } from "./links";
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
 keepOffBoard(PLAY_KEY, SAY_KEY);
@@ -161,6 +163,8 @@ interface CardActions {
   /** Card stacks: takes the card out of its stack; `spread` takes every card out of the stack this card is on top of. */
   unstack(c: CardView): void;
   spread(top: CardView): void;
+  /** Idea maps (Labs): opens "Connect to…" for the card; left out while the lab is off. */
+  connect?(c: CardView): void;
   /** Card stacks: names the stack this card is on top of; null or blank takes the name off. */
   nameStack(top: CardView, name: string | null): void;
   show(id: string | null): void;
@@ -746,6 +750,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {tucked && <MenuItem icon="layers" onClick={pick(() => act.unstack(view))}>Take out of the stack</MenuItem>}
           {stackMore > 0 && <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem>}
           {stackMore > 0 && <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem>}
+          {act.connect && !readonly && <MenuItem icon="link" onClick={pick(() => act.connect?.(view))}>{CONNECT_TO}</MenuItem>}
           <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
@@ -1964,6 +1969,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [stacksOn, setStacksOn] = useState(() => { try { return stacksLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setStacksOn(stacksLab(s))); } catch { return undefined; } }, []);
   const stacks = useMemo(() => (stacksOn ? stacksOf(entries, board) : undefined), [stacksOn, entries, board]);
+  // Idea maps (Labs; links.ts, LinksLayer.tsx): Creative's own `labsLinks` setting, followed live. Off, no link is drawn,
+  // and links made while it was on come back when it is turned on again.
+  const [linksOn, setLinksOn] = useState(() => { try { return linksLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setLinksOn(linksLab(s))); } catch { return undefined; } }, []);
+  const linkPick = useRef<((id: string) => void) | null>(null);
   // Session marks (Labs, marks.ts): the header's mark lights a glyph for each card, and this device keeps the count so the
   // list shows the session as full as it was when this person last looked.
   const marksOn = useMarksLab();
@@ -2349,6 +2359,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (offered) setNotice((n) => (n?.tone === "ok" || (n?.what === DELETE_FAILED && n.of === c.id) ? null : n));
       track(r.batch(ops)).catch((e: unknown) => { if (offered?.()) dropUndo(); failed(DELETE_FAILED, c.id)(e); });
     },
+    ...(linksOn ? { connect(c: CardView) { linkPick.current?.(c.id); } } : {}),
     show(id) { host(ctxRef.current.live?.spotlight(id)); },
     look(id) {
       // The live session deduplicates focus and clears it on stop; an idle gesture does not publish.
@@ -2360,7 +2371,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       edits.current.delete(id);
       if (held.current.has(id)) { letGone.current.add(id); letGo((n) => n + 1); }
     },
-  }), [failed, retried, host, patchCard, track, offerUndo, dropUndo]);
+  }), [failed, retried, host, patchCard, track, offerUndo, dropUndo, linksOn]);
 
   // Dragging a card to another lane: the drop goes through act.move, as the menu's "Move to" does. Escape puts it back.
   const [dragging, setDragging] = useState<Dragging | null>(null);
@@ -3132,6 +3143,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}
               />
             ))}
+            {linksOn && room && !loading && (
+              <LinksLayer room={room} entries={entries} board={board} stacks={stacks} openStacks={openStacks} cards={cards} me={me} hues={hues} readOnly={rs.readOnly}
+                narrow={narrow} touchOnly={touchOnly} lanesRef={lanesRef} showLane={showLane} pickRef={linkPick} track={track} failed={failed} said={setSaid} offerUndo={offerUndo} />
+            )}
             {live && <ReactionFloatM live={live} floats={!playOn} />}
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}

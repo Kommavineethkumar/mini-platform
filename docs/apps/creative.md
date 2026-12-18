@@ -185,6 +185,22 @@ Rest a finger on a card for about a third of a second. A soft ring gathers round
 
 A screen reader hears what was picked up and where it went (`Picked up “Try a shorter standup”…`, `Moved to Shortlist.`, `Shortlist is open.`, `Put back.`). Under reduced motion the copy follows without leaning, the board does not scroll by itself, and it goes when you let go, without flying. In forced colours the target tab and card are outlined in the system highlight.
 
+### Labs: Idea maps
+
+Off by default. Turn it on in Settings › Labs (`Idea maps`) or in Creative's own settings. It lets people draw links between cards, so a board of separate notes becomes a map of how the ideas hang together. A link is its own relation, beside stacks: a stack says two cards are much the same, a link says how two different cards are tied.
+
+Hover a card and a small knob shows on its edge (the edge facing the next lane). Pull it: a thread follows the pointer on a spring, snaps to the card it is over with a ring round it, and letting go there links the two cards. Let go on nothing and the thread springs back; Escape puts it away. Pressing the knob without pulling, or `Connect to…` in the card's menu (for the keyboard and for touch), opens a list of cards: the ones already linked first, ticked (pressing one takes that link off), then the cards in other lanes with their lane's name, then the rest of its own lane, eight at a time with `Show all`.
+
+Each line follows both cards wherever they go: across lanes, up a lane as votes reorder it, into a stack (it is drawn to the stack's top card while the stack is closed), and out of sight as a lane scrolls, when the end runs dashed to the lane's edge. A line across lanes runs between the cards' facing edges with an arrowhead at the card it points to; a line within a lane is an arc beside it. Lines are quiet until a card they touch is under the pointer or has the keyboard: then its links come forward and the rest step back.
+
+Halfway along each link is a small pill: a dot, or the link's name. Pressing it names the link in one press (`leads to`, `because`, `needs`, `goes with`, `blocks`, `instead of`) or in your own words (up to 40 characters), turns it around, or takes it off (`Undo` puts it back). A link someone else makes draws itself on from its first card in their colour, then settles to the board's ink; linking two cards that are already linked pulses the link that is there. One link is kept for each pair of cards, either way round. Deleting a card takes its links with it, and its `Undo` brings them back.
+
+With one lane at a time (a narrow window or a phone), a link to a card in another lane is a small tag on the card's lower edge naming that lane (`Ideas · 2` for two); pressing it shows that lane with the linked card in focus.
+
+Under reduced motion nothing draws on or springs: lines and the thread move straight to where they belong. Each pill says its link in words to a screen reader (`Link: Faster sign-up leads to More people stay`), and the status line says each link made, named or taken off.
+
+The idea comes from the live board in Vinny's "Apps made together" prototype, where people build one thing together and see how its parts connect; Creative takes it into thinking together, with threads pulled between cards and lines that keep up as the board moves.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -285,5 +301,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Writing round (Labs) | `apps/creative/src/round.ts` (the round entry, which cards are face down, piles, counts and words), `RoundBar.tsx`, `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, on or off on this device), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
 | Move cards by holding them (Labs) | `apps/creative/src/holdMove.ts` (targets, paging, scrolling, lean and words), `HoldCarry.tsx` (the touch path and the copy that follows the finger), `holdMove.css`, `LaneSwitch.tsx` (no swipe while a card is carried), `Session.tsx` |
+| Idea maps (Labs) | `apps/creative/src/links.ts` (which links are drawn, the card list, the words and the tidy map layout), `LinksLayer.tsx` (the lines, the knob, the pills), `links.css`, `model.ts` (`Item`, validation, a card's links go with it), `Session.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |
