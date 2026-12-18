@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { boardOf, itemProblem, validEntry, type Entry, type Item } from "../src/model";
 import {
-  askOpen, benchHere, benchText, firstName, joinOrder, liveOf, logWith, newAsk, nextSteerer, phaseText, stageDiff, steeringText, TG,
-  togetherLab, togetherOf, TOGETHER_LIMITS, upNextOf, type Ask, type Bench, type Live, type Log, type Wheel,
+  askOpen, askWords, benchHere, benchText, builtKey, doingKey, firstName, joinOrder, liveOf, logWith, newAsk, nextSteerer, phaseText, pinCounts,
+  stageDiff, steeringText, TG, togetherLab, togetherOf, TOGETHER_LIMITS, upNextOf, type Ask, type Bench, type Live, type Log, type Wheel,
 } from "../src/together";
 
 const ana = { id: "ana", name: "Ana Ruiz" };
@@ -186,5 +186,68 @@ describe("build together: the stage", () => {
     expect(phaseText("stopped", 3)).toBe("Stopped. Nothing changed");
     expect(phaseText("failed", 1)).toBe("Not built. Nothing changed");
     expect(phaseText("idle", 1)).toBe("");
+  });
+});
+
+describe("build together: point at a part to change it", () => {
+  const save = { k: "button" as const, t: "Save" };
+  const card = (id: string, lane: string, about?: { k: "heading" | "button" | "field"; t: string }): Entry<Item> =>
+    ({ id, value: { t: "card", text: `Card ${id}`, lane, by: ana, at: 1, ...(about ? { about } : {}) } });
+  const screen = [{ k: "heading" as const, t: "Packing list" }, save, { k: "field" as const, t: "Item" }, save];
+
+  it("keeps the part an ask and a built turn are about, strictly", () => {
+    const a = { ...ask, about: save };
+    expect(itemProblem(a)).toBeNull();
+    expect(itemProblem({ ...ask, about: { k: "link", t: "Go" } })).not.toBeNull();
+    expect(itemProblem({ ...ask, about: { k: "button", t: "two\nlines" } })).not.toBeNull();
+    expect(itemProblem({ ...ask, about: { k: "button", t: "x".repeat(61) } })).not.toBeNull();
+    expect(itemProblem({ ...ask, about: { ...save, by: "ana" } })).not.toBeNull();
+    const l = logWith(null, { turn: TURN, text: "Make it bigger", who: kenji, card: "c1", about: save, at: 1 }, ana, 1);
+    expect(l.turns[0]?.about).toEqual(save);
+    expect(itemProblem(l)).toBeNull();
+    expect(itemProblem({ ...log, turns: [{ ...log.turns[0], about: { k: "button" } }] })).not.toBeNull();
+  });
+
+  it("starts an ask with its part, and drops a part it cannot read", () => {
+    expect(newAsk({ turn: TURN, text: "Make it bigger", about: save, fresh: false, by: kenji, at: 5 }).about).toEqual(save);
+    expect(newAsk({ turn: TURN, text: "x", about: { k: "link", t: "Go" } as never, fresh: false, by: kenji, at: 5 })).not.toHaveProperty("about");
+  });
+
+  it("tells Builder which part first, as Builder's own notes on a part say it, within the link's 1200 characters", () => {
+    expect(askWords({ text: "Make it bigger", about: save })).toBe("On “Save”: Make it bigger");
+    expect(askWords({ text: "Make it bigger" })).toBe("Make it bigger");
+    const long = askWords({ text: "y".repeat(TOGETHER_LIMITS.ask), about: save });
+    expect(long.length).toBe(TOGETHER_LIMITS.ask);
+    expect(long.startsWith("On “Save”: yyy")).toBe(true);
+  });
+
+  it("pins each part with how many cards still to build are about it, one count per kind and words", () => {
+    const rows = [card("a", "todo", save), card("b", "doing", save), card("c", "done", save), card("d", "todo", { k: "field", t: "Item" }),
+      card("e", "todo", { k: "heading", t: "Save" }), card("f", "todo", { k: "button", t: "Gone" }), card("g", "todo")];
+    const pins = pinCounts(boardOf(rows, "build", "ana").lanes, screen);
+    expect([...pins.entries()].sort()).toEqual([["button:Save", 2], ["field:Item", 1]]);
+    expect(pinCounts(boardOf(rows, "build", "ana").lanes, undefined).size).toBe(0);
+  });
+
+  it("finds the part Builder is changing from the doing line, the kind it names first", () => {
+    const both = [{ k: "heading" as const, t: "Save" }, save];
+    expect(doingKey("Changing the button “Save”", both)).toBe("button:Save");
+    expect(doingKey("Changing the heading “Save”", both)).toBe("heading:Save");
+    expect(doingKey("Renaming “Item”", screen)).toBe("field:Item");
+    expect(doingKey("Laying out the list", screen)).toBeNull();
+    expect(doingKey(undefined, screen)).toBeNull();
+  });
+
+  it("rings the part a built turn was about, only once the stage says it is built", () => {
+    const l = logWith(null, { turn: TURN, text: "Bigger", who: kenji, about: save, at: 1 }, ana, 1);
+    expect(builtKey({ phase: "done", turn: TURN }, l)).toBe("button:Save");
+    expect(builtKey({ phase: "writing", turn: TURN }, l)).toBeNull();
+    expect(builtKey({ phase: "done", turn: "otherTURN2345678" }, l)).toBeNull();
+    expect(builtKey({ phase: "done", turn: TURN }, log)).toBeNull();
+  });
+
+  it("carries Up next's part along", () => {
+    expect(upNextOf(boardOf([card("a", "todo", save)], "build", "ana").lanes)).toMatchObject({ id: "a", about: save });
+    expect(upNextOf(boardOf([card("a", "todo")], "build", "ana").lanes)).not.toHaveProperty("about");
   });
 });

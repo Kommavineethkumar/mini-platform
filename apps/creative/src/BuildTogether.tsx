@@ -1,4 +1,4 @@
-// Build an app together (Labs: Creative `labsTogether`; together.ts, docs/design/creative-build-together.md, milestone 1). One
+// Build an app together (Labs: Creative `labsTogether`; together.ts, docs/design/creative-build-together.md, milestones 1 and 2). One
 // band above the lanes of a build session, mounted once:
 //
 // - The bench row: who builds ("Builds on Ana's Builder", the app's name once Builder gave one), the faces of the people here
@@ -14,18 +14,26 @@
 // - The stage, for everyone, from `tg:live`: the planned steps as small tickets, one line of what Builder is changing beside a
 //   small pointer, a sketch of the screen in page order whose new parts glow in and whose gone parts fold away, and the phase in
 //   words. Stop is there for the bench person only, while Builder builds. The stage folds to one line on request.
+// - Point at a part to change it: where the person can write, each part of the sketch is a button that starts a card about it in
+//   To build, exactly as Trail's sketch does (Session's `startAbout`, aboutPart.ts); the part keeps a dashed outline while that
+//   card is being written. A numbered pin on a part says how many cards still to build are about it, popping in when it
+//   appears or changes. The part Builder is changing now breathes a soft ring of its own, the pin beside it, never on it. An ask
+//   from a card about a part shows that part's chip, goes to Builder as "On “Save”: …", and once built, rings that part once.
 //
 // Motion is CSS only (together.css), from the kit's tokens; with reduced motion the ring jumps and parts simply appear.
 import type { JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Icon, MenuItem, Popover } from "@mini/kit";
 import { mini, togetherBusy, togetherTurn, workTogetherSource, type TogetherState, type WorkTogetherSource } from "@mini/sdk";
-import type { Board, Entry, Item, Kind, Person } from "./model";
+import type { Board, CardAbout, Entry, Item, Kind, Person } from "./model";
+import { AboutChip, AboutLab } from "./AboutChip";
+import { aboutCountText, aboutKey, aboutOf, PART_WORD, writeAboutLabel } from "./aboutPart";
 import type { Room } from "./rooms";
 import { sendTo } from "./handoff";
 import {
-  askOpen, benchHere, benchText, BUILDING_LANE, DONE_LANE, firstName, joinOrder, liveOf, logWith, newAsk, nextSteerer, NOTE_TEXT,
-  phaseText, stageDiff, steeringText, TG, TO_BUILD, togetherLab, togetherOf, TOGETHER_LIMITS, upNextOf, type Ask, type Bench, type Together,
+  askOpen, askWords, benchHere, benchText, BUILDING_LANE, builtKey, DONE_LANE, doingKey, firstName, joinOrder, liveOf, logWith, newAsk,
+  nextSteerer, NOTE_TEXT, phaseText, pinCounts, stageDiff, steeringText, TG, TO_BUILD, togetherLab, togetherOf, TOGETHER_LIMITS, upNextOf,
+  type Ask, type Bench, type Log, type Together,
 } from "./together";
 import "./together.css";
 
@@ -73,6 +81,13 @@ export interface BuildTogetherProps {
   session: string;
   title: string;
   readOnly: boolean;
+  /**
+   * Point at a part to change it: start a card about this part in To build, as a press on Trail's sketch does (Session's
+   * `startAbout`). Left out where the person cannot write, so the sketch is only a picture.
+   */
+  onPart?: (about: CardAbout) => void;
+  /** The part the card being written in To build is about, while it is being written. */
+  pointing?: CardAbout;
 }
 
 /** Builder's answers, in plain words for the sheet. */
@@ -85,10 +100,11 @@ const REFUSED: Record<"busy" | "off" | "refused", string> = {
 export function BuildTogether(props: BuildTogetherProps) {
   const lab = useTogetherLab();
   if (!lab || props.kind !== "build") return null;
-  return <Band {...props} />;
+  // Cards about a part are this band's own: their chips show here whatever Trail says.
+  return <AboutLab.Provider value={true}><Band {...props} /></AboutLab.Provider>;
 }
 
-function Band({ room, entries, board, me, peers, session, title, readOnly }: BuildTogetherProps) {
+function Band({ room, entries, board, me, peers, session, title, readOnly, onPart, pointing }: BuildTogetherProps) {
   const tg = useMemo(() => togetherOf(entries), [entries]);
   const here = useMemo(() => {
     const list: Person[] = [{ id: me.id, name: me.name }];
@@ -151,9 +167,9 @@ function Band({ room, entries, board, me, peers, session, title, readOnly }: Bui
   };
   const leaveBench = () => { drop(TG.bench); setNote(""); };
 
-  const send = (text: string, card?: string) => {
+  const send = (text: string, card?: string, about?: CardAbout) => {
     if (!tg.bench || askOpen(tg.ask) || !text.trim()) return;
-    put(TG.ask, newAsk({ turn: togetherTurn(), text, ...(card !== undefined ? { card } : {}), fresh: !tg.bench.app, by: me, at: Date.now() }));
+    put(TG.ask, newAsk({ turn: togetherTurn(), text, ...(card !== undefined ? { card } : {}), ...(about ? { about } : {}), fresh: !tg.bench.app, by: me, at: Date.now() }));
     if (card !== undefined) moveCard(card, BUILDING_LANE);
     setNote(isBench ? "" : `Sent to ${firstName(tg.bench.by.name)}'s Builder. It builds once they say yes.`);
   };
@@ -193,7 +209,7 @@ function Band({ room, entries, board, me, peers, session, title, readOnly }: Bui
       settled.current.add(ask.turn);
       const at = Date.now();
       if (ask.card) moveCard(ask.card, DONE_LANE);
-      put(TG.log, logWith(now.current.tg.log, { turn: ask.turn, text: ask.text, who: ask.by, ...(ask.card ? { card: ask.card } : {}), at }, now.current.me, at));
+      put(TG.log, logWith(now.current.tg.log, { turn: ask.turn, text: ask.text, who: ask.by, ...(ask.card ? { card: ask.card } : {}), ...(ask.about ? { about: ask.about } : {}), at }, now.current.me, at));
       drop(TG.ask);
       const next = nextSteerer(order.current, now.current.hereIds, now.current.tg.wheel?.who.id ?? ask.by.id);
       const who = next ? known.current.get(next) : undefined;
@@ -247,7 +263,7 @@ function Band({ room, entries, board, me, peers, session, title, readOnly }: Bui
     const s = source.current;
     if (!s?.up) { setSheet({ turn, busy: false, needBuilder: true, waiting: false, said: "" }); return; }
     setSheet({ turn, busy: true, needBuilder: false, waiting: false, said: "" });
-    const r = await s.build({ turn, ask: ask.text, session: title, by: firstName(ask.by.name), fresh: !now.current.bench?.app });
+    const r = await s.build({ turn, ask: askWords(ask), session: title, by: firstName(ask.by.name), fresh: !now.current.bench?.app });
     if (r.ok) {
       started.current.add(turn);
       const latest = now.current.tg.ask;
@@ -303,6 +319,7 @@ function Band({ room, entries, board, me, peers, session, title, readOnly }: Bui
   const turnNo = live?.turn ? (tg.log?.turns.findIndex((x) => x.turn === live.turn) ?? -1) + 1 || (tg.log?.turns.length ?? 0) : 0;
   const showStage = live !== null || askOpen(tg.ask);
   const otherBench = tg.bench !== null && !isBench;
+  const pins = pinCounts(board.lanes, live?.screen);
   return (
     <section ref={root} class={`tg${showStage ? " staged" : ""}`} aria-label={TOGETHER_LABEL}>
       <div class="tg-row">
@@ -321,7 +338,10 @@ function Band({ room, entries, board, me, peers, session, title, readOnly }: Bui
         {showStage && <Button size="sm" kind="ghost" icon={folded ? "down" : "up"} expanded={!folded} onClick={() => setFolded(!folded)}>{folded ? "Show stage" : "Hide stage"}</Button>}
       </div>
       {canWrite && steering && tg.bench && benchIn && !askOpen(tg.ask) && <SteerLine up={up} todo={todo} onSend={send} />}
-      {!folded && showStage && <Stage live={live} ask={tg.ask} turnNo={turnNo} meId={me.id} canStop={isBench && busy} onStop={() => { void stop(); }} benchName={tg.bench ? firstName(tg.bench.by.name) : ""} />}
+      {!folded && showStage && (
+        <Stage live={live} ask={tg.ask} log={tg.log} turnNo={turnNo} meId={me.id} canStop={isBench && busy} onStop={() => { void stop(); }} benchName={tg.bench ? firstName(tg.bench.by.name) : ""}
+          pins={pins} onPart={canWrite ? onPart : undefined} pointing={canWrite ? pointing : undefined} />
+      )}
       {note && <p class="tg-note muted" role="status">{note}</p>}
       {asked && sheetFor && (
         <BenchSheet ask={asked} meId={me.id} state={sheetFor} onBuild={() => { void buildIt(); }} onNotThis={notThis} onOpenBuilder={() => { void openBuilder(); }} />
@@ -361,7 +381,10 @@ function PassButton({ here, me, onPass }: { here: readonly Person[]; me: string;
 }
 
 /** The steerer's line: Up next and Send to build, and one press away, another card or their own words. */
-function SteerLine({ up, todo, onSend }: { up: { id: string; text: string } | null; todo: readonly { id: string; card: { text: string } }[]; onSend: (text: string, card?: string) => void }) {
+function SteerLine({ up, todo, onSend }: {
+  up: { id: string; text: string; about?: CardAbout } | null; todo: readonly { id: string; card: { text: string; about?: CardAbout } }[];
+  onSend: (text: string, card?: string, about?: CardAbout) => void;
+}) {
   const [other, setOther] = useState(false);
   const [words, setWords] = useState("");
   const [pick, setPick] = useState<string | null>(null);
@@ -371,13 +394,14 @@ function SteerLine({ up, todo, onSend }: { up: { id: string; text: string } | nu
       {!other && (
         <>
           <p class="tg-words">{up ? <><span class="muted">Up next: </span>{up.text}</> : <span class="muted">Nothing in To build yet. Write what to build next.</span>}</p>
+          {up && <AboutChip about={up.about} />}
           <span class="grow" />
-          {up && <Button size="sm" kind="primary" icon="send" onClick={() => onSend(up.text, up.id)}>Send to build</Button>}
+          {up && <Button size="sm" kind="primary" icon="send" onClick={() => onSend(up.text, up.id, up.about)}>Send to build</Button>}
           <Button size="sm" kind="ghost" onClick={() => setOther(true)}>{up ? "Choose another" : "Write it"}</Button>
         </>
       )}
       {other && (
-        <form class="tg-choose" onSubmit={(e) => { e.preventDefault(); if (chosen) onSend(chosen.card.text, chosen.id); else if (words.trim()) onSend(words); }}>
+        <form class="tg-choose" onSubmit={(e) => { e.preventDefault(); if (chosen) onSend(chosen.card.text, chosen.id, chosen.card.about); else if (words.trim()) onSend(words); }}>
           {todo.length > 0 && (
             <fieldset class="tg-cards">
               <legend class="muted">A card from To build</legend>
@@ -385,6 +409,7 @@ function SteerLine({ up, todo, onSend }: { up: { id: string; text: string } | nu
                 <label key={c.id} class="tg-card-pick">
                   <input type="radio" name="tg-pick" checked={pick === c.id} onChange={() => { setPick(c.id); setWords(""); }} />
                   <span>{c.card.text}</span>
+                  <AboutChip about={c.card.about} />
                 </label>
               ))}
             </fieldset>
@@ -404,8 +429,12 @@ function SteerLine({ up, todo, onSend }: { up: { id: string; text: string } | nu
 }
 
 /** What everyone sees: the steps, what Builder is changing, the screen as it grows, and the phase in words. */
-function Stage({ live, ask, turnNo, meId, canStop, onStop, benchName }: {
-  live: Together["live"]; ask: Ask | null; turnNo: number; meId: string; canStop: boolean; onStop: () => void; benchName: string;
+function Stage({ live, ask, log, turnNo, meId, canStop, onStop, benchName, pins, onPart, pointing }: {
+  live: Together["live"]; ask: Ask | null; log: Log | null; turnNo: number; meId: string; canStop: boolean; onStop: () => void; benchName: string;
+  /** How many cards still to build are about each part (`pinCounts`). */
+  pins: ReadonlyMap<string, number>;
+  onPart?: (about: CardAbout) => void;
+  pointing?: CardAbout;
 }) {
   // The stage shows the app as Builder last showed it: the turn building now, or the last one while the next ask waits.
   const current = live;
@@ -420,12 +449,17 @@ function Stage({ live, ask, turnNo, meId, canStop, onStop, benchName }: {
   const moving = togetherBusy(phase) && ask !== null && ask.turn === current?.turn;
   const steps = current?.steps ?? [];
   const step = current?.step ?? -1;
+  // The part Builder is changing now, the part a built turn was about, the part a card is being written about.
+  const changing = moving ? doingKey(current?.doing, screen) : null;
+  const rung = builtKey(current, log);
+  const pointed = pointing ? aboutKey(pointing) : null;
   const words = ask && ask.state === "sent"
     ? (ask.by.id === meId ? `You sent this. Waiting for ${benchName} to say yes.` : `${firstName(ask.by.name)} sent this. Waiting for ${benchName} to say yes.`)
     : phaseText(phase, turnNo);
   return (
     <div class={`tg-stage${moving ? " moving" : ""}`} data-phase={phase}>
       {ask && askOpen(ask) && <p class="tg-ask"><span class="muted">{ask.by.id === meId ? "You asked: " : `${firstName(ask.by.name)} asked: `}</span>{ask.text}</p>}
+      {ask && askOpen(ask) && <AboutChip about={ask.about} />}
       <div class="tg-stage-head">
         {current?.app && <strong class="tg-stage-app">{current.app}</strong>}
         {words && <span key={`${phase}:${current?.turn ?? ""}`} class={`tg-phase${phase === "done" ? " rung" : ""}`} role="status">{words}</span>}
@@ -450,12 +484,28 @@ function Stage({ live, ask, turnNo, meId, canStop, onStop, benchName }: {
       )}
       {rows.length > 0 && (
         <ol class="tg-sketch" aria-label={current?.app ? `Sketch of ${current.app}` : "Sketch of the app"}>
-          {rows.map((r) => (
-            <li key={r.key} class={`tg-part ${r.k} ${r.state}`} aria-hidden={r.state === "gone" ? "true" : undefined}
-              onAnimationEnd={r.state === "gone" ? (e) => { (e.currentTarget as HTMLElement).hidden = true; } : undefined}>
-              <span class="sr-only">{`${r.k === "heading" ? "Heading" : r.k === "button" ? "Button" : "Field"}: `}</span>{r.t}{r.state === "fresh" && <span class="sr-only">, new</span>}
-            </li>
-          ))}
+          {rows.map((r) => {
+            const gone = r.state === "gone";
+            const key = aboutKey(r);
+            // One pin per part words, on the first part with them: a card is about a part's kind and words, not one of its copies.
+            const n = !gone && r.key.endsWith(":0") ? pins.get(key) ?? 0 : 0;
+            const marks = gone ? "" : `${changing === key ? " now" : ""}${rung === key ? " changed" : ""}${pointed === key ? " pointed" : ""}`;
+            const cls = `tg-part ${r.k} ${r.state}${marks}`;
+            const about = onPart && !gone ? aboutOf(r) : null;
+            const fresh = r.state === "fresh" ? ", new" : "";
+            return (
+              <li key={r.key} class={`tg-slot ${r.k}`} aria-hidden={gone ? "true" : undefined}>
+                {about
+                  ? <button type="button" class={cls} aria-label={`${writeAboutLabel(about)}${fresh}`} title={writeAboutLabel(about)} onClick={() => onPart?.(about)}>{r.t}</button>
+                  : (
+                    <span class={cls} onAnimationEnd={gone ? (e) => { if (e.target === e.currentTarget) { const li = (e.currentTarget as HTMLElement).parentElement; if (li) li.hidden = true; } } : undefined}>
+                      <span class="sr-only">{`${PART_WORD[r.k]}: `}</span>{r.t}{fresh && <span class="sr-only">{fresh}</span>}
+                    </span>
+                  )}
+                {n > 0 && <span key={`pin:${n}`} class="tg-pin" title={aboutCountText(n)}><span aria-hidden="true">{n}</span><span class="sr-only">{`, ${aboutCountText(n)}`}</span></span>}
+              </li>
+            );
+          })}
         </ol>
       )}
     </div>
@@ -471,6 +521,7 @@ function BenchSheet({ ask, meId, state, onBuild, onNotThis, onOpenBuilder }: {
   return (
     <div class="tg-sheet" role="dialog" aria-modal="false" aria-label={`${head} an ask to your Builder`}>
       <p class="tg-sheet-ask"><span class="muted">{head}: </span>{ask.text}</p>
+      <AboutChip about={ask.about} />
       {state.needBuilder && <p class="tg-sheet-said muted" role="status">{state.waiting ? "Opening Builder. The build starts as soon as it is ready." : state.said || "Builder is not open on this device."}</p>}
       {!state.needBuilder && state.said && <p class="tg-sheet-said" role="alert">{state.said}</p>}
       <span class="tg-sheet-acts">
