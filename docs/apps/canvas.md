@@ -1134,6 +1134,19 @@ When it is on, a loose pile of notes and shapes becomes a neat wall in one step.
 - Switching keeps the order read at the start, so `Grid`, `By colour` and `Grid` again lands where it began. Each way is one undo step, and everyone on the board sees the shapes move.
 - Frames carry what they hold, connectors follow their ends and are not moved themselves, and a frame and a shape inside it count once. It works with up to 300 shapes, and not on a board you can only read. With reduced motion the shapes move at once.
 
+## Find on the board
+
+Find on the board is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Find on the board`; the Canvas also lists it under its own settings as `Labs: Find on the board`.
+
+When it is on, you can find any words on a big board without hunting for them.
+
+- Press `Mod+F`, or choose `Find on the board` in the command menu, and type. A bar opens at the top middle of the board. Pressing `Mod+F` again while it is open puts the focus back in its field with the text selected.
+- A shape matches when its text holds what you typed: sticky notes, text on shapes, labels on connectors and frame names. Case, accents and extra spaces do not matter. Shapes hidden by a folded mind map or cut away by a clipping frame are left out.
+- Every match gets a soft ring in the accent colour and the rest of the board steps back. The match in view has the strongest ring, and the bar says which it is (`3 of 12`) and, when it sits in a frame, which frame.
+- `Enter` or the down arrow goes to the next match and `Shift+Enter` or the up arrow to the previous one, in the order you read them (rows top to bottom, each row left to right), going round at the ends. The view glides only as far as it must: it keeps your zoom when the match fits, zooms in to a readable size when it is too small to read, and zooms out when it is too big. Typing more keeps the match in view while it still matches.
+- `Select all` (or `Alt+Enter`) selects every match and closes the bar, ready to line up, recolour, move or vote on together. `Escape` closes the bar with the match in view selected; the close button closes it and leaves the selection alone.
+- Finding only reads the board and works on a board you can only view. Matches follow what teammates change while the bar is open. With reduced motion the view moves and the board dims at once. It is not offered while presenting.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

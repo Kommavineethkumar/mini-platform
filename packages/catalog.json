@@ -9652,6 +9652,13 @@
           "default": false
         },
         {
+          "key": "labsFind",
+          "type": "boolean",
+          "title": "Labs: Find on the board",
+          "description": "Find text anywhere on the board: press Mod+F (or choose Find on the board in the command menu) and type. Every note, label and frame name that holds the words lights up, the rest of the board steps back, and Enter glides the view from one match to the next. Select all turns the matches into a selection. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTurn",
           "type": "boolean",
           "title": "Labs: Turn by a corner",
