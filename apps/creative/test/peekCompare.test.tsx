@@ -72,7 +72,7 @@ describe("the peek with both the app and the sketch", () => {
   };
   const side = (label: string) => [...root.querySelectorAll<HTMLElement>(".screen-peek-side [role=radio], .screen-peek-side button")].find((b) => b.textContent?.trim() === label);
   const marks = () => [...root.querySelectorAll<HTMLElement>(".screen-peek-part")].map((p) => p.querySelector(".screen-peek-vs")?.textContent ?? null);
-  const summary = () => root.querySelector(".screen-peek-compare")?.textContent ?? null;
+  const summary = () => root.querySelector(".screen-peek-compare-summary")?.textContent ?? null;
 
   it("shows the line under the control and the app's marks, then the sketch's, in words a screen reader hears in order", async () => {
     await show([sketchRow(), appRow()]);
@@ -88,6 +88,20 @@ describe("the peek with both the app and the sketch", () => {
     await act(() => { side(PEEK_SIDES.sketch)?.click(); });
     expect(summary()).toBe("The app keeps 4 of 5 sketched parts, 1 with other words, and adds 1 part that isn't in the sketch.");
     expect(marks()).toEqual([null, null, "App: Sign in", null, "Not in the app yet"]);
+  });
+
+  it("identifies both saved inputs when the title is the same", async () => {
+    const row = sketchRow();
+    await show([{ ...row, value: { ...row.value, title: "Tally" } }, appRow()]);
+    const figure = root.querySelector("figure.screen-peek-card");
+    const context = root.querySelector(".screen-peek-compare-source");
+    expect(figure?.getAttribute("aria-label")).toBe("Last shared app screen: Tally");
+    expect(context?.textContent).toBe("Compares the last screen Builder shared with the board sketch saved in this session.");
+    expect(context?.id).toBeTruthy();
+    expect(figure?.getAttribute("aria-describedby")).toBe(context?.id);
+    await act(() => { side(PEEK_SIDES.sketch)?.click(); });
+    expect(figure?.getAttribute("aria-label")).toBe("Saved board sketch: Tally");
+    expect(figure?.getAttribute("aria-describedby")).toBe(context?.id);
   });
 
   it("pressing a part still starts a card about it, and its name says the mark", async () => {

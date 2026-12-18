@@ -23,7 +23,7 @@
 //   card one small control, "The app" / "The sketch", shows the sketch as drawn on the board again (view state, never kept).
 // - What the app changed from the sketch (peekCompare.ts): with both, one line under that control says how the two differ, and
 //   each part that differs carries a quiet mark in words. A mark of since you last looked comes first on a part that has both.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useState } from "preact/hooks";
 import { Button, Icon, LinkButton, Segmented, TRAIL_APP_ICON } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { appOutlineId, isAppOutline, type AppOutline, type CardAbout, type Kind, type ScreenWords } from "./model";
@@ -120,11 +120,13 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
   const counts = useMemo(() => (kept ? aboutCounts(entries) : null), [kept, entries]);
   // What the app changed from the sketch: only with both.
   const compare = useMemo(() => (kept?.sketch ? peekCompare(kept.sketch.screen, kept.screen) : null), [kept]);
+  const compareSourceId = useId();
   if (!kept || !shown) return null;
   const app = kept.name;
   const sketch = kept.from === "canvas";
   const marks = showSketch ? { parts: [], gone: [] } : since;
   const shownName = shown.name;
+  const figureName = both ? `${showSketch ? "Saved board sketch" : "Last shared app screen"}: ${shownName}` : `Sketch of ${shownName}`;
   const toggle = () => { const next = !open; setChosen(next); keepPeek(session, next); };
   const changes = sinceText(since.count);
   return (
@@ -139,13 +141,16 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
         {changes && (!open || !showSketch) && <LinkButton tone="muted" class="screen-peek-seen" label={`Seen: clear ${changes}`} onClick={since.seen}>Seen</LinkButton>}
       </div>
       {open && (
-        <figure class="screen-peek-card" aria-label={`Sketch of ${shownName}`}>
+        <figure class="screen-peek-card" aria-label={figureName} aria-describedby={both && compare ? compareSourceId : undefined}>
           {both && (
             <div class="screen-peek-side">
               <Segmented<PeekSide> label="Show" items={(Object.keys(PEEK_SIDES) as PeekSide[]).map((v) => ({ value: v, label: PEEK_SIDES[v] }))} value={side} onChange={setSide} />
             </div>
           )}
-          {both && compare && <p class="screen-peek-compare">{compare.summary}</p>}
+          {both && compare && <p class="screen-peek-compare">
+            <span class="screen-peek-compare-source" id={compareSourceId}>Compares the last screen Builder shared with the board sketch saved in this session.</span>{" "}
+            <span class="screen-peek-compare-summary">{compare.summary}</span>
+          </p>}
           <figcaption class="screen-peek-app" title={showSketch ? "As drawn on the board" : undefined}>{shownName}</figcaption>
           <ol class="screen-peek-parts">
             {shown.screen.map((p, i) => {
