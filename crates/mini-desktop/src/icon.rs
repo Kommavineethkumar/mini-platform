@@ -73,6 +73,33 @@ pub fn set_macos_app_icon() {
     unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image)) };
 }
 
+/// macOS: while Unfold's flower is out of the Dock (unfold_dock_mac.rs), Mini's Dock icon is its empty tile, with a
+/// faint socket where the flower sits (`assets/brand/mini-dock-ghost-512.png`, made by build_icons.py). `false` gives
+/// the icon back: a bundled `Mini.app` its own, a bare binary the PNG above.
+#[cfg(target_os = "macos")]
+pub fn set_macos_dock_ghost(on: bool) {
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    const GHOST: &[u8] = include_bytes!("../../../assets/brand/mini-dock-ghost-512.png");
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    if !on {
+        let bundled = std::env::current_exe().map(|p| p.to_string_lossy().contains(".app/Contents/MacOS/")).unwrap_or(false);
+        if bundled {
+            // SAFETY: called on the main thread; no image puts the bundle's own icon back.
+            unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(None) };
+        } else {
+            set_macos_app_icon();
+        }
+        return;
+    }
+    let data = NSData::with_bytes(GHOST);
+    let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) else { return };
+    // SAFETY: called on the main thread with a valid, non-nil image.
+    unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image)) };
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -776,6 +776,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let mut opening = (!start_hidden && !crate::window_state::restores_fullscreen(&saved))
         .then(|| crate::unfold_dock_mac::Overlay::begin(&profile, &window))
         .flatten();
+    // Unfold played again over the open window (Labs): the window it hid, to bring back under the warm glass.
+    #[cfg(target_os = "macos")]
+    let mut replayed: Option<Rc<tao::window::Window>> = None;
     #[cfg(target_os = "macos")]
     let opening_script = opening.as_ref().map(|o| o.page_script());
     #[cfg(not(target_os = "macos"))]
@@ -1010,6 +1013,28 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Window(WindowOp::Unfold(pref)) => {
                             if win == crate::registry::MAIN_WINDOW {
                                 pref.save_with(&profile, native.saver());
+                            }
+                        }
+                        // The same, and play the opening now (the switch was just turned on): on macOS from the Dock
+                        // over the desktop; where that cannot run, the page plays its own.
+                        ShellIpc::Window(WindowOp::UnfoldPlay(pref)) => {
+                            if win == crate::registry::MAIN_WINDOW {
+                                pref.save_with(&profile, native.saver());
+                                #[cfg(target_os = "macos")]
+                                let flew = opening.is_none()
+                                    && native.window_rc(&win).is_some_and(|w| match crate::unfold_dock_mac::Overlay::replay(pref, &w) {
+                                        Some(o) => {
+                                            opening = Some(o);
+                                            replayed = Some(w);
+                                            true
+                                        }
+                                        None => false,
+                                    });
+                                #[cfg(not(target_os = "macos"))]
+                                let flew = false;
+                                if !flew {
+                                    native.run_in_shell_of(&win, "window.__MINI_UNFOLD__ && window.__MINI_UNFOLD__();");
+                                }
                             }
                         }
                         // A pop-out closes alone, with its view and its pages (the main window's close is handled where the message arrives).
@@ -1734,10 +1759,18 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                     if let Some((window, r)) = reveal.take() {
                         reveal_main(&window, &r, crate::window_state::RevealCause::FirstPaint, &since);
                     }
+                    if let Some(w) = replayed.take() {
+                        w.set_visible(true);
+                        w.set_focus();
+                    }
                 }
                 let held = o.holds_reveal();
                 if o.is_closed() {
                     opening = None;
+                    // Never leave the window hidden.
+                    if let Some(w) = replayed.take() {
+                        w.set_visible(true);
+                    }
                 }
                 held
             }

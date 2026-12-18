@@ -4,11 +4,13 @@
 // shows what it does without a restart. The motion is frame/unfold.css; docs/design/unfold.md says why it moves as it does.
 //
 // On macOS the desktop plays the opening itself, from Mini's Dock tile (crates/mini-desktop unfold_dock.rs), before this page
-// exists; so this also tells the desktop the switch, the motion setting and the theme's warm colour for the next start.
+// exists; so this also tells the desktop the switch, the motion setting and the theme's warm colour for the next start. When
+// the switch is turned on there, the desktop plays it at once the same way (the window steps aside, the flower flies from the
+// Dock over the desktop and the window comes back under it), and asks this page for its own only where it cannot.
 import { effect, signal } from "@preact/signals";
 import { getMotion, onMotion, type MotionPref } from "@mini/kit";
 import { labUnfold, labsKnown } from "./labSignals";
-import { postDesktop } from "./popWindows";
+import { isDesktop, postDesktop } from "./popWindows";
 import { themePackPref } from "./themePack";
 
 /** The localStorage key index.html reads before the first frame: "1" while the switch is on. */
@@ -40,8 +42,13 @@ function localStore(): Storage | undefined {
   try { return typeof localStorage === "undefined" ? undefined : localStorage; } catch { return undefined; }
 }
 
-/** What the desktop keeps for the next start's opening from the Dock. */
-export type DockNote = { type: "window"; op: "unfold"; on: boolean; motion: MotionPref; warm?: string };
+/** What the desktop keeps for the next start's opening from the Dock; `play` asks it to play the opening now. */
+export type DockNote = { type: "window"; op: "unfold"; on: boolean; motion: MotionPref; warm?: string; play?: true };
+
+/** Whether the desktop plays the opening itself, from the Dock (a Mini window on macOS). */
+export function dockPlays(): boolean {
+  try { return isDesktop() && document.documentElement.classList.contains("mini-macos"); } catch { return false; }
+}
 
 /** `#rrggbb` (lower case) from a colour the theme wrote as `#rgb` or `#rrggbb`; undefined for anything else. */
 export function warmHex(css: string | undefined): string | undefined {
@@ -74,6 +81,7 @@ export function startUnfold(
   play: () => boolean = playUnfold,
   send: (note: DockNote) => void = postDesktop,
   warm: () => string | undefined = themeWarm,
+  dock: () => boolean = dockPlays,
 ): () => void {
   if (started) return () => {};
   started = true;
@@ -86,14 +94,17 @@ export function startUnfold(
     const m = motion.value;
     void themePackPref.value; // a new theme may bring a new warm colour
     mirrorUnfold(on, store);
-    if (last === false && on) play();
+    // Turned on here: play it now, from the Dock where the desktop can (it falls back to this page's own), else here.
+    const fromDock = last === false && on && dock();
+    if (last === false && on && !fromDock) play();
     last = on;
     // After the theme has been applied to the page, so its colour can be read.
     clearTimeout(timer);
     timer = setTimeout(() => {
       const note = dockNote(on, m, warm());
       const key = JSON.stringify(note);
-      if (key !== sent) { sent = key; send(note); }
+      if (fromDock) { sent = key; send({ ...note, play: true }); }
+      else if (key !== sent) { sent = key; send(note); }
     }, 0);
   });
   return () => { stop(); clearTimeout(timer); started = false; };

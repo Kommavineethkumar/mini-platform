@@ -73,8 +73,9 @@
   }
 </script>
 <script>
-  // Unfold (Labs, `labs.unfold`): Mini's opening. The glass flower rises from the screen's lower edge to its middle, opens,
-  // and its warm centre grows into the window as Mini appears (the motion is frame/unfold.css). It is built here, before
+  // Unfold (Labs, `labs.unfold`): Mini's opening. The glass flower rises from the window's lower edge to its middle, opens,
+  // and its warm centre grows into the window as Mini appears (the motion is frame/unfold.css). Nothing hides the page
+  // behind it but a light blur. On macOS the desktop plays it instead, from Mini's Dock icon over the desktop. It is built here, before
   // the first frame, so the window opens onto it. The switch is a core setting the host keeps; state/unfold.ts copies it
   // into `mini.unfold` so this page can read it before there is a host. Main window only, once a launch (sessionStorage
   // lasts as long as the window's page, so a reload of the shell does not play it again). `window.__MINI_UNFOLD__` plays it
@@ -91,15 +92,10 @@
       try { calm = calm || (motion !== "full" && matchMedia("(prefers-reduced-motion: reduce)").matches); } catch {}
       const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
       const s = Math.round(Math.min(176, Math.max(88, Math.min(w, h) * 0.22)));
-      const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
-      // The screen's middle in this page's coordinates (the window's own middle where the screen says nothing useful).
-      const sc = window.screen || {}, sw = sc.availWidth || 0, sh = sc.availHeight || 0;
-      const left = (Number(window.screenX) || 0) + Math.max(0, ((outerWidth || w) - w) / 2);
-      const top = (Number(window.screenY) || 0) + Math.max(0, (outerHeight || h) - h);
-      const mx = sw ? (sc.availLeft || 0) + sw / 2 - left : w / 2, my = sh ? (sc.availTop || 0) + sh / 2 - top : h / 2;
-      const cx = clamp(mx, s * 0.75, w - s * 0.75), cy = clamp(my, s * 0.75, h - s * 0.75);
-      // It starts just under the window's lower edge, below the screen's middle: where the Dock is.
-      const fx = clamp(mx, s * 0.5, w - s * 0.5), fy = h + s * 0.3;
+      // The window's middle (where the window is on the screen is not to be trusted from inside a page, so not the screen's).
+      const cx = w / 2, cy = h / 2;
+      // It starts just under the window's lower edge, below its middle.
+      const fx = cx, fy = h + s * 0.3;
       const de = document.documentElement, r = de.classList.contains("mini-macos") ? 12 : 0;
       const el = document.createElement("div");
       el.id = "mini-unfold"; el.className = calm ? "unfold calm" : "unfold";
