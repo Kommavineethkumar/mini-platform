@@ -6,7 +6,7 @@
 // along and are told why they cannot add or vote.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError, type Kv } from "@mini/sdk";
-import { Button, Dialog, ErrorNote, IconButton, Pill, Radio, Spinner, type CollabRoomState } from "@mini/kit";
+import { Button, Dialog, ErrorNote, frameHidden, IconButton, Pill, Radio, Spinner, type CollabRoomState } from "@mini/kit";
 import {
   LIMITS, STAGES, STAGE_NAME, advance, ballotId, ballots, decisionProblem, hasPendingVoteEntries, ideaId, ideaProblem, newId, newSession, nextStage, ownSession,
   published, publishing, readSession, sessionId, toggleVote, validEntry, visibleIdeas,
@@ -119,6 +119,29 @@ function WorkshopPane(p: WorkshopProps) {
     if (frozen?.id === session.id && frozen.stage === "decide") heading.focus();
   });
   const unfinishedTitle = useRef<HTMLInputElement>(null);
+  const titleCopy = useRef<HTMLTextAreaElement>(null);
+  const starterOwner = useRef<{ room: WorkshopRoom; scope: string; actor: string; role: CollabScope["role"] }>();
+  const previousStarter = starterOwner.current;
+  const titleBefore = unfinishedTitle.current, titleDoc = titleBefore?.ownerDocument;
+  const selectedTitle = titleBefore && titleDoc?.hasFocus() && !frameHidden(titleDoc) && titleDoc.activeElement === titleBefore &&
+    titleBefore.value === startDraft && startDraft.trim().length > 0 && titleBefore.selectionStart !== null && titleBefore.selectionEnd !== null
+    ? { start: titleBefore.selectionStart, end: titleBefore.selectionEnd, direction: titleBefore.selectionDirection ?? undefined } : null;
+  useLayoutEffect(() => {
+    starterOwner.current = room && workshopVisible && state.status === "live" && starter && !readOnly && room.scope.self?.id === me.id
+      ? { room, scope: room.scope.key, role: room.scope.role, actor: me.id } : undefined;
+    const copy = titleCopy.current;
+    // Another facilitator can take the starter away without taking the local unsent title. Keep its own keyboard selection.
+    if (!selectedTitle || !titleDoc || !titleBefore || titleBefore.isConnected || !copy?.isConnected || copy.ownerDocument !== titleDoc ||
+        copy.value !== startDraft || !titleDoc.hasFocus() || frameHidden(titleDoc) || titleDoc.activeElement !== titleDoc.body ||
+        !room || room !== previousStarter?.room || room.scope.key !== previousStarter.scope || room.scope.role !== previousStarter.role ||
+        me.id !== previousStarter.actor || room.scope.self?.id !== previousStarter.actor || !isOpen() || room.status !== "live" ||
+        !session || session.stage !== "collect" || session.facilitator.id === me.id || starter || waitingForStart) return;
+    const entry = room.get(sessionId(session.facilitator.id));
+    const current = entry && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0 ? ownSession(entry) : null;
+    if (current?.id !== session.id || current.stage !== "collect") return;
+    copy.focus({ preventScroll: true });
+    if (titleDoc.activeElement === copy) copy.setSelectionRange(selectedTitle.start, selectedTitle.end, selectedTitle.direction);
+  });
   const unfinishedIdea = useRef<HTMLTextAreaElement>(null);
   // This pane alone keeps the form after Decide unmounts, for the exact open workshop and author.
   const unfinishedDecision = useMemo<{ current?: DecisionCloseDraft }>(() => ({}), [room, session?.id, me.id]);
@@ -253,7 +276,7 @@ function WorkshopPane(p: WorkshopProps) {
           {waitingForStart && <p class="chat-note" role="status"><Spinner /> Starting the workshop…</p>}
           {!waitingForStart && (!starter || readOnly) && startDraft.trim() && <div class="chat-note">
             <label class="wk-field">Unsent workshop title
-              <textarea class="inp" aria-label="Unsent workshop title" rows={2} value={startDraft} readOnly />
+              <textarea ref={titleCopy} class="inp" aria-label="Unsent workshop title" rows={2} value={startDraft} readOnly />
             </label>
           </div>}
           {!waitingForStart && !session && <Start {...startForm} />}

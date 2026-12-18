@@ -6524,7 +6524,7 @@ describe("Comments on frames", () => {
     expect(workshop.entries()).toEqual([]);
     expect([net.log.length, net.room(WORKSHOP_ROOM).log.length]).toEqual(writes);
   });
-  it("keeps a private title copyable when a teammate starts the workshop first", async () => {
+  it.each(["title", "outside"] as const)("keeps a private title copyable when a teammate starts first, without stealing %s focus", async ownership => {
     const peer = fakeCollab(teamScope("member", ASHA), net);
     const workshop = await peer.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry });
     opened.push(workshop);
@@ -6537,8 +6537,11 @@ describe("Comments on frames", () => {
     const draft = "  My proposed difficult decision  ";
     await act(() => {
       const editor = must(title());
+      editor.focus();
       editor.value = draft;
       editor.dispatchEvent(new Event("input", { bubbles: true }));
+      editor.setSelectionRange(3, 17, "backward");
+      if (ownership === "outside") canvas().focus();
     });
     const relay = net.room(WORKSHOP_ROOM), writes = relay.log.length;
     const other = newSession("sharedstart1", "Teammate's workshop", ASHA, 1);
@@ -6547,6 +6550,11 @@ describe("Comments on frames", () => {
     expect(title()).toBeNull();
     expect(privateTitle()?.value).toBe(draft);
     expect(privateTitle()?.readOnly).toBe(true);
+    expect(document.activeElement).toBe(ownership === "title" ? privateTitle() : canvas());
+    if (ownership === "title") {
+      const copy = must(privateTitle());
+      expect([copy.selectionStart, copy.selectionEnd, copy.selectionDirection]).toEqual([3, 17, "backward"]);
+    }
     expect(button("Start workshop")).toBeNull();
 
     await click(button("Close workshop"));
