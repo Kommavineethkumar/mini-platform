@@ -12,6 +12,8 @@ import { UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { KudosWallButton } from "./KudosWall";
+import { useKudosSwitch } from "./KudosLayer";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -228,6 +230,9 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
 
   const all = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
   const count = sessionCount(all);
+  // Kudos (Labs, KudosWall.tsx): your kudos wall, from the header.
+  const kudosOn = useKudosSwitch();
+  const everySession = useMemo(() => [...all.now, ...all.next, ...all.earlier], [all]);
   const [query, setQuery] = useState("");
   /** The one kind the list is narrowed to by its chips, or null for every kind. */
   const [only, setOnly] = useState<Kind | null>(null);
@@ -510,6 +515,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
           <p class="muted">{place ? `Live sessions ${place}` : "Live sessions"}</p>
         </div>
         <span class="grow" />
+        {room && kudosOn && <KudosWallButton me={room.scope.self ?? ME} sessions={everySession} now={now} onOpen={onOpen} />}
         {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
         <IconButton icon="keyboard" label={SHORTCUTS_TITLE} haspopup="dialog" onClick={openKeys} />
       </header>
