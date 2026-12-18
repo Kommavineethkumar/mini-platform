@@ -80,7 +80,7 @@ export function KeptLine({ kept, onTalk, talked, ask, openRef }: { kept: KeptCom
         {kept.line}
       </button>
       {at && (
-        <Popover x={at.x} y={at.y} width={at.w} role="dialog" label={KEPT_TITLE} onClose={close}>
+        <Popover x={at.x} y={at.y} width={at.w} role="dialog" label={KEPT_TITLE} modal onClose={close}>
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the panel's body is a scrolling region the keyboard reaches and starts on */}
           <div class="sketch-kept-pop" tabIndex={0} autofocus>
             <small class="sketch-kept-source muted">Compares the saved sketch with this frame, excluding dimmed parts. It doesn’t check the live Builder app.</small>
