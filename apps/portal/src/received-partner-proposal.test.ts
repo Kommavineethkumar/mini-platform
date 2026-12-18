@@ -485,6 +485,7 @@ it("opens a delayed artifact once and never repaints it after the result is clos
   expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-status"))).toHaveLength(1);
   expect(topic()).not.toContain("Hidden fixture bytes");
   expect(topic()).not.toContain("Checked fixture result");
+  expect(root.querySelector('section[aria-label^="Original attached artifact:"]')).toBeNull();
   expect(topic()).toContain("The recipient accepted these terms.");
 });
 
@@ -533,6 +534,9 @@ it("P126 opens only the current revised result and ignores a delayed same-title 
   await act(() => { open.click(); open.click(); });
   await vi.waitFor(() => expect(topic()).toContain(exactBytes));
   expect(topic()).toContain("Read-only revised artifact");
+  const revisedReader = root.querySelector('section[aria-label^="Revised attached artifact:"]');
+  expect(revisedReader?.getAttribute("aria-label")).toBe(`Revised attached artifact: ${artifact.title}`);
+  expect(revisedReader?.textContent).toBe(exactBytes);
   expect(topic()).toContain("This revision has not been approved.");
   const opens = request.mock.calls.filter(([, , p]) => p.endsWith("/result-version-open"));
   expect(opens.map(([a, m, , body]) => [a, m, body])).toEqual([
@@ -543,6 +547,7 @@ it("P126 opens only the current revised result and ignores a delayed same-title 
       workStarted: false, artifact: { ...artifact, content: "Original same-title artifact must not return" } }); });
     expect(topic()).not.toContain("Original same-title artifact");
     expect(topic()).toContain(exactBytes);
+    expect(root.querySelector('section[aria-label^="Original attached artifact:"]')).toBeNull();
     expect(button("Review result acceptance")).toBeUndefined();
     revoked = true;
     await click("Check attached result");
@@ -1526,6 +1531,9 @@ it("blocks old partner artifact controls when the workspace changes before repai
   } finally { context.workspace = original; }
   await click("Open attached artifact");
   await vi.waitFor(() => expect(topic()).toContain("Exact fixture bytes"));
+  const originalReader = root.querySelector('section[aria-label^="Original attached artifact:"]');
+  expect(originalReader?.getAttribute("aria-label")).toBe(`Original attached artifact: ${artifact.title}`);
+  expect(originalReader?.textContent).toBe("Exact fixture bytes");
   expect(request.mock.calls.slice(before).map(([, , path]) => path.split("/").at(-1))).toEqual(["result-open"]);
 });
 

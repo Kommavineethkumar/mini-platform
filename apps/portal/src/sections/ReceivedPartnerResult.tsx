@@ -8,6 +8,13 @@ import { partnerResultReceipt, partnerRevisionApprovalReceipt, type PendingRevis
 
 const KEEP_CHANGE_DRAFT = "Your unsent change request is still here. Cancel it before checking the attachment again.";
 
+function ReadOnlyArtifact({ artifact, version }: { artifact: api.OpenedPartnerResult["artifact"]; version: "Original" | "Revised" }) {
+  return <section aria-label={`${version} attached artifact: ${artifact.title}`}
+    style={{ maxHeight: "32rem", overflow: "auto", marginBlock: "1em" }}>
+    <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>{artifact.content}</pre>
+  </section>;
+}
+
 export function ReceivedPartnerResultPanel({ account, org, recipientId, conversationId, messageId, agreement, workspace }: {
   account: string; org: string; recipientId: string; conversationId: string; messageId: string;
   agreement: api.PartnerResultAgreement; workspace?: string;
@@ -592,7 +599,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
           {opening ? "Opening revised artifact…" : "Open revised artifact"}
         </Button>
         {revisedOpen && <Section title="Read-only revised artifact" sub="Revocation stops future opens but cannot recall copies already made.">
-          <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "32rem", overflow: "auto" }}>{revisedOpen.artifact.content}</pre>
+          <ReadOnlyArtifact artifact={revisedOpen.artifact} version="Revised" />
           {!revisionPending && revised.reviewState === "awaitingReview" && !revisedOpen.resultAccepted &&
             confirmedRevision?.digest !== revised.resultDigest && <Button size="sm" kind="primary" disabled={busy || deciding || opening || !sameWorkspace()}
               onClick={() => void decideRevision(reviewed, revised)}>Review revised result approval</Button>}
@@ -606,7 +613,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       <KV rows={[["Title", result.artifact.title], ["Kind", result.artifact.kind], ["Expires", fmtTime(result.artifact.expiresAt)]]} />
       <Button size="sm" disabled={opening || deciding} onClick={() => void open(result, reviewed)}>{opening ? "Opening attached artifact…" : "Open attached artifact"}</Button>
       {opened && <Section title="Read-only attached artifact" sub="Revocation stops future opens but cannot recall copies already made.">
-        <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "32rem", overflow: "auto" }}>{opened.artifact.content}</pre>
+        <ReadOnlyArtifact artifact={opened.artifact} version="Original" />
         {!opened.resultAccepted && !decision && !changes && !pending && (changeDraft === undefined ? <>
           <Button size="sm" kind="primary" disabled={deciding} onClick={() => void approve(reviewed)}>Review result acceptance</Button>
           <Button size="sm" disabled={deciding} onClick={() => setChangeNote("")}>Review change request</Button>
