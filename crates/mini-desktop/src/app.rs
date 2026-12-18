@@ -1,6 +1,6 @@
 //! The desktop process: host on a tokio runtime (background threads), Tao event loop on the main thread.
 
-use crate::background::{self, CloseDecision, TrayCommand};
+use crate::background::{self, CloseDecision, TrayCommand, UserQuit};
 use crate::bgrun::{self, BgRuntime};
 use crate::binding::{Binding, Environments};
 use crate::cap::{janitor, Core, MainThread, NativeCmd, Timeouts, WebviewCap};
@@ -281,6 +281,12 @@ pub(crate) enum UserEvent {
     OpenRequest,
     /// The main window asked to close: quit, or hide it and keep running (background Mini).
     CloseMain,
+    /// The person asked Mini to quit (the app menu's Quit, the shell's quit, the icon menu's Quit). Like [`UserEvent::Quit`],
+    /// except that while standalone apps are open Mini steps back instead: its windows go and its engine stays for them
+    /// ([`background::user_quit`]). Signals, an update's restart and the tools' quit stay hard quits.
+    UserQuit,
+    /// How many of Fledge's standalone apps are open, whenever that changes (`bgrun::watch_standalone`).
+    Standalone(usize),
     /// A remote environment that window `.0` asked to switch to (or is restoring) finished opening, or failed to.
     EnvironmentOpened(String, crate::binding::Ticket, Result<mini_host::environments::Opened, mini_host::environments::BindError>),
     /// A notice from remote environment `.0` was clicked; `.1` is its server's `view.open` payload (or `null`).
@@ -524,7 +530,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 tracing::info!("Mini is already running on this profile; gave it the link to open");
                 return Ok(());
             }
-        } else if background::background_flag(std::env::args()) && crate::second_launch::running(&profile) {
+        } else if (background::background_flag(std::env::args()) || background::for_own_apps_flag(std::env::args())) && crate::second_launch::running(&profile) {
             tracing::info!("Mini is already running on this profile; nothing to open");
             return Ok(());
         }
@@ -685,7 +691,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         bg_handle.open_link(link);
     }
     let link_bg = bg_handle.clone();
-    let start_hidden = !desktop_services || background::start_hidden(login_launch, &initial.prefs, icon_possible);
+    // A standalone app started Mini's engine (`--for-own-apps`): no window and no Dock icon of Mini's own, whatever the
+    // background setting says. It ends once the last standalone app has closed (`background::engine_done`).
+    let for_own_apps = desktop_services && launch_link.is_none() && background::for_own_apps_flag(std::env::args());
+    let start_hidden = !desktop_services || for_own_apps || background::start_hidden(login_launch, &initial.prefs, icon_possible);
 
     // Requests from a shell page: one handler per webview, carrying the identity of the page it was built for
     // (`ipc::Sender`: window, environment, webview). What it may run right here and what goes to the event loop is
@@ -826,6 +835,16 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     }
 
     let mut bgrt = BgRuntime::new(proxy.clone(), bg_handle.clone(), facts.clone(), initial);
+    if desktop_services {
+        // Fledge: while a standalone app is open, closing or quitting Mini keeps its engine; the watcher says when the last
+        // one has gone.
+        bgrt = bgrt.with_own_apps(running.own_apps());
+        rt.spawn(bgrun::watch_standalone(running.own_apps(), proxy.clone(), for_own_apps));
+        if for_own_apps {
+            bgrt.started_for_own_apps();
+            tracing::info!("Mini's engine started for a standalone app: no window of its own");
+        }
+    }
     crate::notifications::report_windows(&delivery, !start_hidden, 0, false);
     if start_hidden {
         native.start_hidden();
@@ -883,6 +902,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let mut pending_sends = PendingSends::default();
     let mut shortcuts: Option<crate::shortcuts::Shortcuts> = None;
     let mut next_tick = Instant::now() + TICK;
+    // Fledge: a standalone app was seen open in this run (the engine may end once the last one closes).
+    let mut seen_standalone = false;
+    // Started for a standalone app: the pop-outs of the last quit come back with the first window of Mini's, not before.
+    let mut restore_later = for_own_apps;
     event_loop.run_return(|event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
         let mut exit = false;
@@ -904,7 +927,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 if let Some(ws) = &launch_workspace {
                     native.set_pop_workspace(target, ws, reopen);
                 }
-                native.restore_pops(target, reopen);
+                if !restore_later {
+                    native.restore_pops(target, reopen);
+                }
                 // The main window (on local until then) goes back to its remembered environment in the background.
                 native.start_main_restore();
                 // The installed apps are scanned in the background now, so the first palette already lists them.
@@ -1234,7 +1259,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 }
                                 "resume" => bg_handle.resume(),
                                 "quit" => {
-                                    let _ = proxy.send_event(UserEvent::Quit);
+                                    let _ = proxy.send_event(UserEvent::UserQuit);
                                 }
                                 _ => {}
                             }
@@ -1430,6 +1455,46 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
             }
+            // The person quit Mini: it ends, or, while standalone apps use its engine, it steps back. Its pop-outs close the
+            // way their close buttons close them, the main window hides (its place saved as a quit saves it), the Dock icon
+            // goes, and the engine stays until the last standalone app has closed.
+            Event::UserEvent(UserEvent::UserQuit) => {
+                let standalone = bgrt.standalone();
+                match background::user_quit(standalone) {
+                    UserQuit::Quit => {
+                        let _ = proxy.send_event(UserEvent::Quit);
+                    }
+                    UserQuit::StepBack => {
+                        tracing::info!(standalone, "Mini was quit while standalone apps use it: its windows go, its engine stays");
+                        seen_standalone = true;
+                        bgrt.step_back();
+                        native.hide_palette();
+                        for id in native.pop_ids() {
+                            if close_pop_window(&mut native, &mut bgrt, &proxy, &delivery, &id).is_some() {
+                                window_gone(&native, &mut magnet_state, &mut pending_sends, &id);
+                            }
+                        }
+                        last_normal = native.main_state(last_normal);
+                        last_normal.save_with(&profile, native.saver());
+                        dirty = false;
+                        if native.main_visible() {
+                            native.hide_main();
+                            window_gone(&native, &mut magnet_state, &mut pending_sends, MAIN_WINDOW);
+                        }
+                        crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
+                    }
+                }
+            }
+            // Fledge: the number of standalone apps open changed. With none left, no window of Mini's own on screen and
+            // nothing else keeping Mini (background Mini, unless the person quit it), the engine they kept running ends.
+            Event::UserEvent(UserEvent::Standalone(open)) => {
+                seen_standalone |= open > 0;
+                let engine = bgrt.engine(&native, open, seen_standalone, for_own_apps, started.elapsed());
+                if background::engine_done(&engine) {
+                    tracing::info!("no standalone app is open and Mini has no window of its own: quitting");
+                    let _ = proxy.send_event(UserEvent::Quit);
+                }
+            }
             Event::UserEvent(UserEvent::Background(snap)) => {
                 native.sync_background_snapshot(&snap);
                 native.sync_island(target);
@@ -1467,7 +1532,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
                 TrayCommand::Resume => bg_handle.resume(),
                 TrayCommand::Quit => {
-                    let _ = proxy.send_event(UserEvent::Quit);
+                    let _ = proxy.send_event(UserEvent::UserQuit);
                 }
             },
             Event::UserEvent(UserEvent::TrayPopover { x, y, w, h }) => {
@@ -1684,6 +1749,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             if let Some((window, r)) = reveal.take() {
                 reveal_main(&window, &r, cause, &since);
             }
+        }
+        if restore_later && native.main_visible() {
+            // The first window of Mini's after a start for a standalone app: the pop-outs of the last quit come back now.
+            restore_later = false;
+            let reopen = finisher.running.as_ref().is_some_and(|host| host.reopen_windows_and_tabs());
+            native.restore_pops(target, reopen);
         }
         bgrt.sync_dock(&native, target);
         bgrt.sync_shown(&native);

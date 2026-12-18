@@ -244,6 +244,8 @@ fn run() -> Result<()> {
         Long("dev") => desktop(None, true),
         // The login entry (`mini [--profile DIR] --background`): the desktop reads the flag itself (mini_desktop::login).
         Long("background") => desktop(None, false),
+        // A standalone app starting Mini's engine (`mini [--profile DIR] --for-own-apps`, Fledge): read by the desktop too.
+        Long("for-own-apps") => desktop(None, false),
         Long("licenses") | Long("licences") => {
             match print_licenses(&mut std::io::stdout().lock()) {
                 // `mini --licenses | head` closes the pipe early: not an error.

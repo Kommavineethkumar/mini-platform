@@ -161,18 +161,12 @@ pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, 
         js_string(env.name),
         js_string(env.kind)
     );
-    // Class on <html> before the first paint, so a glass window never flashes an opaque sidebar. At document
-    // start the root element may not exist yet (WebView2): then it is added as soon as the parser creates it.
-    s.push_str(&format!(
-        "(function(c){{var add=function(){{var h=document.documentElement;if(!h)return false;h.classList.add.apply(h.classList,c);return true;}};if(!add()){{var o=new MutationObserver(function(){{if(add())o.disconnect();}});o.observe(document,{{childList:true}});}}}})([{}]);",
-        ["mini-desktop".to_string(), format!("mini-{platform}")]
-            .into_iter()
-            .chain(vibrant.then(|| "mini-vibrant".to_string()))
-            .chain(win.pop.then(|| "mini-pop".to_string()))
-            .map(|c| js_string(&c))
-            .collect::<Vec<_>>()
-            .join(",")
-    ));
+    let classes: Vec<String> = ["mini-desktop".to_string(), format!("mini-{platform}")]
+        .into_iter()
+        .chain(vibrant.then(|| "mini-vibrant".to_string()))
+        .chain(win.pop.then(|| "mini-pop".to_string()))
+        .collect();
+    s.push_str(&html_classes_script(&classes));
     s.push_str(&ipc_nonce_script_for(platform, ipc_nonce));
     if !dev {
         s.push_str(&context_menu_script(platform));
@@ -183,6 +177,16 @@ pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, 
         s = top_frame_only(&s);
     }
     s
+}
+
+/// Put `classes` on `<html>` before the first paint, so a glass window never flashes an opaque sidebar and the shell's
+/// platform styles apply from the first frame. At document start the root element may not exist yet (WebView2): then
+/// they are added as soon as the parser creates it. Every shell window's init script uses it (also Fledge's satellite).
+pub fn html_classes_script(classes: &[String]) -> String {
+    format!(
+        "(function(c){{var add=function(){{var h=document.documentElement;if(!h)return false;h.classList.add.apply(h.classList,c);return true;}};if(!add()){{var o=new MutationObserver(function(){{if(add())o.disconnect();}});o.observe(document,{{childList:true}});}}}})([{}]);",
+        classes.iter().map(|c| js_string(c)).collect::<Vec<_>>().join(",")
+    )
 }
 
 /// The shell's own `contextmenu` listener for release builds: the engine's default menu never shows over chrome. On

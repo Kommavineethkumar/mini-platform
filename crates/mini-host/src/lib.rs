@@ -746,6 +746,7 @@ impl Host {
             delivery,
             environments: self.environments,
             engines: self.engines,
+            own_apps,
         })
     }
 }
@@ -771,6 +772,7 @@ pub struct RunningHost {
     delivery: delivery::Delivery,
     environments: Option<Arc<environments::Manager>>,
     engines: Arc<engines::Engines>,
+    own_apps: Arc<own_apps::OwnApps>,
 }
 
 const REOPEN_SETTING: &str = "general.reopenWindowsAndTabs";
@@ -810,6 +812,11 @@ impl RunningHost {
     /// Background Mini (AK20): the settings in force, the icon menu's glance model, pause and resume, requests to show a window.
     pub fn background(&self) -> background::Background {
         self.background.clone()
+    }
+    /// Fledge's standalone apps (satellites) and their beats: the desktop asks how many are open
+    /// ([`own_apps::OwnApps::live_count`]) to keep its engine running for them.
+    pub fn own_apps(&self) -> Arc<own_apps::OwnApps> {
+        self.own_apps.clone()
     }
     pub fn url(&self) -> String {
         format!("http://{}", self.addr)

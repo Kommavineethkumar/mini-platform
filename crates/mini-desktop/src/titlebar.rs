@@ -146,12 +146,27 @@ mod tests {
         }
     }
 
+    /// A standalone app's window (Fledge's satellite) has Mini's title bar too, so the same holds there: every change of
+    /// its appearance is followed by placing the traffic lights again.
+    #[test]
+    fn a_standalone_apps_light_dark_change_puts_the_window_buttons_back() {
+        let src = include_str!("satellite.rs");
+        let sets: Vec<usize> = src.match_indices("crate::macos::set_appearance(").map(|(i, _)| i).collect();
+        assert!(!sets.is_empty(), "the standalone window follows the shell's theme");
+        for at in sets {
+            // The very next statement.
+            let next = src[at..].lines().nth(1).unwrap_or("");
+            assert!(next.trim() == "crate::macos::place_traffic_lights(window, true);", "set_appearance must be followed by place_traffic_lights");
+        }
+    }
+
     /// Window creation needs an event loop, so the call sites are checked as source: every shell window takes its title bar
     /// from here, and nothing in the crate turns the native frame or its buttons off.
     #[test]
     fn no_window_hides_the_native_controls() {
         let sources = [("platform.rs", include_str!("platform.rs")), ("native/auxiliary.rs", include_str!("native/auxiliary.rs")),
-            ("native/shell.rs", include_str!("native/shell.rs")), ("native/appearance.rs", include_str!("native/appearance.rs")), ("app.rs", include_str!("app.rs")), ("native.rs", include_str!("native.rs")), ("win.rs", include_str!("win.rs")), ("macos.rs", include_str!("macos.rs"))];
+            ("native/shell.rs", include_str!("native/shell.rs")), ("native/appearance.rs", include_str!("native/appearance.rs")), ("app.rs", include_str!("app.rs")), ("native.rs", include_str!("native.rs")), ("win.rs", include_str!("win.rs")), ("macos.rs", include_str!("macos.rs")),
+            ("satellite.rs", include_str!("satellite.rs"))];
         for (name, src) in sources {
             for banned in ["with_decorations(false)", "set_decorations(false)", "with_titlebar_hidden(true)", "with_titlebar_buttons_hidden(true)", "with_undecorated_shadow("] {
                 assert!(!src.contains(banned), "{name} calls {banned}");
@@ -159,7 +174,8 @@ mod tests {
         }
         assert_eq!(include_str!("app.rs").matches("TitleBar::current().apply(").count(), 1, "the main window");
         assert_eq!(include_str!("native.rs").matches("TitleBar::current().apply(").count(), 1, "pop-out windows");
-        for (name, src) in [("app.rs", include_str!("app.rs")), ("native.rs", include_str!("native.rs"))] {
+        assert_eq!(include_str!("satellite.rs").matches("TitleBar::current().apply(").count(), 1, "a standalone app's window (Fledge)");
+        for (name, src) in [("app.rs", include_str!("app.rs")), ("native.rs", include_str!("native.rs")), ("satellite.rs", include_str!("satellite.rs"))] {
             assert!(!src.contains("with_titlebar_transparent("), "{name} sets the title bar itself instead of through titlebar.rs");
         }
     }

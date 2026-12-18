@@ -1387,6 +1387,11 @@ impl Native {
         self.windows.values().filter(|w| matches!(w.kind, WinKind::Pop(_))).count()
     }
 
+    /// The pop-out windows open now, by id.
+    pub fn pop_ids(&self) -> Vec<String> {
+        self.windows.iter().filter(|(_, w)| matches!(w.kind, WinKind::Pop(_))).map(|(id, _)| id.clone()).collect()
+    }
+
     /// The start of a login-item launch: the window exists (the shell loads in it) but is not shown.
     pub fn start_hidden(&mut self) {
         self.hide_main();

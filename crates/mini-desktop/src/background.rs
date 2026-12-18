@@ -2,6 +2,8 @@
 //!
 //! * [`close_decision`]: a window asked to close; does Mini quit or stay (hidden, with its icon)?
 //! * [`dock_visible`]: macOS Dock icon while no window is open.
+//! * [`user_quit`] and [`engine_done`]: Fledge's standalone apps keep Mini's engine running, out of sight, until the last
+//!   one closes (docs/design/fledge.md, "Lifetime").
 //! * [`menu_model`]: what the icon menu shows. **Glance level only**: counts and fixed words, never a title, a name or any
 //!   text an app wrote; nothing but Open and Quit while Mini is locked. The tooltip is the constant [`TOOLTIP`].
 //! * [`start_hidden`]: does this launch open without a window?
@@ -45,6 +47,9 @@ pub struct Closing {
     pub main_visible: bool,
     /// Pop-out / runtime windows open, not counting the one asking.
     pub other_pops: usize,
+    /// Fledge's standalone apps open now (satellites beating). They need Mini's engine, so while any is open no window
+    /// closing ends Mini.
+    pub standalone: usize,
 }
 
 /// On macOS the menu is also available while Mini is open. It never grants background execution.
@@ -57,24 +62,79 @@ pub fn background_usable(prefs: &Prefs, icon_shown: bool) -> bool {
     prefs.keep_running && prefs.allowed && icon_shown
 }
 
-/// The process lives while an app window (the main window when visible, or a pop-out) is on screen, or background Mini is
-/// usable. Closing the main window hides it while anything else keeps Mini alive, and quits otherwise, as it always did.
-/// Closing a pop-out closes that window; when it was the last thing on screen and nothing keeps Mini alive, Mini quits after it.
+/// The process lives while an app window (the main window when visible, or a pop-out) is on screen, a standalone app is
+/// open, or background Mini is usable. Closing the main window hides it while anything else keeps Mini alive, and quits
+/// otherwise, as it always did. Closing a pop-out closes that window; when it was the last thing on screen and nothing keeps
+/// Mini alive, Mini quits after it.
 pub fn close_decision(c: &Closing) -> CloseDecision {
-    let background = background_usable(&c.prefs, c.icon_shown);
+    let keep = background_usable(&c.prefs, c.icon_shown) || c.standalone > 0;
     if c.is_main {
-        return if c.other_pops > 0 || background { CloseDecision::HideMain } else { CloseDecision::Quit };
+        return if c.other_pops > 0 || keep { CloseDecision::HideMain } else { CloseDecision::Quit };
     }
-    if c.main_visible || c.other_pops > 0 || background {
+    if c.main_visible || c.other_pops > 0 || keep {
         CloseDecision::CloseWindow
     } else {
         CloseDecision::CloseWindowThenQuit
     }
 }
 
-/// macOS: is the Dock icon shown? It goes away while background Mini has no window open, and returns with the next window.
-pub fn dock_visible(background_active: bool, main_visible: bool, pop_windows: usize) -> bool {
-    !(background_active && !main_visible && pop_windows == 0)
+/// macOS: is the Dock icon shown? It goes away while background Mini, or Mini's engine serving standalone apps
+/// (`serving_standalone`: one is open, or Mini was started for one that has yet to beat), has no window of its own open,
+/// so only the standalone apps' own icons stay in the Dock. It returns with the next window.
+pub fn dock_visible(background_active: bool, serving_standalone: bool, main_visible: bool, pop_windows: usize) -> bool {
+    !((background_active || serving_standalone) && !main_visible && pop_windows == 0)
+}
+
+/// What a person's Quit of Mini (the app menu, the shell's quit, the icon menu) does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserQuit {
+    /// Mini ends, as it always did.
+    Quit,
+    /// Standalone apps are open and need Mini's engine: Mini's own windows go (pop-outs close, the main window hides, the
+    /// Dock icon goes) and the engine keeps running for them, out of sight.
+    StepBack,
+}
+
+/// A person quit Mini with `standalone` standalone apps open.
+pub fn user_quit(standalone: usize) -> UserQuit {
+    if standalone > 0 {
+        UserQuit::StepBack
+    } else {
+        UserQuit::Quit
+    }
+}
+
+/// Everything the engine's exit needs (Mini runs with no window of its own while standalone apps use it).
+#[derive(Debug, Clone, Copy)]
+pub struct Engine {
+    /// Mini has a window of its own on screen (the main window not hidden, or a pop-out).
+    pub own_window: bool,
+    /// Background Mini is usable ([`background_usable`]): it keeps Mini running without a window anyway.
+    pub background: bool,
+    /// The person quit Mini while standalone apps were open ([`UserQuit::StepBack`]), and has not opened a window of
+    /// Mini's since: background Mini then does not keep it running once they have closed, since a quit was asked for.
+    pub quit_asked: bool,
+    /// Standalone apps open now.
+    pub standalone: usize,
+    /// A standalone app was seen open in this run.
+    pub seen_standalone: bool,
+    /// This run was started for standalone apps (`--for-own-apps`).
+    pub for_own_apps: bool,
+    /// Time since launch.
+    pub since_launch: std::time::Duration,
+}
+
+/// How long Mini's engine started for a standalone app waits for one to beat before it may end. A satellite starting
+/// Mini waits this long for it ([`crate::satellite::HOST_WAIT`]), so nothing it may still bring is cut short.
+pub const FIRST_BEAT_WAIT: std::time::Duration = crate::satellite::HOST_WAIT;
+
+/// Does Mini's engine end now? Only once it has served a standalone app in this run (or, started for one, waited
+/// [`FIRST_BEAT_WAIT`] for it), with no window of its own on screen, no usable background Mini (unless the person quit
+/// Mini meanwhile), and no standalone app left.
+pub fn engine_done(e: &Engine) -> bool {
+    let armed = e.seen_standalone || (e.for_own_apps && e.since_launch >= FIRST_BEAT_WAIT);
+    let kept = e.background && !e.quit_asked;
+    armed && !e.own_window && !kept && e.standalone == 0
 }
 
 /// Does this launch open with no window? Only when background Mini is on, an icon is up, and the launch came from the login item
@@ -86,6 +146,11 @@ pub fn start_hidden(background_flag: bool, prefs: &Prefs, icon_possible: bool) -
 /// `--background` among the process arguments.
 pub fn background_flag(args: impl IntoIterator<Item = String>) -> bool {
     args.into_iter().any(|a| a == crate::login::BACKGROUND_FLAG)
+}
+
+/// `--for-own-apps` among the process arguments ([`crate::login::FOR_OWN_APPS_FLAG`]): a standalone app started Mini's engine.
+pub fn for_own_apps_flag(args: impl IntoIterator<Item = String>) -> bool {
+    args.into_iter().any(|a| a == crate::login::FOR_OWN_APPS_FLAG)
 }
 
 // ---------------------------------------------------------------- the icon menu
@@ -231,7 +296,7 @@ mod tests {
 
     #[test]
     fn closing_the_last_window_quits_unless_background_mini_is_on() {
-        let main = |keep, allowed, icon| close_decision(&Closing { is_main: true, prefs: prefs(keep, allowed), icon_shown: icon, main_visible: true, other_pops: 0 });
+        let main = |keep, allowed, icon| close_decision(&Closing { is_main: true, prefs: prefs(keep, allowed), icon_shown: icon, main_visible: true, other_pops: 0, standalone: 0 });
         assert_eq!(main(false, true, true), CloseDecision::Quit, "off: Mini quits as it always did");
         assert_eq!(main(true, true, true), CloseDecision::HideMain, "on, with an icon: the process stays");
         assert_eq!(main(true, true, false), CloseDecision::Quit, "no icon on screen: never run invisibly");
@@ -245,7 +310,7 @@ mod tests {
             for allowed in [false, true] {
                 for icon in [false, true] {
                     for other_pops in [1, 3] {
-                        let c = Closing { is_main: true, prefs: prefs(keep, allowed), icon_shown: icon, main_visible: true, other_pops };
+                        let c = Closing { is_main: true, prefs: prefs(keep, allowed), icon_shown: icon, main_visible: true, other_pops, standalone: 0 };
                         assert_eq!(close_decision(&c), CloseDecision::HideMain, "keep {keep} allowed {allowed} icon {icon}");
                     }
                 }
@@ -265,7 +330,7 @@ mod tests {
     #[test]
     fn a_pop_out_just_closes() {
         for keep in [false, true] {
-            let c = Closing { is_main: false, prefs: prefs(keep, true), icon_shown: true, main_visible: true, other_pops: 0 };
+            let c = Closing { is_main: false, prefs: prefs(keep, true), icon_shown: true, main_visible: true, other_pops: 0, standalone: 0 };
             assert_eq!(close_decision(&c), CloseDecision::CloseWindow);
         }
     }
@@ -277,7 +342,7 @@ mod tests {
                 for icon in [false, true] {
                     for main_visible in [false, true] {
                         for other_pops in [0, 1] {
-                            let c = Closing { is_main: false, prefs: prefs(keep, allowed), icon_shown: icon, main_visible, other_pops };
+                            let c = Closing { is_main: false, prefs: prefs(keep, allowed), icon_shown: icon, main_visible, other_pops, standalone: 0 };
                             let background = keep && allowed && icon;
                             let want = if !main_visible && other_pops == 0 && !background { CloseDecision::CloseWindowThenQuit } else { CloseDecision::CloseWindow };
                             assert_eq!(close_decision(&c), want, "keep {keep} allowed {allowed} icon {icon} main {main_visible} pops {other_pops}");
@@ -289,11 +354,64 @@ mod tests {
     }
 
     #[test]
+    fn a_standalone_app_keeps_mini_running_when_its_windows_close() {
+        for keep in [false, true] {
+            for allowed in [false, true] {
+                for icon in [false, true] {
+                    for main_visible in [false, true] {
+                        for other_pops in [0, 1] {
+                            let main = Closing { is_main: true, prefs: prefs(keep, allowed), icon_shown: icon, main_visible, other_pops, standalone: 1 };
+                            assert_eq!(close_decision(&main), CloseDecision::HideMain, "main: keep {keep} allowed {allowed} icon {icon} pops {other_pops}");
+                            let pop = Closing { is_main: false, standalone: 2, ..main };
+                            assert_eq!(close_decision(&pop), CloseDecision::CloseWindow, "pop: keep {keep} allowed {allowed} icon {icon} main {main_visible} pops {other_pops}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_dock_icon_hides_only_when_no_window_is_open_in_background_mode() {
-        assert!(dock_visible(false, false, 0), "background mode off: the Dock icon is Mini's own business");
-        assert!(dock_visible(true, true, 0), "main window open");
-        assert!(dock_visible(true, false, 1), "a pop-out is a window");
-        assert!(!dock_visible(true, false, 0), "no window, background on: accessory");
+        assert!(dock_visible(false, false, false, 0), "background mode off: the Dock icon is Mini's own business");
+        assert!(dock_visible(true, false, true, 0), "main window open");
+        assert!(dock_visible(true, false, false, 1), "a pop-out is a window");
+        assert!(!dock_visible(true, false, false, 0), "no window, background on: accessory");
+    }
+
+    #[test]
+    fn the_dock_icon_goes_while_mini_only_serves_standalone_apps() {
+        assert!(!dock_visible(false, true, false, 0), "only the standalone apps' own icons stay");
+        assert!(!dock_visible(true, true, false, 0));
+        assert!(dock_visible(false, true, true, 0), "Mini's window is open: its icon is back");
+        assert!(dock_visible(false, true, false, 1), "a pop-out is Mini's window too");
+    }
+
+    #[test]
+    fn quitting_mini_steps_back_while_standalone_apps_are_open() {
+        assert_eq!(user_quit(0), UserQuit::Quit);
+        assert_eq!(user_quit(1), UserQuit::StepBack);
+        assert_eq!(user_quit(5), UserQuit::StepBack);
+    }
+
+    #[test]
+    fn the_engine_ends_with_the_last_standalone_app_and_not_before() {
+        use std::time::Duration;
+        let idle = Engine { own_window: false, background: false, quit_asked: false, standalone: 0, seen_standalone: true, for_own_apps: false, since_launch: Duration::from_secs(60) };
+        assert!(engine_done(&idle), "served one, none left, nothing else on screen: end");
+        assert!(!engine_done(&Engine { standalone: 1, ..idle }), "one still open");
+        assert!(!engine_done(&Engine { own_window: true, ..idle }), "Mini's own window is open: Mini lives as it always did");
+        assert!(!engine_done(&Engine { background: true, ..idle }), "background Mini keeps it running");
+        assert!(engine_done(&Engine { background: true, quit_asked: true, ..idle }), "unless the person quit Mini");
+        assert!(!engine_done(&Engine { background: true, quit_asked: true, standalone: 1, ..idle }));
+        // A run that never served one is never ended by this rule.
+        assert!(!engine_done(&Engine { seen_standalone: false, ..idle }));
+        // Started for a standalone app that has yet to beat: not before it had the time to.
+        let started = Engine { seen_standalone: false, for_own_apps: true, since_launch: Duration::from_secs(2), ..idle };
+        assert!(!engine_done(&started));
+        assert!(!engine_done(&Engine { since_launch: FIRST_BEAT_WAIT - Duration::from_millis(1), ..started }));
+        assert!(engine_done(&Engine { since_launch: FIRST_BEAT_WAIT, ..started }), "nothing came: end");
+        assert!(!engine_done(&Engine { since_launch: FIRST_BEAT_WAIT, own_window: true, ..started }), "the person opened Mini meanwhile");
     }
 
     #[test]
@@ -305,6 +423,8 @@ mod tests {
         assert!(!start_hidden(true, &prefs(true, true), false), "no icon to come back through");
         assert!(background_flag(["mini".to_string(), "--background".to_string()]));
         assert!(!background_flag(["mini".to_string(), "--dev".to_string()]));
+        assert!(for_own_apps_flag(["mini".to_string(), "--profile".to_string(), "/p".to_string(), "--for-own-apps".to_string()]));
+        assert!(!for_own_apps_flag(["mini".to_string(), "--background".to_string()]));
     }
 
     // ---- the icon menu

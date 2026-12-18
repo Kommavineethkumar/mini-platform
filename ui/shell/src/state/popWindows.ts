@@ -11,6 +11,7 @@
 //
 // This file imports nothing from the store or the kit (the store imports it, and the store's tests run without a DOM):
 // everything here is a pure function or a small bridge.
+import { postWindowOp } from "./windowOps";
 
 /** The largest `params` (JSON text) that travels in a new window's address. The desktop enforces the same limit. */
 export const MAX_PARAMS_JSON = 6000;
@@ -518,8 +519,8 @@ export function requestWindows() { postDesktop({ type: "windows" }); }
 
 /** Close this window (and so its view). */
 export function closeThisWindow() {
-  if (isDesktop()) postDesktop({ type: "window", op: "close" });
-  else window.close();
+  // Mini's desktop, or a Fledge standalone window's satellite (state/windowOps.ts); a browser popup closes itself.
+  if (!postWindowOp("close")) window.close();
 }
 
 /** Tell the desktop the window's title (the native title bar and the Window menu follow it). */

@@ -18,6 +18,10 @@ use std::path::{Path, PathBuf};
 
 /// The `--background` flag the login entry passes (Windows, Linux and the macOS LaunchAgent fallback).
 pub const BACKGROUND_FLAG: &str = "--background";
+/// The flag a standalone app (Fledge's satellite, `satellite::background_command`) starts Mini's engine with when Mini is
+/// not running: Mini starts with no window and no Dock icon of its own, whatever the background setting says, and ends
+/// once the last standalone app has closed (`background::engine_done`). Not for people.
+pub const FOR_OWN_APPS_FLAG: &str = "--for-own-apps";
 /// Marks a file as ours, so turning the setting off never deletes someone else's.
 const MARKER: &str = "X-Mini-Login=1";
 /// The LaunchAgent label (macOS fallback).
