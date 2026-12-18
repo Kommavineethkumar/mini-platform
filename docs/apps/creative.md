@@ -185,6 +185,20 @@ Rest a finger on a card for about a third of a second. A soft ring gathers round
 
 A screen reader hears what was picked up and where it went (`Picked up “Try a shorter standup”…`, `Moved to Shortlist.`, `Shortlist is open.`, `Put back.`). Under reduced motion the copy follows without leaning, the board does not scroll by itself, and it goes when you let go, without flying. In forced colours the target tab and card are outlined in the system highlight.
 
+### Labs: Names off
+
+Off by default. Turn it on in Settings › Labs (`Names off`) or in Creative's own settings. Whoever runs a session (the host while it runs, else anyone who can write on the board) can press More › `Turn names off`, so people can add ideas and feedback without their name. It is kept in the session, so it holds for everyone, including people who do not have the lab on; the lab only offers the switch.
+
+While names are off, a `Names off` pill with a small mask sits in the header for everyone, and each lane's Add box wears the mask too (it drops in lane after lane when names go off; under reduced motion it simply appears). The box reads `Add an idea without your name`. A card written then goes into the session with no name at all, not a hidden one: its foot says `Anonymous` beside the mask, and nobody can see who wrote it, the person running the session included. The pill opens a short note saying so, and whoever runs the session also sees a caution when fewer than three people are here, since then the cards are easy to place.
+
+Only the person who wrote an anonymous card knows it is theirs, on the device they wrote it on: its foot says so when they hover it, and its menu offers `Put my name on it`. Signing puts their name on the card for everyone, with the mask lifting off and the name settling in for a few seconds; the card keeps a note that it was written without a name.
+
+So that nothing else gives a writer away while names are off, Creative stops sharing which card each person is looking at (the people list and Playful sessions' reactions then show no card), the writing round counts cards without saying how many people wrote them, `Catch up` says `without names` instead of naming writers, the helper's summary counts only cards, and a card you wrote without your name is not marked new for you. Votes and reactions still show who gave them; they are not who wrote a card.
+
+More › `Turn names back on`, or the button in the pill's note, brings names back for new cards. Cards already written without a name stay that way. Everyone here hears each change once: `Names are off. New cards go in without a name.`
+
+The idea comes from Vinny's live-building prototype, "Apps made together", where everyone in the room adds ideas; Mini's take makes the anonymity real (no name is stored, not merely hidden), lets a writer step forward later, and makes every other live signal keep the secret.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -285,5 +299,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Writing round (Labs) | `apps/creative/src/round.ts` (the round entry, which cards are face down, piles, counts and words), `RoundBar.tsx`, `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, on or off on this device), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
 | Move cards by holding them (Labs) | `apps/creative/src/holdMove.ts` (targets, paging, scrolling, lean and words), `HoldCarry.tsx` (the touch path and the copy that follows the finger), `holdMove.css`, `LaneSwitch.tsx` (no swipe while a card is carried), `Session.tsx` |
+| Names off (Labs) | `apps/creative/src/namesOff.ts` (the names entry, anonymous cards, signing, which are yours on this device, words), `NamesMask.tsx` (pill, mask, card foot), `namesOff.css`, `model.ts` (`Card.anon`, validation), `round.ts`, `catchUp.ts`, `helper.ts`, `Session.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

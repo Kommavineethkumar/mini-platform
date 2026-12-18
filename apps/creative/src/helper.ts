@@ -213,7 +213,9 @@ export function sumText({ board, kind, veiled, groups, ended }: SumInput): strin
   if (board.cards === 0) return `${lead}No cards yet. ${LANES[kind][0]?.title ?? "The first lane"} is a good place to start.`;
   const all = board.lanes.flatMap((l) => l.cards);
   const people = new Set(all.map((c) => c.card.by?.id ?? `app:${c.card.fromApp?.app ?? ""}`)).size;
-  const parts = [`${plural(board.cards, "card")} from ${plural(people, "person", "people")}`];
+  // Names off (Labs, namesOff.ts): with any card written without a name, how many people wrote would help place it.
+  const unnamed = all.some((c) => c.card.anon && !c.card.by);
+  const parts = [unnamed ? plural(board.cards, "card") : `${plural(board.cards, "card")} from ${plural(people, "person", "people")}`];
   const busiest = [...board.lanes].sort((a, b) => b.cards.length - a.cards.length)[0];
   const empty = board.lanes.filter((l) => l.cards.length === 0).map((l) => l.lane.title);
   if (busiest && busiest.cards.length > 0 && board.lanes.length > 1) parts.push(`most in ${busiest.lane.title}`);

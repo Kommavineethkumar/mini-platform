@@ -6,6 +6,7 @@
 
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { ROUND_ID, roundProblem, type Round } from "./round";
+import { ANON_NAME, anonCardProblem, NAMES_ID, namesProblem, type NamesEntry } from "./namesOff";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -120,6 +121,11 @@ export interface Card {
   fromApp?: FromApp;
   /** A card about a part (Trail, Labs; aboutPart.ts): the part of the app's screen it is about, the app's own words only. */
   about?: CardAbout;
+  /**
+   * Names off (Labs; namesOff.ts): written while the session's names were off, so saved with no `by` at all. Once its writer
+   * puts their name on it, `by` is theirs and `named` says when.
+   */
+  anon?: true; named?: number;
 }
 /** The part of a Builder app's screen a card is about: its kind and its words, as the kept screen has them. Nothing else. */
 export interface CardAbout { k: ScreenWords[number]["k"]; t: string }
@@ -133,7 +139,7 @@ export const CARD_APP_NAME: Record<CardApp, string> = { builder: "Builder" };
  */
 export interface FromApp { app: CardApp; at: number; ask?: true }
 /** Who a card says wrote it, in words: a person's name, or the app's ("Builder"). */
-export const writerOf = (c: Pick<Card, "by" | "fromApp">): string => c.by?.name ?? (c.fromApp ? CARD_APP_NAME[c.fromApp.app] : "");
+export const writerOf = (c: Pick<Card, "by" | "fromApp" | "anon">): string => c.by?.name ?? (c.fromApp ? CARD_APP_NAME[c.fromApp.app] : c.anon ? ANON_NAME : "");
 /** App origin shared on the card; no person or voter identity belongs in this label. */
 export const appCardSource = (c: Pick<Card, "fromApp">): string | undefined =>
   c.fromApp ? `${c.fromApp.ask ? "Question from" : "From"} ${CARD_APP_NAME[c.fromApp.app]}` : undefined;
@@ -213,7 +219,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | NamesEntry;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -252,7 +258,11 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "outline") return isAppOutline(x) ? null : "What the app said of itself cannot be read.";
   if (x.t === "sketch") return isSketchEntry(x) ? null : "The sketch from the board cannot be read.";
   // A card an app wrote names the app and no person; every other item names who wrote it.
-  if (x.t === "card" && x.by === undefined && x.fromApp !== undefined) {
+  // Names off (Labs; namesOff.ts): a card written with names off names nobody, until its writer signs it.
+  if (x.t === "card" && x.anon !== undefined) {
+    const anon = anonCardProblem(x);
+    if (anon !== null) return anon;
+  } else if (x.t === "card" && x.by === undefined && x.fromApp !== undefined) {
     if (!isFromApp(x.fromApp) || !isTime(x.at)) return "The card does not say which app wrote it.";
   } else if (x.fromApp !== undefined) return "A card is written by a person or by an app, not both.";
   else if (!isPerson(x.by) || !isTime(x.at)) return "The card does not say who wrote it.";
@@ -265,6 +275,8 @@ export function itemProblem(x: unknown): string | null {
   // Session helper (Labs; helperItems.ts): the helper being in the session, and its notes. Both name the person they came from.
   if (x.t === "helper") return helperProblem(x);
   if (x.t === "helpnote") return noteProblem(x);
+  // Names off (Labs; namesOff.ts): whether new cards go in without a name, and who last changed that.
+  if (x.t === "names") return namesProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -360,6 +372,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // The helper lives under its own id, and its notes under theirs.
   if (((value as { t?: unknown }).t === "helper") !== (id === HELPER_ID)) return id === HELPER_ID ? "This place holds the session helper." : "The session helper has its own place in a session.";
   if (((value as { t?: unknown }).t === "helpnote") !== id.startsWith(NOTE_PREFIX)) return id.startsWith(NOTE_PREFIX) ? "This place holds a note from the session helper." : "A note from the session helper has its own place in a session.";
+  // Whether names are off lives under its own id, and that id holds nothing else.
+  if (((value as { t?: unknown }).t === "names") !== (id === NAMES_ID)) return id === NAMES_ID ? "This place says whether names are off." : "Whether names are off has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -811,10 +825,13 @@ export function nextEndsTick(ends: number, now: number): number | null {
   return ms % 60_000 || 60_000;
 }
 
-/** The cards on a board that were not there before and that someone else wrote: what just arrived from the room. */
-export function newCards(before: ReadonlySet<string>, board: Board, me: string): string[] {
+/**
+ * The cards on a board that were not there before and that someone else wrote: what just arrived from the room. `mine`:
+ * the anonymous cards this person wrote (Names off, Labs), which name nobody but are still not news to them.
+ */
+export function newCards(before: ReadonlySet<string>, board: Board, me: string, mine?: ReadonlySet<string>): string[] {
   const out: string[] = [];
-  for (const l of board.lanes) for (const c of l.cards) if (!before.has(c.id) && c.card.by?.id !== me) out.push(c.id);
+  for (const l of board.lanes) for (const c of l.cards) if (!before.has(c.id) && c.card.by?.id !== me && !(c.card.anon && mine?.has(c.id))) out.push(c.id);
   return out;
 }
 
