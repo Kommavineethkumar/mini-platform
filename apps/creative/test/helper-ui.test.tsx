@@ -128,6 +128,25 @@ describe("session helper", () => {
     expect(root.querySelectorAll(".card.helper-lit").length).toBe(2);
   });
 
+  it("goes over to the cards it points at, labelled as the helper, and comes home", async () => {
+    vi.useFakeTimers();
+    try {
+      const note: Row = { id: "hn:x", value: { t: "helpnote", kind: "groups", why: "asked", text: "One theme stands out.", by: ben, at: Date.now(), groups: [{ name: "Onboarding and emails", lane: "ideas", cards: ["a", "b"] }] } };
+      await open({ labsHelper: true }, [...alike(1), helperRow(), note]);
+      await press(strip()!.querySelector(".helper-chip"));
+      const guide = root.querySelector<HTMLElement>(".helper-guide")!;
+      expect(guide.getAttribute("aria-hidden")).toBe("true");
+      expect(guide.textContent).toBe("Helper");
+      expect(strip()!.querySelector(".helper-face")!.classList.contains("helper-away")).toBe(true);
+      await act(async () => { vi.advanceTimersByTime(300); });
+      expect(root.querySelectorAll(".card.helper-touched").length).toBe(1);
+      await act(async () => { vi.advanceTimersByTime(5000); });
+      expect(root.querySelector(".helper-guide")).toBeNull();
+      expect(root.querySelectorAll(".card.helper-lit").length).toBe(0);
+      expect(strip()!.querySelector(".helper-face")!.classList.contains("helper-away")).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("stacks a theme with one press when card stacks are on", async () => {
     const note: Row = { id: "hn:x", value: { t: "helpnote", kind: "groups", why: "asked", text: "A theme.", by: ben, at: 5, groups: [{ name: "Onboarding", lane: "ideas", cards: ["a", "b"] }] } };
     const room = await open({ labsHelper: true, labsStacks: true }, [...alike(1), helperRow(), note]);

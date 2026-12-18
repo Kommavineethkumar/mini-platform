@@ -82,11 +82,30 @@
   animation: creative-helper-lean var(--dur-slow) var(--ease-pop) both; animation-delay: calc(var(--hl, 0) * var(--dur-fast));
 }
 
+/* The helper's visit: a small copy of its face, in the agent colour and labelled, glides from its seat to each card it
+   talks about and taps it, then floats home. Its seat shows an empty, dashed spot while it is away. */
+.creative-app .helper-guide {
+  position: fixed; left: 0; top: 0; pointer-events: none; display: inline-flex; align-items: center; gap: var(--sp-05);
+  z-index: 4; /* style-ok: the helper's face passes over the cards and the tray, below dialogs and menus */
+  transition: translate var(--dur-slow) var(--ease-pop), opacity var(--dur-enter) var(--ease); animation: creative-helper-lift var(--dur-enter) var(--ease-pop) both;
+}
+.creative-app .helper-guide > :first-child { scale: .8; transform-origin: top left; filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--agent) 35%, transparent)); } /* style-ok: a soft glow in the agent colour under a moving face, not an elevation */
+.creative-app .helper-guide-tag {
+  padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--agent); color: var(--on-accent, var(--raised));
+  font-size: var(--fs-meta); font-weight: var(--fw-semibold); white-space: nowrap;
+}
+.creative-app .helper-guide.going { opacity: 0; }
+.creative-app .helper-face { transition: opacity var(--dur-enter) var(--ease); }
+.creative-app .helper-face.helper-away { opacity: .25; }
+.creative-app .card.helper-lit.helper-touched { animation: creative-helper-tap var(--dur-slow) var(--ease-pop) both; }
+
 @keyframes creative-helper-in { from { opacity: 0; translate: 0 -6px; } to { opacity: 1; translate: none; } }
 @keyframes creative-helper-breathe { 0%, 100% { opacity: .3; scale: .8; } 50% { opacity: 1; scale: 1; } }
 @keyframes creative-helper-word { from { opacity: 0; translate: 0 4px; filter: blur(2px); } to { opacity: 1; translate: none; filter: none; } }
 @keyframes creative-helper-sheet { from { opacity: 0; scale: 1 0; } to { opacity: 1; scale: none; } }
 @keyframes creative-helper-fan { from { opacity: 0; translate: 0 calc(-1 * var(--sp-3)); scale: .97; } to { opacity: 1; translate: none; scale: none; } }
+@keyframes creative-helper-lift { from { opacity: 0; scale: .6; } to { opacity: 1; scale: none; } }
+@keyframes creative-helper-tap { 0% { scale: 1; } 35% { scale: .985; } 70% { scale: 1.025; } 100% { scale: 1.01; } }
 @keyframes creative-helper-lean { from { scale: 1; } 50% { scale: 1.02; } to { scale: 1; } }
 
 :root[data-motion="reduced"] .creative-app .helper-strip, :root[data-motion="reduced"] .creative-app .helper-word, :root[data-motion="reduced"] .creative-app .helper-note.fresh li,
@@ -104,4 +123,5 @@
   .creative-app .helper-chip, .creative-app .helper-earlier-toggle { border: 1px solid ButtonText; }
   .creative-app .helper-strip::before, .creative-app .helper-strip::after { background: CanvasText; }
   .creative-app .card.helper-lit { outline: 2px solid Highlight; }
+  .creative-app .helper-guide-tag { border: 1px solid CanvasText; }
 }
