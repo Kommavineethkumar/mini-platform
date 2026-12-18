@@ -11179,6 +11179,13 @@
           "default": false
         },
         {
+          "key": "labsMotion",
+          "type": "boolean",
+          "title": "Labs: Lively motion in Creative",
+          "description": "Lively motion in Creative: everything that moves in a session moves with one feel. Each moment a live room has gets one curve sampled from a real spring: new cards, pins, faces and tickets land with a soft bounce; lanes make room without bouncing; things that go leave quickly; a card picked up comes to your hand at once and one put down settles with a small bounce like paper on a table; a nudge or a mention wiggles; and the room's celebrations spring up bigger. A busy room moves a little quicker, so it never wobbles all at once. Reactions float for exactly as long as they last. Under reduced motion it all becomes gentle fades and the view cuts instead of gliding; with motion off nothing moves. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTogether",
           "type": "boolean",
           "title": "Labs: Build an app together",
