@@ -21,7 +21,9 @@
 // Once this device knows the frame went somewhere besides the app (a review or a talk), the mark opens one panel listing every
 // place in order (the app, the review, the talk, the saved sketch); otherwise it is exactly as above. The kept line stays.
 // Live in the review too: the review's sketch key goes with the mark from that record (never shown), so the mark can ask Creative
-// how many people are in that review now (FrameWhereMark.tsx).
+// how many people are in that review now (FrameWhereMark.tsx). The review travels with the board: a frame that carries a sketch's
+// key on the board has that review on every device, ahead of this device's record (`reviewHere`), so another device lists the
+// review, opens it and asks its live count too.
 import type { RefObject } from "preact";
 import type { MutableRef } from "preact/hooks";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -35,7 +37,7 @@ import { readBook, TRAIL_BOOK_KEY } from "./trail";
 import { frameTalkKey, onTalked, readTalksIn, talkFor, talkHere, type TalkHere, type TalkRecord } from "./talkAgain";
 import { FrameWhereMark } from "./FrameWhereMark";
 import { madeWords, whereOpens, type WhereAct } from "./frameWhere";
-import { onSketchReviewKept, readSketchReviewsIn, sketchReviewEntry, type SketchReview } from "./sketchReview";
+import { frameReviewKey, onSketchReviewKept, readSketchReviewsIn, reviewHere, sketchReviewEntry, type ReviewHere, type SketchReview } from "./sketchReview";
 import "./madeMark.css";
 
 export { madeWords };
@@ -43,7 +45,7 @@ export { madeWords };
 export const madeLabel = (app: string): string => `${madeWords(app)}, open it in Builder`;
 
 /** A mark as shown: with the kept sketch against the frame now, when there is something to say (sketchKept.ts). */
-export type ShownMark = MadeMark & { kept?: KeptCompare; talked?: TalkHere; review?: { title?: string; key?: string } };
+export type ShownMark = MadeMark & { kept?: KeptCompare; talked?: TalkHere; review?: Partial<ReviewHere> };
 
 /**
  * The frames on `board` that apps were made from, read from Trail's book on this device: when the lab is on, when the board
@@ -87,8 +89,9 @@ export function useMadeMarks(on: boolean, kv: Kv | undefined, board: string | nu
     if (!on) return [];
     if (!book) return null;
     return madeMarks(book, board, doc).map((m) => {
-      const kept = keptCompare(doc, m.frame), talked = talkHere(talkFor(talks, board, m.frame), frameTalkKey(doc.get(m.frame))), sent = sketchReviewEntry(reviews, board, m.frame);
-      return { ...m, ...(kept ? { kept } : {}), ...(talked ? { talked } : {}), ...(sent ? { review: { ...(sent.title ? { title: sent.title } : {}), key: sent.sketchKey } } : {}) };
+      const kept = keptCompare(doc, m.frame), talked = talkHere(talkFor(talks, board, m.frame), frameTalkKey(doc.get(m.frame)));
+      const review = reviewHere(sketchReviewEntry(reviews, board, m.frame), frameReviewKey(doc.get(m.frame)));
+      return { ...m, ...(kept ? { kept } : {}), ...(talked ? { talked } : {}), ...(review ? { review } : {}) };
     });
   }, [on, book, board, doc, talks, reviews]);
 }

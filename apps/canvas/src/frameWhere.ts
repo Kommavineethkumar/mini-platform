@@ -14,7 +14,8 @@
 //   it was: it opens the app, or it is words.
 //
 // Say only what was confirmed (docs/design/trail.md): each state says where it comes from. The app's "Made from this frame" is
-// what Builder told this board when it made the app (the frame's own mark); "Sketch sent for review" is what this device did; the
+// what Builder told this board when it made the app (the frame's own mark); "Sketch sent for review" is what this device did, or what
+// the board says when the frame carries the review's key (The review travels with the board, sketchReview.ts), never Creative's word; the
 // talk's state is Creative's answer for this opening only, in the kit's shared words (trailSaid.ts), and "Creative review not
 // confirmed" while there is none; the saved sketch is the board's own. A talk known only from the key the frame carries on the board
 // (The talk travels with the board) is listed the same way: the key says which talk, never how it is going.
@@ -63,8 +64,9 @@ export interface FrameWhereInput {
   /** The app's project, when this device's book knows it: the only way to open the app. */
   project?: string;
   /**
-   * The frame was sent for review from this device; `title` is the name it was offered under, when kept, and `key` the sketch's key
-   * it went with (asked by, for the review's live count; never shown).
+   * The frame's sketch was sent for review: from this device, or by anyone, when the frame carries the sketch's key on the board
+   * (sketchReview.ts `reviewHere`). `title` is the name it was offered under, kept only by the device that sent it, and `key` the
+   * sketch's key it went with (asked by, for the review's live count; never shown).
    */
   review?: { title?: string; key?: string } | null;
   /** The frame has a talk known here: talked over from this device, or carrying a talk's key on the board (talkAgain.ts `talkHere`). */
@@ -122,7 +124,7 @@ export function talkLiveOf(i: Pick<FrameWhereInput, "talked" | "going" | "live">
   return i.talked && i.going?.state !== "none" ? liveCount(i.live) : null;
 }
 
-/** Whether the review of the sketch is live: its count, only for a frame sent for review from here. */
+/** Whether the review of the sketch is live: its count, only for a frame whose review is known here. */
 export const reviewLiveOf = (i: Pick<FrameWhereInput, "review" | "reviewLive">): number | null => (i.review ? liveCount(i.reviewLive) : null);
 
 /**

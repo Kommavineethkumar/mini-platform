@@ -20,15 +20,30 @@
 // - Only words: the app's name and its parts. Never a person, a vote, a card or an id of anyone.
 // - Lab off: no key is kept, `made` is not served, and nothing is found.
 //
+// The review travels with the board (docs/design/trail.md "The review travels with the board"): the record above is only this
+// device's, so on another device the review could not be opened again, counted live or followed into an app. Now a session started
+// about a sketch is listed with the sketch's key, `review: "<key>"` beside its title and kind in the list of sessions (model.ts
+// `SessionInfo`), which every device in the workspace syncs: the random key alone, no title, card, person or vote.
+//
+// - Read in this order: the sessions listed with the key, else the one this device's record names, only while it is listed here;
+//   of several, the earliest listed (by when it was made, then its id), the same on every device (`reviewSessionOf`). This holds for
+//   Open from Where this frame went (App.tsx), `review-live` (feedbackLink.ts) and Builder's `made` (`followSketch`).
+// - A session found only by this device's record (started before this) gets the key on its listing when it is opened again here
+//   (`listReviewOn`), merged, so other devices find it from then on.
+// - What stays on this device: which app a session became the review of (`made`, above) and everything else in the record. The
+//   session's own `sketch` entry must still carry the same key before anything is written or counted, so a key alone, even one
+//   copied onto another listing, reaches nothing else.
+//
 // Pure but for the functions handed the kv and the rooms.
 import type { TrailEntry, TrailStop } from "@mini/kit";
 import { parseWorkSketchKey, type Kv, type MiniCollab, type WorkReviewMade } from "@mini/sdk";
 import { HANDOFF_KEY } from "./handoff";
 import {
-  appOutlineId, isAppOutline, OUTLINE_LIMITS, oneLine, roomOf, SESSION_ID, validItem, type AppOutline, type CardApp, type Item, type OutlineWords,
-  type ScreenWords, type SessionInfo,
+  appOutlineId, earliestListed, isAppOutline, OUTLINE_LIMITS, oneLine, roomOf, sessionProblem, SESSION_ID, validItem, type AppOutline, type CardApp, type Item,
+  type OutlineWords, type ScreenWords, type SessionInfo,
 } from "./model";
 import { keptSketch } from "./sketchSession";
+import type { TalkListRoom } from "./talkAgain";
 import { readBook, roomSettled, TRAIL_BOOK_KEY } from "./trail";
 
 /** Where this device keeps the sessions started from a sketch, by the sketch's key, and the app each became the review of. */
@@ -104,6 +119,43 @@ export async function reviewSessionIn(kv: Pick<Kv, "get"> | undefined, sketchKey
   try { return readSketchReviews(await kv.get(SKETCH_REVIEWS_KEY)).find((e) => e.sketchKey === sketchKey)?.session ?? null; } catch { return null; }
 }
 
+// ------------------------------------------------------------------ which session a review is, in the list of sessions
+
+/** A listed session's sketch key (`review`), read strictly: 16 letters and digits. Null otherwise. */
+export function reviewSketchOf(info: unknown): string | null {
+  const r = rec(info)?.review;
+  return typeof r === "string" ? parseWorkSketchKey(r) : null;
+}
+
+/**
+ * The session the sketch with this key was sent to, as this device can tell: the earliest of those listed with the key and the one
+ * this device's record names, counting only sessions still listed in `sessions` (the list's room as read). Null when there is none.
+ */
+export function reviewSessionOf(sketchKey: string, mine: string | null, sessions: Iterable<{ id: string; value: unknown }>): string | null {
+  if (!parseWorkSketchKey(sketchKey)) return null;
+  return earliestListed(sessions, (e) => reviewSketchOf(e.value) === sketchKey || e.id === mine);
+}
+
+/** `reviewSessionOf` with this device's record read from its kv (none when it cannot be read). */
+export async function reviewSessionHere(kv: Pick<Kv, "get"> | undefined, sketchKey: string, sessions: Iterable<{ id: string; value: unknown }>): Promise<string | null> {
+  return reviewSessionOf(sketchKey, await reviewSessionIn(kv, sketchKey), sessions);
+}
+
+/** The review's session from what a link handler reads: by the list of sessions when it has one, else by this device's record alone. */
+export async function reviewSessionFor(pane: { kv: Pick<Kv, "get"> | undefined; sessions?: (() => Iterable<{ id: string; value: unknown }>) | undefined }, sketchKey: string): Promise<string | null> {
+  return pane.sessions ? reviewSessionHere(pane.kv, sketchKey, pane.sessions()) : reviewSessionIn(pane.kv, sketchKey);
+}
+
+/**
+ * Put the sketch's key on a listed session that carries none (one found only by this device's record), so every device that lists it
+ * finds the review. Merged with any other change to the listing; quiet when it cannot be written (the record here still finds it).
+ */
+export async function listReviewOn(room: TalkListRoom | null | undefined, session: string, sketchKey: string): Promise<boolean> {
+  const info = room?.get(session)?.value;
+  if (!room || room.readOnly || !info || !parseWorkSketchKey(sketchKey) || "review" in info || sessionProblem(info) !== null) return false;
+  try { await room.patch(session, { review: sketchKey }, info); return true; } catch { return false; }
+}
+
 // ------------------------------------------------------------------ the sessions from a Builder app
 
 /**
@@ -156,6 +208,8 @@ export interface FollowPane {
   kv: Kv | undefined;
   /** A session as the list of sessions has it in this workspace, or undefined when it is not listed here. */
   listed: (session: string) => SessionInfo | undefined;
+  /** The list of sessions as read now, to find the review by the key its listing carries; left out: this device's record alone. */
+  sessions?: () => Iterable<{ id: string; value: unknown }>;
   /** The room of a session a session screen has open; else undefined. */
   openRoom?: (session: string) => unknown;
 }
@@ -188,15 +242,19 @@ async function writeMade(room: MadeRoom, m: WorkReviewMade, until: number, clock
  * Builder's `made`: the session started about the sketch with this key becomes the review session of the app. True when it did
  * (or already had); false when there is no such session here, it is not listed in this workspace, the person can only view it,
  * its sketch has another key, the write was refused, or `until` passed. A session not open here is opened with presence off, so
- * nobody is shown in it, and closed after.
+ * nobody is shown in it, and closed after. The review travels with the board: the session is found by the key its listing carries
+ * first (`reviewSessionOf`), so an app made on another device than the one that sent the review still finds it; this device then
+ * notes the session as that app's.
  */
 export async function followSketch(m: WorkReviewMade, until: number, pane: FollowPane, clock: () => number = Date.now): Promise<boolean> {
   const { collab, kv } = pane;
   if (!collab || !kv) return false;
   let reviews: SketchReview[];
   try { reviews = readSketchReviews(await kv.get(SKETCH_REVIEWS_KEY)); } catch { return false; }
-  const r = reviews.find((e) => e.sketchKey === m.sketchKey);
-  if (!r || !pane.listed(r.session)) return false;
+  const mine = reviews.find((e) => e.sketchKey === m.sketchKey) ?? null;
+  const session = pane.sessions ? reviewSessionOf(m.sketchKey, mine?.session ?? null, pane.sessions()) : mine?.session ?? null;
+  if (!session || !pane.listed(session)) return false;
+  const r: SketchReview = mine?.session === session ? mine : { sketchKey: m.sketchKey, session, at: clock() };
   const again = r.made?.project === m.project;
   const open = pane.openRoom?.(r.session);
   let ok = false;

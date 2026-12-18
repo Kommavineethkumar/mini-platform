@@ -14,8 +14,28 @@
 // - Where this frame went (FrameWhereMark.tsx): an entry may also keep `title`, the name the review was offered under (the frame's
 //   name as sent, one line of at most 120), so the panel can name the review. Entries without it read as before.
 //
-// Pure, but for `sketchReviewIn` and `keepSketchReviewIn`, which are handed this device's kv.
+// The review travels with the board (docs/design/trail.md "The review travels with the board"): the record above is only this
+// device's, so a collaborator on another device saw no review row under the frame, could not open the review, and "Make an app from
+// this" there carried no review for Creative to follow. Now the frame itself carries the sketch's key, `review: { sketch }` on the
+// board (model.ts), which the board syncs to everyone on it: the random key alone, no title, no session, no person, no time.
+//
+// - The board's key wins. Canvas reads the frame's key first and falls back to this device's record (`reviewHere`, and
+//   `sketchReviewIn` with the key on the board), for the review row in Where this frame went, its live count, Open, and the key Make an
+//   app from this hands Builder. A record with another key (two people sent the sketch before the board synced) is left behind.
+// - Which key the board holds. Unlike the talk, whose first key always stays, a review is sent again on purpose: "Start a session
+//   about this" makes a fresh key each time, and the newest review is the one that follows the sketch into the app. So a fresh send
+//   puts its key on the frame over any other (`markReviewInRoom` with `replace`); two at once are settled by the board's own room, the
+//   same answer for everyone. Opening the review again (Where this frame went) never changes the frame's key: it only puts the key on
+//   a frame that carries none yet (a review sent before this, known only to this device's record), so other devices find it too.
+// - What stays on this device. The name the review was offered under (`title`) stays in `mini.canvas.sketchreviews.v1`: a device
+//   that knows the review only from the board names it "Review of the sketch", the name for a review kept without one. Its state
+//   still reads "Sketch sent for review", which is what the board says, never a word from Creative.
+// - A copy of the frame does not carry the key (madeIn.ts `withoutMadeIn`), so a copy never opens the original's review.
+//
+// Pure, but for `sketchReviewIn`, `keepSketchReviewIn` and `markReviewInRoom`, which are handed this device's kv or the board's room.
 import { WORK_SKETCH_KEY, type Kv } from "@mini/sdk";
+import type { CanvasRoom } from "./collab";
+import { isBox, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
 
 export const SKETCH_REVIEWS_KEY = "mini.canvas.sketchreviews.v1";
 export const SKETCH_REVIEWS_LIMITS = { entries: 40, board: 200, title: 120 } as const;
@@ -114,8 +134,12 @@ export async function readSketchReviewsIn(kv: Pick<Kv, "get"> | undefined): Prom
   try { return readSketchReviews(await kv.get(SKETCH_REVIEWS_KEY)); } catch { return []; }
 }
 
-/** The key `frame` on `board` was last sent for review with, read from this device's kv; null when none or unreadable. */
-export async function sketchReviewIn(kv: Pick<Kv, "get"> | undefined, board: string | null, frame: string): Promise<string | null> {
+/**
+ * The key of the review `frame` on `board` was sent to: `onBoard`, the key the frame carries on the board (`frameReviewKey`), when it
+ * has one, else the key this device last sent it with, read from this device's kv; null when neither or unreadable.
+ */
+export async function sketchReviewIn(kv: Pick<Kv, "get"> | undefined, board: string | null, frame: string, onBoard: string | null = null): Promise<string | null> {
+  if (onBoard && WORK_SKETCH_KEY.test(onBoard)) return onBoard;
   if (!kv || !board) return null;
   try { return sketchReviewFor(readSketchReviews(await kv.get(SKETCH_REVIEWS_KEY)), board, frame); } catch { return null; }
 }
@@ -125,4 +149,58 @@ export async function keepSketchReviewIn(kv: Pick<Kv, "get" | "set"> | undefined
   if (!kv) return;
   try { await kv.set(SKETCH_REVIEWS_KEY, storedSketchReviews(keepSketchReview(readSketchReviews(await kv.get(SKETCH_REVIEWS_KEY)), r))); } catch { return; /* the next send for review keeps it */ }
   for (const fn of [...kept]) fn();
+}
+
+// ------------------------------------------------------------------ the review on the board
+
+/** The sketch's key a frame carries on the board (`review: { sketch }`), read strictly: only a frame's, exactly `{ sketch }`. Else null. */
+export function frameReviewKey(s: Shape | undefined): string | null {
+  if (!isBox(s) || s.kind !== "frame") return null;
+  const r = rec((s as { review?: unknown }).review);
+  if (!r || Object.keys(r).length !== 1 || typeof r.sketch !== "string" || !WORK_SKETCH_KEY.test(r.sketch)) return null;
+  return r.sketch;
+}
+
+/** A frame's review as this device knows it: the sketch's key, and the name it was offered under when this device sent that key. */
+export interface ReviewHere { key: string; title?: string }
+
+/**
+ * The frame's review: the board's key when the frame carries one (with this device's name for it only when this device sent that
+ * very key), else this device's record. Null when neither names a review.
+ */
+export function reviewHere(mine: SketchReview | null | undefined, onBoard: string | null | undefined): ReviewHere | null {
+  const board = onBoard && WORK_SKETCH_KEY.test(onBoard) ? onBoard : null;
+  const r = board ? (mine?.sketchKey === board ? mine : null) : mine;
+  const key = board ?? mine?.sketchKey;
+  if (!key) return null;
+  return { key, ...(r?.title ? { title: r.title } : {}) };
+}
+
+/**
+ * Put the sketch's key on `frame` in the board's `room`, over the frame as stored and merged with whatever else changed there (not a
+ * step of Undo, as the made mark and the talk's key are written): only on a live board this person can write to, and only on a frame.
+ * `replace` (a fresh send for review) puts it over any key the frame carries, so the newest review follows; without it (opening the
+ * review again) only a frame that carries none takes it. True when the frame carries this key now.
+ */
+export async function markReviewInRoom(
+  room: Pick<CanvasRoom, "get" | "batch" | "status" | "readOnly"> | null | undefined, frame: string, key: string, o: { replace?: boolean } = {},
+): Promise<boolean> {
+  if (!room || !WORK_SKETCH_KEY.test(key)) return false;
+  const seen = room.get(frame);
+  if (room.status !== "live" || room.readOnly || !seen || seen.pending || !isBox(seen.value) || seen.value.kind !== "frame") return false;
+  if (frameReviewKey(seen.value) === key) return true;
+  if ("review" in seen.value && !o.replace) return false;
+  try {
+    await room.batch([{ op: "set", id: frame, value: { ...seen.value, review: { sketch: key } } as Shape, base: seen.value }]);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+/** The op that puts the sketch's key on `frame` in `doc`, by the same rule as `markReviewInRoom`, or none. */
+export function reviewOps(doc: Doc, frame: ShapeId, key: string, o: { replace?: boolean } = {}): DocOp[] {
+  const s = doc.get(frame);
+  if (!WORK_SKETCH_KEY.test(key) || !isBox(s) || s.kind !== "frame" || frameReviewKey(s) === key || ("review" in s && !o.replace)) return [];
+  return [{ op: "update", id: frame, patch: { review: { sketch: key } } as Partial<Shape> }];
 }
