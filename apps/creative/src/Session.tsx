@@ -27,6 +27,7 @@ import { ReactionFloat } from "./liveSignals";
 import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
 import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
+import { useSessionSound } from "./useSound";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
@@ -2084,6 +2085,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     }, ARRIVED_MS);
     arrivedTimers.current.add(t);
   }, [board, ready, me.id]);
+  // Sound for live moments (Labs, useSound.ts): off unless Creative's `labsSound` is on; other streams call cue() from sound.ts.
+  useSessionSound({ kind, meId: me.id, peers, board, arrived, hidden: rules.hidden, roundLive, live, ready, playOn });
 
   useEffect(() => {
     if (!full || stageId !== null) return;
@@ -3001,7 +3004,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {live && playOn && peers.some((p) => p.id !== me.id) && (
             <MenuItem icon="send" onClick={() => { setMenu(null); setTimeout(() => openSay(live), 0); }}>Say something</MenuItem>
           )}
-          {live && playOn && (
+          {live && (playOn || soundsOn) && (
             <MenuItem icon="speaker" check={soundsOn} onClick={() => { setMenu(null); setSoundOn(!soundsOn); setSaid(soundsOn ? "Sounds off" : "Sounds on"); }}>Play sounds</MenuItem>
           )}
           {live && (

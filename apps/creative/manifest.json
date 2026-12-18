@@ -79,6 +79,21 @@
       "default": false
     },
     {
+      "key": "labsSound",
+      "type": "boolean",
+      "title": "Labs: Sound for live moments",
+      "description": "Small, soft sounds for what other people do in a live session, made on the spot with nothing downloaded: someone joining is heard as two notes of their own, picked from their colour; another person's card lands with a note from its lane's side; reactions, votes shown, the start and the end each have their moment. Every sound is in the session's own key (a brainstorm sparkles, a meeting is soft, a build is wooden, a review is glassy), so many at once still sound like one chord. What you do yourself makes no sound, and a busy room gets quieter, not louder. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSoundVolume",
+      "type": "enum",
+      "title": "Labs: How loud live moments are",
+      "description": "How loud Sound for live moments plays, when it is on. Even Loud stays soft.",
+      "options": ["Quiet", "Medium", "Loud"],
+      "default": "Quiet"
+    },
+    {
       "key": "labsStacks",
       "type": "boolean",
       "title": "Labs: Card stacks",
@@ -103,7 +118,7 @@
       "key": "labsPlay",
       "type": "boolean",
       "title": "Labs: Playful sessions",
-      "description": "Playful sessions in a live Creative session: reactions rise from the card each person is looking at, each kind with its own motion (a nod, a clap, a slow float for love, a wobble for a laugh, a hesitant tilt for not sure), and quick repeats from one person count up on one mark (×3). When several people send the same reaction within a couple of seconds it becomes a chorus, one larger mark ringed with their colours. More › Wave at everyone waves at the room; a small note at the foot of the screen says who waved (Wave back) or who just arrived (Wave hello), and goes by itself; a wave that answers yours is a high five. More › Say something puts a short line (80 characters) in a bubble on the card you are on for a few seconds, with writing dots there while you type. When everyone here has added a card, everyone has voted, or the board reaches 10, 25, 50 or 100 cards, one line at the top says so and small cards in everyone's colours pop out of it. More › Play sounds adds soft sounds, off unless you turn it on, kept on this device: each person has a note of their own, so reactions, a chorus and a moment play as a small tune. Under reduced motion nothing moves and the same words are said once. Off by default; also in Settings › Labs.",
+      "description": "Playful sessions in a live Creative session: reactions rise from the card each person is looking at, each kind with its own motion (a nod, a clap, a slow float for love, a wobble for a laugh, a hesitant tilt for not sure), and quick repeats from one person count up on one mark (×3). When several people send the same reaction within a couple of seconds it becomes a chorus, one larger mark ringed with their colours. More › Wave at everyone waves at the room; a small note at the foot of the screen says who waved (Wave back) or who just arrived (Wave hello), and goes by itself; a wave that answers yours is a high five. More › Say something puts a short line (80 characters) in a bubble on the card you are on for a few seconds, with writing dots there while you type. When everyone here has added a card, everyone has voted, or the board reaches 10, 25, 50 or 100 cards, one line at the top says so and small cards in everyone's colours pop out of it. More › Play sounds turns on Creative's one sound switch (Sound for live moments): each person has a note of their own, so reactions, a chorus and a moment play as a small tune. Under reduced motion nothing moves and the same words are said once. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
