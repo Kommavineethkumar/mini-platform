@@ -1,7 +1,6 @@
 // Document reviews in the Portal app (Prompt 32; docs/PORTAL_API.md "Document reviews"). A review link opens Reader at the
-// revision, page and passage through the `open.review` intent; the Portal app never names or requires Reader. When no app
-// answers it (Reader is not installed) the person reads the revision's page text here instead, which is also the accessible
-// fallback for a PDF without a text layer.
+// revision, page and passage through the `open.review` intent. If no compatible reader can open the review in this context,
+// Portal shows the exact revision's available page text, or explains that the page has no text layer.
 
 /** What a note's link carries: the review, the revision it was written on, the page and the passage. No file path. */
 export interface ReviewRef { reviewId: string; revision: number; page: number; quote?: string | null; commentId?: string }

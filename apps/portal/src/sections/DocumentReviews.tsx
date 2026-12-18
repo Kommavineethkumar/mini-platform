@@ -1,5 +1,5 @@
 // Document reviews of one project (Prompt 32): each review, its notes with where they stand in the latest revision, and
-// "Open in Reader" at the exact revision and passage. Without Reader the page's text is shown here instead.
+// "Open in Reader" at the exact revision and passage. If no reader can open it here, draw the available page text instead.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Pill, Section, textPx } from "@mini/kit";
@@ -165,11 +165,11 @@ function ReviewNotes({ open, projectId, listedRevision, isOpen }: { open: OpenRe
               void openRef(failedPage.ref, failedPage.revision, failedPage);
             }}>Retry page text</button>}
           {fallback && (
-            <section key="fallback-text" ref={pageText} tabIndex={-1} aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: "var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--fill2)" }}>
-              <div class="muted">Reader is not installed, so here is the text of revision {fallback.revision}, page {fallback.view.page}.</div>
+            <section key="fallback-text" ref={pageText} tabIndex={-1} aria-label={`${fallback.view.hasText ? "Text of revision" : "Revision"} ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: "var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--fill2)" }}>
+              <div class="muted">Reader isn’t available here. Revision {fallback.revision}, page {fallback.view.page}.</div>
               {fallback.view.hasText
                 ? <p style={{ whiteSpace: "pre-wrap" }}>{fallback.view.before}{fallback.view.quote && <mark>{fallback.view.quote}</mark>}{fallback.view.after}</p>
-                : <p>This page has no text layer (it looks like a scan). Install Reader to see the page itself.</p>}
+                : <p>This page has no text layer. A PDF reader is needed to see the original page.</p>}
             </section>
           )}
         </div>

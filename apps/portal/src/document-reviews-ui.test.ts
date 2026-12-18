@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 // The Portal's "Document reviews" section as a reviewer meets it: a review with no notes yet is still openable in Reader
-// (the latest revision, page 1), and with no Reader installed the page text is shown instead.
+// (the latest revision, page 1), and when no handler can open it the available page text is shown instead.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
 
-const world = vi.hoisted(() => ({ sent: [] as unknown[], list: "reviews" as "reviews" | "empty" | "unsupported" | "failed", listReads: 0, context: { workspace: "review-workspace" }, reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, fallbackHold: null as Promise<void> | null, failFallback: false, latestListed: 2, latestDetail: 2, useDetailCache: false, detailReads: 0, notePage: null as number | null, secondNote: false, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
+const world = vi.hoisted(() => ({ sent: [] as unknown[], list: "reviews" as "reviews" | "empty" | "unsupported" | "failed", listReads: 0, context: { workspace: "review-workspace" }, reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, fallbackHasText: true, fallbackHold: null as Promise<void> | null, failFallback: false, latestListed: 2, latestDetail: 2, useDetailCache: false, detailReads: 0, notePage: null as number | null, secondNote: false, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
 
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
@@ -37,12 +37,12 @@ vi.mock("./portal", async (orig) => {
     world.fallbackReads++;
     if (world.fallbackHold) await world.fallbackHold;
     if (world.failFallback) throw new Error("Page text temporarily unavailable");
-    return { review: { id: world.fallback.id, projectId: world.fallback.projectId }, revision: { revision: 2, fileName: "plan.pdf" }, textLayer: true, pages: [{ page: world.fallback.page, text: "Launch plan. Budget revised.", hasText: true }] };
+    return { review: { id: world.fallback.id, projectId: world.fallback.projectId }, revision: { revision: 2, fileName: "plan.pdf" }, textLayer: world.fallbackHasText, pages: [{ page: world.fallback.page, text: world.fallbackHasText ? "Launch plan. Budget revised." : "", hasText: world.fallbackHasText }] };
   },
 }; });
 
 const root = document.createElement("div");
-afterEach(() => { render(null, root); world.list = "reviews"; world.listReads = 0; world.context.workspace = "review-workspace"; world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.fallbackHold = null; world.failFallback = false; world.latestListed = 2; world.latestDetail = 2; world.notePage = null; world.secondNote = false; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
+afterEach(() => { render(null, root); world.list = "reviews"; world.listReads = 0; world.context.workspace = "review-workspace"; world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.fallbackHasText = true; world.fallbackHold = null; world.failFallback = false; world.latestListed = 2; world.latestDetail = 2; world.notePage = null; world.secondNote = false; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
 
 async function open() {
   const { DocumentReviews } = await import("./sections/DocumentReviews");
@@ -64,12 +64,28 @@ describe("a review with no notes yet", () => {
     expect(world.sent).toEqual([{ intent: "open.review", data: { review: { reviewId: "drv_1", revision: 2, page: 1 } } }]);
   });
 
-  it("with no Reader installed, shows the latest revision's page 1 text", async () => {
-    world.reader = false;
+  it("shows the latest revision’s page 1 text when no handler is available here", async () => {
+    world.reply = Promise.resolve({ ok: false, status: "none" });
     const button = await open();
     await act(async () => { button.click(); });
-    await vi.waitFor(() => expect(root.textContent).toContain("Launch plan. Budget revised."));
-    expect(root.textContent).toContain("Reader is not installed, so here is the text of revision 2, page 1.");
+    const page = () => root.querySelector('section[aria-label="Text of revision 2, page 1"]');
+    await vi.waitFor(() => expect(page()?.textContent).toContain("Launch plan. Budget revised."));
+    expect(page()?.textContent).toContain("Reader isn’t available here. Revision 2, page 1.");
+    expect(page()?.textContent).not.toContain("not installed");
+    expect(world.sent).toHaveLength(1);
+    expect(world.fallbackReads).toBe(1);
+  });
+
+  it("identifies the exact page without promising text or telling the user to install Reader", async () => {
+    world.reply = Promise.resolve({ ok: false, status: "no_handler" });
+    world.fallbackHasText = false;
+    const button = await open();
+    await act(async () => { button.click(); });
+    const page = () => root.querySelector('section[aria-label="Revision 2, page 1"]');
+    await vi.waitFor(() => expect(root.textContent).toContain("This page has no text layer."));
+    expect(must(page(), "exact page heading when no text is available").textContent).not.toMatch(/here is the text|not installed|Install Reader/);
+    expect(world.sent).toHaveLength(1);
+    expect(world.fallbackReads).toBe(1);
   });
 });
 
@@ -84,7 +100,7 @@ it.each([
   await act(async () => { button.click(); });
   await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain(message));
   expect(root.textContent).not.toContain("Launch plan. Budget revised.");
-  expect(root.textContent).not.toContain("it looks like a scan");
+  expect(root.textContent).not.toContain("This page has no text layer.");
 });
 
 it.each([{ id: "different", projectId: "p1" }, { id: "drv_1", projectId: "different" }])("refuses notes from a different review or project (%o)", async fixture => {
@@ -221,7 +237,7 @@ it("opens a document review once and does not fetch text while Reader is waiting
     await act(async () => finish({ ok: false, status: "pending" }));
     await vi.waitFor(() => expect(root.textContent).toContain("Reader is waiting for approval in Requests."));
     expect(world.fallbackReads).toBe(0);
-    expect(root.textContent).not.toContain("Reader is not installed");
+    expect(root.textContent).not.toContain("Reader isn’t available here.");
   } finally { finish({ ok: false, status: "cancelled" }); }
 });
 
