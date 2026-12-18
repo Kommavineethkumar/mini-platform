@@ -10446,7 +10446,7 @@
         },
         {
           "id": "work.feedback.canvas",
-          "version": "1.8.0",
+          "version": "1.9.0",
           "features": [
             "answered",
             "update",
@@ -10454,7 +10454,8 @@
             "screen",
             "made",
             "boards",
-            "talk-key"
+            "talk-key",
+            "talk-board"
           ]
         }
       ],
@@ -11904,7 +11905,7 @@
         },
         {
           "id": "work.feedback.creative",
-          "version": "1.8.0",
+          "version": "1.9.0",
           "features": [
             "answered",
             "update",

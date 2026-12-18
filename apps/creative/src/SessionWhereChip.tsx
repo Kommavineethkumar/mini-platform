@@ -15,6 +15,12 @@
 // before, nothing shows, as before. A board Canvas says shows an older version offers Update (sessionWhere.ts): the same open, with
 // Canvas's in-step hint on its link.
 //
+// The talk finds its board everywhere (talkBoard.ts): a talk's session is listed with the talk's key, but the frame it is about is a
+// stop of the path only on the device that started the talk. When the listing carries a key and the path does not know the board,
+// Creative asks Canvas (`talk-board`, 1.9) with the key alone, at the same two moments it asks `boards` (when the session opens, so
+// the talk can make the chip a button on its own, and each time the panel opens) and never otherwise. The answer to an earlier ask,
+// or for another session or key, is dropped; no answer keeps a board Canvas named before, not confirmed (`talkBoardAfter`).
+//
 // Motion: the panel fades and scales in as every kit pop-up does, and not with reduced motion; the rows do not move. Kit tokens
 // only (SessionWhereChip.css). Off, or with nothing known: no button and no panel.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -24,8 +30,9 @@ import { mini, workFeedbackSource, type MiniLink, type WorkBoards } from "@mini/
 import { readBack } from "./handoff";
 import type { Kind } from "./model";
 import { readSketchReviews, SKETCH_REVIEWS_KEY } from "./reviewFollows";
-import { boardsAfter, sessionFacts, sessionWhere, whereLabel, type KnownBoards, type SessionBoard, type SessionPlace } from "./sessionWhere";
+import { boardsAfter, sessionFacts, sessionWhere, talkStopOf, whereLabel, type KnownBoards, type SessionBoard, type SessionPlace } from "./sessionWhere";
 import { readTalks, TALKS_KEY } from "./talkAgain";
+import { listedTalkKey, talkBoardAfter, talkBoardOf, type KnownTalkBoard, type TalkBoard } from "./talkBoard";
 import { trailLab } from "./trail";
 import "./SessionWhereChip.css";
 
@@ -123,6 +130,8 @@ export function useSessionWhere(o: UseSessionWhere): { chip: TrailHereOpen | und
   // Read again when the app the session follows changes: Builder's `made` writes the record and the room together.
   const appName = facts.appName;
   const [asked, setAsked] = useState(0);
+  // The talk travels with the board: the key the list of sessions carries for this session, read again each time the panel opens.
+  const talkKey = useMemo(() => (on ? listedTalkKey(o.session) : null), [on, o.session, asked]);
   useEffect(() => {
     if (!on) { setKept({ made: null, talk: false }); return; }
     let live = true;
@@ -132,6 +141,13 @@ export function useSessionWhere(o: UseSessionWhere): { chip: TrailHereOpen | und
   // The board knows the session: asked of Canvas when the session opens and each time the panel opens; late answers are dropped.
   const source = useMemo(() => { const link = linkApi(); return on && link ? workFeedbackSource(link) : null; }, [on]);
   useEffect(() => () => source?.rest(), [source]);
+  // The link rests once nothing asked of it is still waiting: `boards` and `talk-board` may be out at once.
+  const waiting = useRef(0);
+  const ask = <T,>(call: (s: NonNullable<typeof source>) => Promise<T>): Promise<T> | null => {
+    if (!source) return null;
+    waiting.current++;
+    return call(source).finally(() => { if (--waiting.current === 0) source.rest(); });
+  };
   const [boards, setBoards] = useState<KnownBoards | null>(null);
   const boardAsk = useRef(0);
   useEffect(() => {
@@ -139,11 +155,24 @@ export function useSessionWhere(o: UseSessionWhere): { chip: TrailHereOpen | und
     const n = ++boardAsk.current, session = o.session;
     // Canvas's answer, or none: a board named before then says it is not confirmed now.
     const heard = (list: SessionBoard[] | null) => { if (n === boardAsk.current) setBoards((b) => boardsAfter(b, session, list)); };
-    void source.boards(session).then((a) => heard(boardsOf(a)), () => heard(null)).finally(() => { if (n === boardAsk.current) source.rest(); });
+    void ask((s) => s.boards(session))?.then((a) => heard(boardsOf(a)), () => heard(null));
   }, [source, o.session, asked]);
   const known = boards && boards.session === o.session ? boards : null;
-  const places = useMemo(() => (on ? sessionWhere({ session: o.session, trail: o.trail, ...facts, ...kept, boards: known?.list ?? null, boardsConfirmed: known?.confirmed ?? true }) : []),
-    [on, o.trail, facts, kept, known]);
+  // The talk finds its board everywhere: only for a talk whose board the path does not know, at the same moments as `boards`.
+  const covered = useMemo(() => talkStopOf(o.trail, true) !== null, [o.trail]);
+  const [talkBoard, setTalkBoard] = useState<KnownTalkBoard | null>(null);
+  const talkAsk = useRef(0);
+  useEffect(() => {
+    const n = ++talkAsk.current, session = o.session, key = talkKey;
+    if (!source || !key || covered) return;
+    const heard = (b: TalkBoard | null | undefined) => { if (n === talkAsk.current) setTalkBoard((was) => talkBoardAfter(was, session, key, b)); };
+    void ask((s) => s.talkBoard(key))?.then((a) => heard(talkBoardOf(a)), () => heard(undefined));
+  }, [source, o.session, asked, talkKey, covered]);
+  const talkHere = talkBoard && talkKey && !covered && talkBoard.session === o.session && talkBoard.key === talkKey ? talkBoard : null;
+  const places = useMemo(() => (on ? sessionWhere({
+    session: o.session, trail: o.trail, ...facts, ...kept, talk: kept.talk || !!talkKey,
+    boards: known?.list ?? null, boardsConfirmed: known?.confirmed ?? true, talkBoard: talkHere,
+  }) : []), [on, o.session, o.trail, facts, kept, talkKey, known, talkHere]);
   const [at, setAt] = useState<{ x: number; y: number; w: number; chip: HTMLButtonElement } | null>(null);
   const has = places.length > 0;
   useEffect(() => { if (!has) setAt(null); }, [has]);

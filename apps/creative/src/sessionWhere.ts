@@ -28,12 +28,19 @@
 //   the latest ask; when Canvas gave none since (not there, older, its lab off, late), a board it named before keeps its row and
 //   Open, and says "Canvas board not confirmed" (the kit's shared words, trailSaid.ts) instead of the remembered answer. Update
 //   needs Canvas to have said the board is older, so such a row offers Open.
+// - The talk finds its board everywhere (talkBoard.ts): a talk's session is listed with the talk's key, but the frame it is about is
+//   a stop of the Trail path only on the device that started it. Where the path does not know that board, Creative asks Canvas
+//   (`talk-board`, 1.9) which board holds a frame carrying the key, and the talk row is that board, "The frame this talk is about",
+//   with Open through Canvas's way back. With no answer since, a board Canvas named before keeps its row and Open and says "Canvas
+//   board not confirmed" in place of "The frame this talk is about"; with none, no row. The listing's key also marks a session as a
+//   talk where this device's own record does not, so the path's board stop is then the talk's row.
 //
 // Words only: the names the places had, counts of cards. No people, ids or votes.
 import { TRAIL_BOARD_NOT_CONFIRMED, trailCardsDone, type TrailApp, type TrailStop } from "@mini/kit";
 import { appOutlineId, isAppOutline, type Card, type Kind } from "./model";
 import { keptSketch } from "./sketchSession";
 import { talkProgress } from "./talkAgain";
+import type { KnownTalkBoard } from "./talkBoard";
 
 /** The panel's name and the chip's: "Where Spring launch is". */
 export const whereLabel = (title: string): string => `Where ${title.trim() || "this session"} is`;
@@ -84,7 +91,10 @@ export interface SessionWhereInput extends Partial<SessionFacts> {
   trail?: readonly TrailStop[] | null;
   /** The app a sketch's review followed into (The review follows the sketch into the app), from this device's record. */
   made?: { project: string; name: string } | null;
-  /** This device started the session as a talk over a frame's differences (Pick the talk up again's record). */
+  /**
+   * The session is a talk over a frame's differences: this device's record says it started it (Pick the talk up again), or the list
+   * of sessions carries its key (The talk travels with the board).
+   */
   talk?: boolean;
   /**
    * The boards Canvas says show this session (`boards`), newest first, each way back already read by Creative's rule; `older`
@@ -93,6 +103,11 @@ export interface SessionWhereInput extends Partial<SessionFacts> {
   boards?: readonly SessionBoard[] | null;
   /** False when Canvas gave no answer to the latest ask, so `boards` is only what it said before (`boardsAfter`). */
   boardsConfirmed?: boolean;
+  /**
+   * The talk finds its board everywhere: the board Canvas says holds the frame this talk is about (`talk-board`), for a talk whose
+   * frame the path does not know; `confirmed` false when Canvas gave no answer to the latest ask (`talkBoardAfter`).
+   */
+  talkBoard?: Pick<KnownTalkBoard, "name" | "back" | "confirmed"> | null;
 }
 
 /** One board Canvas says shows the session: its name, whether it shows an older version (when known), and how to open it. */
@@ -158,16 +173,34 @@ function updateOf(name: string, back: Record<string, unknown> | undefined, sessi
   };
 }
 
+/** The newest stop of `app` in a path, or undefined. */
+const newestOf = (trail: readonly TrailStop[], app: TrailApp): TrailStop | undefined => [...trail].reverse().find((s) => s.from === app);
+
+/**
+ * A talk is about a frame on the board that sent it: the path's stop for that board, which is the talk's row rather than a board
+ * row; null when the path does not know it (no path, or not sent from a board), or the session is not a talk.
+ */
+export function talkStopOf(trail: readonly TrailStop[] | null | undefined, talk: boolean): TrailStop | null {
+  const t = trail ?? [];
+  const board = newestOf(t, "canvas");
+  return talk && board && board === t.at(-1) ? board : null;
+}
+
+/** The talk row's Open, from Canvas's way back to the frame: named for what it opens, the frame, on that board. */
+function talkOpenOf(board: string, back: Record<string, unknown>): SessionPlace["open"] {
+  const title = `Open the frame this talk is about, on ${board} in Canvas`;
+  return { label: "Open", name: title, title, to: "canvas", params: back };
+}
+
 /** The rows, in their one order, for the places this device knows. */
 export function sessionWhere(i: SessionWhereInput): SessionPlace[] {
   const trail = i.trail ?? [];
   const sender = trail.at(-1);
-  const newest = (app: TrailApp) => [...trail].reverse().find((s) => s.from === app);
-  const board = newest("canvas");
-  const builder = newest("builder");
+  const board = newestOf(trail, "canvas");
+  const builder = newestOf(trail, "builder");
   const rows: SessionPlace[] = [];
   // A talk is about a frame on the board that sent it: that stop is the talk's row, not a board row.
-  const talkStop = i.talk && board && board === sender ? board : null;
+  const talkStop = talkStopOf(trail, !!i.talk);
   // The boards the session was put on: the board it came from is the same row, so it is never listed twice.
   const shown = [...(i.boards ?? [])];
   // Canvas's words only for its answer to the latest ask; a board it named before is not confirmed now, and offers Open.
@@ -193,6 +226,10 @@ export function sessionWhere(i: SessionWhereInput): SessionPlace[] {
   }
   if (talkStop) {
     rows.push({ kind: "talk", app: "canvas", name: talkStop.title, state: joined(TALK_FRAME, progressWords(i.progress, true)), open: openOf("canvas", talkStop.title, talkStop.back) });
+  } else if (i.talk && i.talkBoard) {
+    // The path does not know the board: Canvas named it. Its words only for its answer to the latest ask; the counts are the session's own.
+    const tb = i.talkBoard;
+    rows.push({ kind: "talk", app: "canvas", name: tb.name, state: joined(tb.confirmed === false ? TRAIL_BOARD_NOT_CONFIRMED : TALK_FRAME, progressWords(i.progress, true)), open: talkOpenOf(tb.name, tb.back) });
   }
   return rows;
 }

@@ -79,10 +79,10 @@ const key = (k: string, target: EventTarget = document.activeElement ?? document
   act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 
 /** Open the session `s-kept` with this path kept on this device and these entries in its room. */
-async function openSession(o: { trail?: unknown[]; entries?: { id: string; value: unknown }[]; kv?: Record<string, unknown> } = {}) {
+async function openSession(o: { trail?: unknown[]; entries?: { id: string; value: unknown }[]; kv?: Record<string, unknown>; listed?: Record<string, unknown> } = {}) {
   if (o.trail) fx.kv.set(TRAIL_BOOK_KEY, [{ key: SESSION, trail: o.trail }]);
   for (const [k, v] of Object.entries(o.kv ?? {})) fx.kv.set(k, v);
-  fx.rooms.set("sessions", fakeRoom([]));
+  fx.rooms.set("sessions", fakeRoom(o.listed ? [{ id: SESSION, value: { title: "Spring launch", kind: "review", by, at: 1, ...o.listed } }] : []));
   fx.rooms.set("*", fakeRoom(o.entries ?? []));
   await act(async () => { render(<App />, root); });
   await flush();
@@ -322,6 +322,127 @@ describe("The board knows the session", () => {
     await openSession();
     await settle();
     expect(calls).toEqual([]);
+    expect(chip()).toBeNull();
+  });
+});
+
+/** A link whose Canvas lists `features` and answers each call by its name. Every other link is down. */
+function fakeCanvasCalls(answer: (name: string, args: unknown) => unknown, features = ["made", "boards", "talk-key", "talk-board"]) {
+  const calls: [string, unknown][] = [];
+  fx.link = {
+    consume: (id: string) => {
+      const there = id === "work.feedback.canvas";
+      let status: LinkStatus = { link: id, state: "down", reason: "no_provider" };
+      const subs = new Set<(s: LinkStatus) => void>();
+      setTimeout(() => {
+        if (there) status = { link: id, state: "up", peer: { appId: "dev.mini.canvas", version: features.includes("talk-board") ? "1.9.0" : "1.8.0", features } };
+        for (const f of subs) f(status);
+      }, 0);
+      return {
+        get status() { return status; },
+        on: (ev: string, fn: (s: LinkStatus) => void) => { if (ev === "status") subs.add(fn); return () => { subs.delete(fn); }; },
+        call: async (name: string, args: unknown) => { calls.push([name, args]); return answer(name, args); },
+        close: () => {},
+      };
+    },
+    provide: () => ({ publish() {}, signal() {}, close() {} }),
+  };
+  return calls;
+}
+
+describe("The talk finds its board everywhere", () => {
+  const KEY = "ABCDEFGH12345678";
+  const DESIGN = { name: "Design team", back: { go: "f:9" } };
+  const noBoards = (name: string) => (name === "boards" ? { ok: true, boards: [] } : undefined);
+
+  it("another device: the listing's key asks Canvas which board holds the frame, and the talk row opens it there", async () => {
+    const calls = fakeCanvasCalls((name) => noBoards(name) ?? (name === "talk-board" ? { ok: true, board: DESIGN } : null));
+    // No path and no talk record on this device: only the list of sessions knows it is a talk.
+    await openSession({ listed: { talk: KEY } });
+    await settle();
+    expect(calls).toContainEqual(["talk-board", { key: KEY }]);
+    expect(chip()?.getAttribute("aria-label")).toBe("Where Spring launch is");
+    await press(chip());
+    await settle();
+    expect(rows()).toEqual([["talk", "Design team", "The frame this talk is about", "Open"]]);
+    // Asked once when the session opened and once when the panel opened; never otherwise.
+    expect(calls.filter(([n]) => n === "talk-board")).toHaveLength(2);
+    const open = document.activeElement as HTMLButtonElement;
+    expect(open.getAttribute("aria-label")).toBe("Open the frame this talk is about, on Design team in Canvas");
+    await press(open);
+    expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.canvas", view: "main", params: { go: "f:9" } });
+    // Words only: the key alone went to Canvas, and nobody's name shows.
+    expect(calls.filter(([n]) => n === "talk-board").every(([, a]) => JSON.stringify(a) === JSON.stringify({ key: KEY }))).toBe(true);
+  });
+
+  it("no answer the next time: the board Canvas named keeps its row and Open, and says Canvas did not confirm it", async () => {
+    let board: unknown = { ok: true, board: DESIGN };
+    fakeCanvasCalls((name) => noBoards(name) ?? (name === "talk-board" ? board : null));
+    await openSession({ listed: { talk: KEY } });
+    await settle();
+    board = { ok: false };
+    await press(chip());
+    await settle();
+    expect(rows()).toEqual([["talk", "Design team", "Canvas board not confirmed", "Open"]]);
+    await press(document.querySelector<HTMLButtonElement>(".session-where-act"));
+    expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.canvas", view: "main", params: { go: "f:9" } });
+  });
+
+  it("Canvas never answered, or says no board here holds it: no row, and the chip stays plain words", async () => {
+    fakeCanvasCalls((name) => noBoards(name) ?? (name === "talk-board" ? { ok: false } : null));
+    await openSession({ listed: { talk: KEY } });
+    await settle();
+    expect(chip()).toBeNull();
+    await act(async () => render(null, root));
+    fakeCanvasCalls((name) => noBoards(name) ?? (name === "talk-board" ? { ok: true } : null));
+    await openSession({ listed: { talk: KEY } });
+    await settle();
+    expect(chip()).toBeNull();
+  });
+
+  it("a way back Creative would not open is no answer, and an answer for an earlier ask is dropped", async () => {
+    let n = 0;
+    let release: (v: unknown) => void = () => {};
+    fakeCanvasCalls((name) => noBoards(name) ?? (name !== "talk-board" ? null : ++n === 1 ? { ok: true, board: DESIGN } : n === 2 ? new Promise((r) => { release = r; }) : { ok: true, board: { name: "Elsewhere", back: { go: "../x" } } }));
+    await openSession({ listed: { talk: KEY } });
+    await settle();
+    // The second ask (the panel opening) is slow; a third (opening it again) answers with a way back Creative would not open.
+    await press(chip());
+    await press(chip());
+    await press(chip());
+    await settle();
+    release({ ok: true, board: { name: "Late board", back: { go: "f:1" } } });
+    await settle();
+    expect(rows()).toEqual([["talk", "Design team", "Canvas board not confirmed", "Open"]]);
+  });
+
+  it("where this device's path knows the board, Canvas is not asked: the path's board is the talk row", async () => {
+    const calls = fakeCanvasCalls((name) => noBoards(name) ?? (name === "talk-board" ? { ok: true, board: DESIGN } : null));
+    await openSession({ trail: [BOARD], listed: { talk: KEY } });
+    await settle();
+    await press(chip());
+    await settle();
+    expect(calls.some(([n]) => n === "talk-board")).toBe(false);
+    expect(rows()).toEqual([["talk", "Launch board", "The frame this talk is about", "Open"]]);
+  });
+
+  it("a session that is not a talk, an older Canvas, or the lab off: nothing is asked", async () => {
+    const plain = fakeCanvasCalls((name) => noBoards(name) ?? { ok: true, board: DESIGN });
+    await openSession();
+    await settle();
+    expect(plain.some(([n]) => n === "talk-board")).toBe(false);
+    await act(async () => render(null, root));
+    const older = fakeCanvasCalls((name) => noBoards(name) ?? { ok: true, board: DESIGN }, ["made", "boards", "talk-key"]);
+    await openSession({ listed: { talk: KEY } });
+    await settle();
+    expect(older.some(([n]) => n === "talk-board")).toBe(false);
+    expect(chip()).toBeNull();
+    await act(async () => render(null, root));
+    fx.settings = {};
+    const off = fakeCanvasCalls(() => ({ ok: true, board: DESIGN }));
+    await openSession({ listed: { talk: KEY } });
+    await settle();
+    expect(off).toEqual([]);
     expect(chip()).toBeNull();
   });
 });

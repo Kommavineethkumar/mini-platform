@@ -17,6 +17,7 @@ import { arrivalSketch, keepSketch } from "./sketchSession";
 import { arrivalSketchKey, keepSketchReviewIn, reviewSessionIn } from "./reviewFollows";
 import { arrivalSeeds, type SeedCard } from "./talkOver";
 import { arrivalTalk, keepTalkIn, listTalkOn, seedsToAdd, talkKeyOf, talkSessionHere, type TalkArrival } from "./talkAgain";
+import { keepSessionListing } from "./talkBoard";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
@@ -267,6 +268,8 @@ export function App() {
   // Feedback comes home (Labs, Trail): the cards of a review session a Builder app started go back to that app over
   // `work.feedback.creative` (feedbackLink.ts), read without joining the session. Off, nothing answers.
   useServeSessionFeedback(trailOn, () => ({ collab: mini.collab, kv: mini.kv, listed: (s) => index.room?.get(s)?.value, sessions: () => index.room?.entries() ?? [] }));
+  // The talk finds its board everywhere (Labs, talkBoard.ts): Where this session is reads a listing's talk key from this list.
+  useEffect(() => keepSessionListing((s) => index.room?.get(s)?.value), [index.room]);
   // New cards from the session (Labs, Trail; cardsLink.ts): a board made from a session asks for the cards added since.
   useServeSessionCards(trailOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
   const offerHere = useStopsHere(offerTrail, trailOn);
