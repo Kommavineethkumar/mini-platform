@@ -190,6 +190,20 @@ describe("what changed", () => {
     expect(changeLines({ kind: "parts", added: [], removed: [] })[0]).toContain("how the app looks or works");
   });
 
+  for (const missing of ["before", "after", "both"] as const) {
+    it(`doesn't guess which version is missing (${missing})`, async () => {
+      const app = (await appDraft()).app;
+      if (!app) throw new Error("no app");
+      const { parent, sha } = app.turns[1];
+      if (!parent || parent === sha) throw new Error("missing distinct snapshots in the fixture");
+      const remove = missing === "before" ? [parent] : missing === "after" ? [sha] : [parent, sha];
+      const snapshots = Object.fromEntries(Object.entries(app.snapshots).filter(([id]) => !remove.includes(id)));
+      expect(changeLines(turnChanges({ ...app, snapshots }, 1))).toEqual([
+        "Builder doesn't have both versions to compare, so it can't show what changed.",
+      ]);
+    });
+  }
+
   it("Show changes in the thread opens the sheet, and Go back to this version moves the app", async () => {
     await act(async () => { render(h(App, { initial: await appDraft(), host: host() }), root); });
     await settle();
