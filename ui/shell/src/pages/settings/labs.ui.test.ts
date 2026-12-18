@@ -98,13 +98,28 @@ describe("Settings › Labs", () => {
     apps.value = [app(TERMINAL_APP), app(SYSMON_APP, false)];
     perApp[SYSMON_APP] = { labsPond: true };
     await mount();
-    for (const [id, name] of [["policyread", "Portal"], ["pond", "System Monitor"]] as const) {
-      expect(row(id).querySelector(".su")?.textContent).toContain(`Needs ${name}, which is not installed.`);
+    expect(row("policyread").querySelector(".su")?.textContent).toContain("Needs Portal, which is not installed.");
+    expect(row("pond").querySelector(".su")?.textContent).toContain(
+      "Needs System Monitor, which is installed but unavailable here. Check Installed apps in the Library.",
+    );
+    for (const id of ["policyread", "pond"] as const) {
       expect(toggle(id).disabled).toBe(true);
       expect(toggle(id).getAttribute("aria-checked")).toBe("false");
     }
     expect(api.settings).not.toHaveBeenCalledWith(PORTAL_APP);
+    expect(api.settings).toHaveBeenCalledExactlyOnceWith(TERMINAL_APP);
     expect(toggle("copilot").disabled).toBe(false);
+    await press("pond");
+    expect(api.saveSettings).not.toHaveBeenCalled();
+    expect(api.saveCoreSettings).not.toHaveBeenCalled();
+
+    act(() => { apps.value = [app(TERMINAL_APP), app(SYSMON_APP)]; });
+    await settle();
+    expect(row("pond").querySelector(".su")?.textContent).toContain("On. Where:");
+    expect(toggle("pond").disabled).toBe(false);
+    expect(toggle("pond").getAttribute("aria-checked")).toBe("true");
+    expect(vi.mocked(api.settings).mock.calls.filter(([id]) => id === SYSMON_APP)).toHaveLength(1);
+    expect(api.saveSettings).not.toHaveBeenCalled();
   });
 
   it("treats an empty app list as nothing installed once the shell has loaded it", async () => {

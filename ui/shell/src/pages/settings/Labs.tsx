@@ -136,7 +136,11 @@ export function Labs(props: PageProps) {
     // A lab that builds on another (Fork the moment on Tape) says so while that one is off: it does nothing until then.
     const base = labWaitsOn(lab, load.data);
     const unread = !needs && !!load.data && value === undefined;
-    const state = needs ? `Needs ${needs}, which is not installed.`
+    const appId = lab.switch.kind === "app" ? lab.switch.app : undefined;
+    const listedButUnavailable = !!needs && apps.value.some((a) => a.id === appId && a.enabled === false);
+    const state = needs ? (listedButUnavailable
+      ? `Needs ${needs}, which is installed but unavailable here. Check Installed apps in the Library.`
+      : `Needs ${needs}, which is not installed.`)
       : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
       : on ? `On${lab.defaultOn ? " by default" : ""}.` : "Off.";
     const quiet = on ? quietDays(lab.id, true) : null;

@@ -128,16 +128,16 @@ describe("Settings › Labs, the Agent's labs", () => {
   });
 
   it.each([
-    ["is not installed", [app("dev.mini.browser")]],
-    ["is turned off", [app(AGENT_APP, false), app("dev.mini.browser")]],
-  ])("when the Agent %s, its labs cannot be turned on and its settings are never read or written", async (_why, list) => {
+    ["is not installed", [app("dev.mini.browser")], "Needs Agent, which is not installed. Where: "],
+    ["is turned off", [app(AGENT_APP, false), app("dev.mini.browser")], "Needs Agent, which is installed but unavailable here. Check Installed apps in the Library. Where: "],
+  ])("when the Agent %s, its labs cannot be turned on and its settings are never read or written", async (_why, list, label) => {
     stored[AGENT_APP] = { labsStain: true };
     apps.value = list;
     await mount();
     for (const id of Object.keys(AGENT_LABS)) {
       expect(toggle(id).disabled, id).toBe(true);
       expect(toggle(id).getAttribute("aria-checked"), id).toBe("false");
-      expect(sub(id), id).toMatch(/^Needs Agent, which is not installed\. Where: /);
+      expect(sub(id), id).toContain(label);
     }
     expect(vi.mocked(api.settings).mock.calls.some(([id]) => id === AGENT_APP)).toBe(false);
     toggle("stain").click();
