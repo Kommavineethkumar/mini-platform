@@ -259,6 +259,21 @@ anything a veil hides, or cards Builder wrote. Creative reads its own stored roo
 last answer. No provider, `down`, an error or a timeout all read as nothing new. `ui/shell/src/state/workCardsMixed.test.ts` runs
 the real broker with the real provider helper and parser.
 
+## `work.together`: a frame link for building an app together
+
+Status: v1.0, 2026-12, part of "Build an app together" (Labs, off by default). The full rules are in
+[design/creative-build-together.md](design/creative-build-together.md); the shapes and parsers are `@mini/sdk` `workTogether.ts`.
+Builder provides `work.together.builder` (features `build`, `stop`) only while its `labsTogether` switch is on; Creative consumes
+it, `optional`, only on the device of the person whose Builder builds for a session. `build` takes exactly `{ turn, ask, session,
+by, fresh }` (`parseTogetherBuild`: a 8–24 letter turn word, the ask at most 1200 characters, the session's title 120 and the
+steerer's first name 60, words only) and answers `{ ok: true }` or `{ ok: false, reason }` (`busy`, `off`, `refused`); Creative
+calls it only after that person pressed Build it. `stop` takes exactly `{ turn }` and answers `{ ok }`. The state Builder publishes
+is `{ v: 1, phase, turn?, app?, steps?, step?, doing?, screen?, at }` (`fitTogetherState`, `parseTogetherState`, which never
+throw): only about the turns a session sent, and only `{ v: 1, phase: "idle", at }` while another app is open in Builder; words
+only (step names, one line of what it is changing, the app's parts as work.feedback's `WorkScreen`), never code, files, keys or
+other apps. No provider or `down` reads as "Open Builder beside". Creative copies the state into the session's room for everyone
+else (at most once a second).
+
 ## Adding an integration
 
 1. Write the interface down: state shape (snapshot, small), calls, signal if any, features. Put the pure parsing in `@mini/sdk` so provider, consumer and tests import one copy.
