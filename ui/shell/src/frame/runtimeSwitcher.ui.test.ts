@@ -131,6 +131,40 @@ it("works from the keyboard: arrows move, Enter focuses, A attaches", async () =
   expect(dialog()).toBeNull();
 });
 
+it("keeps the same selected window when a peer update moves its row", async () => {
+  const design = { ...empty, title: "Design", views: agent.views };
+  await open();
+  key("ArrowDown");
+  act(() => { peerWindows.value = [design, { ...agent, title: "Agent updated" }]; });
+  const list = document.querySelector<HTMLElement>(".rsw-list");
+  expect(document.activeElement).toBe(list);
+  expect(rows().find((row) => row.getAttribute("aria-selected") === "true")?.dataset.window).toBe(agent.windowId);
+  expect(list?.getAttribute("aria-activedescendant")).toBe(rows()[2]?.id);
+  key("Enter");
+  expect(focus).toHaveBeenCalledExactlyOnceWith(agent.windowId);
+  key("a");
+  expect(pull).toHaveBeenCalledExactlyOnceWith(agent.windowId, "auto");
+});
+
+it("retires a departed selection instead of acting on its neighbor or reselecting on return", async () => {
+  const design = { ...empty, title: "Design", views: agent.views };
+  act(() => { peerWindows.value = [agent, design]; });
+  await open();
+  key("ArrowDown");
+  act(() => { peerWindows.value = [design]; });
+  expect(rows().find((row) => row.getAttribute("aria-selected") === "true")?.dataset.window).toBe("main");
+  key("Enter");
+  key("a");
+  expect(focus).not.toHaveBeenCalled();
+  expect(pull).not.toHaveBeenCalled();
+  act(() => { peerWindows.value = [design, agent]; });
+  expect(rows().find((row) => row.getAttribute("aria-selected") === "true")?.dataset.window).toBe("main");
+  key("ArrowDown");
+  key("ArrowDown");
+  key("Enter");
+  expect(focus).toHaveBeenCalledExactlyOnceWith(agent.windowId);
+});
+
 it("says how to start when there is no other window", async () => {
   peerWindows.value = [];
   await open();
