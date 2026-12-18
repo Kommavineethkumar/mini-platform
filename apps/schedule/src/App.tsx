@@ -32,7 +32,7 @@ import {
 } from "./overlays";
 import { useGravitySoon } from "./gravitySoon";
 import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverLayout, type RiverTask } from "./river";
-import { remindersOn } from "./reminders";
+import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
 
@@ -373,7 +373,16 @@ export function App() {
     if (remindSynced.current === key) return;
     remindSynced.current = key;
     try {
-      void (mini.call("schedule.reminder.sync.v1", selfId ? { me: selfId } : {}) as Promise<{ problem?: string } | undefined>)
+      // The worker reads who the person is from storage, so it is saved here first (only while reminders are on) and the action itself takes no input.
+      const saveMe = async () => {
+        if (!remind || !selfId) return;
+        const got = await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: ME_KEY });
+        const next = withMe(readMeIds(got?.value), selfId);
+        if (next) await mini.cap("storage.kv", "set", { key: ME_KEY, value: next });
+      };
+      void saveMe()
+        .catch(() => { /* not remembered: the check still turns on, it just cannot tell which events are theirs yet */ })
+        .then(() => mini.call("schedule.reminder.sync.v1", {}) as Promise<{ problem?: string } | undefined>)
         .then((r) => { if (r?.problem) setNotice(r.problem); })
         .catch(() => { /* the check could not be changed; reminders stay as they were */ });
     } catch { /* not hosted yet */ }

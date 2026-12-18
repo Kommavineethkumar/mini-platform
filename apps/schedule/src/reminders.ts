@@ -26,6 +26,18 @@ export const PRIVATE_TITLE = "A private event";
 export const remindersOn = (settings: unknown): boolean =>
   typeof settings === "object" && settings !== null && (settings as Record<string, unknown>)[REMINDER_KEY] === true;
 
+/** The kv key that remembers who the person is in each workspace, so the worker can tell which events are theirs. Schedule's screen writes it; the worker reads it. */
+export const ME_KEY = "schedule.reminders.me.v1";
+const ME_MAX = 8;
+const ME_ID_MAX = 200;
+/** The remembered ids, newest last: only real strings, at most `ME_MAX`. */
+export const readMeIds = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(-ME_MAX) : []);
+/** The list with `id` last, or null when there is nothing to write (a bad id, or it is already last). */
+export function withMe(list: string[], id: unknown): string[] | null {
+  if (typeof id !== "string" || id.length === 0 || id.length > ME_ID_MAX || list[list.length - 1] === id) return null;
+  return [...list.filter((x) => x !== id), id].slice(-ME_MAX);
+}
+
 /** One occurrence to tell, with the key that remembers it was told (a moved event has a new start, so a new key). */
 export interface Due { key: string; start: number; o: Occurrence }
 
