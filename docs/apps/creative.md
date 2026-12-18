@@ -159,6 +159,16 @@ When the time is up, the face-down cards turn over into their lanes one after an
 
 The idea comes from vibrant.design's [Letterfield Lamp-Lit Writing](https://vibrant.design/feed/sfggeag-letterfield-lamp-lit-writing) by Anirudh Pareek, a warm writing surface where only the words being written are lit; nothing is copied. Mini takes it from one writer to a group: everyone writes on their own before anyone reads, so the first idea in the room does not pull the others towards it.
 
+### Labs: Game modes
+
+Off by default. Turn it on in Settings › Labs (`Game modes`) or in Creative's own settings. Whoever runs a session can start a game from More › `Play a game`, over the whole board or one lane. A game takes over the top of the session for everyone with the lab on, and can be made smaller to a one-line strip on your own screen. Picks and builds are kept apart from votes, so a game never changes a card's votes.
+
+- `Idea battle`: up to 12 cards meet two at a time, each card up to three times (every other card when there are four or fewer). Everyone picks one of the two; a match closes when its 20 seconds run out, or a moment after everyone here has picked. A level match is a draw. The leaders show as the battle goes, and it ends on a podium and the rest of the ladder.
+- `Bracket`: up to 16 cards in a knockout, seeded by votes (by the order they were written while votes are hidden), so the top two can only meet in the final and the top seeds get byes. A level match sends the higher seed through. It ends on one winner, with the runner-up and how many upsets there were.
+- `Hot seat`: one card per person who wrote (a few more when only one person did), each in the seat for a minute while everyone writes short builds on it (`And what if…`, up to 140 characters). It ends on every card with its builds.
+
+Two cards slide in face to face. Each pick shows as a dot in its person's colour, and a line under the cards leans towards the side ahead. A ring drains the time and pulses in the last seconds. When a match closes the winner rises and the other card tips back, and a close call, a landslide or an upset is called out. Builds land around the card in the hot seat in their writers' colours, and a bracket's winner gets a burst of colour. Under Reduce Motion everything appears in place. Screen readers hear each start, each result and the end once, and every card can be picked from the keyboard.
+
 ### Labs: Playful sessions
 
 Off by default. Turn it on in Settings › Labs (`Playful sessions`) or in Creative's own settings. It changes how a live session's reactions and greetings look; nothing new is saved to the board.
@@ -314,6 +324,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Comment pins (Labs) | `apps/creative/src/pins.ts` (pins and replies, threads, mentions, gathering close pins, what you have read), `PinBoard.tsx` (the layer over the lanes, the `Comment` pill, a thread, the list), `pins.css`, `Session.tsx` (one mount, `data-lane`) |
 | Writing round (Labs) | `apps/creative/src/round.ts` (the round entry, which cards are face down, piles, counts and words), `RoundBar.tsx`, `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
 | Invite people to a session (Labs) | `apps/creative/src/invite.ts` (the link, what it may carry, who can join), `InviteSheet.tsx`, `invite.css`, `App.tsx` (opening by link), `Session.tsx`; the shell's copy of the link rules in `ui/shell/src/state/openLink.ts`; the QR encoder in `ui/kit/src/qr.ts` |
+| Game modes (Labs) | `apps/creative/src/games.ts` (the game, pick and build entries, pairings, the bracket, standings and words), `GameStage.tsx`, `games.css`, `model.ts` (`Item`, validation), `Session.tsx` |
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, on or off on this device), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
 | Move cards by holding them (Labs) | `apps/creative/src/holdMove.ts` (targets, paging, scrolling, lean and words), `HoldCarry.tsx` (the touch path and the copy that follows the finger), `holdMove.css`, `LaneSwitch.tsx` (no swipe while a card is carried), `Session.tsx` |
 | Live sessions from the Schedule (Labs) | `apps/creative/src/liveAhead.ts` (reading Schedule's answer, warmth, answers, nudges), `LiveTickets.tsx`, `liveAhead.css`, `App.tsx`, `Home.tsx`; Schedule's side: `apps/schedule/src/liveAhead.ts` (action `schedule.live.upcoming.v1`), `planLive.ts` |
