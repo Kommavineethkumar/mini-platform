@@ -67,6 +67,7 @@ import { AboutChip, AboutDraftChip } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
+import { SessionPins } from "./PinBoard";
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
 keepOffBoard(PLAY_KEY, SAY_KEY);
@@ -3173,6 +3174,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             ))}
             {live && leadLabOn && <LeadMark live={live} lead={lead} host={lanesRef} />}
             {live && <ReactionFloatM live={live} floats={!playOn} />}
+            {!loading && <SessionPins session={opening.session} lanesRef={lanesRef} me={me} peers={peers} readonly={rs.readOnly} />}
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
           </div>

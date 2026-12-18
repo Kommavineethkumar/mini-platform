@@ -11106,6 +11106,13 @@
           "default": false
         },
         {
+          "key": "labsPins",
+          "type": "boolean",
+          "title": "Labs: Comment pins",
+          "description": "Comment pins on a Creative session's board. Press C, or Comment at the foot of the board, then choose a card or a spot in a lane: a pin in your colour drops there for everyone in the session. Open a pin to reply in a short thread, mention someone with @ (they see the pin glow and get a note), and resolve it when it is done; a resolved pin leaves the board and stays in the list. A pin on a card follows the card, pins close together gather into one bubble that fans out when pressed, and pins a lane has scrolled away wait at its edge. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPlay",
           "type": "boolean",
           "title": "Labs: Playful sessions",
@@ -11145,6 +11152,13 @@
           "type": "boolean",
           "title": "Labs: Where work has been",
           "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLiveAhead",
+          "type": "boolean",
+          "title": "Labs: Live sessions from the Schedule",
+          "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -19181,6 +19195,32 @@
           "handler": "worker"
         },
         {
+          "id": "schedule.live.upcoming.v1",
+          "title": "Live sessions coming up",
+          "description": "The live sessions on your schedule in the next two weeks, with their host and who is invited, for Creative to show before they start. Read only.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sessions": {
+                "type": "array"
+              },
+              "updatedAt": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "sessions",
+              "updatedAt"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "schedule.reminder.tick.v1",
           "title": "Check for events about to start",
           "description": "Looks at your own events and shows a note at the top of Mini a few minutes before one starts. Runs once a minute while reminders are on.",
@@ -19345,7 +19385,13 @@
         "desktop",
         "server"
       ],
-      "minHost": "0.1.0"
+      "minHost": "0.1.0",
+      "provides": [
+        {
+          "id": "live.events",
+          "version": "1.0.0"
+        }
+      ]
     }
   },
   {
