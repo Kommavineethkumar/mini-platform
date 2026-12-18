@@ -171,6 +171,20 @@ Under reduced motion nothing moves: the board's still line says who reacted, a c
 
 The idea comes from Vinny's live-building prototype, "Apps made together", where people wave, react and see each other at work; Creative takes it further by putting each reaction where its sender is and letting the room answer together.
 
+### Labs: Session commands
+
+Off by default. Turn it on in Settings › Labs (`Session commands`) or in Creative's own settings. It makes everything in a session one key away; nothing new is saved to the board, and the bar reaches only what the session's own buttons and keys already do. Mini's own ⌘K (Ctrl+K) stays the palette for the whole of Mini.
+
+K, outside a field, opens a bar over the board (also More › `Commands`). With nothing typed it lists what can be done here, in groups: the card that had the keyboard (`On the card …`: vote, edit, add a card to its lane, label, move, react, put it on screen), the live session (react, raise your hand, timers for whoever runs it, start), the people here, the lanes, and the session (show people, Full view, show the votes, writing round, copy, hand-offs, shortcuts). The four commands used last on this device come first, under `Recent`. Each row that has a key shows it.
+
+Typing narrows the list: a command matches by the start of its words or by its initials (`ryh` finds `Raise your hand`), and the cards that hold the words are listed under `Cards`, to jump to. The words themselves become a new card (`Add “…” to Ideas`), in the lane of the card that had the keyboard; starting with a lane's name and a colon (`Shortlist: rent bikes`) puts it there. A sentence of three words or more puts adding it first. A number (`7`, `7 min`) offers a timer of that length to whoever runs the session. `@` lists only the people here, each with what they are looking at or last wrote; choosing one goes to that card. With Playful sessions on, `Wave at …` rows wave at everyone or at one person.
+
+Outside the bar, while the session runs, 1 to 5 send Agree, Applause, Love, Laugh and Not sure, and H raises or lowers your hand; the line under the board says what was sent. N on a card goes to the add field of its lane. After a command that has a key is run from the bar, a small note at the foot says `Next time, press …` once per command on this device (the five reactions count as one).
+
+Up and Down move through the list (and wrap), Enter runs, Escape closes and gives the keyboard back to where it was. The bar drops in with a small spring, rows arrive one after another, one highlight glides between rows, a chosen reaction's picture tilts, and the card a command goes to pulses. Under reduced motion nothing moves.
+
+The idea comes from Vinny's live-building prototype, "Apps made together", where a session is quick enough to keep up with the people in it; Creative takes it further by letting the same bar find a person, write a card and send a reaction, so the board never waits on a pointer.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -228,6 +242,13 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | Left, Right, Home, End | Lane tabs | Show another lane |
 | Escape | While dragging a card | Put it back |
 | Escape | People | Return to what opened it |
+| K | Anywhere outside a field, with Labs › Session commands on | Open commands: find any action, a card or a person, or write a card |
+| 1 to 5 | Anywhere outside a field, while a session runs (Session commands) | React to everyone: Agree, Applause, Love, Laugh, Not sure |
+| H | Anywhere outside a field, while a session runs (Session commands) | Raise or lower your hand |
+| N | On a card (Session commands) | Go to the add field of the card's lane |
+| @ | Commands | List the people here |
+| Up, Down, Enter | Commands | Choose a row and run it |
+| Escape | Commands | Close; the keyboard goes back to where it was |
 
 A lane is one Tab stop: Tab lands on the last card focused there, or its first card. The card keys never act in a field, with a modifier held, or while a menu or dialog is open. These keys are read from one list (`src/shortcuts.ts`), which the `Keyboard shortcuts` sheet shows; `test/session-voting.test.tsx` checks that every key there is in this table. Once someone reaches a card from the keyboard, a line under the board says `Arrow keys move between cards. V votes, E edits, L labels` (view-only: `Arrow keys move between cards`); using the pointer puts it away.
 
@@ -255,6 +276,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Board, cards, drag, stage, Full view, recap | `apps/creative/src/Session.tsx`, `model.ts` |
 | Voting rules, labels | `apps/creative/src/model.ts` (`rulesOf`, `votesLeft`, `veil`, `LABELS`), `Session.tsx` (`VoteMeter`) |
 | Keyboard shortcuts sheet | `apps/creative/src/shortcuts.ts`, `KeyboardSheet.tsx` |
+| Session commands (Labs) | `apps/creative/src/commands.ts` (what is listed), `CommandBar.tsx`, `commands.css` |
 | Save as file | `apps/creative/src/saveFile.ts` |
 | Add and edit field | `apps/creative/src/CardField.tsx` |
 | Lane tabs, swipe, touch-only | `apps/creative/src/LaneSwitch.tsx` |
