@@ -11148,6 +11148,13 @@
           "default": false
         },
         {
+          "key": "labsDecide",
+          "type": "boolean",
+          "title": "Labs: Weigh up a choice",
+          "description": "Weigh up a choice in a Creative session: pick two to six cards (from More) and everyone decides together without voting. In Pros and cons each choice hangs on a small balance that tips as reasons land, for on one side and against on the other, and a reason that matters a lot weighs double. In Impact and effort everyone drags each choice onto a square at once; each choice sits where the group put it on average inside a halo as wide as people's disagreement, and a wide one says to talk it over. One quiet hint at a time points at disagreement, a choice nobody has questioned yet, or one clearly ahead. Whoever put the question, or whoever runs the session, decides: a Decided stamp lands on the chosen card and the session keeps a record of what was chosen and why, which goes into the summary. Nothing here changes the cards or their lanes. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",
