@@ -17,8 +17,12 @@
 //   session. With the lab on, Creative asks Canvas once (`boards`, `work.feedback.canvas` 1.7, SessionWhereChip.tsx) and each
 //   board in the answer is a row in the board position: its name, "Shows this session" or "Older version on the board", and
 //   Open, through the way back Canvas gave, read again by Creative's rule. A board that is also the board the session came from
-//   is that one row, its state saying both. No row offers Update: Creative has no way to bring a board in step (Put on a board
-//   would draw the session a second time); on the board, Canvas itself offers the new cards ("Bring them in").
+//   is that one row, its state saying both.
+// - Update from the session: a board row that shows an older version offers Update in place of Open. Creative still cannot bring
+//   a board in step itself (Put on a board would draw the session a second time); Update opens the board exactly as Open does,
+//   with one small hint on Canvas's own link (`inStep: { v: 1, session }`, the id Canvas already keeps for the session), so
+//   Canvas shows its own "Bring them in" offer for this session at once, with the focus on it. Nothing changes on the board
+//   until the person presses it there. An older Canvas, or one with its lab off, ignores the hint and just opens the board.
 //
 // Words only: the names the places had, counts of cards. No people, ids or votes.
 import type { TrailApp, TrailStop } from "@mini/kit";
@@ -37,6 +41,12 @@ export const MADE_FROM_SKETCH = "Made from the reviewed sketch";
 export const TALK_FRAME = "The frame this talk is about";
 export const SHOWS_SESSION = "Shows this session";
 export const OLDER_ON_BOARD = "Older version on the board";
+export const UPDATE = "Update";
+
+/** The view param that asks Canvas to offer a session's new cards as the board opens (Update from the session). */
+export const IN_STEP_PARAM = "inStep";
+/** The hint itself: a version and the session's id, as Creative asks `boards` with it. Nothing else travels. */
+export const inStepHint = (session: string): { v: 1; session: string } => ({ v: 1, session });
 
 export type SessionPlaceKind = "board" | "app" | "talk";
 
@@ -46,7 +56,7 @@ export interface SessionPlace {
   app: Extract<TrailApp, "canvas" | "builder">;
   name: string;
   state: string;
-  open: { label: string; title: string; to: "canvas" | "builder"; params: Record<string, unknown> } | null;
+  open: { label: string; title: string; to: "canvas" | "builder"; params: Record<string, unknown>; name?: string } | null;
 }
 
 /** What the session's own room says about where it connects (`sessionFacts`). */
@@ -63,6 +73,8 @@ export interface SessionFacts {
 
 /** What this device knows of the session, beside what its room says. */
 export interface SessionWhereInput extends Partial<SessionFacts> {
+  /** The session's id, as Creative asks Canvas `boards` with it: with it, a board that shows an older version offers Update. */
+  session?: string;
   /** The session's Trail path as kept on this device, oldest first; the sender is the last stop. */
   trail?: readonly TrailStop[] | null;
   /** The app a sketch's review followed into (The review follows the sketch into the app), from this device's record. */
@@ -118,6 +130,18 @@ function openOf(app: "canvas" | "builder", name: string, back: Record<string, un
   return { label: "Open", title: `Open ${name} in ${where}`, to: app, params: back };
 }
 
+/**
+ * Update from the session: the board opened as Open opens it, with the hint that has Canvas offer the session's new cards at
+ * once. Named "Update Launch board in Canvas"; its title says what it does. Without the session's id it is a plain Open.
+ */
+function updateOf(name: string, back: Record<string, unknown> | undefined, session: string | undefined): SessionPlace["open"] {
+  if (!back || !session) return openOf("canvas", name, back);
+  return {
+    label: UPDATE, name: `Update ${name} in Canvas`, title: `Opens ${name} in Canvas, ready to bring in the session's new cards`,
+    to: "canvas", params: { ...back, [IN_STEP_PARAM]: inStepHint(session) },
+  };
+}
+
 /** The rows, in their one order, for the places this device knows. */
 export function sessionWhere(i: SessionWhereInput): SessionPlace[] {
   const trail = i.trail ?? [];
@@ -134,9 +158,10 @@ export function sessionWhere(i: SessionWhereInput): SessionPlace[] {
     const state = board !== sender ? WAS_HERE : i.sketched ? BOARD_SKETCH : STARTED_HERE;
     const same = shown.findIndex((b) => boardOfBack(b.back) === boardOfBack(board.back));
     const also = same >= 0 ? shown.splice(same, 1)[0] : undefined;
-    rows.push({ kind: "board", app: "canvas", name: board.title, state: also ? joined(state, boardWords(also)) : state, open: openOf("canvas", board.title, board.back) });
+    const open = also?.older ? updateOf(board.title, board.back, i.session) : openOf("canvas", board.title, board.back);
+    rows.push({ kind: "board", app: "canvas", name: board.title, state: also ? joined(state, boardWords(also)) : state, open });
   }
-  for (const b of shown) rows.push({ kind: "board", app: "canvas", name: b.name, state: boardWords(b), open: openOf("canvas", b.name, b.back) });
+  for (const b of shown) rows.push({ kind: "board", app: "canvas", name: b.name, state: boardWords(b), open: b.older ? updateOf(b.name, b.back, i.session) : openOf("canvas", b.name, b.back) });
   const changed = changedWords(i.changed ?? 0);
   if (i.made) {
     const name = i.appName || i.made.name;

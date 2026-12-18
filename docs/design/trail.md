@@ -1168,7 +1168,7 @@ was in a record nobody saw, and the frame a talk is about was nowhere. Now the s
   place's app mark (Canvas or Builder), its name in words, its state in a short phrase and at most one action:
   - the board: the newest Canvas stop of the path, "Launch board" · "This session started here" (or "The sketch came from here"
     for a review of a sketch, "The work was here before" for an earlier stop) · **Open**; then each board the session was put on
-    that Canvas names ("Design team" · "Older version on the board" · **Open**, below);
+    that Canvas names ("Design team" · "Older version on the board" · **Update**, below);
   - the Builder app: the app the session reviews, by the name Builder last told the session ("Tally" · "Reviewing this app"), or
     the app a sketch's review followed into ("Made from the reviewed sketch"), else a Builder stop of the path ("This session
     started here", "The work was here before"); then, when some are, "· 2 cards changed in Builder", the cards marked by Closing
@@ -1187,16 +1187,16 @@ was in a record nobody saw, and the frame a talk is about was nowhere. Now the s
   session's cards that arrival put down (`mini.canvas.sessioncards.v1`). So Creative asks Canvas, on this device, with the
   session's id and nothing else (`boards`, below), and each board in the answer is a row in the board position, after the board
   the session came from: the board's name ("Design team", the workspace's or project's name for its shared board; "Copy of the
-  board" for a copy), "Shows this session" or "Older version on the board" · **Open**, which opens the board at the arrival's
+  board" for a copy), "Shows this session" · **Open** (or "Older version on the board" · **Update**, which also readies the new cards), which opens the board at the arrival's
   frames, through the way back Canvas gave, read again by Creative's own rule for a Canvas link (a way back it would not open
   leaves the row out). A board that is also the board the session came from (the same shared board, or the same copy) is that
   one row, its state saying both: "This session started here · Older version on the board". Older means the session now has a
   card that arrival does not, the same comparison as New cards from the session; where Canvas cannot tell (an arrival kept before
   card ids were, or Creative's cards not in time), the row says only "Shows this session".
-- **Open, never Update.** Creative has no way to bring a board in step: Put on a board draws the session a second time, and the
-  in-step path for a session's new cards is Canvas's own "3 new cards in Spring launch · Bring them in" line on that board, which
-  Open takes the person to. So the older row offers Open only, and Put on a board, which the session's menu already has, is not
-  repeated here.
+- **Update goes through Canvas.** Creative has no way to bring a board in step itself: Put on a board draws the session a second
+  time, and the in-step path for a session's new cards is Canvas's own "3 new cards in Spring launch · Bring them in" line on that
+  board. So an older row offers **Update**, which opens the board with that line ready (Update from the session, below), and Put
+  on a board, which the session's menu already has, is not repeated here.
 - **When it asks.** Once when the session opens (so a board can make the chip a button on its own, the only place this device
   knows) and once each time the panel opens (so what it says is current). Never on a timer. Nothing waits for the answer: the chip
   and the panel work at once with what is known; an answer to an earlier ask, or for another session, is dropped; no answer
@@ -1223,6 +1223,45 @@ board the session came from; `sessionFacts`: what the room says), `SessionWhereC
 `Session.tsx` under the title; `apps/canvas/src/sessionBoards.ts` (`sessionBoards`, `readSessionBoards`) served from
 `apps/canvas/src/feedbackLink.ts`; `sdk/js/src/workFeedback.ts` (1.7). Tests: `apps/creative/test/sessionWhere.test.ts`,
 `sessionWhere-ui.test.tsx`; `apps/canvas/test/sessionBoards.test.tsx`; `sdk/js/test/workFeedback.test.ts`.
+
+## Update from the session
+
+Part of the same lab (Creative and Canvas `labsTrail`), with no switch of its own and no new Labs entry. A board row in "Where
+this session is" that says "Older version on the board" used to offer Open, which left the person to find Canvas's quiet "3 new
+cards in Spring launch · Bring them in" line on their own, or to wait up to a minute for it. Now that row offers **Update**, and
+the board opens ready:
+
+- **In Creative.** The older row's one action is **Update** (read out as "Update Design team in Canvas"; its title, "Opens Design
+  team in Canvas, ready to bring in the session's new cards"). It is the same press as Open, through the same way back and
+  Creative's same check, with one small hint added to Canvas's link. A row that shows the session as it is keeps Open, and so
+  does any row when Creative cannot name the session. The board the session came from, when it is also older, offers Update
+  through its own way back.
+- **In Canvas, new cards.** The next look New cards from the session makes at that board (at once when the board is already
+  open, or as soon as the board Update opens is ready) asks that session first. Its usual line shows straight away, "1 new card
+  in Spring launch · Bring them in", the focus moves to Bring them in, and the board's status line says "1 new card in Spring
+  launch. Nothing changes on the board until you press Bring them in." Nothing changes on the board until the person presses it;
+  Bring them in then works exactly as it always does, one step of Undo. The focus moves once: a later look keeps the line and
+  leaves the focus where the person put it.
+- **In Canvas, nothing new.** When Creative answered and this board already has every card, the same place says "This board
+  already shows the session's cards" for six seconds, with no button, and the status line says it too. A press in Creative is
+  never met with silence when Canvas knows the answer.
+- **In Canvas, cannot tell.** When the session is no longer on that board (its arrival undone or deleted), Creative did not
+  answer, or the board is view only, in its history or presenting, nothing is said: the board simply opens as Open leaves it. A
+  quiet guess ("nothing new") would be wrong as often as right, so the calmer honest outcome here is no outcome.
+- **Motion.** None of its own: the line comes and goes as the board's notices do (no fade with reduced motion), and the focus
+  moves without scrolling the board.
+- **How it travels.** One view param beside Canvas's link (`{ go, board? }`): `inStep`, exactly `{ v: 1, session }`, the
+  session's id as Creative asks `boards` with it and as Canvas's Trail book already keeps it with the arrival. No new id. Canvas
+  reads it strictly (`readInStepHint`): only beside a link that reads as one, `v` exactly 1, no other key, the session an id as
+  `work.feedback` reads one; anything else is no hint and the link opens as it is. The hint is acted on only for 15 seconds after
+  it came, only for the board its link opens, and only once. Nothing is stored and nothing else travels: no card words, names,
+  ids of people or votes.
+- **Older Canvas, lab off.** An older Canvas does not know the param and opens the board as Open would. Canvas with its lab off
+  ignores the hint. Creative with its lab off has no panel.
+
+Code: `apps/creative/src/sessionWhere.ts` (`updateOf`, `inStepHint`), `SessionWhereChip.tsx`; `apps/canvas/src/sessionUpdate.ts`
+(`readInStepHint`, `wantedFirst`, `useInStepHint`), with `findNews` in `apps/canvas/src/App.tsx` and the line's focus in
+`SessionNews.tsx`. Tests: `apps/creative/test/sessionWhere.test.ts`, `sessionWhere-ui.test.tsx`; `apps/canvas/test/sessionUpdate.test.tsx`.
 
 ## Choices
 
@@ -1259,7 +1298,7 @@ differences); `apps/canvas/src/talkAgain.ts` and `apps/creative/src/talkAgain.ts
 `apps/canvas/src/talkGoing.ts` with `readTalkStatus` in `apps/creative/src/feedbackLink.ts` (How the talk is going);
 `apps/canvas/src/frameWhere.ts`, `FrameWhereMark.tsx` and `frameWhere.css` with `reviewSessionIn` in `apps/creative/src/reviewFollows.ts` (Where this
 frame went); `apps/creative/src/sessionWhere.ts`, `SessionWhereChip.tsx` and `SessionWhereChip.css`, with `apps/canvas/src/sessionBoards.ts`
-(Where this session is); the Labs
+(Where this session is); `apps/canvas/src/sessionUpdate.ts` (Update from the session); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -1285,6 +1324,7 @@ over the differences `apps/canvas/test/talkOver.test.tsx` and `apps/creative/tes
 `apps/canvas/test/talkGoing.test.tsx`, `apps/creative/test/talkGoing.test.tsx` and `sdk/js/test/workFeedback.test.ts`; for Where this
 frame went `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx` and `apps/creative/test/reviewOpen.test.tsx`; for Where this
 session is `apps/creative/test/sessionWhere.test.ts`, `sessionWhere-ui.test.tsx`, `apps/canvas/test/sessionBoards.test.tsx` and
-`sdk/js/test/workFeedback.test.ts`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
+`sdk/js/test/workFeedback.test.ts`; for Update from the session `apps/canvas/test/sessionUpdate.test.tsx` and the two Where this
+session is tests in Creative; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

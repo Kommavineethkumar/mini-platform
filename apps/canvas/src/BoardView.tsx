@@ -243,7 +243,7 @@ export interface BoardViewProps {
   /** The sketch knows its app (Trail, Labs; MadeMark.tsx): the "Made in Builder" marks below the frames apps were made from. */
   madeMarks?: ComponentChildren;
   /** New cards from the session (Trail, Labs; sessionInStep.ts): the quiet line, when a session has cards the board does not. */
-  sessionNews?: { arrival: string; text: string; onBring: () => void } | null;
+  sessionNews?: { arrival: string; text: string; onBring?: () => void; focus?: boolean; onFocused?: () => void } | null;
   /** The board's sketch since you looked (Labs, Trail; sketchSince.ts): what Builder changed on a sketch while you were away. */
   sketchSince?: { frame: string; text: string; onShow: () => void; onDismiss: () => void } | null;
   /** Make an app from this (Builder), Start a session about this (Creative): the selection's words to another app. */

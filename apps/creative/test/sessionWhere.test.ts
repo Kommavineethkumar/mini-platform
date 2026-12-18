@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { TrailStop } from "@mini/kit";
 import {
   BOARD_SKETCH, boardWords, changedWords, MADE_FROM_SKETCH, OLDER_ON_BOARD, progressWords, REVIEWING, sessionFacts, sessionWhere, SHOWS_SESSION, STARTED_HERE,
-  TALK_FRAME, WAS_HERE, whereLabel,
+  TALK_FRAME, UPDATE, WAS_HERE, whereLabel, IN_STEP_PARAM, inStepHint,
 } from "../src/sessionWhere";
 
 const board = (title = "Launch board", back: Record<string, unknown> | null = { go: "f1:2" }): TrailStop => ({ from: "canvas", title, at: 1, ...(back ? { back } : {}) });
@@ -60,7 +60,7 @@ describe("sessionWhere", () => {
     expect(sessionWhere({ trail: [board(), app()], talk: true }).map((r) => r.kind)).toEqual(["board", "app"]);
   });
 
-  it("adds each board Canvas says shows the session in the board position, with Open only, older or not", () => {
+  it("adds each board Canvas says shows the session in the board position, with Open when nothing says which session", () => {
     const shown = [{ name: "Design team", older: true, back: { go: "f:3" } }, { name: "Copy of the board", back: { go: "f:7", board: "canvas.copy.abc" } }];
     const rows = sessionWhere({ trail: [app()], boards: shown });
     expect(rows.map((r) => [r.kind, r.name, r.state, r.open?.label, r.open?.params])).toEqual([
@@ -70,11 +70,33 @@ describe("sessionWhere", () => {
     ]);
     // No path at all: a board alone is a place.
     expect(sessionWhere({ boards: [shown[1] as (typeof shown)[number]] }).map((r) => [r.kind, r.state])).toEqual([["board", SHOWS_SESSION]]);
-    // No row ever offers Update: Creative has no way to bring a board in step.
+    // Without the session's id there is no hint to send: Open only.
     expect(rows.every((r) => r.open?.label === "Open")).toBe(true);
     expect(boardWords({ older: true })).toBe("Older version on the board");
     expect(boardWords({ older: false })).toBe("Shows this session");
     expect(boardWords({})).toBe("Shows this session");
+  });
+
+  it("Update from the session: only an older board offers Update, the same way back with Canvas's hint, named in words", () => {
+    const shown = [{ name: "Design team", older: true, back: { go: "f:3" } }, { name: "Copy of the board", older: false, back: { go: "f:7", board: "canvas.copy.abc" } }, { name: "Elsewhere", back: { go: "f:9" } }];
+    const rows = sessionWhere({ session: "s-kept", trail: [app()], boards: shown });
+    expect(rows.map((r) => [r.name, r.state, r.open?.label, r.open?.params])).toEqual([
+      ["Design team", OLDER_ON_BOARD, UPDATE, { go: "f:3", inStep: { v: 1, session: "s-kept" } }],
+      ["Copy of the board", SHOWS_SESSION, "Open", { go: "f:7", board: "canvas.copy.abc" }],
+      ["Elsewhere", SHOWS_SESSION, "Open", { go: "f:9" }],
+      ["Tally", STARTED_HERE, "Open", { project: "p1" }],
+    ]);
+    expect(rows[0]?.open).toMatchObject({ name: "Update Design team in Canvas", title: "Opens Design team in Canvas, ready to bring in the session's new cards", to: "canvas" });
+    // Open rows are as they were: no accessible name of their own, the title names them.
+    expect(rows[1]?.open?.name).toBeUndefined();
+    // The board the session came from, also older: that one row offers Update, through its own way back.
+    const merged = sessionWhere({ session: "s-kept", trail: [board()], boards: [{ name: "Design team", older: true, back: { go: "f:3" } }] });
+    expect(merged.map((r) => [r.state, r.open?.label, r.open?.params])).toEqual([[`${STARTED_HERE} · ${OLDER_ON_BOARD}`, UPDATE, { go: "f1:2", inStep: inStepHint("s-kept") }]]);
+    // Not older: plain Open, even with the session's id.
+    expect(sessionWhere({ session: "s-kept", trail: [board()] })[0]?.open?.label).toBe("Open");
+    // A board row with no way back stays words only.
+    expect(sessionWhere({ session: "s-kept", trail: [board("Board", null)], boards: [{ name: "Design team", older: true, back: { go: "f:3" } }] })[0]?.open).toBeNull();
+    expect(IN_STEP_PARAM).toBe("inStep");
   });
 
   it("merges a board that is also the board the session came from into that one row", () => {
