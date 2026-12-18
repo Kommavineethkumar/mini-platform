@@ -1916,3 +1916,45 @@ it("keeps the exact Mail composer draft when its row leaves Unread after an ordi
     expect(world.calls).toEqual(beforeAck);
   } finally { release(); }
 });
+
+it.each(["exact", "conflicting reference", "missing link", "missing row", "older pages"] as const)(
+  "opens only the unique exact original of a Portal Mail notice from complete loaded history: %s", async scenario => {
+    const original = stored("c3", 1, { from: me, body: "Original sent wording", subject: "Launch notes" });
+    const latest = stored("c3", 2, { from: me, body: "Another reply with the same subject", subject: "Launch notes" });
+    const notice = { ...stored("c3", 3, { replyTo: scenario === "conflicting reference" ? latest.id : scenario === "missing link" ? undefined : original.id }),
+      from: "system:federation", notice: { code: "not_delivered", message: original.id, to: ["user:zed@other.example"], reasons: [] } };
+    world.messages.c3 = [
+      scenario === "missing row" ? { ...original, id: "other-earlier" } : original,
+      latest,
+      notice,
+    ].map(m => scenario === "older pages" ? { ...m, seq: m.seq + 50 } : m);
+    if (scenario === "older pages") {
+      world.convs[2].head = 53;
+      world.convs[2].mine = [{ address: me, readSeq: 53, unread: 0 }];
+    }
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await mount();
+      await open(/^Mail: Launch notes/);
+      const entry = must(root.querySelector('[role="note"][data-id="c3-m3"]'));
+      expect(entry.querySelector("b")?.textContent).toBe("Portal");
+      const show = entry.querySelector<HTMLButtonElement>("button");
+      if (scenario !== "exact") {
+        expect(show).toBeNull();
+        return;
+      }
+      expect(show?.textContent).toBe("Show original");
+      const action = must(show);
+      const newest = must(root.querySelector<HTMLElement>('[data-id="c3-m2"]'));
+      newest.focus();
+      const before = world.calls.slice();
+      await act(() => action.click());
+      expect(document.activeElement).toBe(newest);
+      action.focus();
+      await act(() => action.click());
+      expect(document.activeElement?.getAttribute("data-id")).toBe(original.id);
+      expect(root.querySelector('[data-highlight]')?.getAttribute("data-id")).toBe(original.id);
+      expect(world.calls).toEqual(before);
+    } finally { foreground.mockRestore(); }
+  },
+);

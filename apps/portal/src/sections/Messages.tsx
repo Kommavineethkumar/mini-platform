@@ -506,6 +506,14 @@ export function Messages() {
 
 // ---------------------------------------------------------------- one thread
 
+/** The stored relation belongs to this Mail log, not to another message with its subject. */
+function noticeOriginal(notice: ChatMessage, items: readonly ChatMessage[], conversation: string): Message | undefined {
+  if (!notice.notice || notice.conversation !== conversation || !notice.replyTo || notice.replyTo !== notice.notice.message) return;
+  const rows = items.filter((m): m is Message => !m.pending && m.id === notice.replyTo);
+  const original = rows.length === 1 ? rows[0] : undefined;
+  return original && !original.notice && original.conversation === conversation && original.seq < notice.seq ? original : undefined;
+}
+
 function Thread({ id, summary, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
   receiptTarget: string;
   contextOwner: object;
@@ -738,6 +746,28 @@ function Thread({ id, summary, msgs, me, receiptTarget, contextOwner, names, lea
 
   const title = conv ? conversationTitle(conv as MailItem, names, me) : "";
   const kind = conv?.kind;
+  const renderedHandle = handle.current;
+  // Local navigation cannot trigger the older-history sentinel on a log whose start is already loaded.
+  const canShowOriginal = status === "ready" && conv?.kind === "mail" && conv.id === id && conv.org === bare(s.org.id) &&
+    placeReceipt.current?.owner === contextOwner && placeReceipt.current.key === conversationFocusKey(conv) &&
+    !!renderedHandle && !more && !older && !olderFlight.current && !focus && oldestSeq(items) === 1;
+  const showOriginal = (event: MouseEvent, notice: ChatMessage, original: Message) => {
+    const logEl = log.current, button = event.currentTarget;
+    const doc = logEl?.ownerDocument;
+    if (!canShowOriginal || handle.current !== renderedHandle || displayedOwner.current !== contextOwner ||
+        !logEl?.isConnected || !(button instanceof HTMLButtonElement) || !logEl.contains(button) ||
+        !doc?.hasFocus() || (event.detail === 0 && doc.activeElement !== button) ||
+        olderFlight.current || oldestSeq(held.current) !== 1 || !held.current.includes(notice) ||
+        noticeOriginal(notice, held.current, id) !== original) return;
+    const row = [...logEl.querySelectorAll<HTMLLIElement>(".msg-item[data-id]")].find(el => el.dataset.id === original.id);
+    if (!row) return;
+    // The deliberate jump supersedes a history prepend's queued scroll restoration.
+    scrollVersion.current++;
+    stick.current = false;
+    setHighlight(original.id);
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest", behavior: "instant" });
+  };
   const place = status === "ready" && conv && placeReceipt.current?.owner === contextOwner &&
     placeReceipt.current.key === conversationFocusKey(conv) ? conversationPlace(conv, s) : undefined;
   const people = useMemo(() => mentionPeople(conv?.members ?? [], names, directory, me), [conv?.members, names, directory, me]);
@@ -770,7 +800,12 @@ function Thread({ id, summary, msgs, me, receiptTarget, contextOwner, names, lea
         )}
         {status === "ready" && !items.length && <p class="msg-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
         <ol class="msg-items">
-          {items.map((m) => <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} highlight={!m.pending && m.id === highlight} onDm={onDm} />)}
+          {items.map(m => {
+            const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;
+            return <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
+              highlight={!m.pending && m.id === highlight} onDm={onDm}
+              onShowOriginal={original ? event => showOriginal(event, m, original) : undefined} />;
+          })}
         </ol>
       </div>
       {status === "ready" && linkFailure?.focus === focus && <div class="msg-note" role="status">
@@ -801,12 +836,16 @@ function MessageTime({ at }: { at: number }) {
   </time>;
 }
 
-function Row({ m, conversationId, me, names, kind, failed, highlight, onDm }: { m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean; onDm: (a: Address) => void }) {
+function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, onShowOriginal }: {
+  m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean;
+  onDm: (a: Address) => void; onShowOriginal?: (event: MouseEvent) => void;
+}) {
   // The portal's own line ("not delivered"): never shown as something a person wrote.
   if (m.notice) {
     return (
       <li class="msg-notice" role="note" data-id={m.id} tabIndex={-1}>
         <Icon name="server" size={12} /> <b>Portal</b> <span>{noticeText(m.notice)}</span> <MessageTime at={m.at} />
+        {onShowOriginal && <Button size="sm" kind="ghost" onClick={onShowOriginal}>Show original</Button>}
       </li>
     );
   }
