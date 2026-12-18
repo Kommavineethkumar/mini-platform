@@ -1,7 +1,7 @@
 // Session helper (Labs): what it works out from the cards. Pure, and the same on every screen.
 import { describe, expect, it } from "vitest";
 import {
-  askedNoteId, earlierLabel, earlierOf, eventNoteId, groupsOf, groupsText, helperInvite, helperLab, lastActivity, laneNames, likeness, notesOf, oldNotes,
+  askedNoteId, earlierLabel, earlierOf, sinceOf, sinceText, eventNoteId, groupsOf, groupsText, helperInvite, helperLab, lastActivity, laneNames, likeness, notesOf, oldNotes,
   otherSide, promptText, quietDue, QUIET_AFTER_ACTIVITY_MS, QUIET_MS, stem, sumText, themeName, whyText, wordsOf, writerOf,
   type HelperNote,
 } from "../src/helper";
@@ -158,5 +158,20 @@ describe("earlier notes", () => {
     expect(earlierOf(ns, null).map((n) => n.id)).toEqual(["c", "b", "a"]);
     expect(earlierLabel(1)).toBe("1 earlier note");
     expect(earlierLabel(3)).toBe("3 earlier notes");
+  });
+});
+
+describe("what came of a prompt", () => {
+  const cara = { id: "cara", name: "Cara" };
+  const dev = { id: "dev", name: "Dev" };
+  it("counts the cards written since, with who wrote them, and keeps names out during a round", () => {
+    const b = board([card("a", "old", 1), card("b", "one", 20, "ideas", ben), card("c", "two", 30), card("d", "three", 40, "ideas", ben)]);
+    expect(sinceOf(b, 10)).toEqual({ n: 3, names: ["Ben", "Rico"] });
+    expect(sinceText(sinceOf(b, 10), false)).toBe("3 cards since, from Ben and Rico");
+    expect(sinceText(sinceOf(b, 10), true)).toBe("3 cards since");
+    expect(sinceText(sinceOf(b, 35), false)).toBe("1 card since, from Ben");
+    expect(sinceText(sinceOf(b, 99), false)).toBe("");
+    const many = board([card("a", "x", 20, "ideas", ben), card("b", "y", 21), card("c", "z", 22, "ideas", cara), card("d", "w", 23, "ideas", dev)]);
+    expect(sinceText(sinceOf(many, 10), false)).toBe("4 cards since, from Ben, Rico and 2 more");
   });
 });
