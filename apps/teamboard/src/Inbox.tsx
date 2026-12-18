@@ -403,8 +403,18 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     return off;
   }, [msgs, load]);
 
+  const readReturn = useRef<{ conversation: Conversation; seq: number; row: HTMLButtonElement; list: HTMLElement; revision: number }>();
+  const unreadMode = useRef(false);
   const markedRead = useCallback((conversation: Conversation, seq: number) => {
     if (!navigation.open) return;
+    const list = listRef.current;
+    const doc = list?.ownerDocument;
+    const row = doc?.activeElement;
+    if (unreadMode.current && list && row instanceof HTMLButtonElement && list.contains(row) &&
+        row.dataset.conversation === conversation.id && row.hasAttribute("data-unread") &&
+        doc?.hasFocus() && row.matches(":focus-visible")) {
+      readReturn.current = { conversation, seq, row, list, revision: navigation.revision };
+    }
     setConvs(list => list.map(c => {
       if (!sameInboxConversation(c, conversation) || !c.members.includes(me) ||
           c.mine.filter(reader => reader.address === me).length !== 1) return c;
@@ -420,6 +430,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const [q, setQ] = useState("");
   const [attention, setAttention] = useState<"all" | "unread" | "drafts">("all");
   const unreadOnly = attention === "unread";
+  unreadMode.current = unreadOnly;
   const draftsOnly = attention === "drafts";
   const toggleAttention = (next: "unread" | "drafts") => setAttention(current => current === next ? "all" : next);
   const draftRows = useMemo(() => {
@@ -441,6 +452,20 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const open = convs.find((c) => c.id === openId);
   const listRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const origin = readReturn.current;
+    readReturn.current = undefined;
+    if (!origin || !unreadOnly || creating || !navigation.open || navigation.revision !== origin.revision ||
+        origin.row.isConnected || listRef.current !== origin.list) return;
+    const doc = origin.list.ownerDocument;
+    const search = searchRef.current;
+    const confirmed = convs.find(row => sameInboxConversation(row, origin.conversation));
+    // The confirmed read removed this exact keyboard target from Unread; don't open another message or steal newer focus.
+    if (confirmed?.acknowledgedRead === origin.seq && unreadOf(confirmed, me) === 0 &&
+        search?.isConnected && origin.list.contains(search) && doc.hasFocus() && doc.activeElement === doc.body) {
+      search.focus({ preventScroll: true });
+    }
+  }, [convs, unreadOnly, creating, navigation, me]);
   const filtersActive = attention !== "all" || kind !== "all" || !!q.trim();
   const canClearFilters = !error && filtersActive && convs.length > 0;
   const filterEmpty = draftsOnly

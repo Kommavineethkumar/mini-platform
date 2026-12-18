@@ -205,6 +205,49 @@ describe("the unread Inbox", () => {
     } finally { acknowledge(); observe.mockRestore(); }
   });
 
+  it.each(["removed keyboard row", "newer row", "pointer row"] as const)(
+    "preserves focus when an exact Mail read confirmation changes Unread: %s", async ownership => {
+      seedTeam();
+      const mail = need(fake.convs[2]);
+      mail.mine = [{ address: ME, readSeq: 0, unread: 1 }];
+      const second = { ...mail, id: "same-subject", lastAt: 999 };
+      fake.convs = [mail, second];
+      const open = sdk.mini.messages.open;
+      let acknowledge = () => {};
+      const held = new Promise<void>(resolve => { acknowledge = resolve; });
+      const mark = vi.fn(async () => { await held; });
+      const observer = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+        const handle = open(id);
+        return { ...handle, async markRead(o) { await mark(); await handle.markRead(o); } };
+      });
+      const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      try {
+        await mount(TEAM);
+        await click(toggle());
+        expect(ids()).toEqual(["c3", "same-subject"]);
+        expect(rowTitles()).toEqual(["Launch", "Launch"]);
+        const original = need(rows()[0]);
+        // This mounted test injects the browser's modality result; physical tests drive real keyboard and pointer.
+        const modality = vi.spyOn(original, "matches").mockImplementation(selector => selector === ":focus-visible" && ownership !== "pointer row");
+        try {
+          await focus(original);
+          await click(original);
+          await vi.waitFor(() => expect(mark).toHaveBeenCalledTimes(1));
+          const next = need(rows()[1]);
+          if (ownership === "newer row") await focus(next);
+          await act(async () => { acknowledge(); await held; });
+          await vi.waitFor(() => expect(ids()).toEqual(["same-subject"]));
+          expect(document.activeElement).toBe(ownership === "removed keyboard row" ? search() : ownership === "newer row" ? next : document.body);
+          expect(host.querySelector('[role="log"]')?.textContent).toContain("Dates attached");
+          expect(fake.read).toEqual([{ conversation: "c3", seq: 1 }]);
+          expect(fake.sent).toEqual([]);
+        } finally { modality.mockRestore(); }
+      } finally {
+        acknowledge(); observer.mockRestore(); hasFocus.mockRestore();
+      }
+    },
+  );
+
   it("does not present failed or retired unread scope as confirmed empty", async () => {
     seedTeam();
     const readChannel = need(fake.convs[0]);
