@@ -269,6 +269,31 @@ describe("local drafts in the Inbox list", () => {
     } finally { list.mockRestore(); }
   });
 
+  it("returns keyboard focus to search when leaving an empty local Drafts filter", async () => {
+    seedTeam();
+    fake.convs[2] = { ...need(fake.convs[2]), mine: [{ address: ME, readSeq: 1, unread: 0 }] };
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await mount(TEAM);
+      await click(row("c3"));
+      await type(field(), "Unsent reply");
+      const drafts = need(draftFilter());
+      await click(drafts);
+      expect(onlyIds()).toEqual(["c3"]);
+      await type(field(), "");
+      expect(onlyIds()).toEqual([]);
+      drafts.focus();
+      await click(drafts);
+      expect(onlyIds()).toEqual(["c1", "c2", "c3"]);
+      expect(draftFilter()).toBeUndefined();
+      expect(document.activeElement).toBe(host.querySelector('input[type="search"]'));
+      expect(field().value).toBe("");
+      expect(fake.read).toEqual([]);
+      expect(fake.sent).toEqual([]);
+      expect(fake.created).toEqual([]);
+    } finally { foreground.mockRestore(); }
+  });
+
   it("does not label an in-flight send a draft and restores only the newer edit on settlement", async () => {
     seedTeam();
     const open = sdk.mini.messages.open;

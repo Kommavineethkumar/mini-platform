@@ -433,6 +433,14 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     : unreadOnly
     ? (kind !== "all" || q.trim() ? "No unread items in the loaded conversations matching these filters." : "No unread in the loaded conversations.")
     : "Nothing matches.";
+  const toggleDrafts = (event: MouseEvent) => {
+    const search = searchRef.current;
+    const doc = search?.ownerDocument;
+    // With no local draft rows, turning this mode off removes its button.
+    if (draftsOnly && !draftRows.size && event.detail === 0 && search?.isConnected &&
+        doc?.activeElement === event.currentTarget && doc.hasFocus()) search.focus();
+    toggleAttention("drafts");
+  };
   const clearFilters = (event: MouseEvent) => {
     const field = searchRef.current;
     if (field && event.detail === 0 && field.ownerDocument.activeElement === event.currentTarget && field.ownerDocument.hasFocus()) field.focus();
@@ -508,7 +516,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         <div class="tb-in-search-row">
           <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
           {(convs.length > 0 || unreadOnly) && <Button size="sm" kind="ghost" pressed={unreadOnly} onClick={() => toggleAttention("unread")}>Unread</Button>}
-          {(draftRows.size > 0 || draftsOnly) && <Button size="sm" kind="ghost" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={() => toggleAttention("drafts")}>Drafts</Button>}
+          {(draftRows.size > 0 || draftsOnly) && <Button size="sm" kind="ghost" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={toggleDrafts}>Drafts</Button>}
         </div>
         {(kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
