@@ -4,6 +4,8 @@
 // Who is here, who hosts, the countdown, raised hands and what is on screen are not in this file. They belong to the
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
+import { ROUND_ID, roundProblem, type Round } from "./round";
+
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
 
@@ -210,7 +212,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -257,6 +259,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "react") return isText(x.card, LIMITS.id) && isReaction(x.kind) ? null : "Choose one of the reactions for a card.";
   if (x.t === "stack") return isText(x.card, LIMITS.id) && isText(x.onto, LIMITS.id) && x.card !== x.onto ? null : "Choose another card to stack this one on.";
   if (x.t === "stackname") return isText(x.card, LIMITS.id) && isText(x.name, STACK_NAME_MAX) ? null : `Give the stack a name of up to ${STACK_NAME_MAX} characters.`;
+  // Writing round (Labs; round.ts): when it starts and ends, and who started it.
+  if (x.t === "round") return roundProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -347,6 +351,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if (outline && id !== appOutlineId((value as AppOutline).app)) return "What an app said of itself has its own place in a session.";
   // A sketch from a board lives under its own id, and that id holds nothing else.
   if (((value as { t?: unknown }).t === "sketch") !== (id === SKETCH_ID)) return id === SKETCH_ID ? "This place holds the sketch from the board." : "The sketch from the board has its own place in a session.";
+  // A writing round lives under its own id, and that id holds nothing else.
+  if (((value as { t?: unknown }).t === "round") !== (id === ROUND_ID)) return id === ROUND_ID ? "This place holds the writing round." : "The writing round has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
