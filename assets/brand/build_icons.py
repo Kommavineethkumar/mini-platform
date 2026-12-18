@@ -124,8 +124,37 @@ def main():
     # raw RGBA of the macOS menu-bar template (36 x 36 = 18 pt at 2x) for background Mini (crates/mini-desktop/src/tray.rs)
     (HERE / "mini-tray-template-36.rgba").write_bytes(Image.open(tr / "mini-trayTemplate@2x.png").convert("RGBA").tobytes())
 
+    # the Dock icon left behind while Unfold's flower is out of it (crates/mini-desktop/src/icon.rs)
+    dock_ghost(png / "mac" / "icon_512.png", HERE / "mini-dock-ghost-512.png")
+
     contact_sheet(svg)
     print("ok")
+
+def dock_ghost(src, out):
+    """The macOS icon with its flower gone out of it, as Unfold's flower is while it flies: the tile keeps an empty,
+    slightly lighter socket in the flower's shape, with a faint glass rim."""
+    im = Image.open(src).convert("RGBA")
+    w, h = im.size
+    px = im.load()
+    core = w * 0.533 * 18 / 64                           # the flower's centre, which holds the eyes
+    def inside(x, y):
+        r, g, b, a = px[x, y]
+        return a == 255 and (r - b > 60 or ((x + 0.5 - w / 2) ** 2 + (y + 0.5 - h / 2) ** 2) ** 0.5 < core)
+    mask = [[inside(x, y) for x in range(w)] for y in range(h)]
+    def edge(x, y):
+        return any(not mask[j][i] for j in range(max(0, y - 2), min(h, y + 3)) for i in range(max(0, x - 2), min(w, x + 3)))
+    for y in range(h):
+        dark = [px[x, y] for x in range(w) if not mask[y][x] and px[x, y][3] == 255]
+        if not dark:
+            continue
+        tile = tuple(sorted(c[i] for c in dark)[len(dark) // 2] for i in range(3))
+        for x in range(w):
+            if not mask[y][x]:
+                continue
+            lift, rim = (0.07, 0.32) if edge(x, y) else (0.07, 0.0)
+            base = [t + (255 - t) * lift for t in tile]
+            px[x, y] = tuple(round(c + (255 - c) * rim) for c in base) + (255,)
+    im.save(out, optimize=True)
 
 def write_ico(path, entries):
     """entries: [(size, png_path)]. 256 is stored as PNG; smaller sizes as 32-bit BMP (DIB) with an AND mask."""

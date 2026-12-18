@@ -118,7 +118,7 @@ export function HostLost({ error, code, probe = () => api.status(), restart = ()
   return (
     <div class="boot" data-testid="host-lost">
       <BootDrag />
-      <div ref={box} style={{ width: "100%", maxWidth: 520, textAlign: "left" }}>
+      <div ref={box} role="status" style={{ width: "100%", maxWidth: 520, textAlign: "left" }}>
         <ErrorCard title={w.title} level={1} happened={w.happened} safe={w.safe} todo={<>{w.todo}{next}</>} action={action} details={w.details} focusAction />
       </div>
     </div>

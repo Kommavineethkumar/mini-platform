@@ -16,7 +16,11 @@
 // them, has one quiet line beside the mark, "Keeps 4 of 6 sketched parts", which opens the sketch and the app part for part.
 // Pick the talk up again (talkAgain.ts): the frames talked over in Creative on this device are read with the book, so that list
 // can open the same talk, and ask Creative how it is going when the list opens (talkGoing.ts).
+// Where this frame went (frameWhere.ts, FrameWhereMark.tsx): the frames sent for review from this device are read with the book too.
+// Once this device knows the frame went somewhere besides the app (a review or a talk), the mark opens one panel listing every
+// place in order (the app, the review, the talk, the saved sketch); otherwise it is exactly as above. The kept line stays.
 import type { RefObject } from "preact";
+import type { MutableRef } from "preact/hooks";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { frameHidden, Icon, motionLevel, TRAIL_APP_ICON } from "@mini/kit";
 import type { Kv, WorkTalk } from "@mini/sdk";
@@ -26,15 +30,17 @@ import { madeMarks, onMade, type MadeMark } from "./sketchMade";
 import { keptCompare, type KeptCompare } from "./sketchKept";
 import { readBook, TRAIL_BOOK_KEY } from "./trail";
 import { onTalked, readTalksIn, talkFor, type TalkRecord } from "./talkAgain";
+import { FrameWhereMark } from "./FrameWhereMark";
+import { madeWords, whereOpens, type WhereAct } from "./frameWhere";
+import { onSketchReviewKept, readSketchReviewsIn, sketchReviewEntry, type SketchReview } from "./sketchReview";
 import "./madeMark.css";
 
-/** The mark's words. */
-export const madeWords = (app: string): string => `Made in Builder · ${app}`;
+export { madeWords };
 /** What the mark's button is called: its words, then what pressing it does. */
 export const madeLabel = (app: string): string => `${madeWords(app)}, open it in Builder`;
 
 /** A mark as shown: with the kept sketch against the frame now, when there is something to say (sketchKept.ts). */
-export type ShownMark = MadeMark & { kept?: KeptCompare; talked?: TalkRecord };
+export type ShownMark = MadeMark & { kept?: KeptCompare; talked?: TalkRecord; review?: { title?: string } };
 
 /**
  * The frames on `board` that apps were made from, read from Trail's book on this device: when the lab is on, when the board
@@ -64,14 +70,24 @@ export function useMadeMarks(on: boolean, kv: Kv | undefined, board: string | nu
     const off = onTalked(read);
     return () => { live = false; off(); };
   }, [on, kv, board]);
+  const [reviews, setReviews] = useState<SketchReview[]>([]);
+  useEffect(() => {
+    setReviews([]);
+    if (!on || !kv || !board) return;
+    let live = true;
+    const read = () => { void readSketchReviewsIn(kv).then((r) => { if (live) setReviews(r); }); };
+    read();
+    const off = onSketchReviewKept(read);
+    return () => { live = false; off(); };
+  }, [on, kv, board]);
   return useMemo(() => {
     if (!on) return [];
     if (!book) return null;
     return madeMarks(book, board, doc).map((m) => {
-      const kept = keptCompare(doc, m.frame), talked = talkFor(talks, board, m.frame);
-      return { ...m, ...(kept ? { kept } : {}), ...(talked ? { talked } : {}) };
+      const kept = keptCompare(doc, m.frame), talked = talkFor(talks, board, m.frame), sent = sketchReviewEntry(reviews, board, m.frame);
+      return { ...m, ...(kept ? { kept } : {}), ...(talked ? { talked } : {}), ...(sent ? { review: sent.title ? { title: sent.title } : {} } : {}) };
     });
-  }, [on, book, board, doc, talks]);
+  }, [on, book, board, doc, talks, reviews]);
 }
 
 export interface MadeMarksProps {
@@ -86,10 +102,21 @@ export interface MadeMarksProps {
   talk?: (frame: string) => void;
   /** How the talk is going (talkGoing.ts): ask Creative by the talk's key; left out with the lab off or no link. */
   askTalk?: (key: string) => Promise<WorkTalk>;
+  /** Where this frame went: open the review the frame's sketch had in Creative. */
+  openReview?: (frame: string) => void;
+  /** Where this frame went: open the frame's talk in Creative, adding nothing. */
+  openTalk?: (frame: string) => void;
 }
 
 /** The layer of marks over the board. Nothing at all when no frame here was made into an app. */
-export function MadeMarks({ marks: read, layer, place, open, talk, askTalk }: MadeMarksProps) {
+export function MadeMarks({ marks: read, layer, place, open, talk, askTalk, openReview, openTalk }: MadeMarksProps) {
+  // Compare in Where this frame went opens the frame's kept list in its place (KeptLine.tsx `openRef`).
+  const keptOpen = useRef(new Map<string, MutableRef<(() => void) | null>>());
+  const keptRef = (frame: string) => {
+    let r = keptOpen.current.get(frame);
+    if (!r) { r = { current: null }; keptOpen.current.set(frame, r); }
+    return r;
+  };
   // The frames whose mark was drawn before: a mark is arriving only when its frame had none at the last draw, after the first read.
   const had = useRef<Set<string> | null>(null);
   const marks = read ?? [];
@@ -109,13 +136,24 @@ export function MadeMarks({ marks: read, layer, place, open, talk, askTalk }: Ma
           onAnimationEnd: (e: AnimationEvent) => { if (e.target === e.currentTarget) (e.currentTarget as HTMLElement).removeAttribute("data-arriving"); },
         };
         const inside = <><Icon name={TRAIL_APP_ICON.builder} size={12} /><span>{madeWords(m.app)}</span></>;
+        const act = (a: WhereAct) => {
+          if (a === "open-app") { if (project) open(project); }
+          else if (a === "open-review") openReview?.(m.frame);
+          else if (a === "open-talk") openTalk?.(m.frame);
+          else keptRef(m.frame).current?.();
+        };
+        // Where this frame went: only where the frame went somewhere besides the app, and only where it can be opened from here.
+        const where = whereOpens({ review: openReview ? m.review : null, talked: !!(openTalk && m.talked) });
         return (
           <div key={m.frame} class="pin-at" data-frame={m.frame}>
-            {project
+            {where
+              ? <FrameWhereMark where={{ app: m.app, project, review: openReview ? m.review : null, talked: !!(openTalk && m.talked), kept: m.kept?.line ?? null }}
+                ask={askTalk && talkKey ? () => askTalk(talkKey) : undefined} onAct={act} arriving={arriving.has(m.frame)} />
+              : project
               ? <button type="button" class="made-mark" aria-label={madeLabel(m.app)} title="Open it in Builder" {...arrive} onClick={() => open(project)}>{inside}</button>
               // Made where this device was not told: the same pill, as words only.
               : <span class="made-mark made-mark-words" {...arrive}>{inside}</span>}
-            {m.kept && <KeptLine kept={m.kept} talked={m.talked} onTalk={talk && (() => talk(m.frame))} ask={askTalk && talkKey ? () => askTalk(talkKey) : undefined} />}
+            {m.kept && <KeptLine kept={m.kept} talked={m.talked} onTalk={talk && (() => talk(m.frame))} ask={askTalk && talkKey ? () => askTalk(talkKey) : undefined} openRef={keptRef(m.frame)} />}
           </div>
         );
       })}

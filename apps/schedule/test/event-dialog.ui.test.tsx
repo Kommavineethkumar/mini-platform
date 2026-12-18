@@ -22,6 +22,51 @@ const show = (props: Partial<EventDialogProps>, key = "test") => act(() => rende
   host={{ id:"fixture", name:"Test host" }} known={[]} audienceOf={v => v === "me" ? "Only you" : "Everyone in fixture workspace"}
   chooseVisibility readOnly={false} hour12={false} onSave={async () => {}} onClose={() => {}} {...props} />, root));
 
+it("gives a viewer a keyboard-readable Notes region for the exact shared event", async () => {
+  const text = "Read the checklist.\nDiscuss <b>the first draft</b>.";
+  const onSave = vi.fn(async () => {}), onDelete = vi.fn(async () => {});
+  await show({ mode: "edit", initial: { ...newDraft(new Date(2030, 2, 9, 10).getTime()), title: "Project review", notes: text },
+    sharedEvent: true, readOnly: true, onSave, onDelete });
+  const region = root.querySelector<HTMLElement>(".shared-agenda-notes");
+  if (!region) throw new Error("Missing shared Notes reading region");
+  expect(root.querySelector("textarea")).toBeNull();
+  expect(region.textContent).toBe(text);
+  expect(region.querySelector("b")).toBeNull();
+  expect(region.isContentEditable).toBe(false);
+  expect(region.tabIndex).toBe(0);
+  expect(document.getElementById(region.getAttribute("aria-labelledby") ?? "")?.textContent).toBe("Notes");
+  region.focus();
+  expect(document.activeElement).toBe(region);
+  expect(button("Save")).toBeUndefined();
+  expect(button("Delete")).toBeUndefined();
+  await act(() => { region.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onDelete).not.toHaveBeenCalled();
+});
+
+it("does not replace the private event's editable notes", async () => {
+  const text = "Personal note";
+  await show({ mode: "edit", initial: { ...newDraft(new Date(2030, 2, 9, 10).getTime()), title: "Personal review", notes: text, visibility: "me" } });
+  expect(root.querySelector(".shared-agenda-notes")).toBeNull();
+  const field = root.querySelector("textarea");
+  expect(field?.value).toBe(text);
+  expect(field?.disabled).toBe(false);
+  expect(field?.readOnly).toBe(false);
+});
+
+it("does not present unsent notes as shared text after a role downgrade", async () => {
+  const saved = { ...newDraft(new Date(2030, 2, 9, 10).getTime()), title: "Project review", notes: "Original notes" };
+  await show({ mode: "edit", initial: saved, sharedEvent: true });
+  const draft = root.querySelector("textarea");
+  if (!draft) throw new Error("Missing event notes editor");
+  await act(() => { draft.value = "Private unsent notes"; draft.dispatchEvent(new Event("input", { bubbles: true })); });
+  await show({ mode: "edit", initial: saved, sharedEvent: true, readOnly: true });
+  expect(root.querySelector(".shared-agenda-notes")).toBeNull();
+  expect(root.querySelector("textarea")?.value).toBe("Private unsent notes");
+  expect(root.querySelector("textarea")?.disabled).toBe(true);
+  expect(button("Save")).toBeUndefined();
+});
+
 it("submits one event for Enter and a quick button click without unlocking the audience", async () => {
   const save = gate();
   const onSave = vi.fn(() => save.pending);

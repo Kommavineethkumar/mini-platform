@@ -133,6 +133,7 @@ import {
   arrivalCardIds, bringInPlan, broughtText, broughtWhere, keepSessionCards, litOnArrival, newCards, newsText, readSessionCards, restoreSessionCards, SESSION_CARDS_KEY,
   sessionArrivalRecord, sessionArrivals, useSessionNews, type SessionNews,
 } from "./sessionInStep";
+import { ALREADY_SHOWN, useInStepHint, wantedFirst } from "./sessionUpdate";
 
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -266,6 +267,8 @@ export function App() {
   const surfaceShow = useRef<(params: unknown) => void>(() => {});
   /** Links: follow a link to a frame or shapes (set below, once navigation exists). */
   const linkOpen = useRef<(params: unknown) => void>(() => {});
+  /** Update from the session (sessionUpdate.ts): set below, once New cards from the session exists. */
+  const inStepHint = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
   const boardEpoch = useRef(0);
   // Access can change without a new Room. Retire only notices, not the edits themselves.
@@ -277,6 +280,7 @@ export function App() {
     surfaceShow.current(args);
     void seamActs.current(args);
     linkOpen.current(args);
+    inStepHint.current(args);
     void arrivalActs.current(args);
   }), []);
   /** Hand-offs (handoff.ts): put what another app sent on the board (set each render below, once the board helpers exist). */
@@ -288,7 +292,7 @@ export function App() {
   /** Everyone sees the made mark (madeIn.ts): set each render below, once the board helpers exist. */
   const madeActs = useRef<(frame: ShapeId, name: string, board: string | undefined, sketched?: readonly SketchedPart[]) => Promise<boolean> | null>(() => null);
   // A hand-off the Canvas was opened with is in its first view params.
-  useEffect(() => { try { void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
+  useEffect(() => { try { inStepHint.current(mini.view.params); void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
   const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Describe a diagram (Labs): the Canvas's own `labsDiagram` setting, off by default, heard on the same listener.
@@ -1880,22 +1884,28 @@ export function App() {
   // line. Bring them in: at the end of their lane's frame, one step of Undo, people's stickies untouched. Off: nothing is asked.
   const cardsSource = useMemo(() => { const link = linkApi(); return trailOn && link ? workCardsSource(link) : null; }, [trailOn]);
   const newsBoard = room && copyBoard === roomBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" ? boardKey(room) : null;
+  // Update from the session (sessionUpdate.ts): opened from Creative's Update, the wanted session is looked at first, its offer
+  // takes the focus, or "already shows" is said when nothing is new; when Canvas cannot tell, nothing is said.
+  const hint = useInStepHint(say);
   const findNews = async (src: WorkCardsSource): Promise<SessionNews | null> => {
-    const r = roomRef.current, k = kvApi(), board = boardKey(r);
+    const r = roomRef.current, k = kvApi(), board = boardKey(r), want = hint.wanted(copyBoard);
     if (!r || !k || !board) return null;
     let book: ReturnType<typeof readBook>, records: ReturnType<typeof readSessionCards>;
     try { [book, records] = [readBook(await k.get(TRAIL_BOOK_KEY)), readSessionCards(await k.get(SESSION_CARDS_KEY))]; } catch { return null; }
-    for (const a of sessionArrivals(book, board)) {
+    for (const a of wantedFirst(sessionArrivals(book, board), want)) {
       if (!(a.entry.ids ?? []).some((id) => store.current.doc.has(id as ShapeId))) continue;
       const answer = await src.ask(a.back);
       if (!answer || boardKey(roomRef.current) !== board) continue;
       const { doc, tree } = store.current;
       const found = newCards({ doc, tree, ids: a.entry.ids ?? [], record: records.find((x) => x.key === a.entry.key) ?? null, answer });
+      if (a.session === want) hint.settle(found?.count ? { kind: "news", key: a.entry.key, count: found.count, title: a.title } : { kind: found ? "none" : "unknown", key: a.entry.key });
       if (found?.count) return { key: a.entry.key, title: a.title, count: found.count, answer };
     }
+    if (want) hint.settle({ kind: "unknown" });
     return null;
   };
   const sessionNews = useSessionNews(cardsSource, newsBoard, readOnly || past.open || nav.presenting, findNews, activeApi());
+  inStepHint.current = (params) => { if (hint.take(params, trailOn)) sessionNews.ask(); };
   const bringIn = async () => {
     const n = sessionNews.news, r = roomRef.current, k = kvApi();
     const open = () => !!r && roomRef.current === r && trailRef.current && r.status !== "loading" && r.status !== "closed" && r.status !== "access-removed"
@@ -1975,10 +1985,12 @@ export function App() {
   // Builder's prompt box or to a new session in Creative, for the person to read there and start. The way back is a link to
   // the selection. Nothing is made or added until they press the button in the other app.
   // Talk over the differences (Labs, talkOver.ts): `talk` names one frame made into an app, to review with its differences as cards.
-  const sendSelection = async (to: "builder" | "creative", talk?: { frame: ShapeId; cards: readonly TalkCard[] }) => {
+  // Where this frame went (Labs, FrameWhereMark.tsx): `talk.open` opens the frame's talk adding nothing; `again` sends one frame for
+  // review again with the key it went with before, so Creative opens that review (a key it cannot find starts a new one).
+  const sendSelection = async (to: "builder" | "creative", talk?: { frame: ShapeId; cards: readonly TalkCard[]; open?: true }, again?: ShapeId) => {
     const current = readableCopyTarget();
     if (!current?.()) return;
-    const sel = talk ? [talk.frame] : selRef.current;
+    const sel = talk ? [talk.frame] : again ? [again] : selRef.current;
     if (!sel.length) return;
     const layout = store.current;
     const outline = selectionOutline({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id) }, sel, frameName);
@@ -1993,11 +2005,11 @@ export function App() {
     // The review follows the sketch into the app (Labs, sketchReview.ts): a sketch reviewed in Creative carries a key there, and
     // the same frame made into an app carries that key on, so Creative's review becomes the app's.
     const reviewed = !talk && screen?.length && onlyFrame && one !== undefined ? { board: boardKey(roomRef.current), frame: one } : null;
-    const sketchKey = !reviewed ? null : to === "creative" ? newSketchKey() : await sketchReviewIn(kvApi(), reviewed.board, reviewed.frame);
+    const sketchKey = !reviewed ? null : to === "creative" && !again ? newSketchKey() : (await sketchReviewIn(kvApi(), reviewed.board, reviewed.frame)) ?? (again ? newSketchKey() : null);
     // Pick the talk up again (Labs, talkAgain.ts): a frame talked over before carries its talk's key, so Creative opens that session.
-    const again = talk ? await talkAgainIn(kvApi(), boardKey(roomRef.current), talk.frame, talk.cards) : null;
+    const talkAgain = talk ? await talkAgainIn(kvApi(), boardKey(roomRef.current), talk.frame, talk.cards, undefined, talk.open) : null;
     const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen, sketchKey)
-      : talk ? toCreativeTalk(outline, handoffId(), Date.now(), back, screen, talk.cards, again?.mark) : toCreative(outline, handoffId(), Date.now(), back, screen, sketchKey);
+      : talk ? toCreativeTalk(outline, handoffId(), Date.now(), back, screen, talk.cards, talkAgain?.mark) : toCreative(outline, handoffId(), Date.now(), back, screen, sketchKey);
     const params = trailRef.current ? withTrail(made, await trailOfSelection(sel)) : made;
     if (!current()) return;
     const sent = await sendTo(to, params, {
@@ -2006,8 +2018,8 @@ export function App() {
       openView: o => { if (current()) mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]); },
     });
     if (current() && !sent.ok) setToast(sent.message);
-    if (sent.ok && to === "creative" && reviewed?.board && sketchKey) void keepSketchReviewIn(kvApi(), { board: reviewed.board, frame: reviewed.frame, sketchKey, at: Date.now() });
-    if (sent.ok && again) void again.keep();
+    if (sent.ok && to === "creative" && reviewed?.board && sketchKey) void keepSketchReviewIn(kvApi(), { board: reviewed.board, frame: reviewed.frame, sketchKey, at: Date.now(), title: outline.title });
+    if (sent.ok && talkAgain) void talkAgain.keep();
   };
   /** Trail (Labs): the path the selected shapes came by, when they (or a frame they sit in) arrived from another app. */
   const trailOfSelection = async (sel: readonly ShapeId[]): Promise<TrailStop[]> => {
@@ -2311,10 +2323,13 @@ export function App() {
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       madeMarks={<>
         {trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })}
-          talk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards }); }} askTalk={askTalk} />}
+          talk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards }); }} askTalk={askTalk}
+          openReview={(frame) => void sendSelection("creative", undefined, frame as ShapeId)}
+          openTalk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards, open: true }); }} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} open={openInReader} />
       </>}
-      sessionNews={sessionNews.news && { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn() }}
+      sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }
+        : hint.quiet ? { arrival: `quiet:${hint.quiet}`, text: ALREADY_SHOWN } : null}
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
       sendSelection={(to) => void sendSelection(to)}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}

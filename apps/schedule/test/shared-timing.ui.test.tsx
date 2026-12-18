@@ -307,7 +307,10 @@ it("keeps exactly one cancelled occurrence absent when a viewer reopens their sy
   expect(agendaTimes()).toEqual([when(next)]);
   await act(() => must(root.querySelector<HTMLButtonElement>(".agenda .row-open"), "element").click());
   expect(occurrenceTimes()).toEqual([new Date(next.start).toISOString(), new Date(next.end).toISOString()]);
-  expect(root.querySelector<HTMLTextAreaElement>(".event-form textarea")?.value).toBe(original.notes);
+  const notes = root.querySelector<HTMLElement>(".event-form .shared-agenda-notes");
+  expect(notes?.textContent).toBe(original.notes);
+  expect(notes?.isContentEditable).toBe(false);
+  expect(root.querySelector(".event-form textarea")).toBeNull();
   expect(maybeButton("Save")).toBeUndefined();
   expect(maybeButton("Delete")).toBeUndefined();
   expect(viewerSends()).toEqual([]);

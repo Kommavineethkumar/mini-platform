@@ -1,7 +1,7 @@
 // One event, to read or to change. The dialog holds a draft of text fields; the event it would save is worked out
 // from that draft on every keystroke, so what is wrong is said next to the field before anything is written.
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { countProblem, endsNextDay, eventOf, everyProblem, minuteOfInput, untilProblem, type Draft, type Visibility } from "./form";
@@ -294,6 +294,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     }
   };
 
+  const notesId = useId();
+  // Show the already-open shared notes as readable text, not an editor. A role change must not present a private draft as shared.
+  const showSharedNotes = readOnly && sharedEvent && mode === "edit" && draft.notes === openingDraft.current.notes && !!draft.notes.trim();
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
   const when = value && !clockError ? rangeLabel(value.start, value.end, hour12) : null;
   const endHint = value && (keepsTimes(draft) || keepsClockDates(draft)) && dayKey(value.end) !== dayKey(value.start)
@@ -426,7 +429,11 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
                   : "People join from Schedule with one button. Needs the Creative app."}
               />
             </div>
-            <TextArea label="Notes" value={draft.notes} onInput={(notes) => patch({ notes })} rows={3} maxLength={LIMITS.notes} disabled={readOnly} placeholder="Agenda, what to bring, what to read first" />
+            {showSharedNotes ? <div>
+              <span class="lbl" id={notesId}>Notes</span>
+              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a viewer must be able to focus and scroll long notes by keyboard. */}
+              <section class="shared-agenda-notes" aria-labelledby={notesId} tabIndex={0}>{draft.notes}</section>
+            </div> : <TextArea label="Notes" value={draft.notes} onInput={(notes) => patch({ notes })} rows={3} maxLength={LIMITS.notes} disabled={readOnly} placeholder="Agenda, what to bring, what to read first" />}
           </Disclosure>
           {links && links.urls.length > 0 && !asking && (
             <button ref={linksButton} type="button" class="btn ghost sm" aria-disabled={opening} onClick={askLinks}>

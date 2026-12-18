@@ -133,6 +133,39 @@ describe("writing round", () => {
     expect(said()).toBe("The round is over. 2 cards from 2 people turned over.");
   });
 
+  it("does not announce a shared start or finish when someone only changes their local round display", async () => {
+    const now = Date.now();
+    const list = roundRows(now - 10_000, now + 60_000);
+    const room = await open({ labsRound: true }, list);
+    const display = async (on: boolean) => {
+      await act(() => {
+        fx.settings = { labsRound: on };
+        for (const receive of fx.heard) receive(fx.settings);
+      });
+      await settle();
+    };
+
+    await display(false);
+    expect(texts()).toContain("Ben's quiet idea");
+    expect(root.querySelector(".round-bar")).toBeNull();
+    expect(said() ?? "").not.toContain("The round is over.");
+
+    await display(true);
+    await vi.waitFor(() => {
+      expect(root.querySelector(".round-bar")).not.toBeNull();
+      expect(texts()).not.toContain("Ben's quiet idea");
+    });
+    await settle();
+    expect(said() ?? "").not.toContain("A writing round has started");
+    expect(room.update).not.toHaveBeenCalled();
+
+    list[3] = { id: ROUND_ID, value: { t: "round", starts: now - 10_000, ends: Date.now(), by, at: Date.now() } };
+    await act(() => { room.change(); });
+    await settle();
+    expect(said()).toBe("The round is over. 2 cards from 2 people turned over.");
+    expect(texts()).toContain("Ben's quiet idea");
+  });
+
   it("starts a round of the chosen length from the More menu", async () => {
     const room = await open({ labsRound: true }, [cardRow("c1", "Hack week", 10)]);
     await act(() => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });

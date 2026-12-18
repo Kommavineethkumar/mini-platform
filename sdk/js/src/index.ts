@@ -48,6 +48,7 @@ export * from "./kept";
 export * from "./workHere";
 export * from "./workFeedback";
 export * from "./workCards";
+export * from "./workTogether";
 export { compareWorkScreens, hasWorkWords, readWorkParts, workWordsKey, WORK_COMPARE_LIMITS, type WorkCompareRow, type WorkScreenCompare } from "./workScreenCompare";
 export { checkWidgetData, isWidgetData, WIDGET_KINDS, WIDGET_TINTS, type MiniWidgets } from "./widgets";
 export { SIDEBAR_COMMANDS, type MiniSidebar, type SidebarEntry, type SidebarEntryKind, type SidebarCommand, type SidebarCommandArgs } from "./sidebar";

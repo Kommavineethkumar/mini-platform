@@ -9622,6 +9622,13 @@
           "title": "Labs: Steps made for each build",
           "description": "Builder plans each new app or change into its own short steps and prints them out one by one as it really writes them, with the app's name as soon as it has one.",
           "default": false
+        },
+        {
+          "key": "labsTogether",
+          "type": "boolean",
+          "title": "Labs: Build together from Creative",
+          "description": "A build session in Creative on this device can ask Builder to make what the group chose, after you press Build it there. Everyone in the session watches the steps, the part being changed and a sketch of the app's screen. When you press Finish there, the app keeps who made it together. Only words are shared, never the app's code or your other apps.",
+          "default": false
         }
       ],
       "intents": [
@@ -9638,6 +9645,17 @@
         "server"
       ],
       "minHost": "0.1.0",
+      "provides": [
+        {
+          "id": "work.together.builder",
+          "version": "1.1.0",
+          "features": [
+            "build",
+            "stop",
+            "credit"
+          ]
+        }
+      ],
       "consumes": [
         {
           "id": "work.here.canvas",
@@ -10428,10 +10446,14 @@
         },
         {
           "id": "work.feedback.canvas",
-          "version": "1.2.0",
+          "version": "1.7.0",
           "features": [
             "answered",
-            "update"
+            "update",
+            "ask",
+            "screen",
+            "made",
+            "boards"
           ]
         }
       ],
@@ -11720,10 +11742,24 @@
           "default": false
         },
         {
+          "key": "labsInvite",
+          "type": "boolean",
+          "title": "Labs: Invite people to a session",
+          "description": "An Invite button in a shared session gives a link and a QR code that bring someone straight into that session, a message to paste into a chat, and a Show to the room card for a shared screen. The link names only the session and its workspace: it opens for people already in that workspace, who paste it into Mini's search. Knock first asks people who arrive later to knock, and you let them in. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsLightUp",
           "type": "boolean",
           "title": "Labs: Cards light up with votes",
           "description": "Cards glow in the session's colour as they gather votes, brightest for the most-voted card, with the faces of the people who voted on the card's edge. A vote that lands flicks the card once. Dim cards without votes, in the session's More menu, lets the lit ones stand out on your screen. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCatchMeUp",
+          "type": "boolean",
+          "title": "Labs: Catch me up",
+          "description": "Walk into a session that is already under way, or look away from one for a few minutes, and a short story tells you what you missed and where everyone is now, with Replay to watch the missed minutes back and Take me there to join in. Worked out on this device; nobody else sees that you were away. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -11781,6 +11817,76 @@
           "title": "Labs: Writing round",
           "description": "A writing round in a Creative session: whoever runs it starts a few quiet minutes (3, 5 or 10) for everyone. While it is on, other people's new cards wait face down at the foot of their lane, saying how many and from whom but not what; the lane you write in is lit warm and the rest dims a little. When the time is up, or it is finished early, the cards turn over one after another in the order they were written. Face down is a courtesy, not a lock: anyone with this off sees the cards. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsPins",
+          "type": "boolean",
+          "title": "Labs: Comment pins",
+          "description": "Comment pins on a Creative session's board. Press C, or Comment at the foot of the board, then choose a card or a spot in a lane: a pin in your colour drops there for everyone in the session. Open a pin to reply in a short thread, mention someone with @ (they see the pin glow and get a note), and resolve it when it is done; a resolved pin leaves the board and stays in the list. A pin on a card follows the card, pins close together gather into one bubble that fans out when pressed, and pins a lane has scrolled away wait at its edge. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPlay",
+          "type": "boolean",
+          "title": "Labs: Playful sessions",
+          "description": "Playful sessions in a live Creative session: reactions rise from the card each person is looking at, each kind with its own motion (a nod, a clap, a slow float for love, a wobble for a laugh, a hesitant tilt for not sure), and quick repeats from one person count up on one mark (×3). When several people send the same reaction within a couple of seconds it becomes a chorus, one larger mark ringed with their colours. More › Wave at everyone waves at the room; a small note at the foot of the screen says who waved (Wave back) or who just arrived (Wave hello), and goes by itself; a wave that answers yours is a high five. More › Say something puts a short line (80 characters) in a bubble on the card you are on for a few seconds, with writing dots there while you type. When everyone here has added a card, everyone has voted, or the board reaches 10, 25, 50 or 100 cards, one line at the top says so and small cards in everyone's colours pop out of it. More › Play sounds adds soft sounds, off unless you turn it on, kept on this device: each person has a note of their own, so reactions, a chorus and a moment play as a small tune. Under reduced motion nothing moves and the same words are said once. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsOccasions",
+          "type": "boolean",
+          "title": "Labs: Occasions",
+          "description": "Occasions in a Creative session: on a few days of the year that belong to everyone, a string of lights hangs across the top of the board with one bulb for each person there, in their colour, and the empty sockets as dark glass. The days follow this device's clock and time zone (the southern hemisphere has the longest day in December): the year's last sessions (24 to 31 December), a new year (1 to 3 January), the longest night and the longest day, and the first days of spring and autumn. Someone coming in lights a bulb; whenever the board celebrates, a ripple of light runs along the wire. A tag says the day's occasion once a day, then folds up to a small label. On any day, the board's moment line also marks when every lane has a card, when everyone here picked the same card (not while votes are hidden), the first card of a new year, and Happy new year when you are together as the clock goes past midnight. It adds to Playful sessions' moment line rather than drawing a second one; turned on alone, only these moments show. Nothing is stored or sent. Under reduced motion the bulbs keep still. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsHelper",
+          "type": "boolean",
+          "title": "Labs: Session helper",
+          "description": "The session helper in a Creative session: anyone who can write invites it from More, and it keeps a line above the board, marked as a bot. Ask it to find cards that say the same thing and name the theme (with a press to stack them when Card stacks is on), sum up where the session stands, argue the other side of a card with a few questions, or give the room a prompt. Riding along, it offers a prompt when the room goes quiet and sums up when the writing round ends, the votes are shown or the session ends. It works from the cards on each device with no model and nothing sent anywhere, never says hidden vote counts, and reads no cards during a writing round. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsHoldMove",
+          "type": "boolean",
+          "title": "Labs: Move cards by holding them",
+          "description": "Move cards by holding them in a Creative session on a touch screen, where cards could not be dragged before: rest a finger on a card for a moment and it lifts into a copy that follows the finger, leaning as it moves, while the lanes it can go to light up. Let go over another lane to move it there, or in its own lane to put it back. With one lane shown at a time, hold the card over another lane's name or at the side of the screen and that lane opens; near the top or bottom the board scrolls. Over the middle of another card it joins that card's stack when Card stacks is on. A finger that moves first scrolls as before, and a screen reader hears what was picked up and where it went. Under reduced motion the card moves without flying. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLaneLife",
+          "type": "boolean",
+          "title": "Labs: Life on the lane tabs",
+          "description": "Life on the lane tabs, when a narrow window shows one Creative lane at a time: each hidden lane's tab shows small faces in the colours of the people in the live session who are on a card in that lane (two, then +N), and how many cards other people added there since you last had it open (+2, up to 9+). Opening the lane clears its count; your own cards and cards added to the lane you have open never count. A screen reader hears the tab's name, its cards, what is new and who is there, and one line when cards arrive out of sight. Wide windows are unchanged. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsThumbReach",
+          "type": "boolean",
+          "title": "Labs: Within thumb reach",
+          "description": "Within thumb reach, when a narrow window shows one Creative lane at a time: a small dock rests at the foot of the screen with the lane before and the lane after (one press each), Add a card for the lane shown (it takes you to that lane's add field), a dot per lane with the shown one drawn long and a lane with new cards lit, and, once the live session has started, Raise hand. It steps out of the way while you write or carry a card. Wide windows are unchanged. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTogether",
+          "type": "boolean",
+          "title": "Labs: Build an app together",
+          "description": "In a build session, one person's Builder builds one app for the whole session while everyone watches. That person presses Build on my Builder; one person at a time steers, sending the most-voted To build card (or their own words) to be built, and the turn passes on after each build. Nothing builds until the person whose Builder it is presses Build it. Everyone sees the planned steps, what Builder is changing and a sketch of the screen as it grows. Press Finish to see who made it together. Builder's own Build together switch has to be on too. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTrail",
+          "type": "boolean",
+          "title": "Labs: Where work has been",
+          "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLiveAhead",
+          "type": "boolean",
+          "title": "Labs: Live sessions from the Schedule",
+          "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -11816,6 +11922,16 @@
         },
         {
           "id": "work.here.creative",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "work.feedback.canvas",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "work.together.builder",
           "range": "^1.0.0",
           "optional": true
         }
@@ -19953,6 +20069,32 @@
           "handler": "worker"
         },
         {
+          "id": "schedule.live.upcoming.v1",
+          "title": "Live sessions coming up",
+          "description": "The live sessions on your schedule in the next two weeks, with their host and who is invited, for Creative to show before they start. Read only.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sessions": {
+                "type": "array"
+              },
+              "updatedAt": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "sessions",
+              "updatedAt"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "schedule.reminder.tick.v1",
           "title": "Check for events about to start",
           "description": "Looks at your own events and shows a note at the top of Mini a few minutes before one starts. Runs once a minute while reminders are on.",
@@ -20263,7 +20405,13 @@
         "desktop",
         "server"
       ],
-      "minHost": "0.1.0"
+      "minHost": "0.1.0",
+      "provides": [
+        {
+          "id": "live.events",
+          "version": "1.0.0"
+        }
+      ]
     }
   },
   {

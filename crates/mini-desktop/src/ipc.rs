@@ -304,6 +304,8 @@ pub enum WindowOp {
     /// The main window: Unfold's switch, the motion setting and the theme's warm colour, kept for the next start's
     /// opening (unfold_dock.rs: on macOS it flies from the Dock).
     Unfold(crate::unfold_dock::Pref),
+    /// The same, with `"play": true`: the switch was just turned on, so the opening plays now (on macOS from the Dock).
+    UnfoldPlay(crate::unfold_dock::Pref),
     /// Any shell window: show the main window (un-hide, un-minimize, focus).
     ShowMain,
     /// Shrink the window to the launcher strip, or bring back its full-stage width. The left edge and the height stay.
@@ -1014,7 +1016,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 }
             },
             Some("unfold") => crate::unfold_dock::Pref::parse(&v)
-                .map(|p| ShellIpc::Window(WindowOp::Unfold(p)))
+                .map(|p| ShellIpc::Window(if v.get("play").and_then(Value::as_bool) == Some(true) { WindowOp::UnfoldPlay(p) } else { WindowOp::Unfold(p) }))
                 .ok_or_else(|| MiniError::invalid("unfold needs on (true or false), motion (system, full, reduced or off) and an optional warm #rrggbb.")),
             Some("showMain") => Ok(ShellIpc::Window(WindowOp::ShowMain)),
             Some("stage") => match v.get("value").and_then(|o| o.as_str()) {
@@ -1448,6 +1450,10 @@ mod tests {
             ShellIpc::Window(WindowOp::Unfold(Pref { on: true, motion: Motion::Full, warm: Some([0xfc, 0x9e, 0x3d]) }))
         );
         assert_eq!(parse(r#"{"type":"window","op":"unfold","on":false}"#).unwrap(), ShellIpc::Window(WindowOp::Unfold(Pref::default())));
+        assert_eq!(
+            parse(r#"{"type":"window","op":"unfold","on":true,"motion":"system","play":true}"#).unwrap(),
+            ShellIpc::Window(WindowOp::UnfoldPlay(Pref { on: true, motion: Motion::System, warm: None }))
+        );
         assert!(parse(r#"{"type":"window","op":"unfold","on":"yes"}"#).is_err());
         use crate::window_state::Backdrop;
         assert_eq!(parse(r#"{"type":"window","op":"backdrop"}"#).unwrap(), ShellIpc::Window(WindowOp::Backdrop(None)));

@@ -988,6 +988,27 @@ describe("the composer", () => {
     expect(world.calls.some(([action]) => action === "send")).toBe(false);
   });
 
+  it.each([[0, 0], [14, 14], [9, 10]])("lets forward Tab leave an obsolete mention picker at selection %i to %i", async (start, end) => {
+    await mount();
+    await open(/^Direct message: Bea Lund/);
+    const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    box.focus();
+    await act(() => {
+      box.value = "Before @c tail";
+      box.setSelectionRange(9, 9);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(box.getAttribute("aria-expanded")).toBe("true");
+    box.setSelectionRange(start, end);
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    await act(() => { box.dispatchEvent(tab); });
+    expect(tab.defaultPrevented).toBe(false);
+    expect(box.value).toBe("Before @c tail");
+    expect([box.selectionStart, box.selectionEnd]).toEqual([start, end]);
+    expect(box.getAttribute("aria-expanded")).toBe("false");
+    expect(world.calls.filter(([kind]) => kind === "send" || kind === "mail.send" || kind === "create")).toEqual([]);
+  });
+
   it("suggests people after @, sends mentions by address on Enter, and keeps Shift+Enter for a new line", async () => {
     await mount();
     await open(/^Direct message: Bea Lund/);

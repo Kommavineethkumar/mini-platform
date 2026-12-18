@@ -24,7 +24,7 @@ import { BlockWords } from "./BlockWords";
 import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, kindLabel, sourceFrom, sourceText, worksWith, type EnginePackView, type RichEntry } from "./logic";
 import { EngineFacts } from "./EngineFacts";
 import { AddOnWarningNote } from "./AddOnLoad";
-import { AddOnDiagram } from "./AddOnParts";
+import { AddOnDiagram, hostNamer } from "./AddOnParts";
 import { ThemePreview, entryPack } from "./ThemeShelf";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
@@ -115,6 +115,7 @@ export function AppDetail(props: {
   const block = labLibBlocked.value && installedCopy?.source !== "dev" ? blockLine(e, installedCopy) : undefined;
   const blockWords = block && !(blockedHere && e.blocked) ? block : undefined;
   const rel = worksWith(e, props.all ?? []);
+  const nameHost = hostNamer(props.all ?? []);
   const themePack = entryPack(e);
   const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
   const inside = manifest ? insideApp(manifest) : [];
@@ -188,7 +189,7 @@ export function AppDetail(props: {
         <div data-testid="works-with">
           <Cap>Works with</Cap>
           <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: textPx(12.5) }}>
-            {rel.needs.map((n) => <li>Needs <b style={{ fontWeight: "var(--fw-semibold)" }}>{n.name}</b><span class="muted"> · {n.point}{n.installed ? "" : " · not installed"}</span></li>)}
+            {rel.needs.map((n) => <li>Needs <b style={{ fontWeight: "var(--fw-semibold)" }}>{nameHost(n.id)?.name ?? n.name}</b><span class="muted"> · {n.point}</span></li>)}
             {rel.addOns.map((a) => <li>Add-on: <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b><span class="muted"> · {kindLabel(a)}{a.installed ? " · installed" : ""}</span></li>)}
           </ul>
         </div>

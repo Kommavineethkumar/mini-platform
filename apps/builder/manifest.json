@@ -269,6 +269,13 @@
       "title": "Labs: Steps made for each build",
       "description": "Builder plans each new app or change into its own short steps and prints them out one by one as it really writes them, with the app's name as soon as it has one.",
       "default": false
+    },
+    {
+      "key": "labsTogether",
+      "type": "boolean",
+      "title": "Labs: Build together from Creative",
+      "description": "A build session in Creative on this device can ask Builder to make what the group chose, after you press Build it there. Everyone in the session watches the steps, the part being changed and a sketch of the app's screen. When you press Finish there, the app keeps who made it together. Only words are shared, never the app's code or your other apps.",
+      "default": false
     }
   ],
   "intents": [
@@ -276,6 +283,9 @@
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
+  "provides": [
+    { "id": "work.together.builder", "version": "1.1.0", "features": ["build", "stop", "credit"] }
+  ],
   "consumes": [
     { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
     { "id": "work.here.creative", "range": "^1.0.0", "optional": true },

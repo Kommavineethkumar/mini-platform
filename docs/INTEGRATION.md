@@ -158,10 +158,10 @@ at most three presence colours and never a name or id. No provider, `down`, an e
 
 ## `work.feedback`: a frame link for what people said about work Builder sent out
 
-Status: v1.6, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
+Status: v1.7, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
 shapes and parsers are `@mini/sdk` `workFeedback.ts`. Canvas provides `work.feedback.canvas`, Creative `work.feedback.creative`
-(one id per provider, as for `work.here`); Builder consumes both, `optional`, and Canvas consumes `work.feedback.creative`,
-`optional`, for 1.6's `talk`. One call, `notes` with `{ project }`; the answer is
+(one id per provider, as for `work.here`); Builder consumes both, `optional`, Canvas consumes `work.feedback.creative`,
+`optional`, for 1.6's `talk`, and Creative consumes `work.feedback.canvas`, `optional`, for 1.7's `boards`. One call, `notes` with `{ project }`; the answer is
 `{ notes: [{ id, text, part?, at, resolved?, answered?, answers? }], place: { title, back } }`, text only, at most 50 notes and 8 KB.
 Providers read their own stored rooms with presence off, so nobody is put in a room to be asked; a slow read answers with the
 last answer. No provider, `down`, an error or a timeout all read as nothing came back.
@@ -182,8 +182,8 @@ being cut or joined). Creative puts it in the newest review session started from
 (`fromApp: { app: "builder", at, ask: true }`) and answers `{ ok: true, id }`, `id` an opaque hash of that card, or `{ ok: false }`
 for no such session, a view-only or ended one, or three questions there still without an answer. A note that answers it (a card
 right under it in its lane, or stacked on it) comes back from `notes` with `answers: <that id>`; the question itself never does.
-Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.5.0` with `answered`, `update`, `ask`,
-`screen`, `made`):
+Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.7.0` with `answered`, `update`, `ask`,
+`screen`, `made`, `boards`):
 it opens one comment thread with no author (`fromApp: { app: "builder", at, ask: true }`) on that project's newest arrival on the
 shared board, pinned to the arrival's heading, and answers `{ ok: true, id }`, `id` an opaque hash of the board and the thread,
 or `{ ok: false }` for no arrival, a view-only board, Board history, presenting, or three questions there still open. Each reply
@@ -232,6 +232,19 @@ it cannot tell or is late. `parseWorkFeedbackTalk` reads exactly those shapes an
 the list "Saved sketch and current frame" opens, only a Creative that lists `talk` (`talk(key)` on the consumer source answers
 `none`, `started` or `absent`), and with no answer keeps what it showed before ("How the talk is going" in
 [design/trail.md](design/trail.md)).
+1.7 (feature `boards`, Canvas only; its manifest and the catalog say `1.7.0` with `answered`, `update`, `ask`, `screen`, `made`,
+`boards`; Creative's still say `1.6.0`) adds `boards` with exactly `{ session }` (`parseWorkFeedbackBoardsAsk`; a Creative session's
+id as its way back carries it, any other key or field refuses it). Canvas finds that session's arrivals in its Trail book (the
+newest per board, only the shared board of its current workspace or project and this workspace's copies on this device, left out
+when the board is open there and the arrival is gone) and answers `{ ok: true, boards: [{ name, older?, back }] }`: at most 8,
+newest first, the board's name one line of at most 120, `older` a boolean only when Canvas can tell (by the card ids kept with
+the arrival, `mini.canvas.sessioncards.v1`, against Creative's cards now over `work.cards.creative`, asked only then and given up
+before the call's deadline), and `back` a Canvas link to the arrival's frames (`go`, with `board` for a copy), words only, at most
+512 characters of JSON. `{ ok: false }` when it cannot tell or is late. `parseWorkFeedbackBoards` reads exactly those shapes and
+anything else as no answer; Creative reads each `back` again by its own rule before it opens anything. Creative asks when a session
+opens and when its "Where this session is" panel opens, only a Canvas that lists `boards` (`boards(session)` on the consumer source
+answers `known` or `absent`), and with no answer shows what it showed before ("Where this session is" in
+[design/trail.md](design/trail.md)). No card words, names, ids of people or votes travel either way.
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
 ## `work.cards`: a frame link for the cards a session has now
@@ -245,6 +258,27 @@ Each `id` is an opaque hash (`workCardId`), never a room entry id or a person's 
 anything a veil hides, or cards Builder wrote. Creative reads its own stored room with presence off; a slow read answers with the
 last answer. No provider, `down`, an error or a timeout all read as nothing new. `ui/shell/src/state/workCardsMixed.test.ts` runs
 the real broker with the real provider helper and parser.
+
+## `work.together`: a frame link for building an app together
+
+Status: v1.1, 2026-12 (1.1 added the `credit` feature), part of "Build an app together" (Labs, off by default). The full rules
+are in [design/creative-build-together.md](design/creative-build-together.md); the shapes and parsers are `@mini/sdk`
+`workTogether.ts`. Builder provides `work.together.builder` 1.1.0 (features `build`, `stop`, `credit`) only while its
+`labsTogether` switch is on; Creative consumes
+it, `optional`, only on the device of the person whose Builder builds for a session. `build` takes exactly `{ turn, ask, session,
+by, fresh }` (`parseTogetherBuild`: a 8–24 letter turn word, the ask at most 1200 characters, the session's title 120 and the
+steerer's first name 60, words only) and answers `{ ok: true }` or `{ ok: false, reason }` (`busy`, `off`, `refused`); Creative
+calls it only after that person pressed Build it. `stop` takes exactly `{ turn }` and answers `{ ok }`. The state Builder publishes
+is `{ v: 1, phase, turn?, app?, steps?, step?, doing?, screen?, at }` (`fitTogetherState`, `parseTogetherState`, which never
+throw): only about the turns a session sent, and only `{ v: 1, phase: "idle", at }` while another app is open in Builder; words
+only (step names, one line of what it is changing, the app's parts as work.feedback's `WorkScreen`), never code, files, keys or
+other apps. No provider or `down` reads as "Open Builder beside". Creative copies the state into the session's room for everyone
+else (at most once a second).
+`credit` (1.1) takes exactly `{ turn, names }` (`parseTogetherCredit`: the session's last built turn, and one to 24 first names,
+each at most 60 characters, words only, none twice; refused whole otherwise, never cut) and answers like `build`. Creative sends it
+only from the bench person's device, on that person's own press of Finish, and only when the provider's features (the link's
+`peer.features`) include `credit`: Creative's range stays `^1.0.0`, and a 1.0 Builder simply gets no credit. Builder keeps the
+names with the app the session built there last (on that device), and says them in one line on the app's working screen.
 
 ## Adding an integration
 

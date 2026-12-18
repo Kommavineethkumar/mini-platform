@@ -3,7 +3,8 @@
 //
 // Wider windows keep all the lanes side by side and never see this row.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, peerHue, peerInitials, peerShape } from "@mini/kit";
+import { freshLabel, type LaneLife, lifeWords } from "./laneLife";
 
 /** The width at and under which lanes show one at a time (the same width styles.css stacks the session at). */
 export const NARROW = "(max-width: 760px)";
@@ -82,6 +83,8 @@ export function useSwipe(el: { current: HTMLElement | null }, on: boolean, onSte
     const up = (e: TouchEvent) => {
       const t = e.changedTouches[0];
       if (!start || !t) return;
+      // A card carried by a finger (Move cards by holding them, Labs) is not a swipe, wherever it is let go.
+      if (node.hasAttribute("data-carrying")) { start = null; return; }
       const rtl = getComputedStyle(node).direction === "rtl";
       const s = swipeStep(t.clientX - start.x, t.clientY - start.y, rtl);
       start = null;
@@ -99,7 +102,11 @@ export function useSwipe(el: { current: HTMLElement | null }, on: boolean, onSte
   }, [el, on]);
 }
 
-export interface LaneTab { id: string; title: string; count: number; panel: string }
+export interface LaneTab {
+  id: string; title: string; count: number; panel: string;
+  /** What is happening in this lane while it is out of sight (Life on the lane tabs, Labs; laneLife.ts). */
+  life?: LaneLife;
+}
 
 /** Where the shown tab sits in the row, in CSS px from the row's edge: what the gliding indicator covers. */
 export interface TabBox { x: number; y: number; w: number; h: number }
@@ -158,9 +165,33 @@ export function LaneSwitch({ lanes, active, onPick }: { lanes: LaneTab[]; active
             <span class="lane-switch-name">{l.title}</span>
             {/* An empty lane shows no 0, as a lane's heading does on a wide window. */}
             {l.count > 0 && <span class="lane-switch-count">{l.count}<span class="sr-only">{l.count === 1 ? " card" : " cards"}</span></span>}
+            {l.life && !on && <TabLife life={l.life} />}
           </button>
         );
       })}
     </div>
+  );
+}
+
+/**
+ * Inside a hidden lane's tab: the faces of who is on a card there, and how many cards are new to you there. The faces
+ * and the count are drawn for the eye; the tab's words say the same once (lifeWords).
+ */
+function TabLife({ life }: { life: LaneLife }) {
+  return (
+    <>
+      {life.faces.length > 0 && (
+        <span class="tab-faces" aria-hidden="true">
+          {life.faces.map((f) => (
+            <span key={f.id} class="tab-face" data-peer-hue={peerHue(f.hue)} title={f.name}>
+              <span class="tab-face-glyph">{peerShape(f.hue)}</span>{peerInitials(f.name)}
+            </span>
+          ))}
+          {life.more > 0 && <span class="tab-face tab-face-more">+{life.more}</span>}
+        </span>
+      )}
+      {life.fresh > 0 && <span key={`n${life.fresh}`} class="tab-fresh" aria-hidden="true">+{freshLabel(life.fresh)}</span>}
+      <span class="sr-only">{lifeWords(life)}</span>
+    </>
   );
 }

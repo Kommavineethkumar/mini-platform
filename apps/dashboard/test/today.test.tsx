@@ -230,3 +230,67 @@ describe("Layouts dialog", () => {
     s.dispose();
   });
 });
+
+describe("Today briefing summary after individual source checks", () => {
+  const runAction = "agent.runs.list.v1";
+  const focusAction = "focus.widget.active.v1";
+  const checks = [
+    { fail: runAction, label: "Agent runs", request: false, summary: "Couldn’t check everything" },
+    { fail: focusAction, label: "Focus", request: false, summary: "Couldn’t check everything" },
+    { fail: null, label: null, request: false, summary: "You're all caught up" },
+    { fail: focusAction, label: "Focus", request: true, summary: "1 thing needs you" },
+  ];
+
+  it.each(checks)("announces $summary with source failure $fail and a waiting request: $request", async ({ fail, label, request, summary }) => {
+    const invokeRead = vi.fn(async (action: string, _input: unknown) => {
+      if (action === fail) throw new Error("Could not read this source.");
+      if (action === runAction) return { runs: [] };
+      if (action === focusAction) return { kind: "markdown", markdown: "Focus · Idle" };
+      throw new Error(`Unexpected source read: ${action}`);
+    });
+    const invokePerson = vi.fn(async () => ({}));
+    const openView = vi.fn();
+    const requests = vi.fn(async (): ReturnType<HostApi["requests"]> => ({
+      ok: true, requests: request ? [{ id: "r1", kind: "action", summary: "Review sample", risk: "low", createdAt: 1 }] : [],
+    }));
+    const h = host({
+      async widgets() {
+        return { source: "widgets", decls: [
+          { appId: "dev.mini.agent", appName: "Agent", id: "runs", title: "Runs", action: "agent.widget.runs.v1", sizes: ["m"], defaultSize: "m", refreshSec: 60 },
+          { appId: "dev.mini.focus", appName: "Focus", id: "active", title: "Focus", action: focusAction, sizes: ["m"], defaultSize: "m", refreshSec: 60 },
+        ] };
+      },
+      requests, invokeRead, invokePerson, openView,
+    });
+    const set = vi.fn(async () => {});
+    const pane = { v: 1, customs: {}, edited: true, seeded: [], items: [{ id: "clock", ref: { t: "builtin", id: "clock" }, size: "s" }] };
+    let now = at(9);
+    const store = new Store({ host: h, kv: { async get(key) { return key === "dashboard.v1" ? pane : null; }, set }, now: () => now });
+    try {
+      await store.load();
+      now += 3_000;
+      invokeRead.mockClear(); requests.mockClear();
+      const input = await store.loadBuiltin("today") as BriefingInput;
+      await act(() => draw(store, input));
+      expect(invokeRead.mock.calls).toHaveLength(2);
+      expect(invokeRead.mock.calls).toEqual(expect.arrayContaining([[runAction, { limit: 20 }], [focusAction, {}]]));
+      expect(requests).toHaveBeenCalledTimes(1);
+      expect(row("Focus").getAttribute("data-state")).toBe(fail === focusAction ? "error" : "idle");
+      expect(row("Agent runs").getAttribute("data-state")).toBe(fail === runAction ? "error" : "idle");
+      if (label) {
+        const item = row(label);
+        const target = item.querySelector("button");
+        expect(target?.getAttribute("aria-label")).toBe(`${label}: Could not read this source.`);
+        target?.click();
+        expect(openView.mock.calls).toEqual([[{ app: label === "Focus" ? "dev.mini.focus" : "dev.mini.agent", view: "main", params: undefined }]]);
+      } else expect(openView).not.toHaveBeenCalled();
+      expect(invokeRead).toHaveBeenCalledTimes(2);
+      expect(requests).toHaveBeenCalledTimes(1);
+      expect(invokePerson).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+      expect(root.querySelector('[role="status"]')?.textContent).toBe(summary);
+    } finally {
+      store.dispose();
+    }
+  });
+});

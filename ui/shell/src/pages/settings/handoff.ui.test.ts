@@ -8,6 +8,7 @@ import { api } from "../../api/client";
 import { labCairn } from "../../state/labs";
 import { draftStone, emptyCairn, keepStone } from "../../state/cairn";
 import { resetCairnForTest } from "../../state/cairnStore";
+import { confirmDlg } from "../../state/store";
 import { HANDOFF_STAY, Handoff } from "./Handoff";
 
 let root: HTMLElement;
@@ -68,6 +69,11 @@ describe("Settings › Hand-off", () => {
     act(() => render(h(Handoff, props), root));
     await settle();
     await act(async () => { byText("button", "Revoke Pixel")!.click(); });
+    await settle();
+    // Revoking asks first, as the Relay pages do: nothing is revoked until the person confirms.
+    expect(api.forgetRelayDevice).not.toHaveBeenCalled();
+    expect(confirmDlg.value?.title).toBe("Revoke Pixel?");
+    await act(async () => { await confirmDlg.value!.run(); confirmDlg.value = null; });
     await settle();
     expect(api.forgetRelayDevice).toHaveBeenCalledWith("d1");
   });

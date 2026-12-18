@@ -29347,3 +29347,163 @@ These were synthetic renderer checks. The addenda do not add prompt IDs or imply
 **Task:** Bind the selected Visual block and active Inspector to the exact committed draft visit. For a distinct draft, retire the previous Inspector selection before it can display the new draft’s data, even when names or block IDs match. For a reaffirmed current draft or a normal update to that draft, keep the current selection and focus. Do not remount the whole editor, infer identity from names or block IDs, alter navigation writes, or change preview, serialization or permissions.
 
 **Acceptance:** Open Visual on named draft A, select a layer, and focus its Inspector text field. Navigate in the same view to seeded copy B with the same title and block IDs but distinct text, and separately to a draft with different block IDs. Neither inherits the Inspector field or caret, and returning to A does not resurrect the retired selection. Deliberate selection in B shows only B’s matching field. A same-draft update retains normal focus and selection. Confirm draft values and generated files are unchanged, the existing navigation ledger is identical, and no model, publish, install or unrelated work occurs. Keep the usual Builder compatibility gate before release.
+
+## Prompt 3484: Show when Builder Rapid’s takes use an earlier description
+
+**Status:** Proposed. In the mounted, opt-in Rapid editor, generating takes for one description and then editing it left the old takes visible. Show other takes and More like this still generated variants of the earlier description, which the screen-reader status named but the visible interface did not. A fresh Make correctly used the new description.
+
+**Task:** When the description differs from the one that generated the visible takes, add a short visible explanation near the results. Say that Make uses the edits; preserve the existing behavior of Show other takes, More like this, and selecting an existing take. Do not automatically generate, discard prior takes, change the draft, or change preview or package content.
+
+**Acceptance:** In an inert Rapid fixture at narrow and wide widths, generate four takes from A, type B without pressing Make, and verify the prior description is identified before and after both refinement controls. A deliberate Make replaces those results with four takes for B, and the explanation clears. Cover returning to the original wording, an unchanged description and the lab off. No model, host call, save, export or install is invoked; compare the actual preview documents with matched controls and retain Builder’s normal compatibility gate.
+
+## Prompt 3485: Tell users when Builder’s sample preview is still showing empty data
+
+**Status:** Proposed. In mounted Builder, With sample data can be selected while the preview is still the same Empty document and no status explains why. A confirmed empty test result and a populated result already behave differently. The request-failure path is separate and has only been traced in source.
+
+**Task:** Make the visible state honest about whether a sample is waiting, could not be obtained, is confirmed empty, or is available for the current draft. If the existing information cannot distinguish all of those, clearly label that the shown preview is still empty and is not a confirmed sample result. Keep the existing preview until an exact usable sample is available. Do not auto-retry, change the selected draft, or add calls, grants, saves or publication behavior.
+
+**Acceptance:** With an inert fixture, select With sample data and separately hold, refuse, return an explicitly empty result, and return a populated result. Check the visible explanation and document data in each case. Switch to Empty or another same-title draft while a response is held; a late response must not mislabel, replace or refocus the current preview. Compare normal Empty and confirmed-sample controls at narrow and wide sizes. No provider, live model, install or write is used; keep the ordinary preview and package compatibility checks.
+
+## Prompt 3486: Keep keyboard focus inside Builder’s shortcuts dialog
+
+**Status:** Proposed. In mounted Builder at 554 and 1250 px, opening Keyboard shortcuts with either `?` or More places focus inside the dialog. Pressing `/` then focuses the composer behind the still-open dialog. The next Tab pulls focus back into the dialog. Ordinary `/` before and after the dialog works, and no draft text was lost.
+
+**Task:** While the Keyboard shortcuts dialog owns focus, prevent Builder’s `/` shortcut from focusing the background composer. Use the existing dialog ownership and escape behavior rather than changing shared Kit shortcuts or global focus handling. Leave keyboard routing outside this dialog, typing into input fields, saved drafts and app output untouched.
+
+**Acceptance:** In mounted Builder at narrow and wide widths, open Keyboard shortcuts through both `?` and More with an unsent composer draft. Press `/` and verify focus remains inside; verify Tab and Shift+Tab, then Escape returns to the proper opener. Confirm `/` still reaches the same composer before opening and after closing, including on reopening the dialog, and that the existing draft is unchanged. No model run, write, package, install, publish or remote request occurs. Confirm the usual Builder compatibility gate before any product release.
+
+## Prompt 3487: Move keyboard focus when Builder finishes switching saved blueprints
+
+**Status:** Proposed. In mounted Builder’s saved Blueprint picker at 554 and 1250 px, ArrowRight selects and asynchronously loads the next exact blueprint. When it finishes, the checked radio and description change, but focus can remain on the old unchecked radio. Deliberate outside focus and pointer selection already behave normally.
+
+**Task:** After the exact saved blueprint selected by the keyboard becomes current, align its checked radio and keyboard focus if that same open picker still owns the original focus. A superseded request, closing the picker, or deliberate outside focus must not move the keyboard. Preserve pointer behavior, current selection and save/load timing, and the persisted content of both blueprints. Do not change Builder serialization, app output or permissions.
+
+**Acceptance:** Begin in saved blueprint A with distinct B, hold B’s existing load, press ArrowRight, and release the load. At narrow and wide sizes check that the exact B description and checked/focused radio agree. Repeat with focus moved outside, rapid supersession and a closed picker; no late focus or repaint into a different draft. Compare the existing request and persistence ledger and saved A/B content against current controls; no new storage, provider, package, install or publish operation. Keep Builder’s regular compatibility gate before product release.
+
+## Prompt 3488: Recheck the Builder Workshop draft when First look changes
+
+**Status:** Proposed under the Workshop review flow. In the mounted author flow, turning First look off hid the text field but left the previous note-bearing draft eligible for submission. The same happened when the earlier test returned after the toggle. The fixture stopped at a denying submit stub; nothing was sent, packaged, or published.
+
+**Task:** When toggling First look changes whether the note is included, invalidate the earlier test and pending submit intent, including a late result for the old inclusion. Keep the typed note for deliberate re-enable. Require a fresh explicit Run for the visible revision, never a new run or submit on toggle. Preserve previously submitted revisions and ordinary role checks; do not change package format or permissions.
+
+**Acceptance:** Test as a seeded author with a note when the prior run is complete and separately while it is still pending. Turn First look off; Submit stays unavailable even after a late old result. A deliberate fresh Run uses the visible note-free draft. Re-enable and confirm the note returns and the next deliberately tested revision matches what Submit would use. Include the case where no note is included in either state, a separate maintainer and viewer, and an already submitted revision. Use synthetic terminal fixtures with no real sharing, packaging, provider or approval. Keep the normal Builder packaging compatibility gate before release.
+
+## Prompt 3489: Configure Rank tickets with typed rows in Builder
+
+**Status:** Proposed. The shipped Support triage template’s read-only Rank tickets action expects a list of ticket objects with title, impact, and effort. Builder’s Visual Inspector shows valid saved rows as text like `[object Object]` and turns edited rows into strings the existing capability schema rejects. The ordinary string-list control works.
+
+**Task:** Give authors a bounded no-code row editor for this supported list shape. Keep title and the two integer fields typed, preview invalid input clearly, and Apply only after the existing capability schema accepts the complete rows. Do not silently flatten objects, mutate saved valid rows on opening or canceling, guess unsupported shapes, run the action, or grant access.
+
+**Acceptance:** Open a fresh Rank tickets configuration and an old saved configuration containing valid object rows. At narrow and wide sizes verify that valid rows round-trip losslessly, incomplete and out-of-range values stay local with a useful field error, cancel leaves the stored draft unchanged, and deliberate Apply preserves the exact validated object array. Verify ordinary text lists remain unchanged and unsupported object schemas are labeled without data loss. Use local fixtures only, no action run, model, grants, publication, or package changes; keep Builder’s normal compatibility gate before release.
+
+## Prompt 3490: Label Builder Trail with what this device last sent
+
+**Status:** Proposed. Builder’s Trail can say “Shows this version” or “Shows an older version” about Canvas and Creative, even when neither can be reached. Those labels compare against a local record of the last send. The existing feedback read does not confirm the revision currently shown at the destination.
+
+**Task:** Describe the comparison using what this device last sent. Distinguish matching parts from parts changed since that send. Preserve unrecorded locations, available note counts, exact Open targets and the existing deliberate Update action. Do not add a live badge, new reads, storage, sends, or broader permissions.
+
+**Acceptance:** In the actual Trail panel with same-title destinations, check both available, Canvas unavailable, Creative unavailable, and both unavailable. Compare unchanged versus changed local parts against the exact retained send. Neither label claims a destination currently displays any revision; the existing explicit Open and Update identities, empty-state text and note counts remain correct. Use local fixtures without real work or writes, and keep Builder’s normal compatibility gate before release.
+
+## Prompt 3491: Keep a Browser jot attached to the page it was written for
+
+**Status:** Proposed. In the joined Browser and Notes renderer, following the tab from Research to Budget changes the Notes heading but retains Research’s unsent jot. A deliberate Save after the new heading appears sends the jot to the Budget target in an inert fixture. This is distinct from clicking a stale button before repaint.
+
+**Task:** Define the in-memory draft owner from the existing authorized workspace and exact Notes subject. A new subject must not inherit the prior unsent draft. Return to the original subject should recover its own text; do not automatically save, retitle, persist across a session, or discard work. Preserve the existing behavior for private tabs, explicit save, and authorization. If exact ownership cannot be established from current contracts, leave implementation held.
+
+**Acceptance:** At compact and wide widths, type on page A, follow into B, wait for its heading, and verify no A text can be saved as B. Enter separate B text and return to A; the exact respective drafts remain. Exercise Private, same-title pages, workspace switch, an in-flight inert save and composition. No real notes, downloads, external requests, or changes to policy or storage.
+
+## Prompt 3492: Disclose when Creative leaves cards out of a Builder handoff
+
+**Status:** Proposed. In mounted Creative Recap, Make an app from this opens an unsent Builder description. A visible Questions card was omitted by the character limit in one case and by the card limit in another. The latter left no ellipsis. A short review transferred fully.
+
+**Task:** Use the same bounded description formatter to disclose before the deliberate handoff whether visible cards were shortened or omitted. Keep the existing limits, card visibility and ordering, exact backlink, and draft-only behavior. Share the rule across Recap and the whole-session command without changing single-card handoffs. Do not imply that hidden votes or other private content were considered.
+
+**Acceptance:** Compare a short review, a long review shortened by the character limit, and a review over the card limit, with ordinary editor and read-only fixtures. State the omission only when the exact draft is incomplete. The resulting unsent Builder text and backlink must match existing policy; nothing is automatically run, sent, written, or published.
+
+## Prompt 3493: Report a paused Focus timer without inventing an end time
+
+**Status:** Proposed. The current read-only Focus widget emits the same text for active and paused synthetic sessions. Dashboard calls both sessions in progress and Recipes can calculate a finish time from the paused display. Recipes already has a typed paused state with no deadline.
+
+**Task:** Coordinate one backward-compatible paused signal through the existing Focus widget, Dashboard and Recipes consumers. Preserve the established compatibility suffix so older consumers do not fall back to the separate local Session Status action merely to render a view. Do not add calls, timer actions, grants, or scheduler changes.
+
+**Acceptance:** In inert fixtures prove active, paused, idle, failed and older-host responses in both upgrade orders. Dashboard shows Paused; new Recipes does not invent an end for that state. Existing active and idle behavior and private-title handling stay intact. Viewing either consumer issues only its existing read and does not write or start anything. Treat actual routine execution policy as a separate acceptance gate.
+
+## Prompt 3494: Honor explicit exclusions in Builder’s sentence-to-app draft
+
+**Status:** Proposed. In the local Focus blueprint, both “do not notify me” and “without notifications” produced a draft with a notification capability and were shown as requested features. Positive and neutral language used the existing expected labels. No notification or publish happened in the fixture.
+
+**Task:** Treat the two recognized exclusions as unmet requirements unless the draft demonstrably omits notifications. Do not label a positive word inside the exclusion as implemented. Show the mismatch before opening the existing publish review and let the author revise the form or sentence deliberately. Keep ordinary positive, neutral and unsupported phrasing behavior; do not infer other permissions, run any capability, or parse arbitrary English.
+
+**Acceptance:** Check the two exclusions, a positive notification request, and a neutral template before and after edits to the sentence. The display, draft capabilities, and review path must reflect only verified current text. Any unsupported exclusion is clearly marked instead of silently changing a draft or permission. No model, timer, notification, package creation, publication, or access change; keep Builder’s normal compatibility gate.
+
+## Prompt 3495: Preview a connected Notes list with labeled example data
+
+**Status:** Proposed acceptance for the existing connected-data design. Builder Sample can populate the draft’s own example data, but the same preview still refuses the Notes read. That protects real data; it also leaves a no-code author unable to see how a connected list will look.
+
+**Task:** Add one explicitly selected example preview for the exact read-only Notes list action using a Notes-owned inert title-list projection. Label it Example data, not a live read. Never infer a suitable example from a generic output schema, grant access, read local Notes, or make the example available for a different action.
+
+**Acceptance:** Compare Empty and Example in one no-code draft. Valid preview input displays the exact synthetic titles; bad input and a different capability cannot borrow the example. Switching draft or choosing Empty retires it. Confirm no Notes, provider, installation, manifest, permission, storage or publish call, no changed exports, and retain the normal Builder generated-output compatibility gate.
+
+## Prompt 3496: Keep a no-code template preview honest when moving into chat
+
+**Status:** Proposed. In six offline Builder journeys, Quick Command loaded built-in snippets with empty preview storage while its container called the frame Live preview. Focus Timer was the empty-state control. On both templates, choosing No-code promised a live preview but removed the preview frame, even though the exact saved draft still reopened unchanged from Your apps.
+
+**Task:** Treat a saved no-code blueprint, its simulated preview, and its editable chat session as different states of the same draft. Keep the existing usable preview available, or offer a truthful return path when chat cannot render that format. Label built-in example content before a user enters the frame. Do not call a sample connected data or give it the separate Notes capability from P3495.
+
+**Acceptance:** Create and name Quick Command and Focus Timer drafts at compact and wide widths. Confirm example and empty previews are distinct; choose No-code, return deliberately to the exact draft, and confirm the previous draft and its real data are unchanged. Cover Cancel and reopening from Your apps. No model, real grant, write beyond deliberate draft creation, installation, or publish. Any shared preview changes must pass Builder’s generated-output compatibility gate before promotion.
+
+## Prompt 3497: Keep private review feedback with its exact agreement during a project switch
+
+**Status:** Proposed acceptance extending P2939, P2996 and P678. Those cover draft preservation during a current review check and exact attachment resolution separately; they do not prove what happens when the reviewer switches projects while an attachment check is still pending.
+
+**Task:** Use the existing agreement, attachment revision, and feedback draft ownership rules. A late read must not import feedback, status, focus, or an open preview into another project with the same agreement title. Establish the intended draft lifetime before adding any persistence. When the person deliberately returns, the review must still use the exact attachment and must not substitute a newer snapshot or another agreement.
+
+**Acceptance:** In two inert authorized project contexts with the same agreement title, type unsent feedback in A, begin the existing attachment check, then switch to B before it resolves. B keeps its own UI and focus. Return deliberately to A and confirm its exact identity and attachment; restore unsent feedback only if supported by the existing draft lifetime. Test stale completion and a deliberate fresh retry separately. No send, approval, attach, permission, or unauthorized read.
+
+## Prompt 3498: Explain file access using the actual read or write scope
+
+**Status:** Proposed. A fresh Builder file-access choice uses read-only mode and the review correctly shows “Read files,” but its default reason and no-code help say it can write. External documentation describes the shared review as if every file grant could change files.
+
+**Task:** Use the existing typed effective mode and shared review copy when describing freshly generated file access. Show which folders the app can read or change. Preserve deliberately authored reasons, exact roots, existing read-only defaults, explicit read-write requests, and current approval rules. Update the external guide to describe both modes without suggesting that external agents automatically receive file access.
+
+**Acceptance:** Compare a fresh read-only draft, explicit read-write, omitted mode, and a custom author reason. Preview, install review, and external help agree on the scope without executing or granting any capability. A separate external list action retains its own stated permission. Keep the Builder generated-output compatibility gate.
+
+## Prompt 3499: Let reviewers deliberately bring back a skipped Canvas difference
+
+**Status:** Proposed. In an offline two-person review, the reviewer kept two of three Canvas differences. Reopening used the exact same Creative session and correctly kept only those two cards. The omitted difference stayed visible on Canvas, but the same review offered no way to add it later as a prepared card.
+
+**Task:** Keep exclusion sticky when a review is simply reopened. Allow an ordinary authorized reviewer to deliberately include a specific previously skipped difference from the existing Canvas comparison, then show the exact change before adding it to the existing Creative review. Distinguish what was offered, selected and added. Use stable difference and source revision identity, not matching words. If the source changed or the reviewer cannot edit, keep the prior cards and show a truthful outcome, without inferring new access.
+
+**Acceptance:** Start a review with the middle of three differences unchecked. Reopen without creating cards, then explicitly include only that skipped difference and verify the second synthetic participant sees the single exact new card once. Cover a duplicate label, repeated clicks, stale source, and a read-only second participant. Previously included cards stay unchanged. No writes on passive reopen and no added routes or broad grants.
+
+## Prompt 3500: Show declared background behavior when a team reviews a no-code app
+
+**Status:** Proposed. A synthetic Builder revision from foreground-only to Reminders kept the same permissions but newly declared a local startup and five-minute interval. The author’s local Add menu explained this distinction, but team Send, Publish and Review did not. “Permissions unchanged” was accurate and still left reviewers unaware of the background change.
+
+**Task:** Show the current declared background plan in the author's existing team handoff and an added, removed, unchanged, or unavailable comparison in the reviewer’s existing exact revision view. Use the already verified pending manifest and the already scoped approved manifest. Do not imply that a schedule is enabled or running. Keep team roles, approval, installation and publishing authority unchanged; no extra requests or automatic background activation.
+
+**Acceptance:** Follow one exact app through foreground-only, Reminders, and foreground-only revisions with unchanged permissions. At compact and wide widths the author and reviewer can distinguish startup and the five-minute interval from a permission change. Check read-only viewer, stale review, and unsupported or incomplete manifests. Passive review performs no action, write, grant, approval, installation or schedule call. Keep the generated-output compatibility gate and distinguish offline evidence from an installed runtime check.
+
+## Prompt 3501: Give Browser’s profile picker one predictable keyboard model
+
+**Status:** Proposed. On the existing picker at compact and wide widths, Arrow Down highlighted the next profile but moved keyboard focus to its companion action. A second arrow moved focus again while the highlight stayed put. Locally intercepting arrows would hide the only keyboard path to the companion actions under today’s Tab-to-dismiss behavior.
+
+**Task:** Make this control a local profile chooser using the existing dialog and focus tools. Arrow keys move among profiles while the profile list owns focus. Tab reaches clearly named companion actions, and Escape closes and returns to the exact opener. Preserve the existing deliberate action mapping, including which actions affect only the next tab. Treat Tab behavior as an intentional product change. Do not change Kit's generic menu or profile data/access.
+
+**Acceptance:** At compact and wide widths, use actual keyboard input: select the second of similar profile names, reach and leave companion controls, dismiss and return to the exact opener. Cover tested digit shortcuts, pointer use, and a held key across state change. No profile action is run merely by navigation or closing, and selecting a profile does only the one existing deliberate action in an inert fixture.
+
+## Prompt 3502: Identify the exact current Board location in matching inbox rows
+
+**Status:** Proposed. In two offline projects, search showed same-title project and workspace channels with indistinguishable labels. Opening each exact thread worked. The active Board already returns its exact workspace and project, but the organization's conversation list does not supply friendly names for other scopes. Mini Mail is not tied to whichever Board happens to be open.
+
+**Task:** Use only already-loaded verified location metadata to label a matching channel row and its header. For known active workspace and project, show the appropriate exact source. For unknown sibling locations, retain a truthful generic label. Keep Mail as Mail unless it already has an explicit verified scope. Do not add metadata queries or change discovery permissions, matching, identity or draft storage.
+
+**Acceptance:** Two ordinary synthetic users can search identically named project channels and a workspace channel, see the confirmed current location without guessing another, and deliberately open/back to the right row. Switch active project before an ordinary delayed read returns and ensure an old label cannot follow the new context. A same-subject Mail row is never labeled using the active Board. Search/read ledgers and all writes remain unchanged.
+
+## Prompt 3503: Make new Mail that is waiting to send findable by its sender
+
+**Status:** Proposed. With transport unavailable, a new Mail can close the composer and remain in the queue without an assigned conversation. In the existing offline fixture it had no durable place in Inbox, while a queued reply showed Waiting to send in its established thread. The public queue API does not expose enough verified per-item scope to build an honest sender view today.
+
+**Task:** First define a read-only sender-owned pending display tied to the exact existing attempt, its pinned sender and intended destination. Distinguish waiting, unavailable and confirmed conversation receipt only when current evidence supports the state. If the contract cannot confirm actor or destination, show unavailable, not an inferred match. Never join by subject or reuse global queue flush for per-item Retry. This first slice introduces no send, retry or queue-drain behavior.
+
+**Acceptance:** Preseed one waiting new Mail and one same-subject saved conversation, then reopen with offline transport. The sender can identify only the waiting attempt from existing approved metadata; it is never silently attached to the saved conversation. The addressed reply keeps its existing indicator. Changed scope and unsupported response do not borrow any pending entry. A corresponding conversation appears only after an exact confirmed receipt; no duplicates, storage or routing changes caused by viewing, real mail, or policy changes.

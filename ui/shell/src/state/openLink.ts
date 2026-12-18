@@ -45,6 +45,9 @@ const CANVAS_SHAPE = "[a-z0-9]{1,16}:\\d{1,9}";
  * when this copy and the Canvas's list differ in a name or a pattern. Browser (`TAB_LINK_PARAM`,
  * apps/browser/src/core/outsideTab.ts): `tab` is the id of one open tab to bring forward; the Browser applies its own
  * rule to it again (openLink.test.ts fails when the two differ).
+ * Creative (`INVITE_RULES`, apps/creative/src/
+ * invite.ts): `session` is the session an invite opens, `ws` and `prj` where it lives; a link carries no title or
+ * cards, so it cannot rename a session or put words into one (openLink.creative.test.ts ties the two).
  */
 export const LINK_PARAMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
   "dev.mini.canvas": {
@@ -56,6 +59,11 @@ export const LINK_PARAMS: Readonly<Record<string, Readonly<Record<string, RegExp
   "dev.mini.browser": {
     tab: /^[A-Za-z0-9_-]{1,64}$/,
   },
+  "dev.mini.creative": {
+    session: /^[a-z0-9][a-z0-9._-]{0,60}$/,
+    ws: /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,95}$/,
+    prj: /^[A-Za-z0-9][A-Za-z0-9_./-]{0,63}$/,
+  },
 };
 
 /**
@@ -65,6 +73,7 @@ export const LINK_PARAMS: Readonly<Record<string, Readonly<Record<string, RegExp
  */
 export const LINK_PLACE: Readonly<Record<string, { workspace: string; project: string }>> = {
   "dev.mini.canvas": { workspace: "ws", project: "prj" },
+  "dev.mini.creative": { workspace: "ws", project: "prj" },
 };
 
 /** Where a link says it was copied. */

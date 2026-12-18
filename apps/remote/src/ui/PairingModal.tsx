@@ -1,10 +1,9 @@
 // Pair a phone through a connected or custom portal, or a direct link, then show
 // the QR code, link and code, rotate or stop sharing, and revoke paired phones.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, ConnectionPill, Icon, Spinner, ago } from "@mini/kit";
+import { Button, Checkbox, ConnectionPill, Icon, Pill, Spinner, ago, encodeQr, qrPath } from "@mini/kit";
 import type { PairingStatus, StartPairingRequest } from "../protocol";
 import { fmtCountdown, friendlyError } from "../model";
-import { encodeQr, qrPath } from "../qr";
 import { useNow } from "./bits";
 import type { RemoteCtl } from "./state";
 
@@ -142,8 +141,10 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
               {link && <div class="qr-box"><QrCodeSvg text={link} /></div>}
               <div class="pair-info">
                 <span class="pair-conn">
-                  <ConnectionPill state={p.mode === "relay" ? (p.relayConnected ? "live" : p.relayError ? "offline" : "reconnecting") : "live"} label={p.mode === "relay" ? "Relay" : "Direct link"} />
-                  <span class="muted">{p.mode === "relay" ? (p.relayConnected ? "Works from anywhere" : p.relayError ? friendlyError(p.relayError) : "Connecting to the relay") : "Works on the same Wi-Fi or network as this computer"}</span>
+                  {p.mode === "relay"
+                    ? <ConnectionPill state={p.relayConnected ? "live" : p.relayError ? "offline" : "reconnecting"} label="Relay" />
+                    : <Pill>Direct pairing</Pill>}
+                  <span class="muted">{p.mode === "relay" ? (p.relayConnected ? "Works from anywhere" : p.relayError ? friendlyError(p.relayError) : "Connecting to the relay") : "For a phone on the same Wi-Fi or network as this computer"}</span>
                 </span>
                 {link ? <label class="field">
                   <span class="field-label">Pairing link</span>

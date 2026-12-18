@@ -25,10 +25,14 @@
 // read with presence off (boardRead.ts), comes home beside the comments, one note per change, the comments first when the answer
 // is full. Done on one of those marks nothing on the board: it is kept on this device, so it comes back as answered, and the
 // answer says not marked, so Builder promises nothing that Canvas will show.
+//
+// The board knows the session (1.7, `boards`; sessionBoards.ts): Creative asks, with a session's id, which boards on this device
+// show that session's cards; Canvas answers each board's name, whether it shows an older version when it can tell, and its way back.
 import { useEffect, useRef } from "preact/hooks";
 import type { TrailEntry } from "@mini/kit";
+import { collabScopeKey } from "@mini/types";
 import {
-  feedbackNoteId, mini, serveWorkFeedback, type FeedbackAnswer, type FeedbackNote, type Kv, type LinkProvider, type MiniCollab, type MiniLink,
+  feedbackNoteId, mini, serveWorkFeedback, workCardsSource, type FeedbackAnswer, type FeedbackNote, type Kv, type LinkProvider, type MiniCollab, type MiniLink,
   type WorkFeedback, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts,
 } from "@mini/sdk";
 import { boardQuestionId, isBoardQuestion } from "./askLink";
@@ -41,6 +45,8 @@ import type { FeedbackRoom } from "./panelHooks";
 import { INSTEP_KEY, readInStep, type InStepRecord } from "./boardInStep";
 import { fitBoardNotes, keepSketchDone, readSketchDone, SKETCH_DONE_KEY, sketchChanges } from "./sketchChanges";
 import { keepMade } from "./sketchMade";
+import { readSessionBoards, type SessionBoardsPane } from "./sessionBoards";
+import { readSessionCards, SESSION_CARDS_KEY } from "./sessionInStep";
 import { checkBack, readBook, TRAIL_BOOK_KEY } from "./trail";
 
 /** The key Trail's book files an arrival on the shared board of a scope under (App.tsx `boardKey` with no copy board). */
@@ -291,6 +297,26 @@ export async function markBoardNote(a: FeedbackAnswer, pane: BoardFeedbackPane, 
   return out === true;
 }
 
+// ------------------------------------------------------------------ the board knows the session
+
+/** What `boards` reads of the pane: Trail's book, the session arrivals' card ids, and the board open here (shared or a copy). */
+export function sessionBoardsPane(pane: BoardFeedbackPane, cards: SessionBoardsPane["cards"]): SessionBoardsPane {
+  const scope = () => { try { return pane.collab?.scope() ?? null; } catch { return null; } };
+  return {
+    scope,
+    book: async () => (pane.kv ? readBook(await pane.kv.get(TRAIL_BOOK_KEY)) : []),
+    records: async () => (pane.kv ? readSessionCards(await pane.kv.get(SESSION_CARDS_KEY)) : []),
+    open: () => {
+      const s = scope();
+      if (!s) return null;
+      if (pane.copy) { const doc = pane.copy.doc; return { board: `${collabScopeKey("personal", { workspaceId: s.workspaceId })}|${pane.copy.board}`, has: (id) => doc.has(id as ShapeId) }; }
+      const doc = pane.doc;
+      return doc ? { board: `${s.key}|`, has: (id) => doc.has(id as ShapeId) } : null;
+    },
+    cards,
+  };
+}
+
 const linkApi = (): MiniLink | undefined => { try { return (mini as { link?: MiniLink }).link; } catch { return undefined; } };
 
 /** Serve `work.feedback.canvas` while Canvas's Trail lab is on. `pane` is read at each call, so it always sees the board as it is. */
@@ -301,6 +327,13 @@ export function useServeBoardFeedback(on: boolean, pane: () => BoardFeedbackPane
     const link = linkApi();
     if (!on || !link) return;
     let served: LinkProvider | null = null;
+    // The board knows the session: Creative's cards, asked only while a `boards` call is being answered, then the link rests.
+    const cards = workCardsSource(link);
+    let asking = 0;
+    const boards = async (session: string, until: number) => {
+      asking++;
+      try { return await readSessionBoards(session, sessionBoardsPane(now.current(), cards), until); } finally { if (--asking === 0) cards.rest(); }
+    };
     try {
       served = serveWorkFeedback(link, "canvas", {
         notes: (project) => readBoardFeedback(project, now.current()),
@@ -311,8 +344,10 @@ export function useServeBoardFeedback(on: boolean, pane: () => BoardFeedbackPane
         screen: true,
         // The sketch knows its app (1.5 feature `made`, sketchMade.ts): the frame a Builder app was made from becomes its sketch.
         made: (m, until) => keepMade(m, now.current(), until),
+        // The board knows the session (1.7 feature `boards`, sessionBoards.ts): which boards here show a Creative session.
+        boards,
       });
     } catch { return; }
-    return () => served?.close();
+    return () => { served?.close(); cards.rest(); };
   }, [on]);
 }

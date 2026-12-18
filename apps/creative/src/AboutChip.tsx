@@ -1,8 +1,10 @@
 // A card about a part (Trail, Labs; aboutPart.ts): the small, quiet chip that says which part of the app's screen a card is
 // about, "About: Button “Save”". On a card in its lane it is plain text, for everyone in the session. In a lane's add field,
 // while a card about a part is being written, it carries one small button that takes the part off before the card is posted.
-// With Creative's Trail lab off, neither shows: a card that has a part reads exactly as any other.
-import { useEffect, useState } from "preact/hooks";
+// With Creative's Trail lab off, neither shows: a card that has a part reads exactly as any other, except where a screen says
+// cards about a part are its own (`AboutLab`): a build session with Build an app together on, whose stage starts such cards.
+import { createContext } from "preact";
+import { useContext, useEffect, useState } from "preact/hooks";
 import { IconButton } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { aboutText, aboutWords, PART_WORD } from "./aboutPart";
@@ -17,8 +19,13 @@ export function useTrailLab(): boolean {
   return lab;
 }
 
+/** True where the screen below starts cards about a part of its own (Build an app together's stage), whatever Trail says. */
+export const AboutLab = createContext(false);
+
 function Chip({ about, onRemove }: { about: CardAbout; onRemove?: () => void }) {
-  if (!useTrailLab()) return null;
+  const trail = useTrailLab();
+  const own = useContext(AboutLab);
+  if (!trail && !own) return null;
   return (
     <span class={`about-chip${onRemove ? " draft" : ""}`} title={`This card is about the app's ${aboutWords(about)}`}>
       <span class="about-chip-words">{aboutText(about)}</span>

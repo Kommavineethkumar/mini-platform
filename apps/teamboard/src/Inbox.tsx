@@ -47,6 +47,16 @@ function when(at: number, now = Date.now()): string {
   return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
+/** Match the saved message for members already named in this Inbox. Keep other excerpt text as supplied. */
+function mailPreview(text: string, members: readonly Address[], localNames: ReadonlyMap<Address, string>): string {
+  if (!text.includes("@{")) return text;
+  return segments(text).map(part => {
+    if (!("mention" in part)) return part.text;
+    const name = members.includes(part.mention) ? localNames.get(part.mention) : undefined;
+    return name ? `@${name}` : `@{${part.mention}}`;
+  }).join("");
+}
+
 /** Width of an element, kept current with a ResizeObserver (0 until measured): the view can open in a narrow pane. */
 function useWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
   const [w, setW] = useState(0);
@@ -218,6 +228,11 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   useLayoutEffect(() => () => drafts.close(), [drafts]);
   const msgs = mini.messages;
   const dir = useDirectory(ctx, id);
+  const localNames = useMemo(() => {
+    const scoped = new Map(dir.people.map(person => [person.address, person.name]));
+    scoped.set(me, id.self.name || "You");
+    return scoped;
+  }, [dir.people, me, id.self.name]);
 
   const [convs, setConvs] = useState<InboxRow[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -388,8 +403,18 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     return off;
   }, [msgs, load]);
 
+  const readReturn = useRef<{ conversation: Conversation; seq: number; row: HTMLButtonElement; list: HTMLElement; revision: number }>();
+  const unreadMode = useRef(false);
   const markedRead = useCallback((conversation: Conversation, seq: number) => {
     if (!navigation.open) return;
+    const list = listRef.current;
+    const doc = list?.ownerDocument;
+    const row = doc?.activeElement;
+    if (unreadMode.current && list && row instanceof HTMLButtonElement && list.contains(row) &&
+        row.dataset.conversation === conversation.id && row.hasAttribute("data-unread") &&
+        doc?.hasFocus() && row.matches(":focus-visible")) {
+      readReturn.current = { conversation, seq, row, list, revision: navigation.revision };
+    }
     setConvs(list => list.map(c => {
       if (!sameInboxConversation(c, conversation) || !c.members.includes(me) ||
           c.mine.filter(reader => reader.address === me).length !== 1) return c;
@@ -405,6 +430,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const [q, setQ] = useState("");
   const [attention, setAttention] = useState<"all" | "unread" | "drafts">("all");
   const unreadOnly = attention === "unread";
+  unreadMode.current = unreadOnly;
   const draftsOnly = attention === "drafts";
   const toggleAttention = (next: "unread" | "drafts") => setAttention(current => current === next ? "all" : next);
   const draftRows = useMemo(() => {
@@ -426,6 +452,20 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const open = convs.find((c) => c.id === openId);
   const listRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const origin = readReturn.current;
+    readReturn.current = undefined;
+    if (!origin || !unreadOnly || creating || !navigation.open || navigation.revision !== origin.revision ||
+        origin.row.isConnected || listRef.current !== origin.list) return;
+    const doc = origin.list.ownerDocument;
+    const search = searchRef.current;
+    const confirmed = convs.find(row => sameInboxConversation(row, origin.conversation));
+    // The confirmed read removed this exact keyboard target from Unread; don't open another message or steal newer focus.
+    if (confirmed?.acknowledgedRead === origin.seq && unreadOf(confirmed, me) === 0 &&
+        search?.isConnected && origin.list.contains(search) && doc.hasFocus() && doc.activeElement === doc.body) {
+      search.focus({ preventScroll: true });
+    }
+  }, [convs, unreadOnly, creating, navigation, me]);
   const filtersActive = attention !== "all" || kind !== "all" || !!q.trim();
   const canClearFilters = !error && filtersActive && convs.length > 0;
   const filterEmpty = draftsOnly
@@ -433,6 +473,14 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     : unreadOnly
     ? (kind !== "all" || q.trim() ? "No unread items in the loaded conversations matching these filters." : "No unread in the loaded conversations.")
     : "Nothing matches.";
+  const toggleDrafts = (event: MouseEvent) => {
+    const search = searchRef.current;
+    const doc = search?.ownerDocument;
+    // With no local draft rows, turning this mode off removes its button.
+    if (draftsOnly && !draftRows.size && event.detail === 0 && search?.isConnected &&
+        doc?.activeElement === event.currentTarget && doc.hasFocus()) search.focus();
+    toggleAttention("drafts");
+  };
   const clearFilters = (event: MouseEvent) => {
     const field = searchRef.current;
     if (field && event.detail === 0 && field.ownerDocument.activeElement === event.currentTarget && field.ownerDocument.hasFocus()) field.focus();
@@ -508,7 +556,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         <div class="tb-in-search-row">
           <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
           {(convs.length > 0 || unreadOnly) && <Button size="sm" kind="ghost" pressed={unreadOnly} onClick={() => toggleAttention("unread")}>Unread</Button>}
-          {(draftRows.size > 0 || draftsOnly) && <Button size="sm" kind="ghost" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={() => toggleAttention("drafts")}>Drafts</Button>}
+          {(draftRows.size > 0 || draftsOnly) && <Button size="sm" kind="ghost" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={toggleDrafts}>Drafts</Button>}
         </div>
         {(kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
@@ -534,7 +582,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             const localDraft = draftRows.has(c.id);
             const title = conversationTitle(c, names, me);
             const preview = previews[c.id];
-            const line = c.kind === "mail" && c.last && c.last.seq === c.head ? `${whoText(c.last.from, names, me)}: ${c.last.preview}`
+            const line = c.kind === "mail" && c.last && c.last.seq === c.head ? `${whoText(c.last.from, names, me)}: ${mailPreview(c.last.preview, c.members, localNames)}`
               : lastLine(preview?.seq === c.head ? preview : undefined, names, me);
             const remote = c.members.some((a) => addressParts(a)?.host);
             return (
@@ -1025,6 +1073,15 @@ type Recipients = ReturnType<typeof useRecipients>;
 function RecipientPicker({ r, label, id, hint, locked, inputRef }: { r: Recipients; label: string; id: string; hint?: ComponentChildren; locked?: () => boolean; inputRef?: RefObject<HTMLInputElement> }) {
   const canEdit = () => !locked?.();
   const disabled = !canEdit();
+  const remove = (event: MouseEvent, address: Address) => {
+    if (!canEdit()) return;
+    const to = inputRef?.current;
+    const doc = to?.ownerDocument;
+    // The Mail To field survives when a focused removal button disappears.
+    if (event.detail === 0 && to?.isConnected && !to.disabled && doc?.hasFocus() && doc.activeElement === event.currentTarget)
+      to.focus({ preventScroll: true });
+    r.remove(address);
+  };
   const [active, setActive] = useState(0);
   const [focused, setFocused] = useState(false);
   const options = !disabled && focused && r.text.trim() ? suggest(r.people.filter((p) => !r.chips.some((c) => c.address === p.address)), r.text) : [];
@@ -1064,7 +1121,7 @@ function RecipientPicker({ r, label, id, hint, locked, inputRef }: { r: Recipien
             <span key={c.address} class="tb-in-chip" title={c.address}>
               {c.label}{identity ? <span class="muted ell">· {identity}</span> : host ? <span class="muted">@{host}</span> : null}
               <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`}
-                disabled={disabled} onClick={() => { if (canEdit()) r.remove(c.address); }}><Icon name="x" size={11} /></button>
+                disabled={disabled} onClick={event => remove(event, c.address)}><Icon name="x" size={11} /></button>
             </span>
           );
         })}

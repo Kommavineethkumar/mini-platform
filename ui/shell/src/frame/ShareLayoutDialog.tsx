@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, useFocusScope, useOverlayHold, Checkbox, Radio } from "@mini/kit";
 import "./shareLayout.css";
 import { PART_LABEL, fits, partsOf, pickParts, type PartName } from "@mini/types/layoutBundle";
-import { findPeople, layoutFile, manageable, publishTeam, shareDialog, shareTo, sharingBusy, type Mode, type Person } from "../state/sharedLayouts";
+import { findPeople, layoutFile, manageable, publishTeam, shareDialog, shareTo, sharingBusy, type Mode, type Person, type TeamTarget } from "../state/sharedLayouts";
 import { toast } from "../state/store";
 
 /** Give the person a file (the fallback when a layout is too large for a message). */
@@ -18,6 +18,8 @@ export function downloadText(name: string, text: string) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch { toast("Mini could not save the file.", { icon: "warn" }); }
 }
+
+const targetKey = (t: TeamTarget) => JSON.stringify([t.account, t.org, t.level, t.id]);
 
 export function ShareLayoutDialog() {
   const d = shareDialog.value;
@@ -34,7 +36,11 @@ function Dialog() {
   const [people, setPeople] = useState<Person[]>([]);
   const [who, setWho] = useState<Person | null>(null);
   const targets = manageable.value;
-  const [target, setTarget] = useState(targets[targets.length - 1]?.id ?? "");
+  const [target, setTarget] = useState(() => {
+    const last = targets.at(-1);
+    return last ? targetKey(last) : "";
+  });
+  const selectedTarget = targets.some((t) => targetKey(t) === target);
   const [mode, setMode] = useState<Mode>("suggested");
   const [msg, setMsg] = useState<{ text: string; warn: boolean } | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -63,7 +69,7 @@ function Dialog() {
       const r = await shareTo(who, b, parts);
       if (r.ok) { toast(r.message, { icon: "check" }); close(); } else setMsg({ text: r.message, warn: true });
     } else {
-      const t = targets.find((x) => x.id === target);
+      const t = manageable.peek().find((x) => targetKey(x) === target);
       if (!t) return;
       const r = await publishTeam(t, b, mode, parts);
       if (r.ok) { toast(r.message, { icon: "check" }); close(); } else setMsg({ text: r.message, warn: true });
@@ -95,9 +101,12 @@ function Dialog() {
             <div class="sl-h">Team layout of</div>
             <div class="sl-people" role="radiogroup" aria-label="Where">
               {targets.map((t) => (
-                <Radio key={t.id} name="sl-where" checked={target === t.id} onChange={() => setTarget(t.id)} label={t.name} sub={t.level === "project" ? "Project" : "Workspace"} />
+                <Radio key={targetKey(t)} name="sl-where" checked={target === targetKey(t)} onChange={() => setTarget(targetKey(t))} label={t.name} sub={t.level === "project" ? "Project" : "Workspace"} />
               ))}
             </div>
+            {!selectedTarget && <div class="sl-sub" role="status">{targets.length
+              ? "The selected destination isn’t available here. Choose a workspace or project above."
+              : "There’s no workspace or project available here to publish this layout to."}</div>}
             <div class="sl-h">Members</div>
             <div class="sl-people" role="radiogroup" aria-label="Mode">
               <Radio name="sl-mode" checked={mode === "suggested"} onChange={() => setMode("suggested")} label="Suggested" sub="members can keep their own" />
@@ -119,7 +128,7 @@ function Dialog() {
           {d.mode === "person" && !fit.ok && parts.length > 0 && <button type="button" class="sl-btn" onClick={asFile}>Save as a file instead</button>}
           <span class="grow" />
           <button type="button" class="sl-btn" onClick={close}>Cancel</button>
-          <button type="button" class="sl-btn primary" disabled={busy || !parts.length || !fit.ok || (d.mode === "person" ? !who : !target)} onClick={() => void send()}>
+          <button type="button" class="sl-btn primary" disabled={busy || !parts.length || !fit.ok || (d.mode === "person" ? !who : !selectedTarget)} onClick={() => void send()}>
             {d.mode === "person" ? "Send" : "Publish"}
           </button>
         </div>

@@ -35,6 +35,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   const [busy, setBusy] = useState(false);
   const [searchingRevision, setSearchingRevision] = useState<number>();
   const resultRevision = useRef<number>();
+  const previewFocus = useRef<{ button: HTMLButtonElement; result: Checked; revision: number; account: string; workspace?: string }>();
   const pending = useRef<{ kind: "preview" | "agent" }>();
   const searchOwner = useRef<AbortController>();
   const composingQuery = useRef(false);
@@ -117,7 +118,8 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   };
 
   /** Recheck the given results; show anything dropped and refresh the list from the fresh search. */
-  const checked = async (rs: SearchResult[], stillHere = () => true): Promise<{ ok: Checked[]; view: SearchData } | null> => {
+  const checked = async (rs: SearchResult[], stillHere = () => true, beforeRefresh?: () => void):
+    Promise<{ ok: Checked[]; view: SearchData } | null> => {
     const { text, revision } = query.current;
     try {
       const r = await recheck(rs, projectId, deps(cleanQuery(text), () => current(revision) && stillHere()));
@@ -132,6 +134,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
         ? { ...result, supersededBy: null } : result;
       const results = r.fresh.results.filter(result => !omitted.has(result.id)).map(safeLink);
       const view = { ...r.fresh, results, total: r.fresh.total - (r.fresh.results.length - results.length) };
+      beforeRefresh?.();
       setDropped(r.dropped);
       setData(view); choosePicks(prunePicks(currentPicks.current, results));
       return { ok: r.ok.map(source => ({ ...source, result: safeLink(source.result) })), view };
@@ -141,12 +144,37 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
     }
   };
 
-  const openOne = (r: SearchResult) => once("preview", async () => {
-    const revision = query.current.revision;
-    if (!data?.results.includes(r) || revision !== resultRevision.current) return;
-    const result = await checked([r]);
-    if (current(revision) && result?.ok.length) setOpen(result.ok[0]);
-  });
+  useLayoutEffect(() => {
+    const focus = previewFocus.current;
+    previewFocus.current = undefined;
+    if (!focus || open !== focus.result || focus.revision !== query.current.revision ||
+      focus.account !== api.getAccount() || focus.workspace !== mini.context?.workspace) return;
+    const { button } = focus;
+    const doc = button.ownerDocument;
+    // Row movement can drop focus during the refresh, before Dialog captures its return target.
+    if (button.isConnected && !button.closest("[inert]") && doc.hasFocus() && doc.activeElement === doc.body)
+      button.focus({ preventScroll: true });
+  }, [open]);
+
+  const openOne = (r: SearchResult, event: MouseEvent) => {
+    const target = event.currentTarget;
+    const keyboard = event.detail === 0 && target instanceof HTMLButtonElement &&
+      target.ownerDocument.hasFocus() && target.ownerDocument.activeElement === target;
+    return once("preview", async () => {
+      const revision = query.current.revision;
+      const account = api.getAccount();
+      const workspace = mini.context?.workspace;
+      if (!data?.results.includes(r) || revision !== resultRevision.current) return;
+      let opener: HTMLButtonElement | undefined;
+      const result = await checked([r], undefined, () => {
+        if (keyboard && target.ownerDocument.activeElement === target) opener = target;
+      });
+      const exact = result?.ok[0];
+      if (!current(revision) || !exact) return;
+      if (opener) previewFocus.current = { button: opener, result: exact, revision, account, workspace };
+      setOpen(exact);
+    });
+  };
 
   const toAgent = () => once("agent", async () => {
     const revision = query.current.revision;
@@ -223,7 +251,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
                       <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center", flexWrap: "wrap" }}>
                         <Pill icon={ICON[r.source]}>{SOURCE_LABEL[r.source]}</Pill>
                         {r.historical ? <Pill kind="warn">Historical</Pill> : r.source !== "task" ? <Pill kind="ok">Current</Pill> : null}
-                        <button type="button" class="portal-linkbtn" style={{ fontWeight: "var(--fw-semibold)" }} onClick={() => void openOne(r)}>{r.title}</button>
+                        <button type="button" class="portal-linkbtn" style={{ fontWeight: "var(--fw-semibold)" }} onClick={event => void openOne(r, event)}>{r.title}</button>
                       </div>
                       {r.snippet && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.snippet}</span>}
                       <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>

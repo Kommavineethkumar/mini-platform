@@ -222,6 +222,25 @@ describe("a card about a part, in a review session", () => {
 });
 
 describe("the badge", () => {
+  it("explains grouped feedback before writing about matching parts, not for a differently typed part", async () => {
+    const button = { k: "button", t: "Save" } as const;
+    const field = { k: "field", t: "Save" } as const;
+    const onPart = vi.fn();
+    const show = (screen: typeof SCREEN) => act(() => {
+      render(<ScreenPeek session="x1" kind="review" entries={[{ id: "o:builder", value: { t: "outline", app: "builder", outline, at: 1, screen } }]} onPart={onPart} />, root);
+    });
+    await show([button, field]);
+    const figure = root.querySelector("figure");
+    expect(figure?.getAttribute("aria-describedby")).toBeNull();
+    await show([button, field, button]);
+    const describedBy = figure?.getAttribute("aria-describedby");
+    const cue = describedBy ? root.querySelector(`[id="${describedBy}"]`) : null;
+    expect(cue?.textContent).toBe("Feedback is grouped when parts have the same type and label.");
+    const controls = [...root.querySelectorAll<HTMLButtonElement>(".screen-peek-press")];
+    expect(controls.map(control => control.getAttribute("aria-describedby"))).toEqual([describedBy, null, describedBy]);
+    expect(onPart).not.toHaveBeenCalled();
+  });
+
   it("counts the cards about each part, once per part, whatever the votes and whoever wrote them", async () => {
     const entries = [
       told(),

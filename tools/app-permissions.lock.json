@@ -114,8 +114,13 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.2.0",
+    "version": "0.3.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "schedule.live.upcoming.v1"
+        ]
+      },
       "shell.views": {},
       "storage.kv": {}
     }

@@ -1101,6 +1101,168 @@ Code: `sdk/js/src/workScreenCompare.ts` (`hasWorkWords`); `apps/canvas/src/KeptL
 Tests: `sdk/js/test/workScreenCompare.test.ts`, `apps/canvas/test/keptLineEmpty.test.tsx`, `apps/builder/test/sketchDiff.test.ts`,
 `sketchBesideEmpty.test.tsx`, `apps/creative/test/peekCompare.test.tsx`.
 
+## Where this frame went
+
+Part of the same lab (Canvas `labsTrail`, with Creative's for opening a review again), with no switch of its own and no new Labs
+entry. Under one frame made into an app, a person could meet the made mark, the "Keeps 4 of 6 sketched parts" line and its list,
+the talk's progress inside that list, and, nowhere at all, the review the sketch had in Creative before it was built: each reached
+its own way. Now the made mark is the frame's one way in, the board's counterpart of Builder's Where this app is:
+
+- **When.** Only once this device knows the frame went somewhere besides the app: its sketch was sent for review from here, or its
+  differences were talked over from here. Otherwise the mark is exactly as before: it opens the app, or it is words. The saved
+  sketch is listed in the panel but never turns the mark into one by itself, since it is the board's own and the line beside the
+  mark already says it.
+- **The mark.** The same pill in the same place, "Made in Builder · Tally", now a button named "Made in Builder · Tally, see where
+  this frame went" that says whether its panel is open. Nothing new is drawn under the frame.
+- **The panel.** The kit's Popover as a dialog, "Where this frame went": the focus moves to the first row's action and goes back
+  to the mark when it closes; Escape or a press outside closes it. One row per place, always in this order, each the place's app
+  (Builder, Creative, or this board), its name in words, its state in a short phrase and at most one action:
+  - the app: "Tally" · "Made from this frame" · **Open** (Builder, as the mark did); where this device does not know the app, the
+    row is words with no action, as the mark is there;
+  - the review of the sketch: the name it was offered under ("Sign-up idea"; "Review of the sketch" for one sent before names were
+    kept) · "Sketch sent for review" · **Open**;
+  - the talk: "Talk about the differences" · "3 of 5 cards done" once Creative says so (asked once each time the panel opens,
+    as the kept list asks, How the talk is going), else "Talked over" · **Open the talk**, which opens it and adds nothing. A talk
+    Creative says was never started is no place, and its row leaves;
+  - the saved sketch: "The saved sketch" · the kept line's words ("Keeps 4 of 6 sketched parts") · **Compare**, which closes the
+    panel and opens the existing "Saved sketch and current frame" list in its place, so the list is never drawn twice; closing it
+    gives the focus back to the mark.
+  Rows only for places this device knows. States are words, never colour alone. The panel fades in as every kit pop-up does, and
+  not with reduced motion; the rows do not move.
+- **The kept line stays.** "Keeps 4 of 6 sketched parts" beside the mark is the board's own news that the frame no longer shows
+  what was drawn, seen by everyone on the board; taking it away would hide that behind a mark whose words do not change. It still
+  opens its list as before.
+- **Open the review.** Canvas never learns which session Creative started, so Open sends the frame's sketch to Creative again
+  with the sketch key it first went with (The review follows the sketch into the app). Creative, finding that key in its record
+  (`mini.creative.sketchreviews.v1`) for a session still listed in this workspace, opens that session in place of the start sheet
+  and writes nothing (`reviewSessionIn`). A key it does not know, or a session gone, is offered as a new review, as before, and
+  the new session is noted against the same key, so the next Open finds it and an app made later still carries that review.
+- **Kept.** Canvas's record of sketches sent for review (`mini.canvas.sketchreviews.v1`) may keep one more field, `title`: the
+  name the review was offered under, one line of at most 120. Entries without it read as before; a name off the rules drops the
+  entry, as any field does. Nothing else is kept and nothing new travels.
+- **Words only.** The app's name, the review's name as offered, counts. No people, ids or votes.
+- **Lab off.** No mark at all, so no panel; Creative with its lab off reads no key and offers a new session.
+
+Code: `apps/canvas/src/frameWhere.ts` (which rows, their order, states and action; `whereOpens`), `FrameWhereMark.tsx` and
+`frameWhere.css` (the mark as the way in and the panel), `MadeMark.tsx` (reads the record, chooses the mark), `KeptLine.tsx`
+(`openRef`), `sketchReview.ts` (`title`, `reviewTitle`, `sketchReviewEntry`, `readSketchReviewsIn`, `onSketchReviewKept`),
+`talkAgain.ts` (`talkAgainIn` with `open`), `sendSelection` in `App.tsx`; `apps/creative/src/reviewFollows.ts`
+(`reviewSessionIn`) and `App.tsx`. Tests: `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx`;
+`apps/creative/test/reviewOpen.test.tsx`.
+
+## Where this session is
+
+Part of the same lab (Creative `labsTrail`), with no switch of its own and no new Labs entry. Builder has Where this app is and
+Canvas Where this frame went, but a review session in Creative had no one place that says where it connects: the board it came
+from was a chip in its path, the Builder app it reviews only showed in the sketch's line, the app a sketch's review followed into
+was in a record nobody saw, and the frame a talk is about was nowhere. Now the session's own chip is its one way in:
+
+- **The session's own chip.** The last chip of the path under the session's title ("… › Creative · Spring launch") becomes a
+  button once this device knows at least one place the session connects to, named "Where Spring launch is" (it says whether its
+  panel is open). A session with no path but such a place (a review that followed a sketch into an app, its path no longer kept)
+  shows that one chip on its own, as Builder does. With nothing known, or the lab off, the chip stays plain words and nothing
+  opens. Left, Right, Home and End reach it like the other chips.
+- **The panel.** Pressed, it opens a small panel under the chip, the kit's Popover as a dialog named "Where Spring launch is":
+  the focus moves to its first Open and goes back to the chip when it closes; Escape or a press outside closes it. It fades in as
+  every kit pop-up does, and not with reduced motion; the rows do not move. One row per place, always in this order, each the
+  place's app mark (Canvas or Builder), its name in words, its state in a short phrase and at most one action:
+  - the board: the newest Canvas stop of the path, "Launch board" · "This session started here" (or "The sketch came from here"
+    for a review of a sketch, "The work was here before" for an earlier stop) · **Open**; then each board the session was put on
+    that Canvas names ("Design team" · "Older version on the board" · **Update**, below);
+  - the Builder app: the app the session reviews, by the name Builder last told the session ("Tally" · "Reviewing this app"), or
+    the app a sketch's review followed into ("Made from the reviewed sketch"), else a Builder stop of the path ("This session
+    started here", "The work was here before"); then, when some are, "· 2 cards changed in Builder", the cards marked by Closing
+    the loop · **Open**;
+  - the frame a talk is about (Talk over the differences): the board stop that sent the talk, by the name the frame had, "The
+    frame this talk is about · 3 of 5 cards done" (counted as How the talk is going counts) · **Open**, which opens the board at
+    the frame. That stop is the talk's row, not a board row, so the same place is never listed twice.
+  Rows only for places this device knows: a stop of the session's path (Trail's book) or the app a sketch's review followed into
+  (`mini.creative.sketchreviews.v1`); a talk is known by `mini.creative.talks.v1`; a board the session was put on, by Canvas's
+  answer. What the session's room says (the sketch, the
+  app Builder last described, the marks, the cards about a part) only gives those rows their words; it never makes a row. A stop
+  with no way back is a row of words with no action. Open goes through the way back as it was kept, checked again by Creative's
+  rule then, the same press as the path's own chips; Open closes the panel first.
+- **The boards it was put on.** Which boards show a session is Canvas's to know: a "Put on a board" from the session is kept in
+  Canvas's Trail book with the session's way back as its last stop, and New cards from the session keeps beside it the ids of the
+  session's cards that arrival put down (`mini.canvas.sessioncards.v1`). So Creative asks Canvas, on this device, with the
+  session's id and nothing else (`boards`, below), and each board in the answer is a row in the board position, after the board
+  the session came from: the board's name ("Design team", the workspace's or project's name for its shared board; "Copy of the
+  board" for a copy), "Shows this session" · **Open** (or "Older version on the board" · **Update**, which also readies the new cards), which opens the board at the arrival's
+  frames, through the way back Canvas gave, read again by Creative's own rule for a Canvas link (a way back it would not open
+  leaves the row out). A board that is also the board the session came from (the same shared board, or the same copy) is that
+  one row, its state saying both: "This session started here · Older version on the board". Older means the session now has a
+  card that arrival does not, the same comparison as New cards from the session; where Canvas cannot tell (an arrival kept before
+  card ids were, or Creative's cards not in time), the row says only "Shows this session".
+- **Update goes through Canvas.** Creative has no way to bring a board in step itself: Put on a board draws the session a second
+  time, and the in-step path for a session's new cards is Canvas's own "3 new cards in Spring launch · Bring them in" line on that
+  board. So an older row offers **Update**, which opens the board with that line ready (Update from the session, below), and Put
+  on a board, which the session's menu already has, is not repeated here.
+- **When it asks.** Once when the session opens (so a board can make the chip a button on its own, the only place this device
+  knows) and once each time the panel opens (so what it says is current). Never on a timer. Nothing waits for the answer: the chip
+  and the panel work at once with what is known; an answer to an earlier ask, or for another session, is dropped; no answer
+  (Canvas not there, older, its lab off, late) keeps what was last known, which at first is nothing, exactly as before. The link
+  rests after each ask.
+- **How it travels.** `work.feedback.canvas` 1.7, feature `boards`: Creative calls `boards` with exactly `{ session }` (the id the
+  session's way back carries). Canvas answers `{ ok: true, boards: [{ name, older?, back }] }`: at most 8, newest first, one per
+  board (its newest arrival of the session), the name one line of at most 120, `older` a boolean only when Canvas can tell, `back`
+  a Canvas link (`go`, the arrival's frames still on the board, and `board` for a copy). `{ ok: false }` when it cannot tell. Only
+  boards Creative can open from here: the shared board of Canvas's current workspace or project and this workspace's copies on
+  this device; a board open in Canvas whose arrival is gone (undone or deleted) no longer shows the session. To tell older, Canvas
+  asks Creative for the session's cards (`work.cards.creative`, the same ask the board makes) only when some arrival kept card ids,
+  and gives up on it before the call's deadline. Read strictly on both sides (`parseWorkFeedbackBoardsAsk`, `parseWorkFeedbackBoards`):
+  anything else is no answer. Creative asks only a Canvas that says `boards`. No card words, names, ids of people or votes.
+- **Nothing else travels or is kept.** Besides the answer above, it reads only what Creative already has: the path, the two
+  records above and the session's room as it is open. Nothing from Canvas's answer is stored. Words only: the places' names and
+  counts of cards. No people, ids or votes.
+- **Lab off.** Creative with its `labsTrail` off: no path, so no button and no panel; nothing is read or asked. Canvas with its lab
+  off does not serve the link, so the panel is as before.
+
+Code: `apps/creative/src/sessionWhere.ts` (`sessionWhere`: which rows, their order, state and action, the boards merged with the
+board the session came from; `sessionFacts`: what the room says), `SessionWhereChip.tsx` and `SessionWhereChip.css`
+(`useSessionWhere`, which gives the kit Trail's `here.open`, asks Canvas `boards`, and the panel; `boardsOf`), mounted in
+`Session.tsx` under the title; `apps/canvas/src/sessionBoards.ts` (`sessionBoards`, `readSessionBoards`) served from
+`apps/canvas/src/feedbackLink.ts`; `sdk/js/src/workFeedback.ts` (1.7). Tests: `apps/creative/test/sessionWhere.test.ts`,
+`sessionWhere-ui.test.tsx`; `apps/canvas/test/sessionBoards.test.tsx`; `sdk/js/test/workFeedback.test.ts`.
+
+## Update from the session
+
+Part of the same lab (Creative and Canvas `labsTrail`), with no switch of its own and no new Labs entry. A board row in "Where
+this session is" that says "Older version on the board" used to offer Open, which left the person to find Canvas's quiet "3 new
+cards in Spring launch · Bring them in" line on their own, or to wait up to a minute for it. Now that row offers **Update**, and
+the board opens ready:
+
+- **In Creative.** The older row's one action is **Update** (read out as "Update Design team in Canvas"; its title, "Opens Design
+  team in Canvas, ready to bring in the session's new cards"). It is the same press as Open, through the same way back and
+  Creative's same check, with one small hint added to Canvas's link. A row that shows the session as it is keeps Open, and so
+  does any row when Creative cannot name the session. The board the session came from, when it is also older, offers Update
+  through its own way back.
+- **In Canvas, new cards.** The next look New cards from the session makes at that board (at once when the board is already
+  open, or as soon as the board Update opens is ready) asks that session first. Its usual line shows straight away, "1 new card
+  in Spring launch · Bring them in", the focus moves to Bring them in, and the board's status line says "1 new card in Spring
+  launch. Nothing changes on the board until you press Bring them in." Nothing changes on the board until the person presses it;
+  Bring them in then works exactly as it always does, one step of Undo. The focus moves once: a later look keeps the line and
+  leaves the focus where the person put it.
+- **In Canvas, nothing new.** When Creative answered and this board already has every card, the same place says "This board
+  already shows the session's cards" for six seconds, with no button, and the status line says it too. A press in Creative is
+  never met with silence when Canvas knows the answer.
+- **In Canvas, cannot tell.** When the session is no longer on that board (its arrival undone or deleted), Creative did not
+  answer, or the board is view only, in its history or presenting, nothing is said: the board simply opens as Open leaves it. A
+  quiet guess ("nothing new") would be wrong as often as right, so the calmer honest outcome here is no outcome.
+- **Motion.** None of its own: the line comes and goes as the board's notices do (no fade with reduced motion), and the focus
+  moves without scrolling the board.
+- **How it travels.** One view param beside Canvas's link (`{ go, board? }`): `inStep`, exactly `{ v: 1, session }`, the
+  session's id as Creative asks `boards` with it and as Canvas's Trail book already keeps it with the arrival. No new id. Canvas
+  reads it strictly (`readInStepHint`): only beside a link that reads as one, `v` exactly 1, no other key, the session an id as
+  `work.feedback` reads one; anything else is no hint and the link opens as it is. The hint is acted on only for 15 seconds after
+  it came, only for the board its link opens, and only once. Nothing is stored and nothing else travels: no card words, names,
+  ids of people or votes.
+- **Older Canvas, lab off.** An older Canvas does not know the param and opens the board as Open would. Canvas with its lab off
+  ignores the hint. Creative with its lab off has no panel.
+
+Code: `apps/creative/src/sessionWhere.ts` (`updateOf`, `inStepHint`), `SessionWhereChip.tsx`; `apps/canvas/src/sessionUpdate.ts`
+(`readInStepHint`, `wantedFirst`, `useInStepHint`), with `findNews` in `apps/canvas/src/App.tsx` and the line's focus in
+`SessionNews.tsx`. Tests: `apps/creative/test/sessionWhere.test.ts`, `sessionWhere-ui.test.tsx`; `apps/canvas/test/sessionUpdate.test.tsx`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -1133,7 +1295,10 @@ built); `apps/canvas/src/sketchReview.ts`, `apps/creative/src/reviewFollows.ts`,
 `apps/creative/src/peekCompare.ts` (What the app changed from the sketch); `apps/canvas/src/sketchKept.ts`, `KeptLine.tsx` and
 `sketchKept.css` (The board remembers the sketch); `apps/canvas/src/talkOver.ts` and `apps/creative/src/talkOver.ts` (Talk over the
 differences); `apps/canvas/src/talkAgain.ts` and `apps/creative/src/talkAgain.ts` (Pick the talk up again);
-`apps/canvas/src/talkGoing.ts` with `readTalkStatus` in `apps/creative/src/feedbackLink.ts` (How the talk is going); the Labs
+`apps/canvas/src/talkGoing.ts` with `readTalkStatus` in `apps/creative/src/feedbackLink.ts` (How the talk is going);
+`apps/canvas/src/frameWhere.ts`, `FrameWhereMark.tsx` and `frameWhere.css` with `reviewSessionIn` in `apps/creative/src/reviewFollows.ts` (Where this
+frame went); `apps/creative/src/sessionWhere.ts`, `SessionWhereChip.tsx` and `SessionWhereChip.css`, with `apps/canvas/src/sessionBoards.ts`
+(Where this session is); `apps/canvas/src/sessionUpdate.ts` (Update from the session); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -1156,6 +1321,18 @@ a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.t
 into the app `apps/canvas/test/sketchReview.test.tsx`, `apps/creative/test/reviewFollows.test.tsx`,
 `apps/builder/test/reviewMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and `ui/shell/src/state/workFeedbackMixed.test.ts`; for Talk
 over the differences `apps/canvas/test/talkOver.test.tsx` and `apps/creative/test/talkOver.test.tsx`; for How the talk is going
-`apps/canvas/test/talkGoing.test.tsx`, `apps/creative/test/talkGoing.test.tsx` and `sdk/js/test/workFeedback.test.ts`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
+`apps/canvas/test/talkGoing.test.tsx`, `apps/creative/test/talkGoing.test.tsx` and `sdk/js/test/workFeedback.test.ts`; for Where this
+frame went `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx` and `apps/creative/test/reviewOpen.test.tsx`; for Where this
+session is `apps/creative/test/sessionWhere.test.ts`, `sessionWhere-ui.test.tsx`, `apps/canvas/test/sessionBoards.test.tsx` and
+`sdk/js/test/workFeedback.test.ts`; for Update from the session `apps/canvas/test/sessionUpdate.test.tsx` and the two Where this
+session is tests in Creative; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
+
+End to end: `ui/shell/src/state/trailEndToEnd.test.ts` walks the whole chain once with the three apps together: a frame drawn as a
+screen to Builder, the sketch reviewed before it's built, the review following it into the app, the board kept in step (and what it
+kept), Talk it over twice, how the talk is going, where the session is, and Update from the session. Each app's real link and pure code
+runs in its own frame on the real SDK link client, with the shell's real broker between them and the apps' own manifests; only the host
+(kv, rooms, opening views, time) is faked, and the few lines of glue that live in an app's component are repeated around the same
+functions. It also checks that nothing which crossed between the apps (link messages, calls, answers, hand-offs) carries a person's
+name, id, presence or votes.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

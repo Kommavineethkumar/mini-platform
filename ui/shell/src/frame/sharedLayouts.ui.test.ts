@@ -9,7 +9,7 @@ import { Frame } from "./Frame";
 import { apps, contexts, layout, sidebarCollapsed, winW } from "../state/store";
 import { emptyLayout } from "../state/layout";
 import { SAVED_LAYOUTS_KEY, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
-import { decodeHere, shareDialog, sharedWithMe, team, type Bundle } from "../state/sharedLayouts";
+import { decodeHere, openShare, shareDialog, sharedWithMe, team, type Bundle } from "../state/sharedLayouts";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null, FrameSlot: () => null, syncFrameLayerNow: () => {} }));
@@ -21,10 +21,10 @@ vi.mock("../api/client", async (orig) => {
 
 const NOTES = "dev.mini.notes";
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "tool", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane", "dock"] }] } }) as never;
-const tree = (wsRole: string) => ({
+const tree = (wsRole: string, project?: string) => ({
   local: [],
-  accounts: [{ id: "acct_1", portalUrl: "https://p", user: { id: "usr_r", email: "r@a", name: "Rahul" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [{ id: "ws_1", name: "Eng", role: wsRole, projects: [] }] }] }],
-  active: { account: "acct_1", org: "acme", workspace: "acct_1/ws_1" },
+  accounts: [{ id: "acct_1", portalUrl: "https://p", user: { id: "usr_r", email: "r@a", name: "Rahul" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [{ id: "ws_1", name: "Eng", role: wsRole, projects: project ? [{ id: project, name: "Pilot", role: "member" }] : [] }] }] }],
+  active: { account: "acct_1", org: "acme", workspace: "acct_1/ws_1", project },
 }) as never;
 const b = encodeBundle({ name: "Release week", parts: { shell: { shell: { "shell.sidebar.widgets": { gap: 6 } }, apps: {} } } }) as Bundle;
 
@@ -96,5 +96,42 @@ describe("the layout picker with shareable layouts", () => {
     click(picker()!.querySelector('[aria-label="Make Mine a team layout"]'));
     expect(shareDialog.value?.mode).toBe("team");
     expect($('[role="dialog"][aria-labelledby="sl-t"]')!.textContent).toContain("Eng");
+  });
+
+  it.each([
+    { reason: "management is no longer available", role: "member", project: "pilot-one", message: "There’s no workspace or project available here to publish this layout to." },
+    { reason: "the project changes to another of the same name", role: "admin", project: "pilot-two", message: "The selected destination isn’t available here. Choose a workspace or project above." },
+  ])("keeps the team layout review without offering a stale Publish when $reason", ({ role, project, message }) => {
+    contexts.value = tree("admin", "pilot-one");
+    mount();
+    act(() => { openShare(b, "team"); });
+    const review = $('[role="dialog"][aria-labelledby="sl-t"]')!;
+    const publish = review.querySelector<HTMLButtonElement>("button.primary")!;
+    const where = () => [...review.querySelectorAll<HTMLInputElement>('input[name="sl-where"]')];
+    const fixed = review.querySelectorAll<HTMLInputElement>('input[name="sl-mode"]')[1]!;
+    const included = review.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(where()[1]?.parentElement?.textContent).toBe("PilotProject");
+    expect(where()[1]?.checked).toBe(true);
+    expect(publish.disabled).toBe(false);
+    act(() => { fixed.focus(); fixed.click(); });
+    expect(fixed.checked).toBe(true);
+
+    act(() => { contexts.value = tree(role, project); });
+    expect(where().some((option) => option.checked)).toBe(false);
+    expect(publish.disabled).toBe(true);
+    expect(review.querySelector('[role="status"]')?.textContent).toBe(message);
+    expect(document.activeElement).toBe(fixed);
+    expect(included.checked).toBe(true);
+    expect(fixed.checked).toBe(true);
+    if (role === "admin") {
+      // A new project with the same title is not selected on the user's behalf.
+      expect(where()[1]?.parentElement?.textContent).toBe("PilotProject");
+      click(where()[0]!);
+      expect(where()[0]?.checked).toBe(true);
+      expect(publish.disabled).toBe(false);
+      expect(review.querySelector('[role="status"]')).toBeNull();
+    }
+    click([...review.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!);
+    expect(shareDialog.value).toBeNull();
   });
 });

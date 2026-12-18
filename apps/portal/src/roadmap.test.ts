@@ -3,7 +3,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { agenda, buildRoadmap, dayNum, dayOf, markWords, moveFocus, pctAt } from "./roadmap";
-import { rollupProjects } from "./projects";
+import { rollupProjects, type ProjectRow } from "./projects";
 import type { MeWorkspace, Milestone, Project } from "./types";
 
 import { Roadmap } from "./sections/Roadmap";
@@ -87,6 +87,33 @@ describe("markWords and keyboard movement", () => {
     expect(moveFocus(r, { lane: 1, mark: 0 }, "ArrowDown")).toBeNull();
     expect(moveFocus(r, { lane: 0, mark: 0 }, "x")).toBeNull();
   });
+});
+
+it("names distinct known workspaces for duplicate Roadmap projects without changing the exact milestone target", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const open = vi.fn();
+  const design = { ...must(rows[0], "Design project"), name: "Pilot", workspaceName: "Design" };
+  const research = { ...must(rows[1], "Research project"), name: "Pilot", workspaceId: "ws_scoped_research", workspaceName: "Research", targetDate: design.targetDate };
+  const duplicates = [design, research];
+  const draw = (projects: ProjectRow[]) => act(() => render(h(Roadmap, { rows: projects, today: TODAY, onOpen: open }), root));
+  const marks = () => [...root.querySelectorAll<HTMLButtonElement>("button.portal-roadmap-mark")];
+  loadMilestones.mockReset().mockImplementation(async (id: string) => [ms(id, "2026-12-01")]);
+  try {
+    await draw(duplicates);
+    await vi.waitFor(() => expect(marks()).toHaveLength(4));
+    const target = marks().find(b => b.getAttribute("aria-label")?.startsWith("Pilot · Research: milestone"));
+    expect(marks().some(b => b.getAttribute("aria-label")?.startsWith("Pilot · Design: milestone"))).toBe(true);
+    expect(root.textContent).not.toContain("ws_scoped_research");
+    await act(() => must(target, "exact Research milestone").click());
+    expect(open.mock.calls).toEqual([["p_b", "milestones", "p_b"]]);
+    await draw([design, { ...research, workspaceName: "Design" }]);
+    expect(marks().every(b => b.getAttribute("aria-label")?.startsWith("Pilot:"))).toBe(true);
+    expect(loadMilestones.mock.calls).toEqual([["p_a"], ["p_b"]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    loadMilestones.mockReset();
+  }
 });
 
 it("does not call a roadmap empty while milestone reads failed", async () => {

@@ -1,0 +1,252 @@
+/* Build an app together (Labs; BuildTogether.tsx). One calm band above the lanes of a build session: who builds, who steers, the
+   stage, and on the bench person's device the sheet that asks for their yes. Kit tokens only, light and dark. Motion is physical
+   and quiet, opacity and transform only: the ring glides between faces, new parts of the sketch glow in, gone parts fold away,
+   the sheet rises, the stage rings once when a build is in. With reduced motion everything is simply there. */
+.creative-app .tg {
+  --tg-face: 24px; --tg-glow: 8px; --tg-edge: 2px; --tg-edge-wide: 3px; --tg-ring-out: 10px;
+  flex: none; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 6%, var(--raised)); font-size: var(--fs-sm);
+}
+.creative-app .tg-row, .creative-app .tg-steer-line, .creative-app .tg-stage-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.creative-app .tg-words { margin: 0; min-width: 0; }
+.creative-app .tg-app { font-weight: var(--fw-medium); }
+.creative-app .tg-note { margin: 0; }
+
+/* The faces of the people here, and one soft ring that glides to whoever steers (the kit's glide token; 1 ms under reduced motion). */
+.creative-app .tg-faces { position: relative; display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
+.creative-app .tg-face { display: inline-flex; border-radius: var(--r-round); }
+.creative-app .tg-ring {
+  position: absolute; left: -3px; top: 50%; width: calc(var(--tg-face) + 6px); height: calc(var(--tg-face) + 6px); box-sizing: border-box;
+  border: 2px solid var(--accent); border-radius: var(--r-round); pointer-events: none;
+  box-shadow: 0 0 var(--tg-glow) color-mix(in srgb, var(--accent) 45%, transparent);
+  transform: translate(calc(var(--i, 0) * (var(--tg-face) + var(--sp-1))), -50%);
+  transition: transform var(--t-glide) var(--e-glide);
+}
+.creative-app .tg-more { font-size: var(--fs-micro); }
+
+/* The steerer's line, and choosing another card or writing their own words. */
+.creative-app .tg-steer-line { padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
+.creative-app .tg-steer-line > .tg-words { flex: 1 1 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .tg-choose { display: flex; flex-direction: column; gap: var(--sp-2); flex: 1 1 100%; min-width: 0; }
+.creative-app .tg-cards { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; border: 0; min-width: 0; }
+.creative-app .tg-cards > legend { padding: 0; margin-bottom: var(--sp-1); }
+.creative-app .tg-card-pick { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.creative-app .tg-card-pick > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A card about a part shows its chip beside its words, kept small so the words still read. */
+.creative-app :is(.tg-card-pick, .tg-steer-line) > .about-chip { flex: none; align-self: center; max-width: 45%; }
+.creative-app .tg-own { display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-app .tg-own > textarea { height: auto; padding: var(--sp-15) var(--sp-25); resize: vertical; }
+.creative-app .tg-choose-acts, .creative-app .tg-sheet-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+
+/* The stage. */
+.creative-app .tg-stage { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--hair); animation: tg-rise var(--dur-slow) var(--ease) both; }
+.creative-app .tg-ask { margin: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.creative-app .tg-stage-app { font-weight: var(--fw-semibold); }
+.creative-app .tg-phase { color: var(--muted); animation: tg-fade var(--dur-slow) var(--ease) both; }
+.creative-app .tg-stage[data-phase="done"] .tg-phase { color: var(--ok-ink); font-weight: var(--fw-medium); }
+/* Built: the phase rings once, a soft wave out from its words. */
+.creative-app .tg-phase.rung { position: relative; }
+.creative-app .tg-phase.rung::after {
+  content: ""; position: absolute; inset: -4px -8px; border: 1px solid var(--ok); border-radius: var(--r-pill); pointer-events: none;
+  animation: tg-ring-once var(--t-glide) var(--e-glide) both;
+}
+.creative-app .tg-stage[data-phase="stopped"] .tg-phase, .creative-app .tg-stage[data-phase="failed"] .tg-phase { color: var(--muted); }
+
+/* The planned steps: small tickets, the current one lit, done ones ticked. */
+.creative-app .tg-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.creative-app .tg-ticket {
+  display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 14rem; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill);
+  background: var(--fill2); color: var(--muted); font-size: var(--fs-micro);
+  transition: background-color var(--dur-slow) var(--ease), color var(--dur-slow) var(--ease), transform var(--dur-slow) var(--ease-pop);
+}
+.creative-app .tg-ticket > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .tg-ticket.now { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent-text); font-weight: var(--fw-medium); transform: translateY(-1px); }
+.creative-app .tg-ticket.done { color: var(--ink); }
+
+/* What Builder is changing, beside a small pointer that breathes while it works; a new line fades in where the old one was. */
+.creative-app .tg-doing { display: flex; align-items: center; gap: var(--sp-2); margin: 0; min-width: 0; }
+.creative-app .tg-pointer {
+  flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent);
+  box-shadow: 0 0 var(--tg-glow) color-mix(in srgb, var(--accent) 60%, transparent);
+  animation: tg-breathe var(--dur-loop) var(--ease-in-out) infinite;
+}
+.creative-app .tg-doing-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: tg-slide-in var(--dur-slow) var(--ease) both; }
+
+/* The sketch of the screen: headings as text, buttons as pills, fields as boxes, in page order. */
+.creative-app .tg-sketch {
+  list-style: none; margin: 0; padding: var(--sp-25); display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-15);
+  width: 18rem; max-width: 100%; max-height: 32vh; overflow-y: auto; box-sizing: border-box;
+  background: var(--raised); box-shadow: var(--card-shadow); border-radius: var(--r-xl);
+}
+.creative-app .tg-part { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); transform-origin: top center; }
+.creative-app .tg-part.heading { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.creative-app .tg-part.button { align-self: flex-start; max-width: 100%; padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); }
+.creative-app .tg-part.field { padding: var(--sp-1) var(--sp-2); border: 1px solid var(--line-2); border-radius: var(--r-sm); color: var(--muted); }
+.creative-app .tg-part.fresh { animation: tg-glow-in var(--t-glide) var(--e-glide) both; }
+.creative-app .tg-part.gone { animation: tg-fold var(--dur-slow) var(--ease-exit) both; pointer-events: none; }
+
+/* Point at a part to change it. Each part sits in its own slot, so its pin rides beside it: a glow, a ring or a press on the part
+   never moves or lights the pin. A button's slot hugs its pill, so the pin sits on the pill's corner. */
+.creative-app .tg-slot { position: relative; display: flex; min-width: 0; }
+.creative-app .tg-slot.button { align-self: flex-start; max-width: 100%; }
+.creative-app .tg-slot > .tg-part { flex: 1 1 auto; }
+.creative-app .tg-slot.button > .tg-part { flex-grow: 0; }
+/* Where the person can write, a part is a real button that keeps the part's look (the low :where() keeps the pill and the box);
+   it lifts a soft accent edge under the pointer and gives under a press, the kit's press scale. */
+.creative-app :where(button.tg-part) {
+  display: block; margin: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: inherit; text-align: start; cursor: pointer;
+}
+.creative-app button.tg-part {
+  transition: scale var(--t-press) var(--e-press), box-shadow var(--dur-fast) var(--ease), outline-offset var(--dur-slow) var(--ease-pop);
+}
+.creative-app button.tg-part:hover { box-shadow: 0 0 0 var(--tg-edge) color-mix(in srgb, var(--accent) 28%, transparent); }
+.creative-app button.tg-part:active { scale: var(--press-scale); }
+.creative-app button.tg-part:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* The part a card is being written about: a dashed accent outline that draws in close, until the card is posted or let go. */
+.creative-app .tg-part.pointed { outline: 2px dashed var(--accent); outline-offset: 2px; animation: tg-point-in var(--dur-slow) var(--ease-pop) both; }
+/* The part Builder is changing now: a soft accent ring that breathes with the pointer beside the doing line. */
+.creative-app .tg-part.now { box-shadow: 0 0 0 var(--tg-edge) color-mix(in srgb, var(--accent) 40%, transparent); animation: tg-now var(--dur-loop) var(--ease-in-out) infinite; }
+/* The part a built turn was about: one ring out from it in the colour the stage rings Built in, then nothing. */
+.creative-app .tg-part.changed { animation: tg-changed var(--t-glide) var(--e-glide) both; }
+/* How many cards still to build are about a part: a small numbered pin on its corner that springs in when it appears and again
+   when its number changes. Quiet: the raised surface, the accent's ink, a hairline of accent. It takes no presses. */
+.creative-app .tg-pin {
+  position: absolute; top: -7px; inset-inline-end: -7px; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 var(--sp-1);
+  display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-pill); pointer-events: none;
+  background: var(--raised); color: var(--accent-text); border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line-2));
+  box-shadow: var(--card-shadow); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; line-height: 1;
+  transform-origin: center; animation: tg-pin-pop var(--t-icon-open) var(--ease-pop) both;
+}
+
+/* Made together: who made the app so far, one quiet line under the app's name. */
+.creative-app .tg-credit { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-micro); animation: tg-fade var(--dur-slow) var(--ease) both; }
+
+/* Finished, settled: the app's name, a small ticked mark in the colour Built rings in, who made it and Keep building. */
+.creative-app .tg-finished-mark {
+  display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill);
+  background: var(--ok-wash); color: var(--ok-ink); font-size: var(--fs-micro); font-weight: var(--fw-medium);
+  animation: tg-ribbon-in var(--dur-slow) var(--ease-pop) both;
+}
+
+/* The finish moment, the same on every screen. Everything arrives in one calm sequence on transform and opacity: the panel
+   rises, the app's name lands with a small spring, the sketch of its last screen settles in part by part, the faces of
+   everyone credited pop into a row one beat apart over one soft bloom of accent light, then the credits fade up. No confetti:
+   the people are the celebration. `--tg-beat` is a stagger token's multiple, so reduced motion makes it 0. */
+.creative-app .tg-finish {
+  --tg-beat: calc(var(--t-stagger) * 8); --tg-faces-at: calc(var(--dur-slow) * 1.75); --tg-face-size: 32px; --tg-bloom: 220px;
+  position: relative; display: flex; flex-direction: column; align-items: center; padding: var(--sp-3) var(--sp-2) var(--sp-25);
+  border-top: 1px solid var(--hair); text-align: center; overflow: hidden;
+  animation: tg-rise var(--dur-slow) var(--ease) both;
+}
+.creative-app .tg-finish-show { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; }
+.creative-app .tg-finish-kicker {
+  display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--ok-ink); font-size: var(--fs-micro); font-weight: var(--fw-medium);
+  animation: tg-fade var(--dur-slow) var(--ease) both;
+}
+.creative-app .tg-finish-app {
+  margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: calc(var(--fs-head) * 1.3); font-weight: var(--fw-semibold); line-height: 1.15; color: var(--ink);
+  animation: tg-land var(--t-icon-open) var(--ease-pop) both; animation-delay: var(--dur-fast);
+}
+/* The last screen, small: the same marks as the stage's sketch, settling in one after another. */
+.creative-app .tg-finish-sketch {
+  list-style: none; margin: 0; padding: var(--sp-2); display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-1);
+  width: 13rem; max-width: 100%; box-sizing: border-box; background: var(--raised); box-shadow: var(--card-shadow); border-radius: var(--r-lg);
+  text-align: start; font-size: var(--fs-micro); animation: tg-rise var(--dur-slow) var(--ease) both; animation-delay: var(--dur-enter);
+}
+.creative-app .tg-finish-part { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); animation: tg-rise var(--dur-slow) var(--ease) both; animation-delay: calc(var(--dur-enter) + var(--i, 0) * var(--t-stagger) * 3); }
+.creative-app .tg-finish-part.heading { font-weight: var(--fw-semibold); }
+.creative-app .tg-finish-part.button { align-self: flex-start; max-width: 100%; padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); }
+.creative-app .tg-finish-part.field { padding: 0 var(--sp-1); border: 1px solid var(--line-2); border-radius: var(--r-sm); color: var(--muted); }
+/* The faces: one bloom of accent light swells behind the row as the first face lands and fades as the last one settles. */
+.creative-app .tg-finish-faces { position: relative; list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1); }
+.creative-app .tg-finish-faces::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: var(--tg-bloom); height: var(--tg-bloom); margin: calc(var(--tg-bloom) / -2) 0 0 calc(var(--tg-bloom) / -2);
+  border-radius: var(--r-round); pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 22%, transparent), transparent);
+  animation: tg-bloom calc(var(--t-glide) * 2) var(--ease-in-out) both; animation-delay: var(--tg-faces-at);
+}
+.creative-app .tg-finish-face {
+  position: relative; display: inline-flex; border-radius: var(--r-round); box-shadow: 0 0 0 var(--tg-edge) var(--raised);
+  animation: tg-face-in var(--t-icon-open) var(--ease-pop) both; animation-delay: calc(var(--tg-faces-at) + var(--i, 0) * var(--tg-beat));
+}
+.creative-app .tg-finish-more {
+  min-width: var(--tg-face-size); height: var(--tg-face-size); align-items: center; justify-content: center; background: var(--fill2); color: var(--muted);
+  font-size: var(--fs-micro); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums;
+}
+.creative-app .tg-finish-credit {
+  margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-lead); font-weight: var(--fw-medium); color: var(--ink);
+  animation: tg-rise var(--dur-slow) var(--ease) both; animation-delay: calc(var(--tg-faces-at) + var(--n, 1) * var(--tg-beat) + var(--dur-slow));
+}
+.creative-app .tg-finish-bench { margin: 0; font-size: var(--fs-micro); animation: tg-fade var(--dur-slow) var(--ease) both; animation-delay: calc(var(--tg-faces-at) + var(--n, 1) * var(--tg-beat) + var(--dur-slow) * 2); }
+
+/* On the bench person's device: the sheet that asks for their yes rises from the band's foot. */
+.creative-app .tg-sheet {
+  display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg);
+  background: var(--raised); box-shadow: var(--card-shadow); animation: tg-sheet-in var(--dur-slow) var(--ease-pop) both;
+}
+.creative-app .tg-sheet-ask { margin: 0; font-size: var(--fs-body); }
+.creative-app .tg-sheet-said { margin: 0; }
+
+/* The board's cards: a small ribbon from this band (Up next, Built together, a quiet note), set on the card as `data-tg`. */
+.creative-app .card[data-tg]::before {
+  content: attr(data-tg); align-self: flex-start; order: -1; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill);
+  font-size: var(--fs-micro); font-weight: var(--fw-medium); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-text);
+  animation: tg-ribbon-in var(--dur-slow) var(--ease-pop) both;
+}
+.creative-app .card[data-tg-kind="built"]::before { background: var(--ok-wash); color: var(--ok-ink); }
+.creative-app .card[data-tg-kind="note"]::before { background: var(--fill2); color: var(--muted); font-weight: var(--fw-regular); }
+
+@keyframes tg-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes tg-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tg-slide-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
+@keyframes tg-sheet-in { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes tg-ribbon-in { from { opacity: 0; transform: translateY(-4px) scale(.9); } to { opacity: 1; transform: none; } }
+@keyframes tg-breathe { 0%, 100% { transform: scale(.8); opacity: .7; } 50% { transform: scale(1.15); opacity: 1; } }
+@keyframes tg-ring-once { from { opacity: .9; transform: scale(.92); } to { opacity: 0; transform: scale(1.25); } }
+/* A new part arrives a little small and lit, then settles into the page. */
+@keyframes tg-glow-in {
+  0% { opacity: 0; transform: translateY(4px) scale(.96); filter: drop-shadow(0 0 var(--tg-glow) var(--accent)); }
+  35% { opacity: 1; transform: none; }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+@keyframes tg-fold { from { opacity: 1; transform: none; } to { opacity: 0; transform: scaleY(.2); } }
+/* A pin lands small, overshoots a little and settles: a short spring. */
+@keyframes tg-pin-pop { 0% { opacity: 0; transform: scale(.3); } 55% { opacity: 1; transform: scale(1.18); } 80% { transform: scale(.95); } 100% { opacity: 1; transform: none; } }
+/* The finish moment: the name lands a touch large and settles; a face pops up from below, overshoots and settles (a short
+   spring); the bloom swells once and fades. */
+@keyframes tg-land { 0% { opacity: 0; transform: translateY(6px) scale(.9); } 60% { opacity: 1; transform: scale(1.03); } 100% { opacity: 1; transform: none; } }
+@keyframes tg-face-in { 0% { opacity: 0; transform: translateY(10px) scale(.4); } 55% { opacity: 1; transform: translateY(-2px) scale(1.12); } 80% { transform: scale(.97); } 100% { opacity: 1; transform: none; } }
+@keyframes tg-bloom { 0% { opacity: 0; transform: scale(.5); } 40% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.15); } }
+@keyframes tg-point-in { from { outline-offset: 7px; outline-color: transparent; } to { outline-offset: 2px; } }
+@keyframes tg-now {
+  0%, 100% { box-shadow: 0 0 0 var(--tg-edge) color-mix(in srgb, var(--accent) 22%, transparent); }
+  50% { box-shadow: 0 0 0 var(--tg-edge-wide) color-mix(in srgb, var(--accent) 50%, transparent), 0 0 var(--tg-glow) color-mix(in srgb, var(--accent) 35%, transparent); }
+}
+@keyframes tg-changed {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 70%, transparent); transform: scale(1.03); }
+  40% { transform: none; }
+  100% { box-shadow: 0 0 0 var(--tg-ring-out) color-mix(in srgb, var(--ok) 0%, transparent); transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .creative-app :is(.tg-stage, .tg-phase, .tg-doing-words, .tg-sheet, .tg-part.fresh, .tg-pointer, .tg-pin, .tg-part.pointed, .tg-part.now) { animation: none; }
+  :root:not([data-motion="full"]) .creative-app :is(.tg-credit, .tg-finished-mark, .tg-finish, .tg-finish-kicker, .tg-finish-app, .tg-finish-sketch, .tg-finish-part, .tg-finish-face, .tg-finish-credit, .tg-finish-bench) { animation: none; }
+  :root:not([data-motion="full"]) .creative-app .tg-finish-faces::before { display: none; }
+  :root:not([data-motion="full"]) .creative-app .tg-part.changed { animation: none; box-shadow: 0 0 0 var(--tg-edge) color-mix(in srgb, var(--ok) 60%, transparent); }
+  :root:not([data-motion="full"]) .creative-app button.tg-part { transition: none; }
+  :root:not([data-motion="full"]) .creative-app .card[data-tg]::before { animation: none; }
+  :root:not([data-motion="full"]) .creative-app .tg-phase.rung::after, :root:not([data-motion="full"]) .creative-app .tg-part.gone { display: none; }
+  :root:not([data-motion="full"]) .creative-app :is(.tg-ring, .tg-ticket) { transition: none; }
+}
+:root[data-motion="reduced"] .creative-app :is(.tg-stage, .tg-phase, .tg-doing-words, .tg-sheet, .tg-part.fresh, .tg-pointer, .tg-pin, .tg-part.pointed, .tg-part.now) { animation: none; }
+:root[data-motion="reduced"] .creative-app :is(.tg-credit, .tg-finished-mark, .tg-finish, .tg-finish-kicker, .tg-finish-app, .tg-finish-sketch, .tg-finish-part, .tg-finish-face, .tg-finish-credit, .tg-finish-bench) { animation: none; }
+:root[data-motion="reduced"] .creative-app .tg-finish-faces::before { display: none; }
+:root[data-motion="reduced"] .creative-app .tg-part.changed { animation: none; box-shadow: 0 0 0 var(--tg-edge) color-mix(in srgb, var(--ok) 60%, transparent); }
+:root[data-motion="reduced"] .creative-app button.tg-part { transition: none; }
+:root[data-motion="reduced"] .creative-app .card[data-tg]::before { animation: none; }
+:root[data-motion="reduced"] .creative-app .tg-phase.rung::after, :root[data-motion="reduced"] .creative-app .tg-part.gone { display: none; }
+:root[data-motion="reduced"] .creative-app :is(.tg-ring, .tg-ticket) { transition: none; }
+@media (forced-colors: active) {
+  .creative-app .tg { border: 1px solid CanvasText; } .creative-app .tg-ring { border-color: Highlight; } .creative-app .tg-part.button { border: 1px solid CanvasText; }
+  .creative-app .tg-pin { border-color: CanvasText; } .creative-app .tg-finished-mark, .creative-app .tg-finish-sketch { border: 1px solid CanvasText; } .creative-app .tg-part.pointed { outline-color: Highlight; } .creative-app .tg-part.now { outline: 2px solid Highlight; }
+}

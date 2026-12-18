@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini, type WorkOutline, type WorkScreen } from "@mini/sdk";
 import { keepTrail, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useCollabRoom, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
-import { newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
+import { listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
 import { StartOffer } from "./StartOffer";
 import { readBook, sessionTrail, TRAIL_BOOK_KEY, trailLab, useServeSessionHere, useStopsHere } from "./trail";
@@ -14,12 +14,15 @@ import { useServeSessionFeedback } from "./feedbackLink";
 import { useServeSessionCards } from "./cardsLink";
 import { arrivalOutline, arrivalScreen, keepArrivalOutline } from "./sessionInStep";
 import { arrivalSketch, keepSketch } from "./sketchSession";
-import { arrivalSketchKey, keepSketchReviewIn } from "./reviewFollows";
+import { arrivalSketchKey, keepSketchReviewIn, reviewSessionIn } from "./reviewFollows";
 import { arrivalSeeds, type SeedCard } from "./talkOver";
 import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionIn, type TalkArrival } from "./talkAgain";
 import { ME, SessionScope, useRoom } from "./rooms";
+import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
+import type { Ahead } from "./liveAhead";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
+import { INVITE_GONE, readInvite } from "./invite";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
 /** `via`: "form" when it was started from the list's title field, so coming back returns the keyboard there. */
@@ -30,13 +33,16 @@ export function App() {
   /** A session another app sent the person to, until the list knows it. */
   const [sent, setSent] = useState<ScopedOpening | null>(null);
   const [refused, setRefused] = useState(false);
+  /** A session an invite link opened (invite.ts), until the list says what it is. A link names only the session: its title and
+   *  kind come from this workspace's list, and an opening by link never writes to that list. */
+  const [linked, setLinked] = useState<{ session: string; scope: string } | null>(null);
   /** The session the person last came back from, so the list brings its row into view. */
   const [back, setBack] = useState<{ session: string; to?: "title"; listVisit?: object }>();
   const [now, setNow] = useState(() => Date.now());
   // Start a session about this (Canvas), Get feedback in a session (Builder): a session to start, offered on a sheet until the
   // person starts it or not (handoff.ts). A send that cannot be used is said on the list. Started, the session shows where
   // it came from and adds the starting cards the person kept, once. Each hand-off is offered once on this device.
-  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[]; outline?: WorkOutline; screen?: WorkScreen; sketch?: WorkScreen; sketchKey?: string; seeds?: SeedCard[]; talk?: TalkArrival & { checked?: true } }) | null>(null);
+  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[]; outline?: WorkOutline; screen?: WorkScreen; sketch?: WorkScreen; sketchKey?: string; reviewChecked?: true; seeds?: SeedCard[]; talk?: TalkArrival & { checked?: true } }) | null>(null);
   const [offerFailed, setOfferFailed] = useState<string | undefined>(undefined);
   const [offerReturnProblem, setOfferReturnProblem] = useState<{ offer: string; message: string }>();
   const offerReturnPress = useRef<object | null>(null);
@@ -77,6 +83,7 @@ export function App() {
       scope = next;
       setOpen(current => current?.scope === key ? current : null);
       setSent(current => current?.scope === key ? current : null);
+      setLinked(current => current?.scope === key ? current : null);
       setRefused(false);
     });
     const handedIn = new Set<string>();
@@ -115,8 +122,15 @@ export function App() {
         setOffer({ ...h, ...(trail ? { trail } : {}), ...(outline ? { outline } : {}), ...(screen ? { screen } : {}), ...(sketch ? { sketch } : {}), ...(sketchKey ? { sketchKey } : {}), ...(seeds ? { seeds } : {}), ...(talk ? { talk } : {}) });
         return;
       }
+      const invite = readInvite(params);
+      if (invite && collab) {
+        accepted = ++delivery;
+        setSent(null); setLinked({ session: invite.session, scope: collab.scope().key }); setRefused(false);
+        return;
+      }
       const opening = parseParams(params);
       if (opening && collab) {
+        setLinked(null);
         accepted = ++delivery;
         const next = { opening, scope: collab.scope().key };
         setOpen(next); setSent(next); setRefused(false);
@@ -150,6 +164,17 @@ export function App() {
     // Listing the session is a convenience: when it cannot be written the session itself still opens, so say nothing.
     room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now() }).catch(() => undefined);
   }, [sent, index.room, list.status, list.readOnly]);
+
+  // An invite opens the session the list knows by that id, as it is listed; one the list does not have is said on Home.
+  useEffect(() => {
+    const room = index.room;
+    if (!linked || !room || list.status === "loading" || room.scope.key !== linked.scope || mini.collab.scope().key !== linked.scope) return;
+    setLinked(null);
+    const info = room.get(linked.session)?.value;
+    if (!info) { setOpen(null); setHandoffProblem(INVITE_GONE); return; }
+    setHandoffProblem(undefined);
+    setOpen({ opening: { session: linked.session, title: info.title, kind: info.kind, ...(info.starts !== undefined ? { starts: info.starts } : {}), ...(info.ends !== undefined ? { ends: info.ends } : {}) }, scope: room.scope.key });
+  }, [linked, index.room, list.status]);
 
   const sendHost = { request: (m: string, path: string) => mini.request(m, path), openView: (o: { app: string; view: string; params: unknown }) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) };
   const openBack = async (back: Back | { app: TrailStop["from"]; params: Record<string, unknown> }) => {
@@ -210,6 +235,21 @@ export function App() {
     });
     return () => { live = false; };
   }, [offer, index.room, list.status]);
+  // Where this frame went (Labs, reviewFollows.ts): a board's sketch sent again with a key that started a review on this device,
+  // still listed here, opens that review in place of the sheet; a key it cannot find is offered as a new review, as before.
+  useEffect(() => {
+    const room = index.room, h = offer, key = h?.sketchKey;
+    if (!h || !key || h.talk || h.reviewChecked || !room || list.status === "loading") return;
+    let live = true;
+    void reviewSessionIn(mini.kv, key).then((session) => {
+      const info = session ? room.get(session)?.value : undefined;
+      if (!live) return;
+      if (!session || !info || mini.collab.scope().key !== room.scope.key) { setOffer({ ...h, reviewChecked: true }); return; }
+      setOffer(null);
+      setOpen({ opening: { session, title: info.title, kind: info.kind, ...(info.starts !== undefined ? { starts: info.starts } : {}), ...(info.ends !== undefined ? { ends: info.ends } : {}) }, scope: room.scope.key });
+    });
+    return () => { live = false; };
+  }, [offer, index.room, list.status]);
   /** Trail (Labs): the chips of a path, each earlier stop opening the work there again by that app's own way back. */
   const trailView = (stops: readonly TrailStop[], here: string, people: readonly (TrailHere | undefined)[] = []) => (
     <Trail stops={stops.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(people[i] ? { here: people[i] } : {}), ...(s.back ? { onOpen: () => { const b = s.back; if (b) void openBack({ app: s.from, params: b }); } } : {}) }))}
@@ -224,10 +264,25 @@ export function App() {
   // New cards from the session (Labs, Trail; cardsLink.ts): a board made from a session asks for the cards added since.
   useServeSessionCards(trailOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
   const offerHere = useStopsHere(offerTrail, trailOn);
-  const offerSheet = offer && (!offer.talk || offer.talk.checked) && (
+  const offerSheet = offer && (!offer.talk || offer.talk.checked) && (!offer.sketchKey || !!offer.talk || offer.reviewChecked) && (
     <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} returnProblem={offerReturnProblem?.offer === offer.id ? offerReturnProblem.message : undefined} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
       onBack={offer.back ? () => { const b = offer.back; if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
   );
+
+  // Live sessions from the Schedule (Labs, LiveTickets.tsx): tickets on the list, and a "starting now" bar over any screen.
+  // "Go in" opens the session the way Schedule's own Join in Mini does, so the session's waiting room is the same.
+  const aheadOn = useLiveAheadLab();
+  const ahead = useLiveAhead(aheadOn);
+  const goLive = (a: Ahead) => {
+    let scope: string | undefined;
+    try { scope = mini.collab.scope().key; } catch { scope = undefined; }
+    if (!scope) return;
+    const next = { opening: a.opening, scope, from: "home" as const };
+    setOffer(null); setOpen(next); setSent(next); setRefused(false);
+  };
+  const listedNow = useMemo(() => aheadOn ? new Set(listSessions(list.entries, now).now.map((r) => r.session)) : new Set<string>(), [aheadOn, list.entries, now]);
+  const aheadSessions = useMemo(() => new Set(ahead.aheads.map((a) => a.opening.session)), [ahead.aheads]);
+  const startingNow = <StartingNow st={ahead} inSession={open && !offer ? open.opening.session : undefined} onGo={goLive} />;
 
   // The title the list holds now, so a rename shows on the session screen as soon as it is written.
   const listed = open ? list.entries.find((e) => e.id === open.opening.session)?.value : undefined;
@@ -246,7 +301,7 @@ export function App() {
 
   const origin = open ? started.get(open.opening.session) : undefined;
   const kept = trailOn && open ? trailFor(book, open.opening.session) : [];
-  if (open && opening && !offer) return <SessionScope.Provider value={open.scope}>
+  if (open && opening && !offer) return <>{startingNow}<SessionScope.Provider value={open.scope}>
     <Session key={open.opening.session} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
@@ -262,11 +317,13 @@ export function App() {
         setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined, listVisit: returnedVisit });
         setOpen(null);
       }} />
-  </SessionScope.Provider>;
+  </SessionScope.Provider></>;
   return (
     <>
     {offerSheet}
-    <Home room={index.room} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
+    {startingNow}
+    <Home ahead={aheadOn ? <LiveTickets st={ahead} onGo={goLive} listedNow={listedNow} canPlan={!list.readOnly} /> : undefined} aheadSessions={aheadOn ? aheadSessions : undefined}
+      room={index.room} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
       back={open ? open.opening.session : back?.session} backTo={open ? undefined : back?.to}
       revealCappedReturn={!open && !offer && back?.listVisit === listVisit}
       onOpen={(opening, via) => {

@@ -121,6 +121,7 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
   // What the app changed from the sketch: only with both.
   const compare = useMemo(() => (kept?.sketch ? peekCompare(kept.sketch.screen, kept.screen) : null), [kept]);
   const compareSourceId = useId();
+  const groupedFeedbackId = useId();
   const seenFocus = useRef<{ source: HTMLButtonElement; opener: HTMLButtonElement; session: string } | null>(null);
   useLayoutEffect(() => {
     const focus = seenFocus.current;
@@ -137,6 +138,9 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
   const sketch = kept.from === "canvas";
   const marks = showSketch ? { parts: [], gone: [] } : since;
   const shownName = shown.name;
+  // Cards identify parts by kind and label, not by a particular instance of a repeated part.
+  const repeated = new Set(shown.screen.flatMap((part, i) => keys[i]?.endsWith(":0") === false ? [aboutKey(part)] : []));
+  const describedBy = [both && compare ? compareSourceId : "", repeated.size ? groupedFeedbackId : ""].filter(Boolean).join(" ") || undefined;
   const figureName = both ? `${showSketch ? "Saved board sketch" : "Last shared app screen"}: ${shownName}` : `Sketch of ${shownName}`;
   const toggle = () => { const next = !open; setChosen(next); keepPeek(session, next); };
   const clearSeen = (event: MouseEvent) => {
@@ -160,7 +164,7 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
         {changes && (!open || !showSketch) && <LinkButton tone="muted" class="screen-peek-seen" label={`Seen: clear ${changes}`} onClick={clearSeen}>Seen</LinkButton>}
       </div>
       {open && (
-        <figure class="screen-peek-card" aria-label={figureName} aria-describedby={both && compare ? compareSourceId : undefined}>
+        <figure class="screen-peek-card" aria-label={figureName} aria-describedby={describedBy}>
           {both && (
             <div class="screen-peek-side">
               <Segmented<PeekSide> label="Show" items={(Object.keys(PEEK_SIDES) as PeekSide[]).map((v) => ({ value: v, label: PEEK_SIDES[v] }))} value={side} onChange={setSide} />
@@ -172,6 +176,7 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
           </p>}
           {both && !compare && <p class="screen-peek-compare screen-peek-compare-empty">{COMPARE_EMPTY}</p>}
           <figcaption class="screen-peek-app" title={showSketch ? "As drawn on the board" : undefined}>{shownName}</figcaption>
+          {repeated.size > 0 && <p id={groupedFeedbackId} class="screen-peek-compare">Feedback is grouped when parts have the same type and label.</p>}
           <ol class="screen-peek-parts">
             {shown.screen.map((p, i) => {
               const about = onPart ? aboutOf(p) : null;
@@ -189,7 +194,7 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
               const note = ch?.added ? ", new" : was !== null ? `, renamed from ${was}` : vs ? markNote(vs) : "";
               return (
                 <li key={keys[i]} class={`screen-peek-part ${p.k}`}>
-                  {about ? <button type="button" class="screen-peek-press" aria-label={`${writeAboutLabel(about)}${note}`} title={writeAboutLabel(about)} onClick={() => onPart?.(about)}>{look}</button> : look}
+                  {about ? <button type="button" class="screen-peek-press" aria-label={`${writeAboutLabel(about)}${note}`} aria-describedby={repeated.has(aboutKey(about)) ? groupedFeedbackId : undefined} title={writeAboutLabel(about)} onClick={() => onPart?.(about)}>{look}</button> : look}
                   {n > 0 && <span class="screen-peek-count" title={aboutCountText(n)}><span aria-hidden="true">{n}</span><span class="sr-only">{aboutCountText(n)}</span></span>}
                 </li>
               );

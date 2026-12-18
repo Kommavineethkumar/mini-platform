@@ -1,6 +1,8 @@
 // The sessions of this workspace or project, and the form that starts a new one.
+import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
+import { hopFrom } from "./hop";
 import { MiniApiError } from "@mini/sdk";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
 import { useFlipSettled } from "./flipSettled";
@@ -162,7 +164,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, gone, onOpen,
   const seen = useMemo(() => (marks ? rememberedCards(session) : undefined), [marks, session]);
   return (
     <li ref={el} data-session={session} data-flip-key={flip} class={`session-row ${row.kind}${arrive ? " arrive" : ""}${marks ? " marked" : ""}`}>
-      <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => onOpen(row)}>
+      <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => { hopFrom(el.current); onOpen(row); }}>
         {marks && <SessionMark session={session} kind={row.kind} cards={seen} when={markWhen(row, now, on)} />}
         <span class="session-title">
           <span class="t">{row.title}</span>
@@ -203,9 +205,13 @@ export interface HomeProps {
   backTo?: "title";
   /** A return from an exact row opened from this same list, not an offer from another app. */
   revealCappedReturn?: boolean;
+  /** Live sessions from the Schedule (Labs, LiveTickets.tsx): the tickets shown above the list. */
+  ahead?: ComponentChildren;
+  /** Sessions a ticket already shows, left out of "Coming up" so one session is not shown twice. */
+  aheadSessions?: ReadonlySet<string>;
 }
 
-export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn }: HomeProps) {
+export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
   const [kind, setKind] = useState<Kind>(rememberedKind);
@@ -544,6 +550,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       ))}
 
       {!room && !error && <p class="hint"><Spinner /> Opening…</p>}
+      {ahead}
       {searchable && (
         <search ref={searchBox} class="session-search"
           onKeyDown={(e) => {
@@ -572,7 +579,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       )}
       <div ref={lists} class="session-lists">
         {section("On now", list.now, true)}
-        {section("Coming up", list.next)}
+        {section("Coming up", aheadSessions ? list.next.filter((r) => !aheadSessions.has(r.session)) : list.next)}
         {section("Earlier", list.earlier)}
       </div>
       {count > 0 && searching && found === 0 && (

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { AccountNode, ContextsTree } from "@mini/types";
 import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Segmented, Spinner } from "@mini/kit";
 import { api } from "../../api/client";
-import { apps as appsSignal, refreshApps, refreshContexts, rulesTick, switchContext } from "../../state";
+import { refreshApps, refreshContexts, rulesTick, switchContext } from "../../state";
 import { useContexts } from "../common/data";
 import { changePasswordError, connectError, type ConnectFailure } from "../common/errors";
 import { useAction, useLoad, useWatch } from "../common/hooks";
@@ -69,7 +69,6 @@ export function DemoOrg({ connected, onConnect }: { connected: boolean; onConnec
 }
 
 function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: { first: boolean; acct: AccountNode; tree: ContextsTree; orgRules: { source: string }[]; onLeave: () => void; onOpen: (c: { account: string; org: string; workspace: string }) => void; onToast: (text: string) => void }) {
-  const required = appsSignal.value.filter((a) => a.required);
   const status = acct.status ?? "connected";
   const shown = accountStatus(status);
   const who = acct.orgs.length === 1 ? acct.orgs[0]!.name : "your organisation";
@@ -97,7 +96,7 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: 
       ))}
       {acct.orgs.length > 0 && [
         { id: "org-rules", icon: "shield", title: "Agent rules", sub: orgRules.length ? `${plural(orgRules.length, "rule")} set by your organisation` : "No organisation rules yet" },
-        { id: "org-apps", icon: "grid", title: "Required apps", sub: required.length ? required.map((a) => a.manifest.name).join(", ") : "None required here" },
+        { id: "org-apps", icon: "grid", title: "Required apps", sub: "Required apps vary by workspace." },
         { id: "org-activity", icon: "history", title: "Activity", sub: "Shared with the organisation's audit log", help: "Events in organisation workspaces are shared with its audit log." },
       ].map((r) => (
         <Setting id={first ? r.id : `${r.id}-${acct.id}`} title={r.title} sub={r.sub} help={r.help} control={<Locked text={`Set by ${who}`} />} />

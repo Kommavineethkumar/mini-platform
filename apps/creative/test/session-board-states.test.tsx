@@ -128,6 +128,28 @@ it("says once, calmly, that the person is offline, with no Try again the room ca
   expect(notices()).toHaveLength(0);
 });
 
+it("warns a view-only teammate about a potentially older board, not about sending edits", async () => {
+  const room = fakeRoom("live");
+  room.readOnly = true;
+  fx.room = Promise.resolve(room);
+  await draw();
+  await flush();
+
+  await act(() => { room.setStatus("offline"); });
+  await flush();
+  expect(notices()).toHaveLength(1);
+  expect(notices()[0]?.textContent).toContain("This view may not include teammates’ latest changes.");
+  expect(notices()[0]?.textContent).not.toContain(OFFLINE_TEXT);
+  expect(notices()[0]?.querySelector('[aria-live="polite"]')).not.toBeNull();
+  expect(root.querySelector(".card .card-text")?.textContent).toBe("Hack week");
+  expect(room.update).not.toHaveBeenCalled();
+
+  await act(() => { room.setStatus("live"); });
+  await flush();
+  expect(notices()).toHaveLength(0);
+  expect(root.textContent).not.toContain("up to date");
+});
+
 it("gives way to a failed change while offline, and comes back once that is dismissed", async () => {
   const room = fakeRoom("live");
   fx.room = Promise.resolve(room);

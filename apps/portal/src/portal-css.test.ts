@@ -77,3 +77,19 @@ it("wraps exact destinations in the compact outside-organisation Mail cue", () =
   const messages = readFileSync(new URL("./sections/messages.css", import.meta.url), "utf8");
   expect(messages).toMatch(/^\.msg-outside-compact\s*\{[^}]*overflow-wrap:\s*anywhere;/m);
 });
+
+it("keeps the thread mention picker and its existing identity labels within the composer", () => {
+  const messages = readFileSync(new URL("./sections/messages.css", import.meta.url), "utf8");
+  const popup = messages.match(/^\.msg-input > \.msg-people\s*\{([^}]*)\}/m)?.[1] ?? "";
+  const address = messages.match(/^\.msg-input > \.msg-people > li > \.muted\s*\{([^}]*)\}/m)?.[1] ?? "";
+  expect(popup).toContain("box-sizing: border-box");
+  expect(popup).toContain("min-width: min(200px, 100%)");
+  expect(address).toContain("overflow-wrap: anywhere");
+});
+
+it("wraps only a confirmed message history location when the reader is narrow", () => {
+  const messages = readFileSync(new URL("./sections/messages.css", import.meta.url), "utf8");
+  const location = messages.match(/^\.msg-thread-title > \.muted\.ell\[title\]\s*\{([^}]*)\}/m)?.[1] ?? "";
+  expect(location).toContain("white-space: normal");
+  expect(location).toContain("overflow-wrap: anywhere");
+});

@@ -24,11 +24,20 @@ import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
 import { copyText, explain, ME, sessionPeople, SessionScope, useRoom, type Room } from "./rooms";
 import { ReactionFloat } from "./liveSignals";
+import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
+import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
+import { OccasionLights, useOccasion, useOccasionsLab } from "./OccasionLights";
+import { deviceZone, localDay, occasionMomentsOf } from "./occasions";
+import type { Moment } from "./play";
+import { onSoundChange, setSoundOn, soundOn } from "./playSound";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneSwitch";
+import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
+import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
+import { ThumbDock, useThumbReachLab } from "./ThumbDock";
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
@@ -38,21 +47,40 @@ import { useCardLeave } from "./cardLeave";
 import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackChoices, stackedText, stackFacts, stackNamesOf, stacksLab, stacksOf, themesOf, themesText, unnamedText, unstackedText, type Stacks, type Theme } from "./stacks";
 import { markWhen, onNow, rememberCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { InviteButton, InviteSheet, useInviteLab } from "./InviteSheet";
 import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
+import { SessionHelper, useHelperLab } from "./SessionHelper";
+import { helperInvite, helperOf, HELPER_ID } from "./helper";
+import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
+import { CatchMeUp } from "./CatchMeUpPanel";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
 import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
 import { SessionPour, usePourSwitch } from "./SessionPour";
 import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
+import { togetherLab } from "./together";
 import { cardIdOf } from "./cardsLink";
+import { calmPresence, keepOffBoard, rawRoom, sameMapOr } from "./calmPresence";
+import { PLAY_KEY, SAY_KEY } from "./play";
 import { ChangedMark } from "./ChangedMark";
 import { ScreenPeek } from "./ScreenPeek";
-import { AboutChip, AboutDraftChip } from "./AboutChip";
+import { useSessionWhere } from "./SessionWhereChip";
+import { AboutChip, AboutDraftChip, AboutLab } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
+import { SessionPins } from "./PinBoard";
+import { DoorKnocks, DoorScreen, useDoor } from "./KnockDoor";
+import { playHop, takeHop } from "./hop";
+import { isGuest } from "./door";
+
+/** No moments: what Occasions adds while its lab is off. */
+const NO_OCCASION_MOMENTS: readonly Moment[] = [];
+
+// Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
+keepOffBoard(PLAY_KEY, SAY_KEY);
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -764,6 +792,8 @@ interface LaneProps {
   drag?: Dragging | null;
   onDrag?: (c: CardView | null) => void;
   onDrop?: (lane: string) => void;
+  /** A card carried by a finger is over this lane (Move cards by holding them, Labs): it shows as a pointer drop would. */
+  holdOver?: boolean;
   /** Where the dragged card would stand among this lane's cards (see dropIndex): the drop line is drawn there. */
   dropAt?: number;
   /** The lane's id in the page, for the lane switch that names it; set while lanes show one at a time. */
@@ -810,7 +840,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   // A card about a part: a press on a part in the sketch brings the person here, to write the card.
@@ -823,15 +853,16 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const { lane, cards } = view;
   // A lane that can take the dragged card shows it softly; the one under the pointer says "Drop here" in a dashed edge.
   const takes = dropsOn(drag, lane.id, readonly);
-  const [over, setOver] = useState(false);
+  const [overByPointer, setOver] = useState(false);
+  const over = overByPointer || holdOver;
   useEffect(() => { if (!takes) setOver(false); }, [takes]);
   const onDragOver = (e: DragEvent) => {
     if (!takes) return;
     // Over the middle of a card, the drop goes into a stack with that card (Card stacks), not into the lane.
-    if (stackClaims.has(e)) { if (over) setOver(false); return; }
+    if (stackClaims.has(e)) { if (overByPointer) setOver(false); return; }
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-    if (!over) setOver(true);
+    if (!overByPointer) setOver(true);
   };
   const onDragLeave = (e: DragEvent) => {
     const to = e.relatedTarget;
@@ -989,7 +1020,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   }, [folding]);
   return (
     <section
-      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} hidden={hidden}
+      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} hidden={hidden} data-lane={lane.id}
       role={panel ? "tabpanel" : undefined}
       onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onLaneDrop}
     >
@@ -1227,8 +1258,8 @@ interface StageView { id: string; text: string; lane: string; by: string }
 export const STAGE_LABEL = "On screen for everyone";
 /** The Full view button's hint: what it does and its key. */
 export const FULL_VIEW_TITLE = "Show the card on screen big (F)";
-/** The line shown when the host takes the card off screen while someone has it in Full view, and how long it stays. */
-export const OFF_SCREEN_TEXT = "The host took this card off screen.";
+/** The line shown when a card leaves Full view while the session is still running, and how long it stays. */
+export const OFF_SCREEN_TEXT = "This card is no longer on screen.";
 export const OFF_SCREEN_MS = 3000;
 const PENDING_TEXT = "This edit is waiting for confirmation. Teammates may still see the previous version.";
 
@@ -1462,6 +1493,7 @@ function FocusView({ view, card, pending, readonly, onVote, onClose, veiled = fa
 /** How long a board may take to load before placeholder lanes show: a fast load never flashes them. */
 export const SKELETON_DELAY_MS = 250;
 export const OFFLINE_TEXT = "You are offline. Changes are kept on this device and sent when you are back online.";
+const OFFLINE_VIEW_TEXT = "You are offline. This view may not include teammates’ latest changes.";
 
 /** True once `on` has held for `ms` without a break; false again as soon as it stops. */
 function useLate(on: boolean, ms: number): boolean {
@@ -1836,7 +1868,11 @@ interface SessionProps {
 }
 
 export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail }: SessionProps) {
-  const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
+  const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
+  // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
+  // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
+  const room = useMemo(() => (openRoom ? calmPresence(openRoom, "people") : null), [openRoom]);
+  const signalRoom = useMemo(() => (openRoom ? calmPresence(openRoom, "signals") : null), [openRoom]);
   const rs = useCollabRoom<Item, unknown>(room);
   // Trail (Labs, trail.ts): this session's room is one Creative can say who is in; the trail asks who is at its earlier stops.
   useEffect(() => (room ? keepOpenRoom(opening.session, room) : undefined), [room, opening.session]);
@@ -1886,11 +1922,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => { try { return mini.on("settings", (s) => setFanOut(fanOutLab(s))); } catch { return undefined; } }, []);
 
   useEffect(() => {
-    if (!room) { setLive(null); return; }
-    const s = liveSession(room);
+    if (!signalRoom) { setLive(null); return; }
+    const s = liveSession(signalRoom);
     setLive(s);
     return () => s.close();
-  }, [room]);
+  }, [signalRoom]);
   const { running, liveKind, spot, canShow } = useLiveBoardState(live);
   const ended = useLiveEnded(live);
 
@@ -1903,6 +1939,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // people write in it are left out of this person's board and gather face down at the foot of their lane; off, or once
   // the round is over, every card shows as before.
   const roundLabOn = useRoundLab();
+  // Playful sessions (Labs, PlayLayer.tsx): reactions from where people are, combos, a chorus, and waves.
+  const playOn = usePlayLab();
+  // Play sounds (playSound.ts): off unless turned on in More, kept on this device.
+  const [soundsOn, setSoundsOn] = useState(soundOn);
+  useEffect(() => onSoundChange(() => setSoundsOn(soundOn())), []);
+  // Who is here for the board's group moments (PlayMore.tsx): everyone's id, me included, and their colours (mine null).
+  const hereIds = useMemo(() => [...new Set([me.id, ...peers.map((p) => p.id)])], [peers, me.id]);
+  const hereHues = useMemo(() => hereIds.map((id) => (id === me.id ? null : peers.find((p) => p.id === id)?.hue ?? null)), [hereIds, peers, me.id]);
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
@@ -1918,6 +1962,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const veiled = rules.hidden;
   // While the votes are hidden, the cards keep the order they were written in: an order by votes would give the counts away.
   const byVotes = order === "votes" && !veiled;
+  // Occasions (Labs, OccasionLights.tsx): today's occasion on this device, and the group moments it adds to the moment line.
+  const occasionsOn = useOccasionsLab();
+  const occasion = useOccasion(occasionsOn && room !== null, hereIds.length);
+  const laneIds = useMemo(() => LANES[kind].map((l) => l.id), [kind]);
+  const occasionMoments = useMemo(() => (occasionsOn
+    ? occasionMomentsOf({ entries: rs.entries, lanes: laneIds, here: hereIds, veiled, occasion, yearOf: (at) => localDay(new Date(at), deviceZone()).year })
+    : NO_OCCASION_MOMENTS), [occasionsOn, rs.entries, laneIds, hereIds, veiled, occasion]);
   const lastBoard = useRef<Board | null>(null);
   const board = useMemo(() => {
     const read = boardOf(entries, kind, me.id, byVotes);
@@ -1938,6 +1989,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Session marks (Labs, marks.ts): the header's mark lights a glyph for each card, and this device keeps the count so the
   // list shows the session as full as it was when this person last looked.
   const marksOn = useMarksLab();
+  // Invite people (Labs, invite.ts): a button beside the people here, for a shared session only.
+  const inviteOn = useInviteLab();
+  // Knock first (door.ts): with the lab on I can close my door from the invite sheet; a door someone else closed is
+  // honoured either way, so their ask to knock reaches everyone.
+  const door = useDoor(live, signalRoom, me.id, inviteOn && !!room && room.scope.kind !== "personal");
+  const [inviting, setInviting] = useState(false);
   const loaded = rs.status !== "loading";
   useEffect(() => { if (marksOn && loaded) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, opening.session, board.cards]);
   const stacksNow = useRef<Stacks>(NO_STACKS);
@@ -1982,7 +2039,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Light up: the brightest card sets the scale, and faces take the colour their person has in the header. While the
   // votes are hidden the lights stay off too, since a glow or a face would tell what the counts hide.
   const most = useMemo(() => (lightUp && !veiled ? mostVotes(board.lanes) : undefined), [lightUp, veiled, board]);
-  const hues = useMemo(() => huesByName(peers), [peers]);
+  // The same map while nobody's colour changed. Cards only take it while they are lit (their faces wear these colours),
+  // so with Light up off, someone coming or going does not draw every card again.
+  const huesHeld = useRef<ReadonlyMap<string, number> | null>(null);
+  const hues = useMemo(() => (huesHeld.current = sameMapOr(huesHeld.current, huesByName(peers))), [peers]);
   const dimmable = most !== undefined && board.votes > 0;
   const dimmed = dimmable && dim;
   // Fan out (Labs): a build session's To build cards, sent to Builder to be made one app each.
@@ -2111,7 +2171,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const { offer: undoOffer, offerUndo, undo, drop: dropUndo, hold: holdUndo } = useUndo<Item>(room);
   // Keeping the session in step (Trail, Labs; sessionInStep.ts): what Builder just told this session, offered back as one step.
   useEffect(() => (room ? onSessionTold((t) => {
-    if (t.session === opening.session && t.room === room) offerUndo(room, { text: t.said, items: [], restore: t.undo });
+    if (t.session === opening.session && rawRoom(t.room as object) === rawRoom(room)) offerUndo(room, { text: t.said, items: [], restore: t.undo });
   }) : undefined), [room, opening.session, offerUndo]);
   const renameTo = useMemo(() => rename && ((title: string, base: string) => track(rename(title, base))), [rename, track]);
   const renameFailed = useCallback((e: unknown) => failed("The title was not changed")(e), [failed]);
@@ -2126,6 +2186,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     }, failure ? () => shown(failure) : undefined);
   }, []);
 
+  // Build an app together (Labs; BuildTogether.tsx): in a build session its stage starts cards about a part, as Trail's sketch does.
+  const togetherOn = useTogetherLab() && kind === "build";
+  const togetherHere = useRef(togetherOn);
+  togetherHere.current = togetherOn;
   const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules });
   ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules };
   const copyRequest = useRef(0);
@@ -2384,8 +2448,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const { room: r, me: self, session } = ctxRef.current;
     if (!r) return;
     const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
-    // A card about a part keeps it only while Creative's Trail lab is on (the chip that offered it is gone otherwise).
-    const keep = about && (() => { try { return trailLab(mini.settings); } catch { return false; } })();
+    // A card about a part keeps it only while a lab that offers it is on (the chip that offered it is gone otherwise): Trail's,
+    // or in a build session Build an app together's, whose stage points at parts too.
+    const keep = about && (() => { try { return trailLab(mini.settings) || (togetherHere.current && togetherLab(mini.settings)); } catch { return false; } })();
     const card: Card = { t: "card", text, lane, by: self, at: Date.now(), ...(keep ? { about } : {}) };
     void track(r.update(id, card)).catch((e: unknown) => {
       if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
@@ -2489,6 +2554,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     });
     if (current()) handedOff(sent);
   };
+  // Where this session is (Trail, Labs; SessionWhereChip.tsx): the session's own chip opens where it connects, once one is known.
+  const where = useSessionWhere({ session: opening.session, title: opening.title, kind, trail, entries: rs.entries, onOpen: (to, p) => { void openSource(to, p); } });
   const putOnBoard = () => sendFromSession("canvas", () => {
     const read = boardOf(entries, kind, me.id);
     // New cards from the session (Trail, Labs; cardsLink.ts): with the lab on, each note's card id goes too, so the board knows
@@ -2614,6 +2681,30 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (narrow && i >= 0) showLane(i);
   }, [board.lanes, aboutTo, narrow, showLane]);
   useSwipe(lanesRef, narrow && room !== null, (step) => showLane(laneStep(at, laneCount, step)));
+  // Move cards by holding them (Labs; HoldCarry.tsx): a finger that rests on a card picks it up and carries it, through the
+  // same drag state a mouse uses, so the lanes, the drop line and Card stacks answer it the same way.
+  const holdLab = useHoldMoveLab();
+  const holdLanes = useMemo(() => board.lanes.map((l) => l.lane.id), [board.lanes]);
+  const holdTitle = useCallback((id: string) => board.lanes.find((l) => l.lane.id === id)?.lane.title ?? "", [board.lanes]);
+  const holdCard = useCallback((id: string) => cardsRef.current.get(id), []);
+  const holdCancel = useCallback(() => onDrag(null), [onDrag]);
+  const hold = useHoldMove({
+    on: holdLab && writable && !loading, lanesRef, narrow, at, showLane, stacks: stacks !== undefined,
+    laneIds: holdLanes, laneTitle: holdTitle, cardOf: holdCard,
+    sameStack: stacks ? (a, b) => (stacks.under.get(a) ?? a) === (stacks.under.get(b) ?? b) : undefined,
+    onLift: onDrag, onDrop, onStack: stacks ? onStackDrop : undefined, onCancel: holdCancel,
+  });
+  // Life on the lane tabs (Labs; LaneLifeWatch.tsx): with one lane at a time, each hidden lane's tab shows who is on a card
+  // there and how many cards others added there since you last had it open.
+  const lifeLab = useLaneLifeLab();
+  const life = useLaneLife({ on: lifeLab && narrow && !loading, board, shown: board.lanes[at]?.lane.id, title: holdTitle, live, me: me.id });
+  // Within thumb reach (Labs, thumbReach.ts): a dock at the foot of a narrow session with the lane before and after,
+  // "Add a card" for the lane shown, and Raise hand once live.
+  const thumbLab = useThumbReachLab();
+  const toAddField = () => {
+    const input = lanesRef.current?.querySelector<HTMLTextAreaElement>("section.lane:not([hidden]) .lane-add textarea");
+    input?.focus();
+  };
 
   // Card reactions (Labs): each card's reactions, kept card by card so a reaction re-renders only its own card. While
   // the votes are hidden, each person sees only their own reactions: other people's would give a favourite away.
@@ -2793,6 +2884,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     track(r.update(ROUND_ID, next)).then(() => retried(ROUND_ID, ROUND_FAILED), failed(ROUND_FAILED, ROUND_ID));
   }, [failed, retried, track]);
   const startRound = (minutes: number) => setRound(newRound(minutes, ctxRef.current.me, Date.now()));
+  // Session helper (Labs, helper.ts): invited from More, it then keeps its own line above the board.
+  const helperOn = useHelperLab();
+  const helper = useMemo(() => (helperOn ? helperOf(rs.entries) : null), [helperOn, rs.entries]);
+  const inviteHelper = () => {
+    const { room: r, me: self } = ctxRef.current;
+    if (r) track(r.update(HELPER_ID, helperInvite(self, Date.now()))).catch(failed("The helper was not invited"));
+  };
+  const here = useMemo(() => peers.map((p) => p.id), [peers]);
   const finishRound = useCallback(() => { if (round) setRound(finished(round, ctxRef.current.me, Date.now())); }, [round, setRound]);
   // A round starting or ending is said once to everyone. When it ends, the cards that were face down turn over into their
   // lanes one after another, in the order they were written (not under reduced motion). A round already on or over when
@@ -2800,7 +2899,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [turning, setTurning] = useState<ReadonlyMap<string, number>>(NO_TURN);
   const heardRound = useRef<{ live: boolean; down: readonly Down[] } | null>(null);
   useEffect(() => {
-    if (!ready) { heardRound.current = null; return; }
+    // This is one pane's display setting, not a start or finish by the shared round's organizer.
+    if (!ready || !roundLabOn) { heardRound.current = null; return; }
     const before = heardRound.current;
     heardRound.current = { live: roundLive, down };
     if (!before || before.live === roundLive) return;
@@ -2815,7 +2915,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setSaid("");
     const t = setTimeout(() => setSaid(text), 0);
     return () => clearTimeout(t);
-  }, [roundLive, ready]);
+  }, [roundLive, ready, roundLabOn]);
   useEffect(() => {
     if (turning.size === 0) return;
     const t = setTimeout(() => setTurning(NO_TURN), TURN_MS);
@@ -2860,6 +2960,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // The keyboard is never left on nothing: when what had it goes (the stage or Full view as the card leaves the screen,
   // a notice put away, a card deleted), it goes to the card that was on screen, else the lane's card, else its add field.
   const screen = useRef<HTMLElement | null>(null);
+  // Hop in (hop.ts): opened from a row, a ticket or the starting-now bar, the screen grows out of what was pressed; when
+  // it can't, the session slides in as before.
+  const [hop] = useState(() => takeHop());
+  const hopped = enter && hop !== null;
+  useLayoutEffect(() => { if (hopped && !playHop(screen.current, hop)) screen.current?.classList.add("slide-in"); }, []);
   const lastStage = useRef<string | null>(null);
   if (stageId !== null) lastStage.current = stageId;
   // A card moved from its menu goes with the keyboard to its new lane; on a phone that lane is shown a render later,
@@ -2901,17 +3006,20 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [cards]);
 
   return (
-    <main ref={screen} class={`creative-app session ${kind}${enter ? " slide-in" : ""}${roundLive ? " round-on" : ""}`}>
+    // Cards about a part show their chips in a build session with Build an app together on, whose stage starts them.
+    <AboutLab.Provider value={togetherOn}>
+    <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}`}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         {marksOn && <SessionMark session={opening.session} kind={kind} cards={rs.status === "loading" ? 0 : board.cards} when={markWhen(opening, Date.now(), onNow(opening, Date.now()))} size="head" />}
         <div class="heading">
           <SessionTitleM title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && !trail && <span class="origin"> · {origin.text}</span>}{originBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void openSource(originBack.app, originBack.params); }}>{`Open in ${APP_NAME[originBack.app]}`}</Button>}</p>
-          {trail && trail.length > 0 && (
+          {(!!trail?.length || !!where.chip) && (
             <div class="session-trail">
-              <Trail stops={trail.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(trailHere[i] ? { here: trailHere[i] } : {}), ...(s.back ? { onOpen: () => { const b = s.back; if (b) void openSource(s.from, b); } } : {}) }))}
-                here={{ app: "Creative", icon: TRAIL_APP_ICON.creative, title: opening.title }} />
+              <Trail stops={(trail ?? []).map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(trailHere[i] ? { here: trailHere[i] } : {}), ...(s.back ? { onOpen: () => { const b = s.back; if (b) void openSource(s.from, b); } } : {}) }))}
+                here={{ app: "Creative", icon: TRAIL_APP_ICON.creative, title: opening.title, ...(where.chip ? { open: where.chip } : {}) }} />
+              {where.sheet}
             </div>
           )}
           {/* The screen in the session (Labs, ScreenPeek.tsx): a small sketch of the Builder app a review session is about. */}
@@ -2919,6 +3027,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         </div>
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}
+        {room && inviteOn && room.scope.kind !== "personal" && <InviteButton open={inviting} onOpen={() => setInviting(true)} />}
         {room && <StatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
         {room && hasMenu && <IconButton icon="more" label="More" haspopup="menu" expanded={menu !== null} onClick={(e) => { setMenuView("main"); setMenu(menu ? null : menuAt(e)); }} />}
       </header>
@@ -2951,6 +3060,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {copyable && <MenuItem icon="puzzle" onClick={() => { setMenu(null); void makeApp(null); }}>Make an app from this</MenuItem>}
           {canRun && veiled && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
           {toBuild.length > 0 && <MenuItem icon="wand" onClick={() => { setMenu(null); void fanOutToBuilder(); }}>{fanOutLabel(toBuild.length)}</MenuItem>}
+          {live && playOn && peers.some((p) => p.id !== me.id) && (
+            <MenuItem icon="hand" onClick={() => { setMenu(null); sendWave(live, null); }}>Wave at everyone</MenuItem>
+          )}
+          {live && playOn && peers.some((p) => p.id !== me.id) && (
+            <MenuItem icon="send" onClick={() => { setMenu(null); setTimeout(() => openSay(live), 0); }}>Say something</MenuItem>
+          )}
+          {live && playOn && (
+            <MenuItem icon="speaker" check={soundsOn} onClick={() => { setMenu(null); setSoundOn(!soundsOn); setSaid(soundsOn ? "Sounds off" : "Sounds on"); }}>Play sounds</MenuItem>
+          )}
           {live && (
             <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>
           )}
@@ -2958,6 +3076,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {canRun && roundLabOn && (roundLive
             ? <MenuItem icon="check" onClick={() => { setMenu(null); finishRound(); }}>Finish the writing round</MenuItem>
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
+          {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
+          <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -2969,6 +3089,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </Popover>
       )}
+      {inviting && inviteOn && room && <InviteSheet session={opening.session} title={opening.title} kind={kind} scope={room.scope} here={peers.length}
+        door={live ? { closed: !!door.mine, onChange: door.setClosed } : undefined} onClose={() => setInviting(false)} />}
+      <DoorKnocks door={door} onSaid={setSaid} />
+      <DoorScreen door={door} guest={!!room && isGuest(room.scope)} onBack={onBack} />
       {keysOpen && <KeyboardSheet groups={SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
 
       {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
@@ -2979,7 +3103,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       ) : notice?.tone === "error" || (notice && !offlineLine) ? (
         <NoticeSlot class="creative-error-slot"><Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner></NoticeSlot>
       ) : offlineLine && (
-        <NoticeSlot class="creative-offline-slot"><Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{OFFLINE_TEXT}</Banner></NoticeSlot>
+        <NoticeSlot class="creative-offline-slot"><Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{rs.readOnly ? OFFLINE_VIEW_TEXT : OFFLINE_TEXT}</Banner></NoticeSlot>
       )}
       {showDraft && (
         <NoticeSlot class="creative-error-slot">
@@ -3021,11 +3145,23 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && roundLive && round && (
         <RoundBar round={round} count={roundTally} canRun={canRun} onFinish={finishRound} />
       )}
+      {room && !loading && kind === "build" && (
+        <BuildTogether room={room} entries={rs.entries} board={board} kind={kind} me={me} peers={peers} session={opening.session} title={opening.title} readOnly={rs.readOnly}
+          onPart={aboutOpen ? startAbout : undefined} pointing={aboutOpen ? aboutAsk?.about : undefined} />
+      )}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />
       )}
       {room && !loading && catchUpShown && caught && (
         <CatchUpLine caught={caught} steps={total} walked={walked.size} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
+      )}
+      {/* Catch me up (Labs, catchMeUp.ts): the story so far for someone who walks in late or looks away. */}
+      {room && !loading && (
+        <CatchMeUp live={live} scope={room.scope.key} session={opening.session} ready={ready} entries={entries} board={board} me={me.id} veiled={veiled} round={round} peers={peers} hues={hues} lanesRef={lanesRef} narrow={narrow} showLane={showLane} />
+      )}
+      {room && !loading && helper && (
+        <SessionHelper room={room} helper={helper} entries={rs.entries} board={board} kind={kind} veiled={veiled} roundOn={roundLive} roundStarts={round?.starts ?? null}
+          ended={ended} me={me} readOnly={rs.readOnly} here={here} stacks={stacks} spot={spot} track={track} failed={failed} said={setSaid} />
       )}
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
@@ -3036,7 +3172,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
           {narrow && !loading && (
             <LaneSwitch
-              lanes={board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title, count: l.cards.length, panel: `${laneUid}-${l.lane.id}` }))}
+              lanes={board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title, count: l.cards.length, panel: `${laneUid}-${l.lane.id}`, life: life.lives.get(l.lane.id) }))}
               active={at} onPick={showLane}
             />
           )}
@@ -3048,8 +3184,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
               <LaneColumn
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
-                drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
-                panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={hues}
+                drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)} holdOver={hold.over === l.lane.id}
+                panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={most !== undefined ? hues : undefined}
                 marks={marks} pulse={pulse} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
                 stacks={stacks} stackNames={stackNames} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} revealing={revealing}
@@ -3057,8 +3193,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}
               />
             ))}
-            {live && <ReactionFloatM live={live} />}
+            {live && <ReactionFloatM live={live} floats={!playOn} />}
+            {!loading && <SessionPins session={opening.session} lanesRef={lanesRef} me={me} peers={peers} readonly={rs.readOnly} />}
+            {live && playOn && <PlayAir live={live} host={lanesRef} />}
+            {room && !loading && occasion && <OccasionLights occasion={occasion} here={hereIds} hues={hereHues} />}
+            {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
           </div>
+          {holdLab && writable && <HoldMoveSaid said={hold.said} />}
+          {lifeLab && narrow && <span class="sr-only lane-life-said" role="status" aria-live="polite">{life.said}</span>}
+          {thumbLab && narrow && !loading && room && (
+            <ThumbDock lanes={board.lanes.map((l) => l.lane)} at={at} onStep={showLane} onAdd={toAddField} readonly={rs.readOnly} live={live ?? null}
+              fresh={(id) => (life.lives.get(id)?.fresh ?? 0) > 0} />
+          )}
           {showPeople && live && (
             <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
               onKeyDown={e => {
@@ -3080,8 +3226,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
       {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
+      {signalRoom && live && playOn && <PlayTray live={live} room={signalRoom} me={me.id} />}
+      {room && live && playOn && <PlaySayBox live={live} />}
+      {room && (playOn || occasionsOn) && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room}
+        base={playOn} extra={occasionMoments} />}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>
+    </AboutLab.Provider>
   );
 }

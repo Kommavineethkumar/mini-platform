@@ -1,0 +1,137 @@
+/* Session helper (Labs; Helper.tsx). The helper's line above the board, in the kit's agent colour so it never reads as a
+   person: a bot face, its name and the word "Bot", and its newest note. Its motion: the line arrives by easing down, the
+   helper thinks (three dots breathing) before it speaks, its words unfold one at a time, and the cards a theme is about
+   glow in turn, as if they leaned in. Kit tokens only; every animation stops under Reduce Motion and in a hidden frame. */
+.creative-app .helper-strip {
+  position: relative; flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--sp-2) var(--sp-3);
+  margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md);
+  background: linear-gradient(100deg, var(--agent-wash), color-mix(in srgb, var(--agent-wash) 30%, var(--raised)) 60%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--agent-line) 55%, transparent); /* style-ok: a hairline ring in the agent colour, not an elevation */
+  font-size: var(--fs-sm); animation: creative-helper-in var(--dur-slow) var(--ease) both;
+}
+.creative-app .helper-face { display: inline-grid; padding-top: var(--sp-05); }
+.creative-app .helper-body { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-app .helper-head { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-1); }
+.creative-app .helper-head strong { color: var(--agent-ink); }
+.creative-app .helper-tag {
+  padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink);
+  font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .02em;
+}
+.creative-app .helper-idle, .creative-app .helper-text { margin: 0; }
+.creative-app .helper-text { color: var(--ink); line-height: var(--lh); text-wrap: pretty; }
+.creative-app .helper-note.prompt .helper-text { font-size: var(--fs-md, var(--fs-sm)); font-weight: var(--fw-medium); }
+.creative-app .helper-actions { display: inline-flex; align-items: center; gap: var(--sp-05); }
+
+/* Earlier notes lie as a stack of thin sheets under the line, one or two edges showing; "Earlier" fans them out below,
+   each sliding out from behind the one above it. */
+.creative-app .helper-strip[data-under="1"], .creative-app .helper-strip[data-under="2"] { margin-bottom: var(--sp-1); }
+.creative-app .helper-strip[data-under="1"]::after, .creative-app .helper-strip[data-under="2"]::after,
+.creative-app .helper-strip[data-under="2"]::before {
+  content: ""; position: absolute; top: 100%; height: var(--sp-05); border-radius: 0 0 var(--r-sm) var(--r-sm); pointer-events: none;
+  background: color-mix(in srgb, var(--agent-wash) 80%, var(--raised)); box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--agent-line) 45%, transparent); /* style-ok: the hairline edge of a sheet, not an elevation */
+  animation: creative-helper-sheet var(--dur-enter) var(--ease) both;
+}
+.creative-app .helper-strip::after { left: var(--sp-2); right: var(--sp-2); }
+.creative-app .helper-strip[data-under="2"]::before { left: var(--sp-4); right: var(--sp-4); translate: 0 var(--sp-05); opacity: .7; }
+.creative-app .helper-earlier-toggle {
+  padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-pill); background: none; color: var(--agent-ink); font: inherit; font-size: var(--fs-meta);
+  cursor: pointer; white-space: nowrap; transition: background var(--dur-fast) var(--ease);
+}
+.creative-app .helper-earlier-toggle:hover { background: var(--agent-wash); }
+.creative-app .helper-earlier-toggle:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }
+.creative-app .helper-earlier {
+  grid-column: 1 / -1; margin: 0; padding: var(--sp-1) 0 0 calc(var(--sp-3) + var(--sp-6)); list-style: none;
+  display: flex; flex-direction: column; gap: var(--sp-2); border-top: 1px solid color-mix(in srgb, var(--agent-line) 40%, transparent);
+}
+.creative-app .helper-earlier > li {
+  display: flex; flex-direction: column; gap: var(--sp-05); transform-origin: top center;
+  animation: creative-helper-fan var(--dur-enter) var(--ease-pop) both; animation-delay: min(calc(var(--ei, 0) * var(--dur-fast) / 2), var(--dur-slow));
+}
+.creative-app .helper-earlier-why { font-size: var(--fs-meta); }
+.creative-app .helper-earlier-text { color: var(--ink); line-height: var(--lh); text-wrap: pretty; }
+.creative-app .helper-earlier-asks { font-size: var(--fs-meta); line-height: var(--lh); }
+
+/* Under a prompt, what came of it: a quiet count that ticks up as people write, and the helper nods. */
+.creative-app .helper-since { margin: 0; font-size: var(--fs-meta); color: var(--agent-ink); font-variant-numeric: tabular-nums; }
+.creative-app .helper-since-tick { display: inline-block; animation: creative-helper-tick var(--dur-slow) var(--ease-pop) both; }
+
+/* Thinking: three dots in the agent colour, breathing one after another. */
+.creative-app .helper-thinking { margin: 0; display: inline-flex; gap: var(--sp-1); align-items: center; height: var(--lh-px, 1.4em); }
+.creative-app .helper-thinking > span { width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--agent); opacity: .35; animation: creative-helper-breathe var(--dur-loop) var(--ease-in-out) infinite; }
+.creative-app .helper-thinking > span:nth-child(2) { animation-delay: calc(var(--dur-loop) / 6); }
+.creative-app .helper-thinking > span:nth-child(3) { animation-delay: calc(var(--dur-loop) / 3); }
+
+/* Words unfold one after another; a long note never takes longer than about a second. */
+.creative-app .helper-word { display: inline-block; animation: creative-helper-word var(--dur-slow) var(--ease) both; animation-delay: min(calc(var(--wi, 0) * var(--dur-fast) / 2), calc(var(--dur-slow) * 4)); }
+
+.creative-app .helper-asks { margin: 0; padding-left: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-05); }
+.creative-app .helper-asks > li::marker { color: var(--agent-ink); font-weight: var(--fw-semibold); }
+.creative-app .helper-groups { margin: var(--sp-05) 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.creative-app .helper-groups > li { display: inline-flex; align-items: center; gap: var(--sp-05); }
+.creative-app .helper-note.fresh .helper-asks > li, .creative-app .helper-note.fresh .helper-groups > li { animation: creative-helper-word var(--dur-slow) var(--ease) both; animation-delay: calc(var(--dur-slow) * 2 + var(--ai, var(--gi, 0)) * var(--dur-enter)); }
+.creative-app .helper-chip {
+  display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-05) var(--sp-2); border: 0; border-radius: var(--r-pill);
+  background: var(--agent-wash); color: var(--agent-ink); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.creative-app .helper-chip:hover { background: color-mix(in srgb, var(--agent) 20%, transparent); }
+.creative-app .helper-chip:active { transform: scale(.97); }
+.creative-app .helper-chip:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }
+.creative-app .helper-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.creative-app .helper-chip-n { font-variant-numeric: tabular-nums; opacity: .8; }
+
+/* The cards a theme is about glow in the agent colour, one after another, and lift a little toward each other. */
+.creative-app .card.helper-lit {
+  box-shadow: 0 0 0 2px var(--agent), 0 0 0 6px var(--agent-wash); /* style-ok: a ring around the card the helper points at, not an elevation */
+  animation: creative-helper-lean var(--dur-slow) var(--ease-pop) both; animation-delay: calc(var(--hl, 0) * var(--dur-fast));
+}
+
+/* The helper's visit: a small copy of its face, in the agent colour and labelled, glides from its seat to each card it
+   talks about and taps it, then floats home. Its seat shows an empty, dashed spot while it is away. */
+.creative-app .helper-guide {
+  position: fixed; left: 0; top: 0; pointer-events: none; display: inline-flex; align-items: center; gap: var(--sp-05);
+  z-index: 4; /* style-ok: the helper's face passes over the cards and the tray, below dialogs and menus */
+  transition: translate var(--dur-slow) var(--ease-pop), opacity var(--dur-enter) var(--ease); animation: creative-helper-lift var(--dur-enter) var(--ease-pop) both;
+}
+.creative-app .helper-guide > :first-child { scale: .8; transform-origin: top left; filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--agent) 35%, transparent)); } /* style-ok: a soft glow in the agent colour under a moving face, not an elevation */
+.creative-app .helper-guide-tag {
+  padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--agent); color: var(--on-accent, var(--raised));
+  font-size: var(--fs-meta); font-weight: var(--fw-semibold); white-space: nowrap;
+}
+.creative-app .helper-guide.going { opacity: 0; }
+.creative-app .helper-face { transition: opacity var(--dur-enter) var(--ease); }
+.creative-app .helper-face.helper-away { opacity: .25; }
+.creative-app .card.helper-lit.helper-touched { animation: creative-helper-tap var(--dur-slow) var(--ease-pop) both; }
+
+.creative-app .helper-face.helper-nod > :first-child { animation: creative-helper-nod var(--dur-slow) var(--ease-pop); }
+
+@keyframes creative-helper-in { from { opacity: 0; translate: 0 -6px; } to { opacity: 1; translate: none; } }
+@keyframes creative-helper-breathe { 0%, 100% { opacity: .3; scale: .8; } 50% { opacity: 1; scale: 1; } }
+@keyframes creative-helper-word { from { opacity: 0; translate: 0 4px; filter: blur(2px); } to { opacity: 1; translate: none; filter: none; } }
+@keyframes creative-helper-sheet { from { opacity: 0; scale: 1 0; } to { opacity: 1; scale: none; } }
+@keyframes creative-helper-fan { from { opacity: 0; translate: 0 calc(-1 * var(--sp-3)); scale: .97; } to { opacity: 1; translate: none; scale: none; } }
+@keyframes creative-helper-lift { from { opacity: 0; scale: .6; } to { opacity: 1; scale: none; } }
+@keyframes creative-helper-tap { 0% { scale: 1; } 35% { scale: .985; } 70% { scale: 1.025; } 100% { scale: 1.01; } }
+@keyframes creative-helper-tick { from { opacity: .4; translate: 0 40%; } to { opacity: 1; translate: none; } }
+@keyframes creative-helper-nod { 0%, 100% { rotate: 0deg; } 30% { rotate: -8deg; translate: 0 1px; } 65% { rotate: 5deg; } }
+@keyframes creative-helper-lean { from { scale: 1; } 50% { scale: 1.02; } to { scale: 1; } }
+
+:root[data-motion="reduced"] .creative-app .helper-strip, :root[data-motion="reduced"] .creative-app .helper-word, :root[data-motion="reduced"] .creative-app .helper-note.fresh li,
+:root[data-motion="reduced"] .creative-app .helper-since-tick, :root[data-motion="reduced"] .creative-app .helper-face.helper-nod > :first-child,
+:root[data-motion="reduced"] .creative-app .card.helper-lit, :root[data-motion="reduced"] .creative-app .helper-strip .helper-earlier > li,
+:root[data-motion="reduced"] .creative-app .helper-strip::before, :root[data-motion="reduced"] .creative-app .helper-strip::after, :root[data-motion="reduced"] .creative-app .helper-thinking > span,
+:root[data-frame-hidden] .creative-app .helper-thinking > span { animation: none; }
+:root[data-motion="reduced"] .creative-app .helper-thinking > span { opacity: .7; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .creative-app .helper-strip, :root:not([data-motion="full"]) .creative-app .helper-word, :root:not([data-motion="full"]) .creative-app .helper-note.fresh li,
+  :root:not([data-motion="full"]) .creative-app .helper-since-tick, :root:not([data-motion="full"]) .creative-app .helper-face.helper-nod > :first-child,
+  :root:not([data-motion="full"]) .creative-app .card.helper-lit, :root:not([data-motion="full"]) .creative-app .helper-strip .helper-earlier > li,
+  :root:not([data-motion="full"]) .creative-app .helper-strip::before, :root:not([data-motion="full"]) .creative-app .helper-strip::after, :root:not([data-motion="full"]) .creative-app .helper-thinking > span { animation: none; }
+}
+@media (forced-colors: active) {
+  .creative-app .helper-strip { border: 1px solid CanvasText; }
+  .creative-app .helper-chip, .creative-app .helper-earlier-toggle { border: 1px solid ButtonText; }
+  .creative-app .helper-strip::before, .creative-app .helper-strip::after { background: CanvasText; }
+  .creative-app .card.helper-lit { outline: 2px solid Highlight; }
+  .creative-app .helper-guide-tag { border: 1px solid CanvasText; }
+}
