@@ -133,3 +133,36 @@ it("keeps a card dropped on the pill, leaves it on the board, and pours it back 
   expect(room.update).toHaveBeenCalledTimes(2);
   expect(must(room.update.mock.calls[1])[1]).toMatchObject({ t: "card", text: "Picnic by the lake", lane: "ideas" });
 });
+
+it("does not pour a pocket card into another lane when the lane set changes", async () => {
+  fx.settings = { labsPour: true };
+  const room = await open();
+  await act(async () => { await room.update("c1", { t: "card", text: "Picnic by the lake", lane: "ideas", by, at: 1 }); });
+  await tick();
+  const fire = (target: Element, names: string[]) => { for (const n of names) target.dispatchEvent(new Event(n, { bubbles: true, cancelable: true })); };
+  await act(async () => { fire(must(root.querySelector('[data-card="c1"]')), ["dragstart", "DragStart"]); });
+  await act(async () => { fire(must(pill()), ["dragenter", "DragEnter", "dragover", "DragOver", "drop", "Drop"]); });
+  await tick();
+  expect(root.textContent).toContain("Kept Picnic by the lake in the pocket");
+
+  const changeKind = async (kind: "meeting" | "brainstorm") => {
+    await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind }} onBack={() => {}} />, root); });
+  };
+  const back = () => root.querySelector<HTMLButtonElement>('[aria-label="Pour back Picnic by the lake"]');
+  await changeKind("meeting");
+  expect(lane("Agenda")).not.toBeNull();
+  await act(async () => { must(pill()).click(); });
+  // Deliberately press the stale choice if it is still offered, proving it cannot write an unrelated card.
+  if (back()) await act(async () => { must(back()).click(); });
+  await tick();
+  expect(room.update).toHaveBeenCalledTimes(1);
+  expect(back()).toBeNull();
+  if (root.querySelector(".pour-sheet")) await act(async () => { must(pill()).click(); });
+
+  await changeKind("brainstorm");
+  await act(async () => { must(pill()).click(); });
+  await act(async () => { must(back()).click(); });
+  await tick();
+  expect(room.update).toHaveBeenCalledTimes(2);
+  expect(must(room.update.mock.calls[1])[1]).toMatchObject({ t: "card", text: "Picnic by the lake", lane: "ideas" });
+});

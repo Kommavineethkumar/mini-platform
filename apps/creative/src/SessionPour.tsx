@@ -35,7 +35,8 @@ export function SessionPour({ lanes, peers, lanesRef, showLane, add, dragged }: 
   const pocket = usePourPocket<KeptCard>();
   const latest = useRef({ lanes, showLane, add, dragged });
   latest.current = { lanes, showLane, add, dragged };
-  const laneAt = (id: string) => Math.max(0, latest.current.lanes.findIndex((l) => l.lane.id === id));
+  // A live session can show another lane set. Keep pocket pieces in memory, but offer them only in their original lane.
+  const items = pocket.items.filter((item) => lanes.some((l) => l.lane.id === item.data.lane));
 
   const tiles: PourTile[] = lanes.map((l, i) => ({
     id: l.lane.id,
@@ -59,10 +60,12 @@ export function SessionPour({ lanes, peers, lanesRef, showLane, add, dragged }: 
       label="Add to this board"
       peers={peers}
       pocket={{
-        items: pocket.items,
+        items,
         empty: pocket.empty,
         pour: (item) => {
-          const i = laneAt(item.data.lane), lane = latest.current.lanes[i];
+          // The menu runs on the next frame, so the lane may have vanished since the person pressed its piece.
+          const i = latest.current.lanes.findIndex((l) => l.lane.id === item.data.lane);
+          const lane = latest.current.lanes[i];
           if (!lane) return null;
           const before = new Set([...(lanesRef.current?.querySelectorAll<HTMLElement>("[data-card]") ?? [])].map((c) => c.dataset.card));
           latest.current.showLane(i);
