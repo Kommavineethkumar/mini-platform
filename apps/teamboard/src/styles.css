@@ -555,6 +555,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tb-in-who { font-weight: 650; font-size: var(--fs-sm); color: var(--ink); }
 .tb-in-item[data-mine] .tb-in-who { color: var(--progress-ink); }
 .tb-in-host { color: var(--muted); font-size: var(--fs-meta); }
+.tb-in-meta > :is(.tb-in-who, .tb-in-host) { overflow-wrap: anywhere; }
 .tb-in-via { color: var(--agent-ink); background: var(--agent-wash); border-radius: var(--r-pill); padding: 1px var(--sp-15); }
 .tb-in-state { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
 .tb-in-subject { font-weight: var(--fw-semibold); font-size: var(--fs-body); overflow-wrap: anywhere; }
