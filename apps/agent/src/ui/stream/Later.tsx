@@ -28,19 +28,33 @@ export interface LaterApi {
 export function useLater(kv: KvStore, on: boolean, clock: () => number, tick: unknown): LaterApi {
   const [list, setList] = useState<Later[]>([]);
   const alive = useRef(true);
+  const readEpoch = useRef(0);
+  const writing = useRef(0);
+  const readBack = useRef(false);
   useEffect(() => () => { alive.current = false; }, []);
   const refresh = useCallback(async () => {
+    // Do not repaint from a snapshot taken before a newer poll or while a reminder change is settling.
+    if (writing.current) return;
+    const read = ++readEpoch.current;
     const v = await kv.get<unknown>(LATER_KEY).catch(() => undefined);
-    if (alive.current) setList(readLater(v));
+    if (alive.current && readEpoch.current === read) setList(readLater(v));
   }, [kv]);
   useEffect(() => { if (on) void refresh(); }, [on, refresh, tick]);
   const write = useCallback(async (change: (cur: Later[]) => Later[]) => {
     // shown at once, then written; a write that fails is read back so the view never claims what was not kept
+    readEpoch.current++;
+    writing.current++;
     setList((cur) => change(cur));
     try {
       await updateKv<unknown>(kv, LATER_KEY, (cur) => change(readLater(cur)));
     } catch {
-      await refresh();
+      readBack.current = true;
+    } finally {
+      writing.current--;
+      if (writing.current === 0 && readBack.current) {
+        readBack.current = false;
+        if (alive.current) await refresh();
+      }
     }
   }, [kv, refresh]);
   const set = useCallback((noteId: string, at: number, by?: LaterBy) => write((cur) => putLater(cur, { noteId, at, setAt: clock(), ...(by ? { by } : {}) })), [write, clock]);
