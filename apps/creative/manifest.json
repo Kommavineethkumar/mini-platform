@@ -142,6 +142,13 @@
       "default": false
     },
     {
+      "key": "labsOverDays",
+      "type": "boolean",
+      "title": "Labs: Sessions over days",
+      "description": "Sessions over days in Creative: whoever runs a session can run it over a day, three days or a week (More › Run over days) for people in different time zones. The session moves through four parts on its own clock (add cards, sort and react, vote, wrap up), and everyone sees the times in their own time. A strip above the board shows the part that is on and until when, and a day arc with everyone who has been here at their hour of the day, gliding along it as the hours pass, so you can see who is likely awake. Leave a short note for whoever comes next, and coming back you see who came by and what opened since you were last here. To do this the session keeps, for each person who opens it, when they were last there and their clock's offset from UTC (not their place or time zone name). Whoever runs it can move to the next part early or stop. Under reduced motion nothing moves. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsHelper",
       "type": "boolean",
       "title": "Labs: Session helper",

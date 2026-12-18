@@ -56,6 +56,7 @@ import { BuildTogether, TogetherMenuRow } from "./BuildTogether";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CatchMeUp } from "./CatchMeUpPanel";
+import { openOverDays, SessionOverDays, useOverDaysLab } from "./OverDaysStrip";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
 import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
 import { SessionPour, usePourSwitch } from "./SessionPour";
@@ -1937,6 +1938,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // people write in it are left out of this person's board and gather face down at the foot of their lane; off, or once
   // the round is over, every card shows as before.
   const roundLabOn = useRoundLab();
+  const overDaysOn = useOverDaysLab();
   // Playful sessions (Labs, PlayLayer.tsx): reactions from where people are, combos, a chorus, and waves.
   const playOn = usePlayLab();
   // Play sounds (playSound.ts): off unless turned on in More, kept on this device.
@@ -3062,6 +3064,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {canRun && roundLabOn && (roundLive
             ? <MenuItem icon="check" onClick={() => { setMenu(null); finishRound(); }}>Finish the writing round</MenuItem>
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
+          {canRun && overDaysOn && <MenuItem icon="sunmoon" onClick={() => { setMenu(null); setTimeout(openOverDays, 0); }}>Run over days</MenuItem>}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
@@ -3128,6 +3131,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         </>
       )}
 
+      {/* Sessions over days (Labs, overDays.ts): the parts on a clock, everyone's hour of the day, notes for whoever's next. */}
+      {room && !loading && (
+        <SessionOverDays session={opening.session} me={me} peers={peers} canRun={canRun} readonly={rs.readOnly} />
+      )}
       {room && !loading && roundLive && round && (
         <RoundBar round={round} count={roundTally} canRun={canRun} onFinish={finishRound} />
       )}
