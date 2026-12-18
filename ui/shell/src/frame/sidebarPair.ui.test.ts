@@ -27,6 +27,7 @@ import type { ShellApp } from "../api/client";
 import { endDrag, externalPaneDrag, externalPaneHover, sbAnnounce, startDrag } from "./sidebar/dnd";
 import { sidebarCommand } from "./sidebar/commands";
 import { canRestorePairSplit, restorePairCommand } from "./paneCommands";
+import { noteFocus } from "./focusReturn";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn(async () => null) }));
 
@@ -550,6 +551,81 @@ describe("tap the tab in front", () => {
     expect(columns(layout.value).map((c) => c.id)).toEqual(["br1", "br2"]);
     expect(focusedId.value).toBe("br1");
     expect(sidebarCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["still owns focus", "focus moved outside", "right pane closed"] as const)("waits for keyboard Pair restore only while current (%s)", async (change) => {
+    await pairedTabs();
+    toolbarStates.value = { br1: fixtureToolbar({ v: 1, tabId: "A" }), br2: fixtureToolbar({ v: 1, tabId: "C" }) };
+    act(() => { rowBtn("C").click(); rowBtn("A").click(); });
+    expect(canRestorePairSplit()).toBe(true);
+    expect(focusedId.value).toBe("br1");
+    const invokeCount = vi.mocked(sidebarCommand).mock.calls.length;
+    const pending: FrameRequestCallback[] = [];
+    const restore = document.createElement("button");
+    restore.textContent = "Restore Pair split";
+    restore.addEventListener("keydown", e => { if (e.key === "Enter") restorePairCommand(); });
+    const outside = document.createElement("button");
+    outside.textContent = "Newer keyboard control";
+    root.append(restore, outside);
+    const frame = document.createElement("iframe");
+    frame.srcdoc = "<!doctype html><title>Empty fixture frame</title>";
+    frame.dataset.item = "br1";
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation(fn => pending.push(fn));
+    const step = () => act(() => { for (const fn of pending.splice(0)) fn(Date.now()); });
+    try {
+      restore.focus();
+      act(() => restore.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+      expect(columns(layout.value).map(i => i.id)).toEqual(["br1", "br2"]);
+      expect(focusedId.value).toBe("br1");
+      expect(pair.value).toEqual({ left: "br1", right: "br2" });
+      expect(pending.length).toBeGreaterThan(0);
+      step(); // The first paint cannot find the frame yet.
+      expect(document.activeElement).toBe(restore);
+      if (change === "focus moved outside") outside.focus();
+      if (change === "right pane closed") {
+        act(() => closeView("br2"));
+        expect(pair.value).toBeNull();
+      }
+      root.append(frame);
+      step();
+      expect(document.activeElement).toBe(change === "still owns focus" ? frame : change === "right pane closed" ? restore : outside);
+      expect(sidebarEntries.value.filter(e => e.id === "A" || e.id === "C").map(e => e.ownerInstance)).toEqual(["br1", "br2"]);
+      expect(sidebarCommand).toHaveBeenCalledTimes(invokeCount);
+    } finally {
+      raf.mockRestore();
+      frame.remove(); restore.remove(); outside.remove();
+    }
+  });
+
+  it("allows the closing command palette to hand focus back before the restored frame arrives", async () => {
+    await pairedTabs();
+    toolbarStates.value = { br2: fixtureToolbar({ v: 1, tabId: "C" }) };
+    act(() => rowBtn("C").click());
+    expect(canRestorePairSplit()).toBe(true);
+    const launcher = document.createElement("button");
+    const palette = document.createElement("div");
+    palette.className = "palette"; palette.setAttribute("aria-modal", "true");
+    const field = document.createElement("input");
+    palette.append(field);
+    const frame = document.createElement("iframe");
+    frame.srcdoc = "<!doctype html><title>Empty fixture frame</title>";
+    frame.dataset.item = "br2";
+    root.append(launcher, palette);
+    const pending: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation(fn => pending.push(fn));
+    try {
+      launcher.focus(); noteFocus(launcher);
+      field.focus();
+      act(() => restorePairCommand());
+      act(() => { for (const fn of pending.splice(0)) fn(Date.now()); });
+      expect(document.activeElement).toBe(field);
+      palette.remove(); launcher.focus();
+      root.append(frame);
+      act(() => { for (const fn of pending.splice(0)) fn(Date.now()); });
+      expect(document.activeElement).toBe(frame);
+      expect(columns(layout.value).map(i => i.id)).toEqual(["br1", "br2"]);
+      expect(sidebarCommand).not.toHaveBeenCalled();
+    } finally { raf.mockRestore(); launcher.remove(); palette.remove(); frame.remove(); }
   });
 
   it("another tab of the focused pane, or the other pane's tab in the split, is today's activate", async () => {
