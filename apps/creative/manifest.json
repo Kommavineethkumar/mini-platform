@@ -107,10 +107,10 @@
       "default": false
     },
     {
-      "key": "labsNamesOff",
+      "key": "labsPins",
       "type": "boolean",
-      "title": "Labs: Names off",
-      "description": "Names off in a Creative session: whoever runs it can turn names off from More, so new cards go in with no name at all, for more honest ideas and feedback. A Names off pill stays in the header while it is on, each lane's Add box wears a small mask, and cards written then say Anonymous. Nobody here can see who wrote one, including whoever runs the session; only the person who wrote a card knows, on their own device, and only they can put their name on it later. While names are off, Creative stops sharing which card each person is looking at, and counts say how many cards but not from how many people. Votes and reactions still show who gave them. Turning names back on leaves the cards already written without a name. Off by default; also in Settings › Labs.",
+      "title": "Labs: Comment pins",
+      "description": "Comment pins on a Creative session's board. Press C, or Comment at the foot of the board, then choose a card or a spot in a lane: a pin in your colour drops there for everyone in the session. Open a pin to reply in a short thread, mention someone with @ (they see the pin glow and get a note), and resolve it when it is done; a resolved pin leaves the board and stays in the list. A pin on a card follows the card, pins close together gather into one bubble that fans out when pressed, and pins a lane has scrolled away wait at its edge. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -125,6 +125,13 @@
       "type": "boolean",
       "title": "Labs: Session helper",
       "description": "The session helper in a Creative session: anyone who can write invites it from More, and it keeps a line above the board, marked as a bot. Ask it to find cards that say the same thing and name the theme (with a press to stack them when Card stacks is on), sum up where the session stands, argue the other side of a card with a few questions, or give the room a prompt. Riding along, it offers a prompt when the room goes quiet and sums up when the writing round ends, the votes are shown or the session ends. It works from the cards on each device with no model and nothing sent anywhere, never says hidden vote counts, and reads no cards during a writing round. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNamesOff",
+      "type": "boolean",
+      "title": "Labs: Names off",
+      "description": "Names off in a Creative session: whoever runs it can turn names off from More, so new cards go in with no name at all, for more honest ideas and feedback. A Names off pill stays in the header while it is on, each lane's Add box wears a small mask, and cards written then say Anonymous. Nobody here can see who wrote one, including whoever runs the session; only the person who wrote a card knows, on their own device, and only they can put their name on it later. While names are off, Creative stops sharing which card each person is looking at, and counts say how many cards but not from how many people. Votes and reactions still show who gave them. Turning names back on leaves the cards already written without a name. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
