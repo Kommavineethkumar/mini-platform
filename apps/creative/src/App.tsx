@@ -2,7 +2,7 @@
 //
 // A session is opened from the list, or by another app handing over `{ session, title, kind, starts, ends }`
 // (Schedule's "Join in Mini"). A session someone was sent to is added to the list, so it can be found again.
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type WorkOutline, type WorkScreen } from "@mini/sdk";
 import { keepTrail, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useCollabRoom, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
@@ -38,6 +38,12 @@ export function App() {
   // it came from and adds the starting cards the person kept, once. Each hand-off is offered once on this device.
   const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[]; outline?: WorkOutline; screen?: WorkScreen; sketch?: WorkScreen; sketchKey?: string; seeds?: SeedCard[]; talk?: TalkArrival & { checked?: true } }) | null>(null);
   const [offerFailed, setOfferFailed] = useState<string | undefined>(undefined);
+  const [offerReturnProblem, setOfferReturnProblem] = useState<{ offer: string; message: string }>();
+  const offerReturnPress = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    setOfferReturnProblem(undefined);
+    return () => { offerReturnPress.current = null; };
+  }, [offer?.id]);
   const [offerBusy, setOfferBusy] = useState(false);
   const [handoffProblem, setHandoffProblem] = useState<string | undefined>(undefined);
   const [started, setStarted] = useState<Map<string, { from: string; title: string; back?: Back; cards: string[]; seeds?: SeedCard[] }>>(() => new Map());
@@ -61,7 +67,14 @@ export function App() {
 
   useEffect(() => {
     const collab = mini.collab;
-    const offScope = collab?.onScope(({ key }) => {
+    let scope = collab?.scope();
+    const offScope = collab?.onScope((next) => {
+      const { key } = next;
+      if (key !== scope?.key || next.self?.id !== scope?.self?.id) {
+        offerReturnPress.current = null;
+        setOfferReturnProblem(undefined);
+      }
+      scope = next;
       setOpen(current => current?.scope === key ? current : null);
       setSent(current => current?.scope === key ? current : null);
       setRefused(false);
@@ -140,8 +153,13 @@ export function App() {
 
   const sendHost = { request: (m: string, path: string) => mini.request(m, path), openView: (o: { app: string; view: string; params: unknown }) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) };
   const openBack = async (back: Back | { app: TrailStop["from"]; params: Record<string, unknown> }) => {
+    // Keep failure feedback in the offer that owns this press, not on the Home behind it.
+    const forOffer = offer?.id;
+    const press = {};
+    offerReturnPress.current = press;
+    setOfferReturnProblem(undefined);
     const sent = await sendTo(back.app, back.params, sendHost);
-    if (!sent.ok) setHandoffProblem(sent.message);
+    if (forOffer && offerReturnPress.current === press && !sent.ok) setOfferReturnProblem({ offer: forOffer, message: sent.message });
   };
   const offerBlocked = !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
     : list.readOnly ? "You can only view the sessions here, so a new one cannot be started. Ask for edit access." : null;
@@ -207,7 +225,7 @@ export function App() {
   useServeSessionCards(trailOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
   const offerHere = useStopsHere(offerTrail, trailOn);
   const offerSheet = offer && (!offer.talk || offer.talk.checked) && (
-    <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
+    <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} returnProblem={offerReturnProblem?.offer === offer.id ? offerReturnProblem.message : undefined} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
       onBack={offer.back ? () => { const b = offer.back; if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
   );
 

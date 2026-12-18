@@ -329,6 +329,77 @@ describe("into Creative", () => {
     expect(session.update).not.toHaveBeenCalled();
   });
 
+  it("keeps a refused source return in the current offer without changing its unsent choices", async () => {
+    const { sessions, session } = await mount();
+    const installed = fx.apps;
+    await send(arrival());
+    const sheet = dialog();
+    const input = sheet?.querySelector<HTMLInputElement>("input");
+    const choice = sheet?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    const source = button("Open in Canvas", sheet);
+    if (!sheet || !input || !choice || !source) throw new Error("Missing Creative offer controls");
+    await act(() => {
+      input.value = "Keep the unsent title";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      choice.click();
+      source.focus();
+    });
+    fx.apps = [{ id: "dev.mini.canvas", enabled: false }];
+    await act(() => source.click());
+    await flush();
+    const message = "Canvas is turned off. Turn it on in the Library, then try again.";
+    expect(sheet.querySelector('[role="alert"]')?.textContent).toBe(message);
+    expect(root.querySelector("main.home")?.textContent).not.toContain(message);
+    expect(fx.openView).not.toHaveBeenCalled();
+    expect(input.value).toBe("Keep the unsent title");
+    expect(choice.checked).toBe(false);
+    expect(document.activeElement).toBe(source);
+    fx.apps = installed;
+    await act(() => source.click());
+    await flush();
+    expect(sheet.querySelector('[role="alert"]')).toBeNull();
+    expect(fx.openView.mock.calls).toEqual([[{ app: "dev.mini.canvas", view: "main", params: { go: "f1:2" } }]]);
+    expect(fx.request.mock.calls).toEqual(Array.from({ length: 2 }, () => ["GET", "/api/v1/apps?context=current"]));
+    expect(sessions.update).not.toHaveBeenCalled();
+    expect(session.update).not.toHaveBeenCalled();
+  });
+
+  it.each(["retry", "replacement", "Cancel", "actor change"] as const)("ignores an older failed offer return after %s", async (change) => {
+    const { sessions } = await mount();
+    const installed = fx.apps;
+    await send(arrival());
+    let release = (_apps: unknown) => {};
+    fx.apps = new Promise(resolve => { release = resolve; });
+    const openSource = button("Open in Canvas", dialog());
+    if (!openSource) throw new Error("Missing Canvas source control");
+    await act(() => openSource.click());
+    expect(fx.request).toHaveBeenCalledOnce();
+    fx.apps = installed;
+    if (change === "retry") {
+      await act(() => openSource.click());
+      await flush();
+    } else if (change === "replacement") {
+      await send(arrival({ id: "different1", cards: ["Another same-title frame"], back: { go: "f1:3" } }));
+      expect(dialog()?.textContent).toContain("Another same-title frame");
+    } else if (change === "Cancel") {
+      const cancel = button("Cancel", dialog());
+      if (!cancel) throw new Error("Missing Cancel");
+      await act(() => cancel.click());
+      expect(dialog()).toBeNull();
+    } else {
+      await act(() => {
+        fx.actor = { id: "new-actor", name: "New actor" };
+        for (const update of fx.scopeListeners) update(fixtureScope());
+      });
+    }
+    await act(() => release([{ id: "dev.mini.canvas", enabled: false }]));
+    await flush();
+    expect(root.textContent).not.toContain("Canvas is turned off.");
+    expect(fx.openView.mock.calls).toEqual(change === "retry" ? [[{ app: "dev.mini.canvas", view: "main", params: { go: "f1:2" } }]] : []);
+    expect(fx.request).toHaveBeenCalledTimes(change === "retry" ? 2 : 1);
+    expect(sessions.update).not.toHaveBeenCalled();
+  });
+
   it("offers the same send once, and Cancel changes nothing", async () => {
     const { sessions } = await mount();
     await send(arrival());

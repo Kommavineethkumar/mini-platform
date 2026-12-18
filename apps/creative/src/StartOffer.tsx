@@ -19,6 +19,8 @@ export interface StartOfferProps {
   blocked: string | null;
   /** A start that failed, in words. */
   failed?: string;
+  /** A source that could not be opened from this offer, in words. */
+  returnProblem?: string;
   busy?: boolean;
   onStart: (o: { title: string; kind: Kind; cards: string[]; seeds?: SeedCard[] }) => void;
   onBack?: () => void;
@@ -49,7 +51,7 @@ function Picks({ legend, cards, picked, onPick }: { legend: string; cards: reado
   );
 }
 
-export function StartOffer({ offer, blocked, failed, busy = false, onStart, onBack, onCancel, trail, sketched = false, seeds = [] }: StartOfferProps) {
+export function StartOffer({ offer, blocked, failed, returnProblem, busy = false, onStart, onBack, onCancel, trail, sketched = false, seeds = [] }: StartOfferProps) {
   const [title, setTitle] = useState(offer.title);
   const [kind, setKind] = useState<Kind>(offer.kind);
   const [picked, setPicked] = useState<readonly boolean[]>(() => offer.cards.map(() => true));
@@ -75,6 +77,7 @@ export function StartOffer({ offer, blocked, failed, busy = false, onStart, onBa
             {onBack && <Button kind="ghost" size="sm" onClick={onBack}>{`Open in ${from}`}</Button>}
           </p>
         )}
+        {returnProblem && <p class="offer-why" role="alert">{returnProblem}</p>}
         <Field label="Title" value={title} onInput={setTitle} onEnter={start} autoFocus />
         <div class="offer-kind">
           <span class="offer-label" aria-hidden="true">Kind of session</span>
