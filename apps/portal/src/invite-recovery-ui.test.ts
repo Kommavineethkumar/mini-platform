@@ -175,6 +175,45 @@ it("retires the old invitation-check retry after account recovery", async () => 
   expect(posts()).toHaveLength(0);
 });
 
+it.each(["keyboard", "pointer", "unfocused"] as const)(
+  "keeps the saved invitation view reachable after %s retry without moving newer focus", async mode => {
+    let finish!: (receipt: ReturnType<typeof me>) => void;
+    const pending = new Promise<ReturnType<typeof me>>(resolve => { finish = resolve; });
+    fx.request.mockResolvedValueOnce({ user: { id: fx.user }, orgs: [{ id: fx.org, role: "member" }] })
+      .mockReturnValueOnce(pending);
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const other = document.createElement("button");
+    other.textContent = "Other control";
+    document.body.append(other);
+    try {
+      await act(() => render(h(InviteChecks, {}), root));
+      await text("You need permission");
+      const retry = need(button("Try again"), "invitation check retry");
+      const title = need(root.querySelector("h1"), "invitation checks title");
+      (mode === "unfocused" ? other : retry).focus();
+      await act(() => { retry.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: mode === "pointer" ? 1 : 0 })); });
+      expect(root.textContent).toContain("Checking your Portal account…");
+      expect(button("Open saved batch")).toBeUndefined();
+      if (mode === "keyboard") expect(document.activeElement).toBe(title);
+      if (mode === "pointer") expect(document.activeElement).not.toBe(title);
+      if (mode === "unfocused") expect(document.activeElement).toBe(other);
+      other.focus();
+      await act(async () => { finish(me()); await pending; });
+      await text("Open saved batch");
+      expect(document.activeElement).toBe(other);
+      expect(fx.request.mock.calls).toEqual([
+        [fx.account, "GET", "/me", undefined], [fx.account, "GET", "/me", undefined],
+      ]);
+      expect(fx.saved.size).toBe(0);
+      expect(fx.device.key).toBeUndefined();
+    } finally {
+      finish(me());
+      foreground.mockRestore();
+      other.remove();
+    }
+  },
+);
+
 it("checks live identity on Retry after a cached invitation-pane role refusal", async () => {
   fx.request.mockResolvedValueOnce({
     user: { id: fx.user },

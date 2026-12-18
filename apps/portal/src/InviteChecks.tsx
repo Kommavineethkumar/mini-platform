@@ -24,9 +24,16 @@ function ChecksForWorkspace({ account, org }: { account: string; org: string }) 
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const retryFor = useRef<number>();
-  const retry = () => {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const retry = (event: MouseEvent) => {
     if (retryFor.current !== attempt) return;
     retryFor.current = undefined;
+    const button = event.currentTarget;
+    const title = heading.current;
+    // The retry button disappears during the read. Keep an owned keyboard action in this view.
+    if (event.detail === 0 && button instanceof HTMLButtonElement && title?.isConnected &&
+        button.ownerDocument === title.ownerDocument && button.ownerDocument.hasFocus() &&
+        button.ownerDocument.activeElement === button) title.focus({ preventScroll: true });
     setError("");
     setAttempt(attempt + 1);
   };
@@ -47,7 +54,7 @@ function ChecksForWorkspace({ account, org }: { account: string; org: string }) 
     return () => { current = false; retryFor.current = undefined; };
   }, [account, org, attempt]);
   return <main style={{ padding: "var(--sp-6)" }}>
-    <h1>Invitation checks</h1>
+    <h1 ref={heading} tabIndex={-1}>Invitation checks</h1>
     <p>Find the batch saved by this account on this device. This view cannot create or replace invitations.</p>
     {identity ? <InviteFlow s={{ account, ...identity }} checkOnly onClose={() => {}} onSent={() => {}} />
       : error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></>
