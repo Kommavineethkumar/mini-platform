@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byteCapacity, encodeQr, formatBits, functionModules, maskAt, pickVersion, qrSvg, versionBits, type QrCode } from "../src/qr";
+import { byteCapacity, encodeQr, formatBits, functionModules, maskAt, pickVersion, qrSvg, versionBits, type QrCode } from "./qr";
 
 // ---------------------------------------------------------------- an independent reader, to check what was drawn
 

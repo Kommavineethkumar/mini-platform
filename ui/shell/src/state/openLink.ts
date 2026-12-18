@@ -42,12 +42,19 @@ const CANVAS_SHAPE = "[a-z0-9]{1,16}:\\d{1,9}";
  * apps/canvas/src/links.ts): `go` is up to LINK_MAX_TARGETS shape ids, `board` a copy board on this device, `ws` and
  * `prj` the workspace and project the link was copied in. The right home for this list is the app's own manifest; the
  * contract has no field for it yet, so it lives here and an app is added on purpose. openLink.canvas.test.ts fails
- * when this copy and the Canvas's list differ in a name or a pattern.
+ * when this copy and the Canvas's list differ in a name or a pattern. Creative (`INVITE_RULES`, apps/creative/src/
+ * invite.ts): `session` is the session an invite opens, `ws` and `prj` where it lives; a link carries no title or
+ * cards, so it cannot rename a session or put words into one (openLink.creative.test.ts ties the two).
  */
 export const LINK_PARAMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
   "dev.mini.canvas": {
     go: new RegExp(`^${CANVAS_SHAPE}(?:,${CANVAS_SHAPE}){0,23}$`),
     board: /^[A-Za-z0-9._-]{1,64}$/,
+    ws: /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,95}$/,
+    prj: /^[A-Za-z0-9][A-Za-z0-9_./-]{0,63}$/,
+  },
+  "dev.mini.creative": {
+    session: /^[a-z0-9][a-z0-9._-]{0,60}$/,
     ws: /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,95}$/,
     prj: /^[A-Za-z0-9][A-Za-z0-9_./-]{0,63}$/,
   },
@@ -60,6 +67,7 @@ export const LINK_PARAMS: Readonly<Record<string, Readonly<Record<string, RegExp
  */
 export const LINK_PLACE: Readonly<Record<string, { workspace: string; project: string }>> = {
   "dev.mini.canvas": { workspace: "ws", project: "prj" },
+  "dev.mini.creative": { workspace: "ws", project: "prj" },
 };
 
 /** Where a link says it was copied. */

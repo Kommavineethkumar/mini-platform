@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -33,6 +33,13 @@
     {
       "id": "shell.views",
       "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, and open the board or app a new session came from"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Read only.",
+      "actions": [
+        "schedule.live.upcoming.v1"
+      ]
     }
   ],
   "settings": [
@@ -41,6 +48,13 @@
       "type": "boolean",
       "title": "Labs: Show people arriving and leaving",
       "description": "People joining and leaving a session move like people: newcomers step in a beat apart with a ring in their colour, someone who leaves stays a moment before the list closes up, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
+      "default": false
+    },
+    {
+      "key": "labsInvite",
+      "type": "boolean",
+      "title": "Labs: Invite people to a session",
+      "description": "An Invite button in a shared session gives a link and a QR code that bring someone straight into that session, a message to paste into a chat, and a Show to the room card for a shared screen. The link names only the session and its workspace: it opens for people already in that workspace, who paste it into Mini's search. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -147,6 +161,13 @@
       "title": "Labs: Where work has been",
       "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLiveAhead",
+      "type": "boolean",
+      "title": "Labs: Live sessions from the Schedule",
+      "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
@@ -189,6 +210,11 @@
     },
     {
       "id": "work.feedback.canvas",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "live.events",
       "range": "^1.0.0",
       "optional": true
     }
