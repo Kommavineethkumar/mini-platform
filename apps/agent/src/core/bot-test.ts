@@ -68,6 +68,7 @@ function sandboxPlatform(p: AgentPlatform, kv: SandboxKv): AgentPlatform {
   const overrides: Partial<Record<keyof AgentPlatform, unknown>> = {
     store: kv,
     personStore: undefined,
+    runHookCommand: undefined,
     ask: undefined,
     askBudget: undefined,
     endTask: undefined,

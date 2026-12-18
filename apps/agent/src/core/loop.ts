@@ -1071,7 +1071,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Resume preflight occurs before claiming the run. Check again before loading execution context.
   const resumeSkills = input.resume ? await verifiedResumeSkills(p, input.resume, chatScope(conv, opts)) : undefined;
   // Configured hook commands run on the host, outside the sandbox’s simulated writes.
-  if (!isSub && !(dryRun && ephemeral)) {
+  if (!isSub && !dryRun && !ephemeral) {
     opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
   }
   // Lifecycle events observe and steer; a hook that fails or times out never breaks the run.
