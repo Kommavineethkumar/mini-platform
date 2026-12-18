@@ -34,7 +34,7 @@ export function Groups() {
   return (
     <Page>
       <PageHead title="Groups and roles" sub="Roles decide what people can do; workspace and project memberships decide where." />
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.5fr) minmax(300px,1fr)", gap: 28, alignItems: "start" }}>
+      <div class="portal-split">
         <Section title="Role permissions" sub="Built-in roles">
           <div style={{ maxWidth: 300, marginBottom: "var(--sp-3)" }}>
             <SearchBox value={q} onInput={setQ} placeholder="Find a permission" />

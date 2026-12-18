@@ -51,6 +51,8 @@ it("counts the permissions that match a search in the role matrix", async () => 
   projects.mockImplementation(async () => []);
   try {
     await act(() => render(h(Groups, {}), root));
+    expect([...root.querySelectorAll(".portal-split > section h3")].map(heading => heading.textContent))
+      .toEqual(["Role permissions", "Workspace and project memberships"]);
     const field = root.querySelector<HTMLInputElement>("input[aria-label='Find a permission']");
     if (!field) throw new Error("Missing Find a permission");
     await act(() => { field.value = "listing"; field.dispatchEvent(new Event("input", { bubbles: true })); });
