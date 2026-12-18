@@ -42,6 +42,8 @@ import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, R
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
+import { WRAP_UP_BUTTON, WrapUp } from "./WrapUpDialog";
+import { wrapUpLab, wrapUpShownKey } from "./wrapUp";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
 import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
 import { SessionPour, usePourSwitch } from "./SessionPour";
@@ -1557,6 +1559,19 @@ function firstEnd(session: string): boolean {
   return true;
 }
 
+const wrapUpShown = new Set<string>();
+/** Opens the wrap-up by itself once per session for this person (and tab) when it ends. */
+function firstWrapUp(session: string): boolean {
+  const key = wrapUpShownKey(session);
+  if (wrapUpShown.has(key)) return false;
+  wrapUpShown.add(key);
+  try {
+    if (sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, "1");
+  } catch { /* no storage: the set above remembers it for this page */ }
+  return true;
+}
+
 /** A recap number: the number itself is the text; styles.css counts it up from 0 on screen only (`.recap-n`). */
 const RecapN = ({ n }: { n: number }) => <span class="recap-n" style={{ "--recap-to": n } as JSX.CSSProperties}><span>{n}</span></span>;
 const rowIn = (i: number) => ({ "--i": Math.min(i, RECAP_STAGGER_ROWS - 1) } as JSX.CSSProperties);
@@ -1587,10 +1602,12 @@ export const SAVE_FAILED = "Could not save a file here. Copy the summary instead
 
 const NO_AWARDS: readonly Award[] = [];
 
-const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES }: {
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, onWrapUp, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES }: {
   recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; offline?: boolean; veiled?: boolean;
   /** Put on a board (Canvas) and Make an app from this (Builder): the session's cards to another app (handoff.ts). */
   onBoard?: () => void; onApp?: () => void;
+  /** Wrap-up (Labs): opens the end-of-session moment again, once the session has ended. */
+  onWrapUp?: () => void;
   /** Card reactions (Labs): each reaction's clear favourite, as small awards under the votes. None while votes are hidden. */
   awards?: readonly Award[];
   /** Card stacks (Labs): the board's stacks as themes, the ones with the most votes first. */
@@ -1725,6 +1742,7 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
             <div class="recap-foot">
               <span class="muted">{veiled ? "Votes hidden" : <><RecapN n={recap.votes} />{recap.votes === 1 ? " vote in all" : " votes in all"}</>}</span>
               <span class="grow" />
+              {onWrapUp && <Button size="sm" icon="star" onClick={onWrapUp}>{WRAP_UP_BUTTON}</Button>}
               <span class={`recap-said${said && !said.ok ? " bad" : ""}${copied ? " sr-only" : ""}`} role="status">
                 {said ? said.text : ""}
               </span>
@@ -2640,6 +2658,19 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // is open are seen as they land. When they were last here is kept on this device only, and moved on as they leave.
   const [catchUpOn, setCatchUpOn] = useState(() => { try { return catchUpLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setCatchUpOn(catchUpLab(s))); } catch { return undefined; } }, []);
+  // Wrap-up (Labs, WrapUpDialog.tsx): Creative's own `labsWrapUp` setting, followed live. When the session ends while this person
+  // is here, the wrap-up opens once over the board (never over a card being written); the recap's Wrap-up opens it again.
+  const [wrapUpOn, setWrapUpOn] = useState(() => { try { return wrapUpLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setWrapUpOn(wrapUpLab(s))); } catch { return undefined; } }, []);
+  const [wrapOpen, setWrapOpen] = useState(false);
+  const endedBefore = useRef(ended);
+  useEffect(() => {
+    const was = endedBefore.current;
+    endedBefore.current = ended;
+    if (!wrapUpOn || was || !ended || board.cards === 0 || writing() || !firstWrapUp(opening.session)) return;
+    setWrapOpen(true);
+  }, [ended, wrapUpOn, board.cards, opening.session]);
+  useEffect(() => { if (!wrapUpOn || !ended) setWrapOpen(false); }, [wrapUpOn, ended]);
   const seenRead = useRef(false);
   const [caught, setCaught] = useState<CatchUp | null>(null);
   // Remember which cards were actually reviewed, even if a teammate removes one during the walk.
@@ -2789,6 +2820,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       .then(() => retried(RULES_ID, RULES_FAILED), failed(RULES_FAILED, RULES_ID));
   }, [failed, retried, track]);
   const showVotes = useCallback(() => setRules({ ...ctxRef.current.rules, hidden: false }), [setRules]);
+  const openWrapUp = useCallback(() => setWrapOpen(true), []);
+  // What the live layer kept of the session that ended: who hosted it and when it started and ended.
+  const liveEnd = wrapOpen ? (live?.snapshot()?.state ?? null) : null;
+  // The wrap-up's Copy as a checklist: like Copy summary, says nothing when another copy or another room overtook it.
+  const copyWrap = async (text: string): Promise<boolean | null> => {
+    if (!room || !canCopy()) return null;
+    const scope = room.scope.key, attempt = ++copyRequest.current;
+    const current = () => copyRequest.current === attempt && ctxRef.current.room === room && canCopy() && mini.collab.scope().key === scope;
+    const ok = await copyText(text, current);
+    return current() ? ok : null;
+  };
   // Writing round (Labs): one entry of the room, written whole. Whoever runs the session starts it for everyone, and
   // finishing it early writes it again with an end of now.
   const setRound = useCallback((next: Round) => {
@@ -3084,7 +3126,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} onWrapUp={wrapUpOn && ended ? openWrapUp : undefined} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} />}
+      {room && wrapOpen && (
+        <WrapUp title={opening.title} kind={kind} board={board} entries={entries} veiled={veiled} hues={hues}
+          host={liveEnd?.host ?? null} start={liveEnd?.startedAt} end={liveEnd?.endedAt ?? undefined}
+          canRun={canRun} onShowVotes={showVotes} canSend={copyable}
+          onApp={(id) => { setWrapOpen(false); void makeApp(id ? cardsNow.current.get(id) ?? null : null); }}
+          onBoard={() => { setWrapOpen(false); void putOnBoard(); }}
+          onCopy={copyWrap} onClose={() => setWrapOpen(false)} />
+      )}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
