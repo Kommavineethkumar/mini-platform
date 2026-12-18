@@ -11,14 +11,19 @@
 //                "failed" stay as a quiet note until the next ask);
 //   - `tg:live`  the stage, as the bench's Creative mirrors Builder's `work.together` state (the SDK's TogetherState without
 //                `v`, read through the SDK's own reader), and who wrote it;
-//   - `tg:log`   the built turns, at most 24: what was asked (cut to 140), who steered, the card, when. Milestone 3 ("Made
-//                together") reads its credits from here; milestone 2 (pins on parts) needs nothing more than a card's `about`.
+//   - `tg:log`   the built turns, at most 24: what was asked (cut to 140), who steered, the card, the part it was about, when.
+//                Milestone 3 ("Made together") reads its credits from here.
+//
+// Point at a part to change it: a press on a part of the stage sketch starts a card about that part in To build, the same card
+// about a part Trail's sketch makes (aboutPart.ts, the card's `about`). An ask from such a card keeps the part (`about` on
+// `tg:ask` and on its log turn), Builder reads it as Trail's notes say it ("On “Save”: make it bigger"), the stage pins each
+// part with how many cards are about it, and rings the part a built turn was about.
 //
 // The wheel turns round-robin over the people here, in the order this person's screen first saw them. Everyone steers in turn,
 // the bench person included: the bench already says yes to each build, and leaving them out would make the person who lends
 // their Builder the only one who never chooses. Someone who left is skipped until they are back.
-import { isTogetherTurn, parseTogetherState, togetherAskWords, TOGETHER_PHASES, type TogetherPhase, type TogetherState, WORK_TOGETHER_LIMITS } from "@mini/sdk";
-import type { Entry, Item, LaneView, Person, ScreenWords } from "./model";
+import { isTogetherTurn, parseTogetherState, togetherAskWords, TOGETHER_PHASES, type TogetherPhase, type TogetherState, WORK_SCREEN_KINDS, WORK_SCREEN_LIMITS, WORK_TOGETHER_LIMITS } from "@mini/sdk";
+import type { CardAbout, Entry, Item, LaneView, Person, ScreenWords } from "./model";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const TOGETHER_SETTING = "labsTogether";
@@ -44,9 +49,9 @@ export type AskState = (typeof ASK_STATES)[number];
 
 export interface Bench { t: "tg:bench"; by: Person; app?: string; at: number }
 export interface Wheel { t: "tg:wheel"; who: Person; by: Person; at: number; turns: number }
-export interface Ask { t: "tg:ask"; turn: string; card?: string; text: string; fresh: boolean; by: Person; at: number; state: AskState }
+export interface Ask { t: "tg:ask"; turn: string; card?: string; about?: CardAbout; text: string; fresh: boolean; by: Person; at: number; state: AskState }
 export type Live = Omit<TogetherState, "v" | "at"> & { t: "tg:live"; by: Person; at: number };
-export interface LogTurn { turn: string; text: string; who: Person; card?: string; at: number }
+export interface LogTurn { turn: string; text: string; who: Person; card?: string; about?: CardAbout; at: number }
 export interface Log { t: "tg:log"; turns: LogTurn[]; by: Person; at: number }
 export type TogetherItem = Bench | Wheel | Ask | Live | Log;
 
@@ -59,6 +64,9 @@ const isLine = (x: unknown, max: number): x is string => isText(x, max) && !/[\n
 // The same limits as model.ts's people (LIMITS.id, LIMITS.name), kept here so this file needs nothing from model.ts at run time.
 const isPerson = (x: unknown): x is Person => isRecord(x) && Object.keys(x).length === 2 && isText(x.id, 256) && isText(x.name, 120);
 const onlyKeys = (x: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(x).every((k) => keys.includes(k));
+// A part a card is about, read as model.ts's `isCardAbout` reads it (the SDK's kinds and limit for a screen's part).
+const isAbout = (x: unknown): x is CardAbout =>
+  isRecord(x) && Object.keys(x).length === 2 && (WORK_SCREEN_KINDS as readonly unknown[]).includes(x.k) && isLine(x.t, WORK_SCREEN_LIMITS.text);
 const same = (a: unknown, b: unknown): boolean => {
   try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
 };
@@ -76,9 +84,10 @@ export function togetherProblem(x: Record<string, unknown>): string | null {
       if (!onlyKeys(x, ["t", "who", "by", "at", "turns"]) || !isPerson(x.who)) return "Who steers cannot be read.";
       return isTime(x.turns) && x.turns <= 1_000_000 ? null : "How many turns there were cannot be read.";
     case TG.ask: {
-      if (!onlyKeys(x, ["t", "turn", "card", "text", "fresh", "by", "at", "state"])) return "The ask cannot be read.";
+      if (!onlyKeys(x, ["t", "turn", "card", "about", "text", "fresh", "by", "at", "state"])) return "The ask cannot be read.";
       if (!isTogetherTurn(x.turn) || typeof x.fresh !== "boolean") return "The ask cannot be read.";
       if (x.card !== undefined && !isText(x.card, TOGETHER_LIMITS.card)) return "The ask's card cannot be read.";
+      if (x.about !== undefined && !isAbout(x.about)) return "The part of the app this ask is about cannot be read.";
       if (!isText(x.text, TOGETHER_LIMITS.ask)) return `Write what to build, in up to ${TOGETHER_LIMITS.ask} characters.`;
       return (ASK_STATES as readonly unknown[]).includes(x.state) ? null : "Where the ask stands cannot be read.";
     }
@@ -102,8 +111,9 @@ export function togetherProblem(x: Record<string, unknown>): string | null {
 }
 
 function isLogTurn(v: unknown): v is LogTurn {
-  if (!isRecord(v) || !onlyKeys(v, ["turn", "text", "who", "card", "at"])) return false;
-  return isTogetherTurn(v.turn) && isText(v.text, TOGETHER_LIMITS.logText) && isPerson(v.who) && isTime(v.at) && (v.card === undefined || isText(v.card, TOGETHER_LIMITS.card));
+  if (!isRecord(v) || !onlyKeys(v, ["turn", "text", "who", "card", "about", "at"])) return false;
+  return isTogetherTurn(v.turn) && isText(v.text, TOGETHER_LIMITS.logText) && isPerson(v.who) && isTime(v.at) && (v.card === undefined || isText(v.card, TOGETHER_LIMITS.card)) &&
+    (v.about === undefined || isAbout(v.about));
 }
 
 /** Each item lives at the id of its kind, and those ids hold nothing else. Null when `id` and `value` agree. */
@@ -169,7 +179,7 @@ export function nextSteerer(order: readonly string[], here: ReadonlySet<string>,
 
 // ---------------------------------------------------------------- up next
 
-export interface UpNext { id: string; text: string; votes: number }
+export interface UpNext { id: string; text: string; votes: number; about?: CardAbout }
 /** The card the group chose to build next: the most-voted card in To build, a tie going to the oldest. Null when it is empty. */
 export function upNextOf(lanes: readonly Pick<LaneView, "lane" | "cards">[]): UpNext | null {
   const todo = lanes.find((l) => l.lane.id === TO_BUILD);
@@ -177,7 +187,7 @@ export function upNextOf(lanes: readonly Pick<LaneView, "lane" | "cards">[]): Up
   for (const c of todo?.cards ?? []) {
     if (best === null || c.votes > best.votes || (c.votes === best.votes && (c.card.at < best.card.at || (c.card.at === best.card.at && c.id < best.id)))) best = c;
   }
-  return best ? { id: best.id, text: best.card.text, votes: best.votes } : null;
+  return best ? { id: best.id, text: best.card.text, votes: best.votes, ...(best.card.about ? { about: best.card.about } : {}) } : null;
 }
 
 // ---------------------------------------------------------------- the stage
@@ -245,10 +255,18 @@ export function liveOf(s: TogetherState, by: Person, at: number): Live {
 /** A person's first name, for "Kenji is steering" and for Builder's thread ("From Spring launch · Kenji"). */
 export const firstName = (name: string): string => name.trim().split(/\s+/)[0] ?? name;
 
-/** A new ask, sent now. The words are cleaned as the link cleans them. */
-export function newAsk(o: { turn: string; text: string; card?: string; fresh: boolean; by: Person; at: number }): Ask {
-  return { t: TG.ask, turn: o.turn, ...(o.card !== undefined ? { card: o.card } : {}), text: togetherAskWords(o.text), fresh: o.fresh, by: o.by, at: o.at, state: "sent" };
+/** A new ask, sent now. The words are cleaned as the link cleans them; a part it is about rides along only when it can be read. */
+export function newAsk(o: { turn: string; text: string; card?: string; about?: CardAbout; fresh: boolean; by: Person; at: number }): Ask {
+  const about = o.about && isAbout(o.about) ? { k: o.about.k, t: o.about.t } : undefined;
+  return { t: TG.ask, turn: o.turn, ...(o.card !== undefined ? { card: o.card } : {}), ...(about ? { about } : {}), text: togetherAskWords(o.text), fresh: o.fresh, by: o.by, at: o.at, state: "sent" };
 }
+
+/**
+ * The words that go to Builder for an ask: an ask about a part says which part first, as Builder's own "Change this" says a note
+ * on a part (apps/builder/src/core/feedback.ts `changeRequest`): "On “Save”: make it bigger". Cut to the link's 1200 characters
+ * from the end, so the part always goes.
+ */
+export const askWords = (a: Pick<Ask, "text" | "about">): string => togetherAskWords(a.about ? `On “${a.about.t}”: ${a.text}` : a.text);
 
 /** The log with one more built turn, the oldest dropped past 24. A turn already there is not added twice. */
 export function logWith(log: Log | null, turn: LogTurn, by: Person, at: number): Log {
@@ -256,6 +274,50 @@ export function logWith(log: Log | null, turn: LogTurn, by: Person, at: number):
   const text = turn.text.replace(/\s+/g, " ").trim();
   turns.push({ ...turn, text: text.length > TOGETHER_LIMITS.logText ? `${text.slice(0, TOGETHER_LIMITS.logText - 1).trimEnd()}…` : text });
   return { t: TG.log, turns: turns.slice(-TOGETHER_LIMITS.log), by, at };
+}
+
+// ---------------------------------------------------------------- point at a part
+
+/** A part's key as a card about it keeps it (aboutPart.ts `aboutKey`): its kind and words. */
+const partKey = (p: { k: string; t: string }): string => `${p.k}:${p.t}`;
+
+/**
+ * The numbered pins on the stage: how many cards still to build (every lane but Done) are about each part on the sketch, by the
+ * part's kind and words. Cards about a part the sketch does not show have no pin. Counts cards, never votes or people.
+ */
+export function pinCounts(lanes: readonly Pick<LaneView, "lane" | "cards">[], screen: readonly Part[] | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!screen?.length) return out;
+  const shown = new Set(screen.map(partKey));
+  for (const l of lanes) {
+    if (l.lane.id === DONE_LANE) continue;
+    for (const c of l.cards) {
+      const a = c.card.about;
+      if (!a || !shown.has(partKey(a))) continue;
+      out.set(partKey(a), (out.get(partKey(a)) ?? 0) + 1);
+    }
+  }
+  return out;
+}
+
+/**
+ * The part Builder is changing right now, from the doing line ("Changing the button “Save”"): the first part whose words the
+ * line quotes, a part whose kind the line also names going first. Null when the line names none of the sketch's parts.
+ */
+export function doingKey(doing: string | undefined, screen: readonly Part[] | undefined): string | null {
+  if (!doing || !screen?.length) return null;
+  const lower = doing.toLowerCase();
+  const quoted = screen.filter((p) => doing.includes(`“${p.t}”`));
+  const named = quoted.find((p) => lower.includes(`${p.k} “${p.t.toLowerCase()}”`));
+  const hit = named ?? quoted[0];
+  return hit ? partKey(hit) : null;
+}
+
+/** The part a built turn was about, for its brief ring on the stage: only once the stage says that turn is built. */
+export function builtKey(live: Pick<Live, "phase" | "turn"> | null, log: Log | null): string | null {
+  if (live?.phase !== "done" || !live.turn) return null;
+  const about = log?.turns.find((x) => x.turn === live.turn)?.about;
+  return about ? partKey(about) : null;
 }
 
 /** "Kenji is steering", "You're steering". */

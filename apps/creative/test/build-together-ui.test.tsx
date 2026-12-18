@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BuildTogether, TogetherMenuRow } from "../src/BuildTogether";
-import { boardOf, type Entry, type Item, type Person } from "../src/model";
+import { boardOf, type CardAbout, type Entry, type Item, type Person } from "../src/model";
 import type { Room } from "../src/rooms";
 
 const fx = vi.hoisted(() => ({
@@ -45,6 +45,7 @@ vi.mock("@mini/sdk", async (original) => {
 
 const ana: Person = { id: "ana", name: "Ana Ruiz" };
 const kenji: Person = { id: "kenji", name: "Kenji" };
+const JUN: Person = { id: "jun", name: "Jun" };
 const TURN = "abcDEF23456789xy";
 const card = (id: string, text: string, lane: string, at: number): Entry<Item> => ({ id, value: { t: "card", text, lane, by: ana, at } });
 
@@ -73,13 +74,14 @@ afterEach(async () => {
   root.remove();
 });
 
-async function show(list: Entry<Item>[], me: Person, peers: Person[] = []) {
+async function show(list: Entry<Item>[], me: Person, peers: Person[] = [], o: { onPart?: (a: CardAbout) => void; pointing?: CardAbout; readOnly?: boolean } = {}) {
   const room = fakeRoom(list);
   const board = boardOf(list, "build", me.id);
   await act(async () => {
     render(
       <>
-        <BuildTogether room={room as unknown as Room<Item>} entries={list} board={board} kind="build" me={me} peers={peers} session="s1" title="Spring launch" readOnly={false} />
+        <BuildTogether room={room as unknown as Room<Item>} entries={list} board={board} kind="build" me={me} peers={peers} session="s1" title="Spring launch" readOnly={o.readOnly ?? false}
+          {...(o.onPart ? { onPart: o.onPart } : {})} {...(o.pointing ? { pointing: o.pointing } : {})} />
         <div class="lanes">{list.filter((e) => e.value.t === "card").map((e) => <div key={e.id} class="card" data-card={e.id} />)}</div>
       </>,
       root,
@@ -207,7 +209,7 @@ describe("build an app together", () => {
     expect(stage?.textContent).toContain("Writing");
     expect(stage?.textContent).toContain("Adding the field “Search”");
     expect([...root.querySelectorAll(".tg-ticket")].map((t) => t.classList.contains("now"))).toEqual([false, true]);
-    expect([...root.querySelectorAll(".tg-part")].map((p) => p.className)).toEqual(["tg-part heading same", "tg-part field same"]);
+    expect([...root.querySelectorAll(".tg-part")].map((p) => p.className)).toEqual(["tg-part heading same", "tg-part field same now"]);
     expect(button("Stop")).toBeUndefined();
     expect(text()).toContain("Ana is steering");
 
@@ -227,5 +229,104 @@ describe("build an app together", () => {
     await act(async () => { [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')][0]?.click(); });
     expect(root.querySelector(".tg")).not.toBeNull();
     localStorage.clear();
+  });
+});
+
+describe("build an app together: point at a part to change it", () => {
+  const SAVE: CardAbout = { k: "button", t: "Save" };
+  const screen = [{ k: "heading", t: "Packing list" }, { k: "field", t: "Item" }, { k: "button", t: "Save" }] as const;
+  const staged = (o: { phase?: string; doing?: string; ask?: Record<string, unknown> | null; log?: Record<string, unknown> } = {}): Entry<Item>[] => [
+    { id: "tg:bench", value: { t: "tg:bench", by: ana, app: "Packing list", at: 1 } },
+    { id: "tg:wheel", value: { t: "tg:wheel", who: kenji, by: ana, at: 1, turns: 0 } },
+    { id: "tg:live", value: { t: "tg:live", phase: o.phase ?? "done", turn: TURN, app: "Packing list", ...(o.doing ? { doing: o.doing } : {}), screen: screen.map((p) => ({ ...p })), by: ana, at: 9 } as unknown as Item },
+    ...(o.ask ? [{ id: "tg:ask", value: o.ask as unknown as Item }] : []),
+    ...(o.log ? [{ id: "tg:log", value: o.log as unknown as Item }] : []),
+  ];
+  const withAbout = (id: string, lane: string, about: CardAbout, at = 2): Entry<Item> => ({ id, value: { t: "card", text: `Card ${id}`, lane, by: ana, at, about } });
+  const part = (words: string) => [...root.querySelectorAll<HTMLElement>(".tg-slot")].find((s) => s.querySelector(".tg-part")?.textContent?.includes(words));
+
+  it("makes each part of the stage a button that starts a card about it", async () => {
+    const onPart = vi.fn();
+    await show(staged(), kenji, [ana], { onPart });
+    const labels = [...root.querySelectorAll<HTMLButtonElement>("button.tg-part")].map((b) => b.getAttribute("aria-label"));
+    expect(labels).toEqual(["Write a card about the heading “Packing list”", "Write a card about the field “Item”", "Write a card about the button “Save”"]);
+    await act(() => { root.querySelector<HTMLButtonElement>('button.tg-part[aria-label="Write a card about the button “Save”"]')?.click(); });
+    expect(onPart).toHaveBeenCalledWith(SAVE);
+    expect(Object.keys(onPart.mock.calls[0]?.[0] as object).sort()).toEqual(["k", "t"]);
+  });
+
+  it("outlines the part a card is being written about", async () => {
+    await show(staged(), kenji, [ana], { onPart: () => {}, pointing: SAVE });
+    expect(part("Save")?.querySelector(".tg-part")?.classList.contains("pointed")).toBe(true);
+    expect(part("Item")?.querySelector(".tg-part")?.classList.contains("pointed")).toBe(false);
+  });
+
+  it("pins each part with how many cards still to build are about it, never Done's", async () => {
+    const list = [...staged(), withAbout("c1", "todo", SAVE), withAbout("c2", "doing", SAVE), withAbout("c3", "done", SAVE), withAbout("c4", "todo", { k: "field", t: "Item" })];
+    await show(list, kenji, [ana], { onPart: () => {} });
+    expect(part("Save")?.querySelector(".tg-pin [aria-hidden]")?.textContent).toBe("2");
+    expect(part("Save")?.querySelector(".tg-pin .sr-only")?.textContent).toBe(", 2 cards about this");
+    expect(part("Item")?.querySelector(".tg-pin [aria-hidden]")?.textContent).toBe("1");
+    expect(part("Packing list")?.querySelector(".tg-pin")).toBeNull();
+    // The pin sits beside the part, never inside the button it is about.
+    expect(root.querySelector("button.tg-part .tg-pin")).toBeNull();
+  });
+
+  it("view only: the parts are a picture, and the pins still show", async () => {
+    const list = [...staged(), withAbout("c1", "todo", SAVE)];
+    await show(list, kenji, [ana], { onPart: () => {}, readOnly: true });
+    expect(root.querySelectorAll("button.tg-part")).toHaveLength(0);
+    expect(root.querySelector(".tg-sketch button")).toBeNull();
+    expect(part("Save")?.querySelector(".tg-pin [aria-hidden]")?.textContent).toBe("1");
+    await act(async () => render(null, root));
+    await show(list, kenji, [ana]);
+    expect(root.querySelectorAll("button.tg-part")).toHaveLength(0);
+  });
+
+  it("sends a card about a part with its part, shows its chip on the stage, and tells Builder which part first", async () => {
+    const list: Entry<Item>[] = [
+      { id: "tg:bench", value: { t: "tg:bench", by: ana, app: "Packing list", at: 1 } },
+      { id: "tg:wheel", value: { t: "tg:wheel", who: kenji, by: ana, at: 1, turns: 0 } },
+      withAbout("c1", "todo", SAVE),
+    ];
+    const room = await show(list, kenji, [ana]);
+    expect(root.querySelector(".tg-steer-line .about-chip")?.textContent).toBe("About: Button “Save”");
+    await press("Send to build");
+    const v = room.update.mock.calls.find(([id]) => id === "tg:ask")?.[1];
+    expect(v).toMatchObject({ card: "c1", text: "Card c1", about: SAVE, state: "sent" });
+
+    // On the stage, for everyone: the ask and its part.
+    await act(async () => render(null, root));
+    const ask = { ...(v as object), turn: TURN };
+    await show([...staged({ phase: "writing", ask: { ...ask, state: "building" } }), withAbout("c1", "doing", SAVE)], JUN, [ana, kenji]);
+    expect(root.querySelector(".tg-stage .about-chip")?.textContent).toBe("About: Button “Save”");
+
+    // On the bench: the sheet shows the part, and Builder hears "On “Save”: …".
+    await act(async () => render(null, root));
+    await show([...staged({ ask }), withAbout("c1", "doing", SAVE)], ana, [kenji]);
+    expect(root.querySelector(".tg-sheet .about-chip")?.textContent).toBe("About: Button “Save”");
+    await press("Build it");
+    expect(fx.call.mock.calls[0]?.slice(0, 2)).toEqual(["build", { turn: TURN, ask: "On “Save”: Card c1", session: "Spring launch", by: "Kenji", fresh: false }]);
+  });
+
+  it("keeps the part in the log once built, and rings that part once on the stage", async () => {
+    const ask = { t: "tg:ask", turn: TURN, card: "c1", about: SAVE, text: "Bigger", fresh: false, by: kenji, at: 5, state: "building" };
+    const room = await show([...staged({ phase: "writing", ask }), withAbout("c1", "doing", SAVE)], ana, [kenji]);
+    await act(async () => { for (const f of fx.stateFns) f({ v: 1, phase: "done", turn: TURN, app: "Packing list", at: 10 }); });
+    expect(room.update.mock.calls.find(([id]) => id === "tg:log")?.[1]).toMatchObject({ turns: [{ turn: TURN, card: "c1", about: SAVE }] });
+
+    await act(async () => render(null, root));
+    await show(staged({ log: { t: "tg:log", turns: [{ turn: TURN, text: "Bigger", who: kenji, card: "c1", about: SAVE, at: 10 }], by: ana, at: 10 } }), kenji, [ana]);
+    expect(part("Save")?.querySelector(".tg-part")?.classList.contains("changed")).toBe(true);
+    expect(part("Item")?.querySelector(".tg-part")?.classList.contains("changed")).toBe(false);
+  });
+
+  it("gives the part Builder is changing now its own ring, apart from its pin", async () => {
+    const ask = { t: "tg:ask", turn: TURN, text: "Bigger", fresh: false, by: kenji, at: 5, state: "building" };
+    await show([...staged({ phase: "writing", doing: "Changing the button “Save”", ask }), withAbout("c1", "todo", SAVE)], kenji, [ana]);
+    const save = part("Save");
+    expect(save?.querySelector(".tg-part")?.classList.contains("now")).toBe(true);
+    expect(save?.querySelector(".tg-pin")?.classList.contains("now")).toBe(false);
+    expect(part("Item")?.querySelector(".tg-part")?.classList.contains("now")).toBe(false);
   });
 });

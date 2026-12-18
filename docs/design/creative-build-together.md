@@ -27,8 +27,27 @@ A build session in Creative (the To build, Building and Done lanes) can make one
      order; a part that is new since the last look glows in, and a part that is gone folds away.
    When the change is in, the stage rings once ("Built · turn 3"), the card moves to Done with a small "Built together" mark,
    and the wheel turns: the ring glides from the steerer's face to the next person's ("Your turn to steer, Jun").
-5. **Point at a part to change it** (milestone 2). Press a part on the stage sketch and a card about that part starts in To
-   build, tied to it (Creative's card `about`), with a numbered pin on the part. The loop is: point, write, vote, steer, build.
+5. **Point at a part to change it.** The loop is: point, write, vote, steer, build. It reuses Trail's card about a part
+   (`aboutPart.ts`, `AboutChip.tsx`, the card's `about`), with no mechanism of its own:
+   - **Point.** Where the person can write (not view only, not once the session ended), each part of the stage sketch is a
+     button, "Write a card about the button “Save”". Pressing it does exactly what a press on Trail's sketch does in a review
+     (Session's `startAbout`): the To build lane's add field takes the focus holding that part ("Add something to build, about
+     the button “Save”") with the part's chip, which can be taken off; nothing is written until the person posts the card, and
+     the card keeps the part. While that card is being written, the part on the stage keeps a dashed outline. The parts give
+     under a press (the kit's press scale) and lift a soft accent edge under the pointer.
+   - **Pins.** Every card in To build or Building (not Done) about a part on the sketch puts a small numbered pin on that part's
+     corner: how many such cards there are, "2 cards about this" in words. One pin per kind and words, on the first part with
+     them. A pin springs in when it appears and again when its number changes. Pins show in view only too, where the parts
+     are only a picture. The pin sits beside the part, never inside it: the part Builder is changing now (the one the doing
+     line quotes, "Changing the button “Save”") breathes a soft accent ring of its own, and a new part's glow stays on the
+     part.
+   - **Steer and build.** Up next, the cards to choose from, the ask on the stage and the bench person's sheet show a card's
+     part as its chip ("About: Button “Save”"). The ask keeps the part (`about` on `tg:ask`), and Builder hears it the way its
+     own "Change this" says a note on a part: "On “Save”: make it bigger" (cut to the link's 1200 characters from the end, so
+     the part always goes).
+   - **Built.** The log keeps the part of each built turn; once the stage says that turn is built, the part it was about rings
+     once, in the colour the stage rings Built in. Creative's Trail lab need not be on for any of this: in a build
+     session, Build an app together alone keeps the part and shows its chips.
 6. **Made together** (milestone 3). The stage keeps a short log of the turns (what was asked, who steered, when). Finishing
    shows the app's name with everyone who wrote, voted or steered a built turn: "Made together by Ana, Kenji and Jun".
 
@@ -47,7 +66,7 @@ stage says "Stopped. Nothing changed", like Watch it work.
   a second and at once on a change of phase. Everyone else draws the stage from the room: no one else needs Builder.
 - **The session's own entries** (Creative's model, strict like every other item): `tg:bench` (who builds), `tg:wheel` (who
   steers), `tg:ask` (the ask on the stage, its card and turn), `tg:live` (the mirrored stage) and `tg:log` (built turns, at
-  most 24). Names are the session's own people; only the steerer's first name and the ask's words go to Builder.
+  most 24). An ask and a built turn from a card about a part keep that part (`about`: its kind and words only). Names are the session's own people; only the steerer's first name and the ask's words go to Builder.
 
 ## References, and how it goes further
 
@@ -65,5 +84,7 @@ one canvas at once. Mini goes further in three ways:
 
 - Nothing builds without the bench person's own press, on their own device. No agent permission is widened: Builder does
   what it does when that person types an ask.
-- What leaves Builder is words: step names, part words, the app's name, one line of what it is changing.
-- With reduced motion, the ring jumps, parts appear without glowing in and the pointer does not glide.
+- What leaves Builder is words: step names, part words, the app's name, one line of what it is changing. What goes to Builder
+  of a card about a part is that part's words, never who wrote the card.
+- With reduced motion, the ring jumps, parts appear without glowing in and the pointer does not glide; pins simply appear, the
+  part being changed keeps a still ring, and a built part's ring stays still instead of spreading out.

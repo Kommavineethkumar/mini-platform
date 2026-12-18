@@ -52,7 +52,7 @@ import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, R
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
-import { BuildTogether, TogetherMenuRow } from "./BuildTogether";
+import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CatchMeUp } from "./CatchMeUpPanel";
@@ -60,13 +60,14 @@ import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, 
 import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
 import { SessionPour, usePourSwitch } from "./SessionPour";
 import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
+import { togetherLab } from "./together";
 import { cardIdOf } from "./cardsLink";
 import { calmPresence, keepOffBoard, rawRoom, sameMapOr } from "./calmPresence";
 import { PLAY_KEY, SAY_KEY } from "./play";
 import { ChangedMark } from "./ChangedMark";
 import { ScreenPeek } from "./ScreenPeek";
 import { useSessionWhere } from "./SessionWhereChip";
-import { AboutChip, AboutDraftChip } from "./AboutChip";
+import { AboutChip, AboutDraftChip, AboutLab } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
@@ -2185,6 +2186,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     }, failure ? () => shown(failure) : undefined);
   }, []);
 
+  // Build an app together (Labs; BuildTogether.tsx): in a build session its stage starts cards about a part, as Trail's sketch does.
+  const togetherOn = useTogetherLab() && kind === "build";
+  const togetherHere = useRef(togetherOn);
+  togetherHere.current = togetherOn;
   const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules });
   ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules };
   const copyRequest = useRef(0);
@@ -2443,8 +2448,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const { room: r, me: self, session } = ctxRef.current;
     if (!r) return;
     const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
-    // A card about a part keeps it only while Creative's Trail lab is on (the chip that offered it is gone otherwise).
-    const keep = about && (() => { try { return trailLab(mini.settings); } catch { return false; } })();
+    // A card about a part keeps it only while a lab that offers it is on (the chip that offered it is gone otherwise): Trail's,
+    // or in a build session Build an app together's, whose stage points at parts too.
+    const keep = about && (() => { try { return trailLab(mini.settings) || (togetherHere.current && togetherLab(mini.settings)); } catch { return false; } })();
     const card: Card = { t: "card", text, lane, by: self, at: Date.now(), ...(keep ? { about } : {}) };
     void track(r.update(id, card)).catch((e: unknown) => {
       if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
@@ -3000,6 +3006,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [cards]);
 
   return (
+    // Cards about a part show their chips in a build session with Build an app together on, whose stage starts them.
+    <AboutLab.Provider value={togetherOn}>
     <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}`}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
@@ -3137,7 +3145,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && roundLive && round && (
         <RoundBar round={round} count={roundTally} canRun={canRun} onFinish={finishRound} />
       )}
-      {room && !loading && kind === "build" && <BuildTogether room={room} entries={rs.entries} board={board} kind={kind} me={me} peers={peers} session={opening.session} title={opening.title} readOnly={rs.readOnly} />}
+      {room && !loading && kind === "build" && (
+        <BuildTogether room={room} entries={rs.entries} board={board} kind={kind} me={me} peers={peers} session={opening.session} title={opening.title} readOnly={rs.readOnly}
+          onPart={aboutOpen ? startAbout : undefined} pointing={aboutOpen ? aboutAsk?.about : undefined} />
+      )}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />
       )}
@@ -3222,5 +3233,6 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>
+    </AboutLab.Provider>
   );
 }
