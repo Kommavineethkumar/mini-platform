@@ -294,14 +294,22 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
     }
     case "copyLinks": await copyAndToast(e.text, `Copied ${e.count} links`, "Couldn't copy the links"); break;
     case "reopenClosedAll": {
-      // A published row may outlive the Labs switch; check again before consuming the current history.
-      const enabled = () => closedTabsOn.peek();
+      // An Off retires a pending batch press before selection, even if Labs comes back while the ring read waits.
+      const wasEnabled = closedTabsOn.peek();
+      let enabled = wasEnabled;
+      let enteredSelection = false;
+      const unwatch = closedTabsOn.subscribe((on) => { if (!on) enabled = false; });
       try {
-        const back = enabled() ? await reopenSessionClosed(sessionStart, enabled) : [];
+        const back = wasEnabled ? await reopenSessionClosed(sessionStart, () => {
+          if (enabled) enteredSelection = true;
+          return enabled;
+        }) : [];
+        if (wasEnabled && !enabled && !back.length) break;
         mini.ui.toast(back.length === 0 ? "No closed tabs to reopen." : back.length === 1 ? "Reopened 1 tab." : `Reopened ${back.length} tabs.`);
       } catch {
-        mini.ui.toastError("Couldn’t confirm which closed tabs reopened. Check your open tabs before trying again.");
-      }
+        // After selection the write may have started, so still report any uncertainty.
+        if (enabled || enteredSelection) mini.ui.toastError("Couldn’t confirm which closed tabs reopened. Check your open tabs before trying again.");
+      } finally { unwatch(); }
       break;
     }
     case "reopenGroup": {

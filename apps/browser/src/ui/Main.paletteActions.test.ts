@@ -293,6 +293,77 @@ describe("Reopen closed tabs", () => {
     expect(said()).toEqual([expect.stringMatching(/^(Reopened 1 tab\.|Reopened \d+ tabs\.|No closed tabs to reopen\.)$/)]);
   });
 
+
+  it.each([false, true])("does not consume held batch Reopen after the Lab visit ends (re-enable=%s)", async (reenable) => {
+    await fresh(() => open("batch-front"));
+    const { watchClosedTabs, CLOSED_TABS_COMMAND } = await import("../closedTabsLab");
+    const { markSessionStart } = await import("../sidebar");
+    const { KV } = await import("../core/types");
+    const { loadClosed } = await import("../tabActions");
+    const noon = new Date(2026, 5, 10, 12).getTime();
+    const row = (id: string, ago: number) => ({ url: `https://${id}.example/`, title: id, closedAt: noon - ago });
+    const newest = row("one", 1000), previous = row("two", 2000), tooOld = row("earlier", 2 * 3_600_000);
+    const kept = [newest, previous, tooOld];
+    const original = await mini.kv.get(KV.closed);
+    const originalRead = mini.kv.get.bind(mini.kv);
+    const originalWrite = mini.kv.set.bind(mini.kv);
+    vi.setSystemTime(noon);
+    markSessionStart(noon - 3_600_000);
+    const unwatch = watchClosedTabs(mini);
+    const shell = (on: boolean) => { for (const fn of [...commandListeners]) fn({ name: CLOSED_TABS_COMMAND, args: { on } }); };
+    await mini.kv.set(KV.closed, kept);
+    await loadClosed();
+    shell(true);
+
+    let release = () => {};
+    let entered = () => {};
+    let intercept = true;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const reading = new Promise<void>(resolve => { entered = resolve; });
+    const get = vi.spyOn(mini.kv, "get").mockImplementation(async (key, ...args) => {
+      if (key === KV.closed && intercept) { intercept = false; entered(); await held; }
+      return originalRead(key, ...args);
+    });
+    let writes = 0;
+    const set = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value, workspace) => {
+      if (key === KV.closed) writes++;
+      return originalWrite(key, value, workspace);
+    });
+    const pending = run(IDS.reopen, ctxOf(user));
+    try {
+      await reading;
+      shell(false);
+      if (reenable) shell(true);
+      release();
+      await pending;
+      expect(tabs.peek().tabs.map(t => t.url)).toEqual(["https://batch-front.example/"]);
+      expect(await originalRead(KV.closed)).toEqual(kept);
+      expect(writes).toBe(0);
+      expect(said()).toEqual([]);
+      expect(toastError).not.toHaveBeenCalled();
+
+      if (!reenable) shell(true);
+      toast.mockClear();
+      expect(await run(IDS.reopen, ctxOf(user))).toEqual({ ok: true });
+      expect(tabs.peek().tabs.map(t => t.url).sort()).toEqual(["https://batch-front.example/", newest.url, previous.url]);
+      expect(tabs.peek().tabs.find(t => t.id === tabs.peek().activeId)?.url).toBe(newest.url);
+      expect(await originalRead(KV.closed)).toEqual([tooOld]);
+      expect(writes).toBe(1);
+      expect(said()).toEqual(["Reopened 2 tabs."]);
+    } finally {
+      release();
+      await pending.catch(() => {});
+      get.mockRestore();
+      set.mockRestore();
+      unwatch();
+      markSessionStart(0);
+      vi.useRealTimers();
+      if (original === undefined) await mini.kv.delete(KV.closed);
+      else await originalWrite(KV.closed, original);
+      await loadClosed();
+    }
+  });
+
   it("refuses a private tab in front", async () => {
     closedTabsOn.value = true;
     await fresh(() => open("hush", { private: true }));
