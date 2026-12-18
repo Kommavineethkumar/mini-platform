@@ -840,7 +840,9 @@ function Thread({ id, summary, msgs, me, receiptTarget, contextOwner, names, lea
         {status === "ready" && more && (
           <div class="msg-more">
             <AutoChunkSentinel enabled={!older && !olderFailed} root={log.current} rootMargin="320px 0px" onReach={loadOlder} />
-            {olderFailed && <p role="status">Could not load earlier messages.</p>}
+            {olderFailed && <p role="status">{older
+              ? "Checking earlier messages…"
+              : "Could not load earlier messages. You can still read the messages shown here."}</p>}
             <Button size="sm" disabled={older} onClick={pressOlder}>
               {older ? "Loading…" : olderFailed ? "Retry earlier messages" : "Show earlier messages"}
             </Button>

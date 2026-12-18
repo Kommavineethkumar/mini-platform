@@ -2125,3 +2125,47 @@ it.each(["reveals the row", "row is already visible", "newer focus"] as const)(
     }
   },
 );
+
+it.each(["confirm", "refuse"] as const)("shows a current status while retrying Portal's earlier messages: %s", async settlement => {
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  world.linkHistoryFailure = true;
+  try {
+    await mount();
+    await open(/^Channel: design/);
+    const log = must(root.querySelector('[role="log"]'));
+    const cue = () => log.querySelector('.msg-more [role="status"]');
+    await act(() => button(/^Show earlier messages$/).click());
+    await settle();
+    const failed = "Could not load earlier messages. You can still read the messages shown here.";
+    expect.soft(cue()?.textContent).toBe(failed);
+    expect(items()).toContain("message 60");
+    expect(items()).not.toContain("message 1");
+
+    world.linkHistoryGate = waiting;
+    const retry = button(/^Retry earlier messages$/);
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(log.getAttribute("aria-busy")).toBe("true"));
+    expect.soft(cue()?.textContent).toBe("Checking earlier messages…");
+    expect(items()).toContain("message 60");
+    expect(items()).not.toContain("message 1");
+    expect(button(/^Loading…$/).disabled).toBe(true);
+    const pageRead = ["history", "c1", 0, 10];
+    expect(world.calls.filter(([kind,id,since,limit]) => kind === "history" && id === "c1" && since === 0 && limit === 10))
+      .toEqual([pageRead, pageRead]);
+
+    world.linkHistoryFailure = settlement === "refuse";
+    await act(async () => { release(); await waiting; });
+    await vi.waitFor(() => expect(log.getAttribute("aria-busy")).toBe("false"));
+    expect(items()).toContain("message 60");
+    if (settlement === "confirm") {
+      expect(cue()).toBeNull();
+      expect(items()).toContain("message 1");
+    } else {
+      expect.soft(cue()?.textContent).toBe(failed);
+      expect(items()).not.toContain("message 1");
+      expect(button(/^Retry earlier messages$/)).toBeTruthy();
+    }
+    expect(world.calls.some(([kind]) => kind === "send" || kind === "mail.send")).toBe(false);
+  } finally { release(); }
+});
