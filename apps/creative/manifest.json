@@ -175,6 +175,13 @@
       "title": "Labs: Live sessions from the Schedule",
       "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLobby",
+      "type": "boolean",
+      "title": "Labs: Waiting room for live sessions",
+      "description": "A live session opens on a waiting room until someone starts it: a round table where the people here sit, the host is marked, and the people the event invited wait on an outer ring until they come in. In the middle, a countdown to the start time with a ring that closes over the last quarter of an hour. Press someone's face to wave at them; say you're ready and a check shows on your seat. When the host starts, everyone gathers to the middle and the room opens into the board. Someone who opens a session that is already running gets one line saying who started it and when, who is here and what is on screen. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
