@@ -1761,3 +1761,37 @@ it("moves Home and End to the exact ends of the filtered conversation list witho
     expect(world.calls).toEqual(calls);
   } finally { foreground.mockRestore(); }
 });
+
+it("does not search or label Portal Mail by an unconfirmed older reply subject", async () => {
+  const old = { ...world.convs[2], title: "Planning archive", head: 1,
+    last: { id: "c3-m1", seq: 1, from: me, at: 1000, preview: "Earlier wording", subject: "Changed routing note" } };
+  world.convs = [old, { ...old, id: "other-mail", title: "Separate archive",
+    last: { ...old.last, id: "other-mail-1", preview: "Confirmed separate wording" } }];
+  await mount();
+  const search = must(root.querySelector<HTMLInputElement>('input[type=search]'));
+  const keys = () => rows().map(row => row.dataset.conversation);
+  await type(search, "Changed routing note");
+  expect(keys()).toEqual(["c3", "other-mail"]);
+  const current = must(rows()[0]);
+  const reads = () => world.calls.filter(([k]) => k === "conversations").length;
+  await act(() => {
+    emitPortal("portal.message.created", { account: "acct", orgId: "org1", data: { conversation: "c3", seq: 2, kind: "mail" } });
+  });
+  expect(keys()).toEqual(["other-mail"]);
+  await type(search, "Planning archive");
+  expect(keys()).toEqual(["c3"]);
+  const shown = must(rows()[0]);
+  expect(shown.getAttribute("aria-label")).toBe("Mail: Planning archive");
+  expect(shown.querySelector(".msg-row-line")?.textContent?.trim()).toBe("");
+  expect(current.getAttribute("data-conversation")).toBe("c3");
+  await vi.waitFor(() => expect(reads()).toBe(2), { timeout: 1500 });
+  expect(must(rows()[0]).getAttribute("aria-label")).toBe("Mail: Planning archive");
+  await type(search, "Exact final handover");
+  expect(keys()).toEqual([]);
+  world.convs = [{ ...old, head: 2, last: { id: "c3-m2", seq: 2, from: me, at: 2000,
+    preview: "New exact wording", subject: "Exact final handover" } }, world.convs[1]];
+  await act(() => emitPortal("portal.resync", { account: "acct", orgId: "org1" }));
+  await vi.waitFor(() => expect(must(rows()[0]).getAttribute("aria-label")).toBe("Mail: Exact final handover. You: New exact wording"), { timeout: 1500 });
+  expect(keys()).toEqual(["c3"]);
+  expect(world.calls.map(([k]) => k)).toEqual(["conversations", "inbox", "conversations", "inbox", "conversations", "inbox"]);
+});

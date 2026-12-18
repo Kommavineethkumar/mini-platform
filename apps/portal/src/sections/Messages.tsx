@@ -288,7 +288,12 @@ export function Messages() {
 
   const [kind, setKind] = useState<KindFilter>("all");
   const [q, setQ] = useState("");
-  const shown = useMemo(() => filterConversations(convs, kind, q, names, me), [convs, kind, q, names, me]);
+  const shown = useMemo(() => {
+    // A reply subject is part of the preview, not the stable conversation title. Search and display use the same known head.
+    const current = convs.map(c => c.kind === "mail" && c.last && c.last.seq !== Math.max(c.head, observedHeads.get(c.id) ?? 0)
+      ? { ...c, last: undefined } : c);
+    return filterConversations(current, kind, q, names, me);
+  }, [convs, kind, q, names, me, observedHeads]);
   const [creating, setCreating] = useState<ConversationKind | null>(() => (s.nav.params.to ? "dm" : null));
   // A follow-up from My requests (PTL-18) opens a new direct message to that person; the person still checks and sends it.
   const [startTo, setStartTo] = useState(s.nav.params.to ?? "");
