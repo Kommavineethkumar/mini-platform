@@ -938,6 +938,39 @@ describe("buoys, the river across and the next two islands", () => {
     expect(mock.cap).toHaveBeenCalledWith("storage.kv", "get", { key: LAYOUT_KEY });
   });
 
+  it("identifies the Only me island when it otherwise matches the shared one", async () => {
+    restoreWidth = frameWidth(400);
+    mock.installed = [];
+    mock.shared = [{ id: "shared-review", seq: 1, value: ev({ title: "Review" }) }];
+    mock.mine = [{ id: "personal-review", seq: 1, value: ev({ title: "Review" }) }];
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("River")).toBeTruthy());
+    await act(() => need(button("River"), "River").click());
+    const cards = () => [...root.querySelectorAll<HTMLButtonElement>(".river-islands .river-isle")];
+    await vi.waitFor(() => expect(cards()).toHaveLength(2));
+    expect(cards().map((card) => card.querySelector(".t")?.textContent)).toEqual(["Review", "Review"]);
+    const detail = (card: HTMLButtonElement) => card.querySelector(".river-stone-when")?.textContent ?? "";
+    expect(cards().filter((card) => detail(card).startsWith("Only me · "))).toHaveLength(1);
+    const mine = need(cards().find((card) => detail(card).startsWith("Only me · ")), "Only me review");
+    const shared = need(cards().find((card) => card !== mine), "shared review");
+    expect(detail(mine).slice("Only me · ".length)).toBe(detail(shared));
+
+    const audience = () => root.querySelector("[role=dialog] .audience")?.textContent?.trim();
+    await act(() => mine.click());
+    await vi.waitFor(() => expect(audience()).toBe("Only you, on this device"));
+    expect(mineGet).toHaveBeenCalledExactlyOnceWith("personal-review");
+    await closeDialog();
+    await act(() => shared.click());
+    await vi.waitFor(() => expect(audience()).toBe("Everyone in Team"));
+    expect(dialogTitle()).toBe("Review");
+    await closeDialog();
+    expect(sharedUpdate).not.toHaveBeenCalled();
+    expect(mineUpdate).not.toHaveBeenCalled();
+    expect(mineRemove).not.toHaveBeenCalled();
+    expect(mock.call).not.toHaveBeenCalled();
+    expect(mock.openView).not.toHaveBeenCalled();
+  });
+
   it("in a narrow pane, shows just now and the next two islands first, runs down whatever was chosen, and plans from the whole day", async () => {
     mock.cap.mockImplementation(async (...args: unknown[]) => ((args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {}));
     restoreWidth = frameWidth(400);

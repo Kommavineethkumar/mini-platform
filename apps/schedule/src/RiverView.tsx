@@ -402,7 +402,7 @@ export function NextIslands({ today, now, hour12, onOpen }: { today: Occurrence[
   const isle = (o: Occurrence) => (
     <button type="button" class={`river-isle ${o.value.kind} ${statusOf(o.value, now)}`} onClick={() => onOpen(o)}>
       <span class="river-stone-title"><Icon name={o.private ? "lock" : KIND_ICON[o.value.kind]} size={11} /><span class="t">{o.value.title}</span></span>
-      <span class="river-stone-when">{rangeLabel(o.value.start, o.value.end, hour12)}</span>
+      <span class="river-stone-when">{o.private && "Only me · "}{rangeLabel(o.value.start, o.value.end, hour12)}</span>
     </button>
   );
   return (
