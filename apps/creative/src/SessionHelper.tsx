@@ -86,11 +86,57 @@ function otherTarget(board: Board, spot: string | null, last: string | null, vei
 }
 
 /** Light the cards a theme is about, on this screen only. Returns how to put the light out. */
-function light(ids: readonly string[], scroll: boolean): () => void {
+function light(ids: readonly string[], scroll: boolean, visit = false): () => void {
   const els = ids.flatMap((id) => [...document.querySelectorAll<HTMLElement>(`.creative-app .card[data-card="${CSS.escape(id)}"]`)]);
   els.forEach((el, i) => { el.classList.add("helper-lit"); el.style.setProperty("--hl", String(i)); });
   if (scroll && els[0]) els[0].scrollIntoView({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
-  return () => els.forEach((el) => { el.classList.remove("helper-lit"); el.style.removeProperty("--hl"); });
+  const away = visit ? tour(els) : null;
+  return () => { away?.(); els.forEach((el) => { el.classList.remove("helper-lit", "helper-touched"); el.style.removeProperty("--hl"); }); };
+}
+
+/** How long the helper's face stays at each card it visits, and how long it takes to go home. */
+const VISIT_MS = 520;
+const HOME_MS = 360;
+const tourMs = (n: number): number => VISIT_MS * (n + 0.6) + HOME_MS;
+
+/**
+ * The helper leaves its seat and goes to the cards it talks about: a small copy of its face glides from the line to
+ * each card's corner in turn and taps it, then floats home. It is drawn in the agent colour with the word "Helper" so it
+ * never reads as a person's cursor, it is only on the screen that pressed, and it does not travel under Reduce Motion.
+ * Returns how to call it back early.
+ */
+function tour(cards: readonly HTMLElement[]): (() => void) | null {
+  const seat = document.querySelector<HTMLElement>(".creative-app .helper-strip .helper-face");
+  const app = seat?.closest<HTMLElement>(".creative-app");
+  const face = seat?.firstElementChild;
+  if (!seat || !app || !face || cards.length === 0 || motionLevel() !== "full") return null;
+  const g = document.createElement("div");
+  g.className = "helper-guide";
+  g.setAttribute("aria-hidden", "true");
+  g.append(face.cloneNode(true));
+  const tag = document.createElement("span");
+  tag.className = "helper-guide-tag";
+  tag.textContent = "Helper";
+  g.append(tag);
+  const at = (r: DOMRect, x: number, y: number) => g.style.setProperty("translate", `${Math.round(r.left + x)}px ${Math.round(r.top + y)}px`);
+  const home = () => at(seat.getBoundingClientRect(), 0, 0);
+  home();
+  app.append(g);
+  seat.classList.add("helper-away");
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  cards.forEach((el, i) => {
+    timers.push(setTimeout(() => {
+      cards[i - 1]?.classList.remove("helper-touched");
+      const r = el.getBoundingClientRect();
+      at(r, r.width - 18, -14);
+      el.classList.add("helper-touched");
+    }, VISIT_MS * (i + 0.5)));
+  });
+  const back = () => { home(); g.classList.add("going"); };
+  const gone = () => { g.remove(); seat.classList.remove("helper-away"); };
+  timers.push(setTimeout(() => { cards.at(-1)?.classList.remove("helper-touched"); back(); }, VISIT_MS * (cards.length + 0.6)));
+  timers.push(setTimeout(gone, tourMs(cards.length)));
+  return () => { for (const t of timers) clearTimeout(t); gone(); };
 }
 
 export function SessionHelper(p: SessionHelperProps) {
@@ -300,13 +346,22 @@ function NoteView({ note, fresh, board, stacks, room, me, track, failed, said }:
 }) {
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
   const lit = useRef<(() => void) | null>(null);
-  const out = () => { lit.current?.(); lit.current = null; };
+  // A pressed light (and the helper's visit) runs its course; a hover's light goes when the pointer does.
+  const pinned = useRef(false);
+  const out = () => { lit.current?.(); lit.current = null; pinned.current = false; };
+  const unhover = () => { if (!pinned.current) out(); };
   useEffect(() => out, []);
   const hold = (ids: readonly string[], scroll: boolean, ms?: number) => {
+    if (ms === undefined && pinned.current) return;
     out();
-    const off = light(ids.filter((id) => cards.has(id)), scroll);
+    const here = ids.filter((id) => cards.has(id));
+    // A press (not a hover) sends the helper's face over to the cards.
+    const off = light(here, scroll, ms !== undefined);
     lit.current = off;
-    if (ms) setTimeout(() => { if (lit.current === off) out(); }, ms);
+    if (ms) {
+      pinned.current = true;
+      setTimeout(() => { if (lit.current === off) out(); }, Math.max(ms, tourMs(here.length)));
+    }
   };
   const stackGroup = (g: NoteGroup) => {
     if (!stacks) return;
@@ -330,7 +385,7 @@ function NoteView({ note, fresh, board, stacks, room, me, track, failed, said }:
           {note.asks.map((q, i) => <li key={q} style={{ "--ai": String(i) } as JSX.CSSProperties}>{q}</li>)}
         </ol>
       )}
-      {about && <button type="button" class="helper-chip" onClick={() => hold([about.id], true, LIT_MS)} onMouseEnter={() => hold([about.id], false)} onMouseLeave={out}>Show the card</button>}
+      {about && <button type="button" class="helper-chip" onClick={() => hold([about.id], true, LIT_MS)} onMouseEnter={() => hold([about.id], false)} onMouseLeave={unhover}>Show the card</button>}
       {groups.length > 0 && (
         <ul class="helper-groups" aria-label="Themes">
           {groups.map((g, i) => {
@@ -338,7 +393,7 @@ function NoteView({ note, fresh, board, stacks, room, me, track, failed, said }:
             return (
               <li key={`${g.lane}:${g.cards[0]}`} style={{ "--gi": String(i) } as JSX.CSSProperties}>
                 <button type="button" class="helper-chip" aria-label={`${g.name}, ${n} cards. Show them`}
-                  onClick={() => hold(g.cards, true, LIT_MS)} onMouseEnter={() => hold(g.cards, false)} onMouseLeave={out} onFocus={() => hold(g.cards, false)} onBlur={out}>
+                  onClick={() => hold(g.cards, true, LIT_MS)} onMouseEnter={() => hold(g.cards, false)} onMouseLeave={unhover} onFocus={() => hold(g.cards, false)} onBlur={unhover}>
                   <span class="helper-chip-name">{g.name}</span><span class="helper-chip-n">{n}</span>
                 </button>
                 {stacks && <Button size="sm" kind="ghost" icon="layers" onClick={() => stackGroup(g)}>Stack them</Button>}
