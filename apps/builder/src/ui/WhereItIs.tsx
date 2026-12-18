@@ -2,13 +2,14 @@
 // the Trail path ("… › Builder · Tally") becomes a button once Builder knows a place the app has gone to. Pressing it opens one
 // small panel under the chip, the kit's Popover as a dialog (Escape and a press outside close it; the focus moves in and goes
 // back to the chip), with one row per place, in order: the board, the review session, the talk about the differences from the
-// sketch (talkHome.ts; it arrives once Creative answers, never while the panel waits), the sketch it was made from. Each row is
-// the place's app mark and name, its state in a short phrase, and exactly one action: Update where that place shows an older
-// version (that place only), else Open through Builder's re-checked way back. Nothing is added to the strip itself.
+// sketch (talkHome.ts; it arrives once Creative answers, never while the panel waits, and says "Creative review not confirmed" when
+// a later ask gets no answer), the sketch it was made from. Each row is
+// the place's app mark and name, its state in a short phrase, and exactly one action: Update where this device sent that place an
+// older version (that place only), else Open through Builder's re-checked way back. Nothing is added to the strip itself.
 //
 // Notes from one place: a row's notes count is a quiet link ("3 notes from Launch board") that closes the panel and opens the
 // strip's list showing only that place's notes. Update's result is said in its own row, in a polite live region, while the
-// strip says it too; the row's state then reads "Shows this version".
+// strip says it too; the row's state then reads "Sent this version".
 //
 // Motion: the panel fades and scales in as every kit popover does; its rows arrive a beat apart, like the Trail chips. With
 // reduced motion (Settings, else the system), or in a hidden frame, nothing moves. Kit tokens only (WhereItIs.css).

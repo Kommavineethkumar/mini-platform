@@ -17,10 +17,13 @@
 //   7. The board knows the session: Creative asks Canvas `boards {session}`; Canvas asks Creative's cards and says `older`.
 //   8. Update from the session: Creative's Update link carries `inStep`; Canvas's `readInStepHint` takes it.
 //
+// Then, with the other apps not there (Say only what was confirmed): each app's Trail rows say plainly what the other app did not
+// confirm, in the same shared words for the same situation, and nothing claims the other app's state.
+//
 // And over everything that crossed between the apps (every link message, call, answer and hand-off): no person's name, id,
 // presence or vote, by a deny-list of keys and the values planted in the fixtures.
 import { afterEach, describe, expect, it } from "vitest";
-import { keepTrail, withTrail } from "@mini/kit";
+import { keepTrail, TRAIL_BOARD_NOT_CONFIRMED, TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, withTrail } from "@mini/kit";
 import {
   serveWorkCards, serveWorkFeedback, workCardsSource, workFeedbackSource, type CollabRoomOptions, type Kv, type LinkProvider,
   type MiniCollab, type MiniLink, type WorkFeedbackSource, type WorkOutlineUpdate, type WorkUpdateCounts,
@@ -40,6 +43,7 @@ import { isBox, transact, type BoxShape, type Doc, type DocOp, type ShapeId } fr
 import { sketchInStepPlan } from "../../../../apps/canvas/src/screenSketch";
 import { readSessionBoards } from "../../../../apps/canvas/src/sessionBoards";
 import { arrivalCardIds, keepSessionCards, readSessionCards as readCanvasSessionCards, SESSION_CARDS_KEY, sessionArrivalRecord, sessionArrivals } from "../../../../apps/canvas/src/sessionInStep";
+import { frameWhere, talkState as canvasTalkState } from "../../../../apps/canvas/src/frameWhere";
 import { readInStepHint, wantedFirst } from "../../../../apps/canvas/src/sessionUpdate";
 import { keepSketchReviewIn as canvasKeepSketchReview, newSketchKey, sketchReviewIn } from "../../../../apps/canvas/src/sketchReview";
 import { keptCompare } from "../../../../apps/canvas/src/sketchKept";
@@ -59,7 +63,7 @@ import { handoffId as creativeHandoffId, readBack as creativeReadBack, sendTo as
 import { appOutlineId, boardOf, isAppOutline, newSessionId, parseParams, validItem, type Card, type Item, type Kind, type SessionInfo, type Vote } from "../../../../apps/creative/src/model";
 import { arrivalSketchKey, followSketch, keepSketchReviewIn as creativeKeepSketchReview, readSketchReviews, SKETCH_REVIEWS_KEY } from "../../../../apps/creative/src/reviewFollows";
 import { updateSession } from "../../../../apps/creative/src/sessionInStep";
-import { sessionFacts, sessionWhere, type SessionBoard } from "../../../../apps/creative/src/sessionWhere";
+import { boardsAfter, sessionFacts, sessionWhere, type SessionBoard } from "../../../../apps/creative/src/sessionWhere";
 import { arrivalSketch, keepSketch as creativeKeepSketch, keptSketch } from "../../../../apps/creative/src/sketchSession";
 import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionIn, unseenSeeds } from "../../../../apps/creative/src/talkAgain";
 import { arrivalSeeds, type SeedCard } from "../../../../apps/creative/src/talkOver";
@@ -68,7 +72,7 @@ import { openRoomEntries, openRoomOf, readBook as readCreativeBook, sessionTrail
 import { keepSketch as builderKeepSketch, madeArgs, markTold, missingParts, sketchFor, type SketchBook } from "../../../../apps/builder/src/core/arrivedSketch";
 import { canvasOutline, readPromptArrival, screenOf, sendTo as builderSendTo, type AppSummary } from "../../../../apps/builder/src/core/handoff";
 import { markReviewTold, reviewMadeArgs } from "../../../../apps/builder/src/core/reviewFollows";
-import { actionWords, askTalk, wherePlaces } from "../../../../apps/builder/src/core/whereItIs";
+import { actionWords, askTalk, talkAfter, talkState as builderTalkState, wherePlaces } from "../../../../apps/builder/src/core/whereItIs";
 
 // ------------------------------------------------------------------ the people in the fixtures, who must never cross
 
@@ -477,7 +481,9 @@ describe("Trail, end to end", () => {
     room(talkSession).set(settled, { value: { ...(room(talkSession).get(settled)?.value as Card), lane: "good" }, at: Date.now() });
     const going = await canvasAsks.talk(talk1.mark.key);
     expect(going).toEqual({ state: "started", cards: 4, done: 1 });
-    expect(talkedLine(going)).toBe("Talked over in Creative · 1 of 4 cards done");
+    expect(talkedLine(going)).toBe("Review started in Creative · 1 of 4 cards done");
+    // Where this frame went says the same counts, in the same words Builder's Where this app is uses (6b).
+    expect(canvasTalkState(going)).toBe("1 of 4 cards done");
     expect(await canvasAsks.talk("0000000000000000")).toEqual({ state: "none" });
 
     // ---------------------------------------------------------------- 6b. the talk in Where this app is
@@ -498,6 +504,10 @@ describe("Trail, end to end", () => {
     expect(builderPlaces.map((p) => p.kind)).toEqual(["board", "session", "talk", "sketch"]);
     const talkRow = builderPlaces.find((p) => p.kind === "talk");
     expect(talkRow).toMatchObject({ app: "creative", name: "Talk about the differences", state: "1 of 4 cards done", action: "open" });
+    // One vocabulary: the same answer reads the same in Canvas's Where this frame went.
+    expect(talkRow?.state).toBe(canvasTalkState(going));
+    // The board and the session say what Builder sent there, not what they show now.
+    expect(builderPlaces.slice(0, 2).map((p) => p.state)).toEqual(["Sent this version", "Sent this version"]);
     expect(talkRow && actionWords(talkRow)).toEqual({ text: "Open", label: "Open the talk about the differences in Creative" });
     // Open (App.tsx `openBack`): Builder's own `sendTo`, and Creative opens that very session.
     if (!talkRow?.back) throw new Error("the talk has a way back");
@@ -572,5 +582,79 @@ describe("Trail, end to end", () => {
     // The fixtures did hold them, so the check above could have failed.
     const held = JSON.stringify([...room(review).values(), ...room(talkSession).values(), creativeScope]);
     for (const p of [ASHA.name, ASHA.id, BEN.id]) expect(held).toContain(p);
+  });
+
+  it("with the other app not there, each app says what it could not confirm, in the same words, and claims nothing of it", async () => {
+    // The three apps' frames on the real broker, but nobody serves `work.feedback`: Canvas and Creative are closed, older, or have
+    // their lab off. Only the asking side runs, through the real SDK sources, which give up after a short wait (as when late).
+    const { frame } = await world();
+    const wait = { timeoutMs: 40 };
+    const canvasAsks = workFeedbackSource(frame("f-canvas", "dev.mini.canvas"), wait);
+    const creativeAsks = workFeedbackSource(frame("f-creative", "dev.mini.creative"), wait);
+    const builder = workFeedbackSource(frame("f-builder", "dev.mini.builder"), wait);
+    closers.push(() => { for (const s of [canvasAsks, creativeAsks, builder]) s.rest(); });
+    const KEY = "a1b2c3d4e5f6g7h8";
+    const SESSION = "s1-talk";
+    const TALK_BACK = { session: SESSION, title: "Talk: Tally", kind: "review" };
+
+    // Canvas: a frame made into Tally, its sketch sent for review and talked over from this device; Creative gives no answer.
+    const going = await canvasAsks.talk(KEY);
+    expect(going).toEqual({ state: "absent" });
+    expect(talkedLine(going)).toBe(TRAIL_REVIEW_NOT_CONFIRMED);
+    const frameRows = frameWhere({ app: "Tally", project: "prj_tally", review: { title: "Tally" }, talked: true, going, kept: "Keeps 3 of 4 sketched parts" });
+    expect(frameRows.map((r) => [r.place, r.state, r.action?.label ?? null])).toEqual([
+      ["app", "Made from this frame", "Open"],
+      ["review", "Sketch sent for review", "Open"],
+      ["talk", "Creative review not confirmed", "Open the talk"],
+      ["kept", "Keeps 3 of 4 sketched parts", "Compare"],
+    ]);
+
+    // Builder: Creative counted the talk when the working screen opened; now Canvas (and Creative) give no answer.
+    expect(await builder.talkKey("prj_tally")).toEqual({ state: "absent" });
+    const now = await askTalk(builder, "prj_tally");
+    expect(now).toBeUndefined();
+    const before = { cards: 4, done: 1, back: { app: "creative" as const, params: TALK_BACK } };
+    const builderRows = wherePlaces({
+      board: { sent: true, behind: true, answer: null }, session: { sent: true, behind: false, answer: null },
+      talk: talkAfter(before, now), sketch: null, notes: [], questions: [],
+    });
+    expect(builderRows.map((p) => [p.kind, p.name, p.state, p.action])).toEqual([
+      ["board", "The board", "Sent an older version", "update"],
+      ["session", "The review session", "Sent this version", null],
+      ["talk", "Talk about the differences", "Creative review not confirmed", "open"],
+    ]);
+    // The talk's Open still works, through the way back Creative gave before.
+    const builderTalk = builderRows.find((p) => p.kind === "talk");
+    expect(builderTalk && actionWords(builderTalk)).toEqual({ text: "Open", label: "Open the talk about the differences in Creative" });
+    // Never asked, never known: no row at all.
+    expect(wherePlaces({ board: { sent: false, behind: false, answer: null }, session: { sent: false, behind: false, answer: null }, talk: talkAfter(null, now), sketch: null, notes: [], questions: [] })).toEqual([]);
+
+    // Creative: Canvas named the boards that show the session when it opened; now it gives no answer.
+    const boardsNow = await creativeAsks.boards(SESSION);
+    expect(boardsNow).toEqual({ state: "absent" });
+    // SessionWhereChip.tsx `boardsOf`, around the same pure function: no answer is no list.
+    const list: SessionBoard[] | null = boardsNow.state === "known" ? [] : null;
+    const named = boardsAfter(null, SESSION, [{ name: "Design team", older: true, back: { go: "f:3" } }, { name: "Copy of the board", back: { go: "f:7", board: "canvas.copy.abc" } }]);
+    const known = boardsAfter(named, SESSION, list);
+    expect(known?.confirmed).toBe(false);
+    const sessionRows = sessionWhere({
+      session: SESSION, trail: [{ from: "canvas", title: "Launch board", at: 1, back: { go: "f1:2" } }], boards: known?.list ?? null, boardsConfirmed: known?.confirmed ?? true,
+    });
+    expect(sessionRows.map((r) => [r.kind, r.name, r.state, r.open?.label ?? null])).toEqual([
+      // The board the session came from is also the shared board Canvas named: one row, its own words kept.
+      ["board", "Launch board", "This session started here · Canvas board not confirmed", "Open"],
+      ["board", "Copy of the board", "Canvas board not confirmed", "Open"],
+    ]);
+    expect(TRAIL_BOARD_NOT_CONFIRMED).toBe("Canvas board not confirmed");
+
+    // One vocabulary: the same situation reads the same in Canvas and Builder.
+    expect(canvasTalkState(going)).toBe(builderTalkState({ unconfirmed: true }));
+    expect(canvasTalkState({ state: "started" })).toBe(builderTalkState({}));
+    expect(builderTalkState({})).toBe(TRAIL_REVIEW_STARTED);
+    expect(canvasTalkState({ state: "started", cards: 4, done: 4 })).toBe(builderTalkState({ cards: 4, done: 4 }));
+
+    // Nothing claims the other app's state: no counts, no start, no version it shows, no "talked over".
+    const said = [talkedLine(going), ...frameRows, ...builderRows, ...sessionRows].map((r) => (typeof r === "string" ? r : r.state));
+    for (const w of said) expect(w, w).not.toMatch(/talked over|cards? done|Review started|Shows this|Shows an older|Older version on the board/i);
   });
 });

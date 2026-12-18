@@ -6,12 +6,12 @@
 // reads, so a board this person can only view shows it too; the panel fades in as every kit pop-up does, and not with reduced motion.
 // Talk over the differences (talkOver.ts): when there are differences to talk about, the panel ends with one quiet action, "Talk it
 // over", which closes it and starts a Creative review session about the frame with one card per difference.
-// Pick the talk up again (talkAgain.ts): once the frame was talked over here, a quiet line says so ("This frame was talked over in
-// Creative.") and the action becomes "Open the talk", or "Add 2 new differences" when this frame now differs in ways not sent
-// before. Either opens the same session in Creative; the line is words, not colour.
-// How the talk is going (talkGoing.ts): opening the list asks Creative once how that talk is going. Started: the line says so,
-// "Talked over in Creative · 3 of 5 cards done". Never started: the list is as before the talk ("Talk it over", no line). No
-// answer: as above. Nothing extra shows while it waits.
+// Pick the talk up again (talkAgain.ts): once the frame was talked over here, the action becomes "Open the talk", or "Add 2 new
+// differences" when this frame now differs in ways not sent before. Either opens the same session in Creative.
+// How the talk is going (talkGoing.ts): opening the list asks Creative once how that talk is going, and the quiet line above the
+// action says only what Creative confirmed (Say only what was confirmed, trail.md): "Review started in Creative · 3 of 5 cards
+// done", "Review started in Creative" with nothing to count, else "Creative review not confirmed" (no answer yet, or none at all).
+// Never started: the list is as before the talk ("Talk it over", no line). The line is words, not colour.
 // Where this frame went (FrameWhereMark.tsx): its Compare row opens this same list, through `openRef`, so it is never drawn twice.
 import type { MutableRef } from "preact/hooks";
 import { useEffect, useId, useRef, useState } from "preact/hooks";

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { TrailStop } from "@mini/kit";
 import {
-  BOARD_SKETCH, boardWords, changedWords, MADE_FROM_SKETCH, OLDER_ON_BOARD, progressWords, REVIEWING, sessionFacts, sessionWhere, SHOWS_SESSION, STARTED_HERE,
+  BOARD_SKETCH, boardsAfter, boardWords, changedWords, MADE_FROM_SKETCH, OLDER_ON_BOARD, progressWords, REVIEWING, sessionFacts, sessionWhere, SHOWS_SESSION, STARTED_HERE,
   TALK_FRAME, UPDATE, WAS_HERE, whereLabel, IN_STEP_PARAM, inStepHint,
 } from "../src/sessionWhere";
 
@@ -126,6 +126,9 @@ describe("sessionWhere", () => {
     expect(progressWords({ cards: 1, done: 1 })).toBe("1 of 1 card done");
     expect(progressWords({ cards: 4, done: 4 })).toBe("All 4 cards done");
     expect(progressWords({ cards: 4, done: 9 })).toBe("All 4 cards done");
+    // After a " · " in a row, the same words as Canvas's line: "all 4 cards done".
+    expect(progressWords({ cards: 4, done: 4 }, true)).toBe("all 4 cards done");
+    expect(sessionWhere({ trail: [board()], talk: true, progress: { cards: 4, done: 4 } })[0]?.state).toBe(`${TALK_FRAME} · all 4 cards done`);
     expect(whereLabel("Spring launch")).toBe("Where Spring launch is");
     expect(whereLabel("  ")).toBe("Where this session is");
   });
@@ -148,5 +151,35 @@ describe("sessionFacts", () => {
   it("says nothing it cannot read", () => {
     expect(sessionFacts("review", [{ id: "o:builder", value: { t: "outline", app: "builder" } }, { id: "sketch", value: { t: "sketch" } }]))
       .toEqual({ sketched: false, appName: null, changed: 0, progress: { cards: 0, done: 0 } });
+  });
+});
+
+describe("Say only what was confirmed", () => {
+  const OLDER = { name: "Design team", older: true, back: { go: "f:3" } };
+  const COPY = { name: "Copy of the board", older: false, back: { go: "f:7", board: "canvas.copy.abc" } };
+
+  it("keeps the boards Canvas named before, no longer confirmed, when it gives no answer; an answer always wins", () => {
+    const known = boardsAfter(null, "s1", [OLDER, COPY]);
+    expect(known).toEqual({ session: "s1", list: [OLDER, COPY], confirmed: true });
+    expect(boardsAfter(known, "s1", null)).toEqual({ session: "s1", list: [OLDER, COPY], confirmed: false });
+    expect(boardsAfter(boardsAfter(known, "s1", null), "s1", [COPY])).toEqual({ session: "s1", list: [COPY], confirmed: true });
+    // Never named, named for another session, or named none: nothing to keep.
+    expect(boardsAfter(null, "s1", null)).toBeNull();
+    expect(boardsAfter(known, "s2", null)).toBeNull();
+    expect(boardsAfter(boardsAfter(null, "s1", []), "s1", null)).toBeNull();
+  });
+
+  it("a board Canvas did not confirm now says so, in place of its remembered state, and offers Open, never Update", () => {
+    const rows = sessionWhere({ session: "s1", trail: [app()], boards: [OLDER, COPY], boardsConfirmed: false });
+    expect(rows.map((r) => [r.kind, r.name, r.state, r.open?.label, r.open?.params])).toEqual([
+      ["board", "Design team", "Canvas board not confirmed", "Open", { go: "f:3" }],
+      ["board", "Copy of the board", "Canvas board not confirmed", "Open", { go: "f:7", board: "canvas.copy.abc" }],
+      ["app", "Tally", STARTED_HERE, "Open", { project: "p1" }],
+    ]);
+    // The board the session came from keeps its own words, and says the rest is not confirmed.
+    const merged = sessionWhere({ session: "s1", trail: [board()], boards: [OLDER], boardsConfirmed: false });
+    expect(merged.map((r) => [r.state, r.open?.label, r.open?.params])).toEqual([[`${STARTED_HERE} · Canvas board not confirmed`, "Open", { go: "f1:2" }]]);
+    // Nothing anywhere claims what Canvas shows now.
+    for (const r of [...rows, ...merged]) expect(r.state).not.toMatch(/Shows this session|Older version on the board/);
   });
 });

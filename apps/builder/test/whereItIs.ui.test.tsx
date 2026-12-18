@@ -17,8 +17,8 @@ import type { WorkTalk, WorkTalkKey } from "@mini/sdk";
 import type { HomeNote } from "../src/core/feedback";
 
 const PLACES: WherePlace[] = [
-  { kind: "board", app: "canvas", name: "Launch board", state: "Shows an older version · 3 notes", action: "update", back: { app: "canvas", params: { go: "f1:3" } }, notes: 3, waiting: 0 },
-  { kind: "session", app: "creative", name: "Spring launch review", state: "Shows this version · 1 question waiting", action: "open", back: { app: "creative", params: { session: "s1", title: "Spring launch review", kind: "review" } }, notes: 0, waiting: 1 },
+  { kind: "board", app: "canvas", name: "Launch board", state: "Sent an older version · 3 notes", action: "update", back: { app: "canvas", params: { go: "f1:3" } }, notes: 3, waiting: 0 },
+  { kind: "session", app: "creative", name: "Spring launch review", state: "Sent this version · 1 question waiting", action: "open", back: { app: "creative", params: { session: "s1", title: "Spring launch review", kind: "review" } }, notes: 0, waiting: 1 },
   { kind: "sketch", app: "canvas", name: "Tally sketch", state: "Sketched here", action: "open", back: { app: "canvas", params: { go: "f9:1" } }, notes: 0, waiting: 0 },
 ];
 
@@ -102,7 +102,7 @@ describe("Where this app is: the panel", () => {
     await open();
     expect(rows().map((r) => r.getAttribute("data-place"))).toEqual(["board", "session", "sketch"]);
     expect(rows().map((r) => r.querySelector(".bd-where-name")?.textContent)).toEqual(["Launch board", "Spring launch review", "Tally sketch"]);
-    expect(rows().map((r) => r.querySelector(".bd-where-state")?.textContent)).toEqual(["Shows an older version · 3 notes", "Shows this version · 1 question waiting", "Sketched here"]);
+    expect(rows().map((r) => r.querySelector(".bd-where-state")?.textContent)).toEqual(["Sent an older version · 3 notes", "Sent this version · 1 question waiting", "Sketched here"]);
     for (const r of rows()) expect(r.querySelectorAll("button")).toHaveLength(1);
     expect(rows().map((r) => r.querySelector("button")?.textContent)).toEqual(["Update", "Open", "Open"]);
     expect(rows().map((r) => r.querySelector("button")?.getAttribute("aria-label"))).toEqual([
@@ -115,7 +115,7 @@ describe("Where this app is: the panel", () => {
   });
 
   it("a row with no way back and nothing to update shows no button at all", async () => {
-    draw({ places: [{ kind: "board", app: "canvas", name: "The board", state: "Shows this version", action: null, notes: 0, waiting: 0 }] });
+    draw({ places: [{ kind: "board", app: "canvas", name: "The board", state: "Sent this version", action: null, notes: 0, waiting: 0 }] });
     await open();
     expect(rows()[0]?.querySelectorAll("button")).toHaveLength(0);
     // The focus still moves into the panel.
@@ -233,7 +233,7 @@ describe("Notes from one place: the row's count", () => {
     expect(count?.getAttribute("aria-label")).toBe("3 notes from Launch board");
     expect(count?.className).toContain("mini-linkbtn-muted");
     expect(count?.classList.contains("bd-where-act")).toBe(false);
-    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Shows an older version · 3 notes");
+    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Sent an older version · 3 notes");
     // Still exactly one action per row.
     for (const r of rows()) expect(r.querySelectorAll(".bd-where-act")).toHaveLength(1);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Update the board");
@@ -382,9 +382,9 @@ describe("Where this app is: a row's Update says what it did", () => {
     expect(said(0)?.textContent).toBe("Updated");
     expect(said(0)?.getAttribute("data-ok")).toBe("true");
     // Builder's books now say the board shows this version: the row reads so, its action is Open, the words stay.
-    draw({ ...o, places: [{ ...board, state: "Shows this version · 3 notes", action: "open" }] });
+    draw({ ...o, places: [{ ...board, state: "Sent this version · 3 notes", action: "open" }] });
     await flush();
-    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Shows this version · 3 notes");
+    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Sent this version · 3 notes");
     expect(rows()[0]?.querySelector(".bd-where-act")?.textContent).toBe("Open");
     expect(said(0)?.textContent).toBe("Updated");
     expect(panel()?.contains(document.activeElement)).toBe(true);
@@ -400,7 +400,7 @@ describe("Where this app is: a row's Update says what it did", () => {
     expect(said(0)?.textContent).toBe("Couldn't reach Canvas");
     expect(said(0)?.getAttribute("data-ok")).toBe("false");
     expect(rows()[0]?.querySelector(".bd-where-act")?.textContent).toBe("Update");
-    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Shows an older version · 3 notes");
+    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Sent an older version · 3 notes");
   });
 
   it("with reduced motion, the words simply appear", async () => {
@@ -481,7 +481,7 @@ describe("The talk in Where this app is", () => {
     expect(focused).not.toBeNull();
   });
 
-  it("no talk, or a talk never started in Creative: no row; no answer keeps what was known", async () => {
+  it("no talk, or a talk never started in Creative: no row; no answer keeps the row, not confirmed, with its Open", async () => {
     const none = link({ state: "none" });
     await drawTalk({ source: none.source });
     await open();
@@ -494,10 +494,19 @@ describe("The talk in Where this app is", () => {
     act(() => { render(null, root); });
     const l = link();
     await drawTalk({ source: l.source });
-    // Canvas goes away: the next ask has no answer, and the row Builder knew stays.
+    // Canvas goes away: the next ask has no answer, and the row Builder knew stays, saying it is not confirmed rather than the
+    // counts it had, with its Open still there.
     l.now.k = { state: "absent" };
     await open();
     expect(rows().map((r) => r.getAttribute("data-place"))).toEqual(["talk", "sketch"]);
+    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Creative review not confirmed");
+    expect(rows()[0]?.querySelector("button")?.textContent).toBe("Open");
+    // Creative answers again: its words come back.
+    l.now.k = { state: "known", key: KEY };
+    l.now.t = { state: "started", cards: 4, done: 2, back: TALK_BACK };
+    await act(async () => { chip()?.click(); });
+    await open();
+    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("2 of 4 cards done");
   });
 
   it("a talk with no way back (an older Creative) is a row of words with no action", async () => {
@@ -506,7 +515,7 @@ describe("The talk in Where this app is", () => {
     await open();
     const talk = rows()[0];
     expect(talk?.getAttribute("data-place")).toBe("talk");
-    expect(talk?.querySelector(".bd-where-state")?.textContent).toBe("Started");
+    expect(talk?.querySelector(".bd-where-state")?.textContent).toBe("Review started in Creative");
     expect(talk?.querySelectorAll("button")).toHaveLength(0);
   });
 
