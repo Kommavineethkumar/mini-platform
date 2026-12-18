@@ -177,6 +177,45 @@ describe("the desk", () => {
     expect(deskOpen.value).toBe(false);
   });
 
+  it("opens only the latest room chosen with the keyboard before the desk animation finishes", () => {
+    applyMotion("full");
+    act(() => { openDesk(); });
+    mount();
+    const world = root.querySelector<HTMLElement>(".zd-world");
+    if (!world) throw new Error("Expected a synthetic desk world");
+    const animations: Array<{ onfinish: (() => void) | null; cancel: () => void }> = [];
+    world.animate = () => {
+      const animation = { onfinish: null, cancel: vi.fn() };
+      animations.push(animation);
+      return animation as unknown as Animation;
+    };
+
+    key(card("Read"), "End");
+    expect(document.activeElement === card("Write")).toBe(true);
+    key(card("Write"), "Enter");
+    const finishFirst = animations[0]?.onfinish;
+    if (!finishFirst) throw new Error("Expected the first zoom animation");
+
+    key(card("Write"), "ArrowLeft");
+    expect(document.activeElement === card("Run")).toBe(true);
+    key(card("Run"), "Enter");
+    const finishCurrent = animations[1]?.onfinish;
+    if (!finishCurrent) throw new Error("Expected the latest zoom animation");
+    expect(animations).toHaveLength(2);
+    expect(animations[0]?.cancel).toHaveBeenCalledOnce();
+
+    act(finishFirst);
+    expect(currentRoomId.value).toBe(ids.read);
+    expect(columns(layout.value).map((c) => c.appId)).toEqual(["browser"]);
+    expect(deskOpen.value).toBe(true);
+    expect(document.activeElement === card("Run")).toBe(true);
+
+    act(finishCurrent);
+    expect(currentRoomId.value).toBe(ids.run);
+    expect(columns(layout.value).map((c) => c.appId)).toEqual(["term"]);
+    expect(deskOpen.value).toBe(false);
+  });
+
   it("moves a pane with M and Enter, and ⌘Z puts it back", () => {
     act(() => { openDesk(); });
     mount();
