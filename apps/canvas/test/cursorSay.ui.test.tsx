@@ -131,6 +131,23 @@ describe("Cursor chat: on the stage", () => {
     expect(document.activeElement).toBe(canvas);
   });
 
+  it("keeps a corner editor and sharing cue visible without moving a deliberate sticky's pointer", () => {
+    const { handle, send, keep } = mount();
+    Object.defineProperties(canvas, { clientWidth: { value: 400 }, clientHeight: { value: 260 } });
+    act(() => { canvas.dispatchEvent(new PointerEvent("pointermove", { clientX: 395, clientY: 255, bubbles: true })); });
+    act(() => { must(handle.current, "handle").open(); });
+    const input = must(field(), "field"), cue = must(host.querySelector<HTMLElement>(".say-draft-cue"), "sharing cue");
+    Object.defineProperties(input, { offsetWidth: { value: 180 }, offsetHeight: { value: 28 } });
+    Object.defineProperty(cue, "offsetWidth", { value: 95 });
+    type("Keep the true spot");
+    expect(input.style.transform).toBe("translate(207px, 219px)");
+    expect(cue.style.transform).toContain("translate(207px, max(0px");
+    expect(document.activeElement).toBe(input);
+    expect(send).toHaveBeenLastCalledWith({ text: "Keep the true spot", done: false });
+    key("Enter", true);
+    expect(keep).toHaveBeenCalledExactlyOnceWith("Keep the true spot", { x: 395, y: 255 });
+  });
+
   it("Escape and an empty Enter take it down; clearing the words withdraws them", () => {
     const { handle, send } = mount();
     act(() => { must(handle.current, "handle").open(); });

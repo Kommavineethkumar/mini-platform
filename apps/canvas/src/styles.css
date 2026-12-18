@@ -565,6 +565,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .say-bubble { position: absolute; left: 0; top: 0; z-index: 6; max-width: 22em; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-2xs) var(--r-xl) var(--r-xl) var(--r-xl); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent)); font: inherit; font-size: var(--fs-sm); line-height: 1.3; overflow-wrap: anywhere; box-shadow: var(--pop-shadow); pointer-events: none; will-change: transform; transition: transform var(--dur-fast) var(--ease-linear); animation: canvas-say-in var(--dur-fast) var(--ease); } /* style-ok: z-index 6 sits just over the peer cursors (5), below the toasts (10) */
 .canvas-app .say-bubble[data-done] { animation-name: canvas-say-out; animation-fill-mode: both; animation-timing-function: var(--ease); }
 .canvas-app input.say-input { pointer-events: auto; width: 16em; border: 0; outline: none; }
+.canvas-app .say-input, .canvas-app .say-draft-cue {
+  max-width: calc(100% - var(--sp-15) - var(--sp-15));
+  transition: none; /* Both parts of the local composer must be visible as soon as keys can share words. */
+}
 .canvas-app input.say-input::placeholder { color: inherit; opacity: .7; }
 .canvas-app input.say-input:focus-visible { box-shadow: var(--pop-shadow), var(--focus-ring); }
 @keyframes canvas-say-in { from { opacity: 0; scale: .9; } to { opacity: 1; scale: 1; } }
