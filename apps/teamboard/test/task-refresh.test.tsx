@@ -916,6 +916,33 @@ it("shows only this Board's exact scoped task events in its activity stream", as
 });
 
 describe("board mentions", () => {
+  it("distinguishes a message mention and shows where to open it without routing or acknowledging it", async () => {
+    const item = { id: "m1", kind: "message", conversationId: "c1", messageId: "old-m1",
+      sender: "Priya", body: "Please review this message", title: "Project discussion", readAt: null };
+    const second = { ...item, id: "m2", messageId: "old-m2", body: "Another message mention" };
+    const task = { id: "t1", kind: "task", taskId: "exact-task", commentId: "old-comment",
+      sender: "Priya", body: "Separate task mention", readAt: 1 };
+    sdk.mini.portal.request.mockResolvedValue({ notifications: [item, second, task] });
+    const onOpen = vi.fn();
+    await act(() => render(<BoardMentions account="acct" org="org_1" onOpen={onOpen} defaultOpen />, root));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    const hint = "To open a message mention, go to Home → Needs you in Portal and choose Open message.";
+    expect(root.textContent?.split(hint)).toHaveLength(2);
+    const rows = [...root.querySelectorAll("p")];
+    const message = rows.find(row => row.textContent?.includes(item.body));
+    expect(message?.textContent).toContain("Priya mentioned you in a message: Please review this message");
+    expect(message?.textContent).toContain("Unread");
+    expect(message?.querySelector("button, a")).toBeNull();
+    expect(root.querySelectorAll("button")).toHaveLength(1);
+    expect(sdk.mini.portal.request.mock.calls).toEqual([["acct", "GET", "orgs/org_1/notifications"]]);
+    expect(onOpen).not.toHaveBeenCalled();
+    const open = rows.find(row => row.textContent?.includes(task.body))?.querySelector("button");
+    expect(open?.textContent).toBe("Open task");
+    await act(() => open?.click());
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(task.taskId, expect.any(Function));
+    expect(sdk.mini.portal.request.mock.calls).toEqual([["acct", "GET", "orgs/org_1/notifications"]]);
+  });
+
   it("does not claim no mentions on a failed first read and retries without writes", async () => {
     const item = { id: "m1", kind: "task", taskId: "t1", body: "Please review", actor: { id: "p", name: "Priya" } };
     sdk.mini.portal.request.mockRejectedValueOnce(new Error("Fixture read unavailable"))
@@ -932,6 +959,7 @@ describe("board mentions", () => {
     if (!retry) throw new Error("Expected Retry mentions");
     await act(async () => { retry.click(); await vi.advanceTimersByTimeAsync(0); });
     expect(root.textContent).toContain(item.body);
+    expect(root.textContent).not.toContain("Needs you in Portal");
     expect(root.textContent).not.toContain("Fixture read unavailable");
     expect(sdk.mini.portal.request.mock.calls.map(call => call.slice(0, 3))).toEqual([
       ["acct", "GET", "orgs/org_1/notifications"], ["acct", "GET", "orgs/org_1/notifications"],

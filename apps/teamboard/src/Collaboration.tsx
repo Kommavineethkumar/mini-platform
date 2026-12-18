@@ -279,18 +279,13 @@ export function BoardMentions({
         <button type="button" class="btn sm" disabled={loading} onClick={() => void refresh()}>Retry mentions</button>
       </>}
       {items?.length === 0 && !loadError && !loading && <p>No mentions yet.</p>}
+      {items?.some(item => item.kind === "message") && <p class="muted">To open a message mention, go to Home → Needs you in Portal and choose Open message.</p>}
       {items?.map((item) => (
         <p key={item.id}>
           <b>{notificationWords(item).who}</b>
-          {item.kind === "task" || item.kind === "message" ? ": " : ` ${notificationWords(item).action}: `}
+          {item.kind === "message" ? " mentioned you in a message: " : item.kind === "task" ? ": " : ` ${notificationWords(item).action}: `}
           {item.body}{" "}
-          <button type="button"
-            class="btn sm"
-            disabled={item.kind === "message"}
-            onClick={() => void openTask(item)}
-          >
-            Open task
-          </button>
+          {item.kind !== "message" && <button type="button" class="btn sm" onClick={() => void openTask(item)}>Open task</button>}
           {!item.readAt && (readUpdateSent(item) ? " · Read update sent; status not yet confirmed" : " · Unread")}
         </p>
       ))}
