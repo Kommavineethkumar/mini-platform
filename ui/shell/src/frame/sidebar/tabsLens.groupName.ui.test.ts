@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, focusedId, layout } from "../../state/store";
+import { SIDEBAR_WIDTH_DEFAULT, apps, focusedId, layout, sidebarWidth } from "../../state/store";
 import { folded, lensByApp, now, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { ThreadList } from "./Thread";
@@ -20,6 +20,7 @@ beforeEach(() => {
   sidebarEntries.value = [tab("Docs", { group: { id: "g1", title: "Alpha" } }), tab("Mail", { group: { id: "g1", title: "Alpha" } }), tab("Loose")];
   lensByApp.value = { browser: "tabs" }; folded.value = new Set();
   now.value = new Date(2026, 11, 9, 15, 0).getTime();
+  sidebarWidth.value = SIDEBAR_WIDTH_DEFAULT;
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.resetAllMocks(); });
 
@@ -28,4 +29,14 @@ it("shows the group's name beside each grouped tab, and nothing on a loose tab",
   const names = [...root.querySelectorAll(".th-gname")].map((n) => n.textContent);
   expect(names).toEqual(["Alpha", "Alpha"]);
   expect(root.querySelectorAll(".th-dot")).toHaveLength(2);
+});
+
+it("keeps the tab title first in a narrow sidebar: the name steps aside, the dot and the spoken group stay", () => {
+  sidebarWidth.value = 200;
+  act(() => render(h(ThreadList, { onMenu: vi.fn() }), root));
+  expect(root.querySelectorAll(".th-gname")).toHaveLength(0);
+  expect(root.querySelectorAll(".th-dot")).toHaveLength(2);
+  expect(root.querySelector('button[aria-label*="in Alpha"]')).not.toBeNull();
+  act(() => { sidebarWidth.value = 274; });
+  expect(root.querySelectorAll(".th-gname")).toHaveLength(2);
 });

@@ -35,7 +35,7 @@ import { appName, closedRows, sidebarLayoutEntries as entries, folded, lensFor, 
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
 import { filterLine, tabMatches } from "../../state/tabFilter";
 import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, splitEarlierEntries, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
-import { appById, focusView, focused, isRuntimeWindow, layout, resolvedTheme, sidebarFocused, sidebarSheet, toast } from "../../state/store";
+import { appById, focusView, focused, isRuntimeWindow, layout, resolvedTheme, sidebarFocused, sidebarSheet, sidebarWidth, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
   type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
@@ -88,6 +88,8 @@ const accentVar = (appId: string | null) => accentOf(appId) ?? "var(--sb-accent)
 const isOpen = (id: string, defaultOpen: boolean) => (defaultOpen ? !folded.value.has(id) : folded.value.has(`open:${id}`));
 const flip = (id: string, defaultOpen: boolean) => toggleFold(defaultOpen ? id : `open:${id}`);
 /** The stacks that keep their newest few rows in sight and fold the rest into "Earlier", by what one of their rows is called. */
+/** Below this sidebar width (px) a tab row leaves out its group name so the tab title keeps room: the title needs about 90 px. */
+const GROUP_NAME_MIN_SIDEBAR = 240;
 const FOLDING_PILES: Readonly<Partial<Record<string, string>>> = { "k:chat": "chat", "k:task": "task", "k:session": "session" };
 
 // ---------------------------------------------------------------- header: app, lens, pane map
@@ -842,10 +844,12 @@ export function ThreadList({ onMenu, tabScope, search }: {
 
   // ---- Tabs: one list, newest first, a dot for the stack
   const tabsView = (m: NonNullable<typeof tabs>) => {
+    const narrow = sidebarWidth.value < GROUP_NAME_MIN_SIDEBAR;
     const earlierOpen = m.earlier || closed.length ? isOpen("thread:earlier", false) : false;
     const stackDot = (r: { color: string | null; stack: string | null }) => ({
-      // The Tabs lens has no group header row, so the row names its group: the name, then the colour dot.
-      meta: r.color ? <>{r.stack && <span class="th-gname" aria-hidden="true">{r.stack}</span>}<span class="th-dot" aria-hidden="true" style={{ "--c": r.color }} /></> : undefined,
+      // The Tabs lens has no group header row, so the row names its group: the name, then the colour dot. In a narrow sidebar the
+      // title matters more, so the name steps aside (the dot stays, and the row still says "in <group>" to a screen reader).
+      meta: r.color ? <>{r.stack && !narrow && <span class="th-gname" aria-hidden="true">{r.stack}</span>}<span class="th-dot" aria-hidden="true" style={{ "--c": r.color }} /></> : undefined,
       metaLabel: r.stack ? `in ${r.stack}` : undefined,
     });
     const dot = (r: { entry: SbEntry; color: string | null; stack: string | null }) => {
