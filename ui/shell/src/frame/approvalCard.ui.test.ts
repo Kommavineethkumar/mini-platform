@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import type { ApprovalRequest, MiniEvent, StainKept } from "@mini/types";
 import { api, HostError } from "../api/client";
 import { AGENT_APP } from "../state/labs";
+import { cardFromLegacy } from "../state/trustModel";
 import { apps, contexts, eventTaps, pendingRequests, reviewRequestId } from "../state/store";
 import { RequestReview } from "./Overlays";
 import { must } from "../testSupport";
@@ -85,6 +86,65 @@ describe("the approval card in the review dialog", () => {
     wait(520);
     await act(async () => { button("Allow once")!.click(); await Promise.resolve(); });
     expect(decide).toHaveBeenCalledWith("req_a", "allow_once", undefined);
+  });
+
+  it.each([false, true])("only closes the Desktop snapshot review whose decision finished (newer review: %s)", async (superseded) => {
+    const snap = (id: string, summary: string): ApprovalRequest => {
+      const r = req({ id, summary, kind: "capability", capability: "host.desktop", action: "cap:host.desktop.snapshot", detail: { op: "snapshot" } });
+      return { ...r, detail: { ...r.detail, card: cardFromLegacy(r) } };
+    };
+    const first = snap("req_first_snapshot", "Read first synthetic snapshot");
+    const latest = snap("req_latest_snapshot", "Read newer synthetic snapshot");
+    let settle = () => {};
+    const held = new Promise((resolve) => { settle = () => resolve({}); });
+    decide.mockImplementationOnce(() => held);
+    const Reviews = () => {
+      const id = reviewRequestId.value;
+      return id ? h(RequestReview, { id }) : null;
+    };
+    act(() => {
+      pendingRequests.value = [first];
+      reviewRequestId.value = first.id;
+      render(h(Reviews, {}), root);
+    });
+    wait(550);
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    await act(async () => { must(button("Allow once"), "first snapshot once").click(); });
+    expect(decide).toHaveBeenCalledExactlyOnceWith(first.id, "allow_once", undefined);
+
+    if (superseded) {
+      act(() => {
+        pendingRequests.value = [first, latest];
+        reviewRequestId.value = latest.id;
+      });
+      wait(550);
+      expect(root.textContent).toContain(latest.summary);
+      expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    }
+    await act(async () => {
+      pendingRequests.value = superseded ? [latest] : [];
+      settle();
+      await held;
+    });
+    expect(decide).toHaveBeenCalledExactlyOnceWith(first.id, "allow_once", undefined);
+    if (!superseded) {
+      expect(reviewRequestId.value).toBeNull();
+      expect(button("Allow once")).toBeUndefined();
+      return;
+    }
+    expect(reviewRequestId.value).toBe(latest.id);
+    expect(root.textContent).toContain(latest.summary);
+    let settleLatest = () => {};
+    const late = new Promise((resolve) => { settleLatest = () => resolve({}); });
+    decide.mockImplementationOnce(() => late);
+    await act(async () => { must(button("Allow once"), "newer snapshot once").click(); });
+    expect(decide.mock.calls).toEqual([[first.id, "allow_once", undefined], [latest.id, "allow_once", undefined]]);
+    await act(async () => {
+      pendingRequests.value = [];
+      settleLatest();
+      await late;
+    });
+    expect(reviewRequestId.value).toBeNull();
   });
 
   it("passes the Stain swaps it showed, so the host takes the yes only for the send as it is now", async () => {
