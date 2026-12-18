@@ -11155,6 +11155,13 @@
           "default": false
         },
         {
+          "key": "labsGiveFloor",
+          "type": "boolean",
+          "title": "Labs: Give the floor",
+          "description": "Give the floor in a live Creative session: whoever runs it can hand the floor to one person, raised hands first, and everyone sees a banner in that person's colour with how long they have had it. The room can go quiet while they speak: floating reactions rest and are saved, then rise together for the speaker when they pass the floor back. Off by default; also in Settings \u203a Labs.",
+          "default": false
+        },
+        {
           "key": "labsHoldMove",
           "type": "boolean",
           "title": "Labs: Move cards by holding them",

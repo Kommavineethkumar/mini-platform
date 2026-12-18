@@ -52,6 +52,8 @@ import { PLAN_ID, planOf, type Plan } from "./hostPlan";
 import { calledLane, HostPlan, useHostPlanLab } from "./SessionPlan";
 import { LEAD_ID, leadOf, type Lead } from "./lead";
 import { LeadControls, LeadMark, useFollowHostLab } from "./SessionLead";
+import { FLOOR_ID, floorOf, type Floor } from "./floor";
+import { FloorControls, useGiveFloorLab } from "./SessionFloor";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
 
@@ -93,6 +95,7 @@ const RULES_FAILED = "The voting rules were not changed";
 const ROUND_FAILED = "The writing round was not changed";
 const PLAN_FAILED = "The session plan was not changed";
 const LEAD_FAILED = "The lead was not changed";
+const FLOOR_FAILED = "The floor was not changed";
 /** Writing round (Labs): no card turning over. */
 const NO_TURN: ReadonlyMap<string, number> = new Map();
 /** The line near the cards while the votes are hidden; whoever runs the session also gets Show votes beside it. */
@@ -1963,6 +1966,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // is on, everyone else's board follows the card the host is on, and the host can bring everyone to a card.
   const leadLabOn = useFollowHostLab();
   const lead = useMemo(() => (leadLabOn ? leadOf(rs.entries) : null), [leadLabOn, rs.entries]);
+  // Give the floor (Labs, floor.ts): Creative's own `labsGiveFloor` setting. The floor is one entry of the room.
+  const floorLabOn = useGiveFloorLab();
+  const floor = useMemo(() => (floorLabOn ? floorOf(rs.entries) : null), [floorLabOn, rs.entries]);
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
@@ -2894,6 +2900,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!r) return;
     track(r.update(LEAD_ID, next)).then(() => retried(LEAD_ID, LEAD_FAILED), failed(LEAD_FAILED, LEAD_ID));
   }, [failed, retried, track]);
+  const setFloor = useCallback((next: Floor) => {
+    const { room: r } = ctxRef.current;
+    if (!r) return;
+    track(r.update(FLOOR_ID, next)).then(() => retried(FLOOR_ID, FLOOR_FAILED), failed(FLOOR_FAILED, FLOOR_ID));
+  }, [failed, retried, track]);
   const startRound = (minutes: number) => setRound(newRound(minutes, ctxRef.current.me, Date.now()));
   // Session helper (Labs, helper.ts): invited from More, it then keeps its own line above the board.
   const helperOn = useHelperLab();
@@ -3120,6 +3131,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} readonly={rs.readOnly} />
           {planLabOn && room && !loading && !rs.readOnly && <HostPlan live={live} plan={plan} kind={kind} me={me} write={setPlan} />}
           {leadLabOn && room && !loading && <LeadControls live={live} lead={lead} me={me} write={setLead} board={lanesRef} showCard={showCard} cardText={cardText} />}
+          {floorLabOn && room && !loading && <FloorControls live={live} floor={floor} me={me} write={setFloor} />}
           {/* One stage for as long as a card is on screen: another card cross-fades into it (see Stage). */}
           {/* The slot opens to the stage's height as it arrives, and closes under the picture of it as it leaves, so the
               board below glides rather than jumps. */}
