@@ -32,6 +32,7 @@ import { frameHidden, motionLevel } from "./motion";
 import { linkButtonClass } from "./parts/linkButton";
 import { TrailLive } from "./trailLive";
 import { TRAIL_APP_ICON, type TrailApp } from "./trailModel";
+import { TrailStory, type TrailStoryStep } from "./trailStory";
 import "./trailWhere.css";
 
 /** The panel's width: a few short rows, narrower on a narrow window so it never runs off the side. */
@@ -96,10 +97,21 @@ export interface TrailWhereProps {
   onClose: () => void;
   /** The app's own class on the panel. */
   class?: string;
+  /**
+   * The story so far (trailStory.tsx): how the work got here, as a collapsible "How it got here" at the bottom of the panel. `id`
+   * names the panel for remembering open or closed on this device. Nothing shows for fewer than two steps.
+   */
+  story?: { id: string; steps: readonly TrailStoryStep[] } | null;
 }
 
-/** The control a row is reached by: its action, else its first button. */
-const stopOf = (row: Element): HTMLElement | null => row.querySelector<HTMLElement>(".mini-trail-where-act") ?? row.querySelector<HTMLElement>("button");
+/**
+ * What Up, Down, Home and End move between: each row, the story's toggle, and each step of the story (only those with a way back
+ * are stops, as only rows with a control are).
+ */
+const STOPS = ".mini-trail-where-row, .mini-trail-story-toggle, .mini-trail-story-step";
+/** The control a stop is reached by: the toggle itself, a row's or step's action, else its first button. */
+const stopOf = (row: Element): HTMLElement | null => (row.matches("button") ? (row as HTMLElement)
+  : row.querySelector<HTMLElement>(".mini-trail-where-act, .mini-trail-story-act") ?? row.querySelector<HTMLElement>("button"));
 
 /** The panel. */
 export function TrailWhere(p: TrailWhereProps) {
@@ -129,9 +141,9 @@ export function TrailWhere(p: TrailWhereProps) {
     if (e.defaultPrevented || !/^(ArrowDown|ArrowUp|Home|End)$/.test(e.key)) return;
     const el = box.current;
     if (!el) return;
-    const rows = [...el.querySelectorAll(".mini-trail-where-row")].filter((r) => stopOf(r));
+    const rows = [...el.querySelectorAll(STOPS)].filter((r) => stopOf(r));
     if (!rows.length) return;
-    const here = (document.activeElement as HTMLElement | null)?.closest(".mini-trail-where-row");
+    const here = (document.activeElement as HTMLElement | null)?.closest(STOPS);
     const i = here ? rows.indexOf(here) : -1;
     const n = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1
       : e.key === "ArrowDown" ? (i + 1) % rows.length : i <= 0 ? rows.length - 1 : i - 1;
@@ -147,6 +159,7 @@ export function TrailWhere(p: TrailWhereProps) {
         <ul class="mini-trail-where-list" aria-label={p.title}>
           {p.rows.map((r, i) => <Row key={r.key} row={r} i={i} />)}
         </ul>
+        {p.story && <TrailStory id={p.story.id} steps={p.story.steps} after={p.rows.length} />}
       </div>
     </Popover>
   );

@@ -1,0 +1,72 @@
+/* The story so far (trailStory.tsx, docs/design/trail.md "The story so far"): "How it got here" at the bottom of a Trail "where"
+   panel. One quiet toggle, then the steps newest first: a small node tinted by the step's app on a thin line, one sentence, and its
+   note and relative time in the muted meta words. The line between two steps runs from the older step's app tint (below) into the
+   newer one's (above), so a hand-off between apps reads as a colour that travels. The newest step is the current one: a filled node
+   with a soft halo, its words in ink. Kit tokens only (the same hue per app as the Trail's arrival, send-off and live dot), so light,
+   dark and every theme pack restyle it. When it opens, the steps arrive a beat apart as the rows do and each line draws down from its
+   newer node, with opacity and transform only; with reduced motion, motion off or a hidden frame (the panel's data-still), nothing
+   moves. */
+.mini-trail-story-step { --trail-story-tint: var(--accent); --trail-story-to: var(--trail-story-tint); }
+.mini-trail-story-step[data-app="canvas"] { --trail-story-tint: var(--peer-6, var(--accent)); }
+.mini-trail-story-step[data-app="creative"] { --trail-story-tint: var(--peer-3, var(--accent)); }
+.mini-trail-story-step[data-app="builder"] { --trail-story-tint: var(--peer-1, var(--accent)); }
+.mini-trail-story-step[data-line="canvas"] { --trail-story-to: var(--peer-6, var(--accent)); }
+.mini-trail-story-step[data-line="creative"] { --trail-story-to: var(--peer-3, var(--accent)); }
+.mini-trail-story-step[data-line="builder"] { --trail-story-to: var(--peer-1, var(--accent)); }
+
+.mini-trail-story { display: flex; flex-direction: column; min-width: 0; border-top: 1px solid var(--hair); padding-top: var(--sp-05); }
+.mini-trail-story-toggle {
+  display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm);
+  background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); text-align: left; cursor: pointer;
+}
+.mini-trail-story-toggle:hover { background: var(--hover); color: var(--ink); }
+.mini-trail-story-chev { display: inline-flex; flex: none; transition: transform var(--dur-fast) var(--ease); }
+.mini-trail-story[data-open] .mini-trail-story-chev { transform: rotate(90deg); }
+
+.mini-trail-story-list { display: flex; flex-direction: column; margin: 0; padding: 0 0 var(--sp-1); list-style: none; }
+.mini-trail-story-step { position: relative; display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; padding: var(--sp-05) var(--sp-1); }
+/* The line down to the next (older) step, then the node drawn over its top. Placed, not spaced, so the rail lines up whatever the
+   words' height. */
+.mini-trail-story-rail { position: relative; flex: none; align-self: stretch; width: 14px; min-height: 16px; }
+.mini-trail-story-node {
+  position: absolute; top: 4px; left: calc(50% - 4.5px); box-sizing: border-box; width: 9px; height: 9px;
+  border: 1.5px solid var(--trail-story-tint); border-radius: var(--r-round); background: var(--raised);
+}
+.mini-trail-story-line {
+  position: absolute; top: 13px; bottom: calc(-1 * var(--sp-05) - 4px); left: calc(50% - .75px); width: 1.5px;
+  border-radius: var(--r-round); background: linear-gradient(to bottom, var(--trail-story-tint), var(--trail-story-to)); transform-origin: top;
+}
+/* Within one app the line keeps that app's tint, a little quieter than a hand-off. */
+.mini-trail-story-step:not([data-handoff]) .mini-trail-story-line { opacity: .55; }
+.mini-trail-story-step[data-current] .mini-trail-story-node {
+  top: 3px; left: calc(50% - 5.5px); width: 11px; height: 11px; background: var(--trail-story-tint);
+  outline: 3px solid color-mix(in srgb, var(--trail-story-tint) 22%, transparent);
+}
+.mini-trail-story-step[data-current] .mini-trail-story-line { top: 14px; }
+.mini-trail-story-words { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.mini-trail-story-text { color: var(--muted); font-size: var(--fs-sm); }
+.mini-trail-story-step[data-current] .mini-trail-story-text { color: var(--ink); }
+.mini-trail-story-meta { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.mini-trail-story-act { flex: none; align-self: center; }
+
+.mini-trail-where:not([data-still]) .mini-trail-story-toggle { animation: mini-trail-where-in var(--dur-slow) var(--ease) both; animation-delay: calc(var(--trail-where-i, 0) * var(--dur-base)); }
+.mini-trail-where:not([data-still]) .mini-trail-story-step { animation: mini-trail-where-in var(--dur-slow) var(--ease) both; animation-delay: calc(var(--trail-story-i, 0) * var(--dur-base)); }
+.mini-trail-where:not([data-still]) .mini-trail-story-line { animation: mini-trail-story-draw var(--dur-slow) var(--ease-settle) both; animation-delay: calc((var(--trail-story-i, 0) + 1) * var(--dur-base)); }
+.mini-trail-where:not([data-still]) .mini-trail-story-step[data-live] .mini-trail-story-node { animation: mini-settle var(--dur-settle) var(--ease-settle) backwards; }
+@keyframes mini-trail-story-draw { from { transform: scaleY(0) } to { transform: none } }
+:root[data-motion="reduced"] :is(.mini-trail-story-toggle, .mini-trail-story-step, .mini-trail-story-line, .mini-trail-story-node), :root[data-motion-off] :is(.mini-trail-story-toggle, .mini-trail-story-step, .mini-trail-story-line, .mini-trail-story-node) { animation: none; }
+:root[data-frame-hidden] :is(.mini-trail-story-toggle, .mini-trail-story-step, .mini-trail-story-line, .mini-trail-story-node), :root[data-frame="hidden"] :is(.mini-trail-story-toggle, .mini-trail-story-step, .mini-trail-story-line, .mini-trail-story-node) { animation: none; }
+:root[data-motion="reduced"] .mini-trail-story-chev, :root[data-motion-off] .mini-trail-story-chev { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.mini-trail-story-toggle, .mini-trail-story-step, .mini-trail-story-line, .mini-trail-story-node) { animation: none; }
+  :root:not([data-motion="full"]) .mini-trail-story-chev { transition: none; }
+}
+
+/* Forced colours (Windows High Contrast): the nodes are CanvasText, the lines GrayText (a gradient is dropped there, so the line is
+   one plain system colour), and the words take the system's colours; the steps' sentences say everything the colours do. */
+@media (forced-colors: active) {
+  .mini-trail-story-node { border-color: CanvasText; }
+  .mini-trail-story-step[data-current] .mini-trail-story-node { forced-color-adjust: none; background: CanvasText; outline: none; }
+  .mini-trail-story-line { forced-color-adjust: none; background: GrayText; opacity: 1; }
+  .mini-trail-story-toggle, .mini-trail-story-text, .mini-trail-story-meta { color: CanvasText; }
+}

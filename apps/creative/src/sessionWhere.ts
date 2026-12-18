@@ -37,7 +37,7 @@
 //   talk where this device's own record does not, so the path's board stop is then the talk's row.
 //
 // Words only: the names the places had, counts of cards. No people, ids or votes.
-import { TRAIL_BOARD_NOT_CONFIRMED, trailCardsDone, trailPlaceInSentence, type TrailApp, type TrailStop } from "@mini/kit";
+import { TRAIL_APP_NAME, TRAIL_BOARD_NOT_CONFIRMED, trailCardsDone, trailPlaceInSentence, trailStoryOrder, type TrailApp, type TrailStop } from "@mini/kit";
 import { appOutlineId, isAppOutline, type Card, type Kind } from "./model";
 import { keptSketch } from "./sketchSession";
 import { talkProgress } from "./talkAgain";
@@ -239,4 +239,75 @@ export function sessionWhere(i: SessionWhereInput): SessionPlace[] {
     rows.push({ kind: "talk", app: "canvas", name: tb.name, state: joined(tb.confirmed === false ? TRAIL_BOARD_NOT_CONFIRMED : TALK_FRAME, progressWords(i.progress, true)), open: talkOpenOf(tb.name, tb.back) });
   }
   return rows;
+}
+
+// ------------------------------------------------------------------ the story so far (docs/design/trail.md "The story so far")
+
+/** One step of how the session got here: the kit's step, with this panel's Open in place of a press. */
+export interface SessionStoryStep {
+  key: string;
+  app: TrailApp;
+  text: string;
+  note?: string;
+  at?: number;
+  rank: number;
+  open: SessionPlace["open"];
+}
+
+/** When the app a sketch's review followed into was made, where this device's record of it says (`made.at`), for that same app. */
+export interface SessionStoryInput extends SessionWhereInput {
+  madeAt?: number;
+}
+
+const storyTime = (n: unknown): number | undefined => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : undefined);
+
+/**
+ * How the session got here, newest first, from the same records as the rows: each stop of its Trail path, with the time the work left
+ * that place (the stop's own `at`), said as the hand-off it was ("Sent from Launch board to Builder"; the last one as what came here:
+ * "Sketch sent from Launch board for review", "Differences sent from Launch board to talk over"); the app a sketch's review followed
+ * into; and the boards Canvas says show the session, in Canvas's words only for its answer to the latest ask ("Canvas board not
+ * confirmed" otherwise, as the rows). No time is invented: only the path's stops and this device's record of the app carry one.
+ * Each step with a way back opens it as the rows do (a Creative stop of the path is this app's own, and opens nothing here).
+ */
+export function sessionStory(i: SessionStoryInput): SessionStoryStep[] {
+  const trail = i.trail ?? [];
+  const talkStop = talkStopOf(trail, !!i.talk);
+  const steps: SessionStoryStep[] = [];
+  trail.forEach((stop, n) => {
+    const name = trailPlaceInSentence(stop.title);
+    const last = n === trail.length - 1;
+    const next = trail[n + 1]?.from ?? "creative";
+    const text = stop === talkStop ? `Differences sent from ${name} to talk over`
+      : last && stop.from === "canvas" && i.sketched ? `Sketch sent from ${name} for review`
+      : `Sent from ${name} to ${TRAIL_APP_NAME[next]}`;
+    const open = stop.from === "creative" ? null : stop === talkStop ? openOf("canvas", stop.title, stop.back) : openOf(stop.from, stop.title, stop.back);
+    steps.push({ key: `stop:${n}`, app: stop.from, text, at: stop.at, rank: n, open });
+  });
+  const after = trail.length;
+  if (i.made) {
+    const name = i.appName || i.made.name || MADE_APP;
+    const at = storyTime(i.madeAt);
+    steps.push({
+      key: "made", app: "builder", text: `App made in Builder from the reviewed sketch · ${name}`, rank: after, ...(at === undefined ? {} : { at }),
+      open: openOf("builder", name, { project: i.made.project }),
+    });
+  }
+  // Canvas names the boards newest first; in the story the oldest of them comes first.
+  const confirmed = i.boardsConfirmed !== false;
+  const boards = i.boards ?? [];
+  boards.forEach((b, n) => {
+    steps.push({
+      key: `board:${n}`, app: "canvas", text: `Put on ${trailPlaceInSentence(b.name)}`, rank: after + 1 + (boards.length - 1 - n),
+      ...(confirmed ? {} : { note: TRAIL_BOARD_NOT_CONFIRMED }), open: openOf("canvas", b.name, b.back),
+    });
+  });
+  if (!talkStop && i.talk && i.talkBoard) {
+    // The path does not know the talk's board: Canvas named it. It is where the talk began, so it comes first.
+    const tb = i.talkBoard;
+    steps.push({
+      key: "talk", app: "canvas", text: `Differences sent from ${trailPlaceInSentence(tb.name)} to talk over`, rank: -1,
+      ...(tb.confirmed === false ? { note: TRAIL_BOARD_NOT_CONFIRMED } : {}), open: talkOpenOf(tb.name, tb.back),
+    });
+  }
+  return trailStoryOrder(steps);
 }
