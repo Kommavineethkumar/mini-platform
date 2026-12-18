@@ -1,0 +1,162 @@
+/* Comment pins (Labs). The layer lies over the lanes and lets presses through except on its own pins. A pin is a little
+   teardrop in its author's colour whose sharp corner points at the card or spot it is about; new pins drop in with a
+   ripple, new replies give a pin a small wiggle, and resolving one lets it go in a burst of its colour. */
+
+.creative-app .pins-layer { position: absolute; inset: 0; z-index: 2; /* style-ok: local stacking, the pins float above the cards they are about */ pointer-events: none; }
+
+/* -------------------------------------------------------------- the pin */
+.creative-app .pin {
+  --tx: -3px; --ty: -25px;
+  position: absolute; width: 28px; height: 28px; padding: 0; border: 0; pointer-events: auto; cursor: pointer;
+  display: grid; place-items: center;
+  border-radius: var(--r-round) var(--r-round) var(--r-round) var(--r-2xs);
+  background: var(--peer, var(--accent)); color: var(--on-peer);
+  box-shadow: var(--pill-shadow);
+  font: inherit; font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1;
+  transform: translate(calc(var(--tx) + var(--dx, 0px)), calc(var(--ty) + var(--dy, 0px)));
+  transform-origin: 3px 25px;
+  transition: transform var(--dur-layout) var(--ease-pop), box-shadow var(--dur-fast) var(--ease), left var(--dur-layout) var(--ease), top var(--dur-layout) var(--ease);
+}
+.creative-app .pin:hover { box-shadow: var(--hover-shadow); transform: translate(calc(var(--tx) + var(--dx, 0px)), calc(var(--ty) + var(--dy, 0px))) scale(1.08); }
+.creative-app .pin:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .pin.open { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--peer, var(--accent)); /* style-ok: two rings round the pin that is open */ }
+.creative-app .pin .pin-face { pointer-events: none; letter-spacing: 0; }
+.creative-app .pin.draft { animation: creative-pin-drop var(--dur-slow) var(--ease-pop) both; }
+.creative-app .pin.draft .pin-face { opacity: .9; }
+.creative-app .pin.done { opacity: .6; filter: saturate(.4); }
+
+/* A small dot when something in it is new to you; a ring that breathes when it mentions you. */
+.creative-app .pin-dot { position: absolute; top: -2px; inset-inline-end: -2px; width: 9px; height: 9px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 2px var(--raised); /* style-ok: a cut-out ring so the dot reads on any colour */ }
+.creative-app .pin.for-me::after { content: ""; position: absolute; inset: -4px; border-radius: inherit; box-shadow: 0 0 0 2px var(--peer, var(--accent)); /* style-ok: the halo of a pin that mentions you */ opacity: 0; animation: creative-pin-halo var(--dur-loop-slow) var(--ease) infinite; pointer-events: none; }
+.creative-app .pin-count { position: absolute; bottom: -5px; inset-inline-end: -7px; min-width: 15px; height: 15px; padding: 0 var(--sp-05); border-radius: var(--r-pill); display: grid; place-items: center; background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
+.creative-app .pin-typing { display: inline-flex; gap: var(--sp-05); align-items: center; }
+.creative-app .pin > .pin-typing { position: absolute; top: -12px; inset-inline-start: 50%; translate: -50% 0; padding: var(--sp-05); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); }
+.creative-app .pin-typing > i { width: 3px; height: 3px; border-radius: var(--r-round); background: var(--muted); animation: creative-pin-typing var(--dur-loop-fast) var(--ease) infinite; }
+.creative-app .pin-typing > i:nth-child(2) { animation-delay: calc(var(--t-stagger) * 10); }
+.creative-app .pin-typing > i:nth-child(3) { animation-delay: calc(var(--t-stagger) * 20); }
+
+/* Someone else's new pin drops in with a ripple where it lands; a new reply gives its pin a little wiggle. */
+.creative-app .pin.arrived { animation: creative-pin-drop var(--dur-slow) var(--ease-pop) both; }
+.creative-app .pin.arrived::before { content: ""; position: absolute; left: 3px; top: 25px; width: 8px; height: 8px; translate: -50% -50%; border-radius: var(--r-round); background: var(--peer, var(--accent)); opacity: 0; animation: creative-pin-ripple var(--dur-loop-fast) var(--ease) var(--dur-base) 1 both; pointer-events: none; }
+.creative-app .pin.nudged { animation: creative-pin-nudge var(--dur-slow) var(--ease-pop) 2; }
+
+/* Fanned out of a bubble: each pin leaves the hub in turn. */
+.creative-app .pin.fanned { animation: creative-pin-fan var(--dur-enter) var(--ease-pop) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 2); }
+.creative-app .pin-hub { position: absolute; width: 8px; height: 8px; translate: -50% -50%; border-radius: var(--r-round); background: var(--muted); opacity: .5; }
+
+/* -------------------------------------------------------------- many pins close together */
+.creative-app .pin-bubble {
+  position: absolute; min-width: 34px; height: 26px; padding: 0 var(--sp-1) 0 var(--sp-05); border: 0; pointer-events: auto; cursor: pointer;
+  display: inline-flex; align-items: center; gap: var(--sp-05);
+  border-radius: var(--r-pill); background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow);
+  font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold);
+  transform: translate(-6px, -24px);
+  transition: transform var(--dur-layout) var(--ease-pop), box-shadow var(--dur-fast) var(--ease);
+}
+.creative-app .pin-bubble:hover { box-shadow: var(--hover-shadow); transform: translate(-6px, -24px) scale(1.06); }
+.creative-app .pin-bubble:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .pin-bubble.fresh::after { content: ""; position: absolute; top: -2px; inset-inline-end: -2px; width: 9px; height: 9px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 2px var(--raised); /* style-ok: a cut-out ring so the dot reads on any colour */ }
+.creative-app .pin-bubble.arrived { animation: creative-pin-nudge var(--dur-slow) var(--ease-pop) 1; }
+.creative-app .pin-faces { display: inline-flex; }
+.creative-app .pin-faces > i { width: 16px; height: 16px; border-radius: var(--r-round) var(--r-round) var(--r-round) var(--r-2xs); background: var(--peer, var(--accent)); box-shadow: 0 0 0 1.5px var(--raised); /* style-ok: the gap between stacked faces */ }
+.creative-app .pin-faces > i + i { margin-inline-start: calc(-1 * var(--sp-2)); }
+
+/* Pins a lane has scrolled away gather at its edge. */
+.creative-app .pin-edge { position: absolute; translate: -50% 0; pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; gap: var(--sp-05); height: 20px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-pill); background: var(--raised); color: var(--muted); box-shadow: var(--pill-shadow); font: inherit; font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
+.creative-app .pin-edge.up { translate: -50% 0; }
+.creative-app .pin-edge.down { translate: -50% -100%; }
+.creative-app .pin-edge:hover { color: var(--ink); }
+
+/* Resolving lets the pin go in a burst of its colour. */
+.creative-app .pin-burst { position: absolute; width: 0; height: 0; pointer-events: none; }
+.creative-app .pin-bit { position: absolute; width: 6px; height: 6px; inset: -3px auto auto -3px; border-radius: var(--r-2xs); background: var(--peer, var(--accent)); animation: creative-pin-burst var(--dur-slow) var(--ease) both; animation-duration: calc(var(--dur-slow) * 2); }
+.creative-app .pin-bit:nth-child(odd) { border-radius: var(--r-round); }
+.creative-app .pin-bit:nth-child(3n) { background: var(--accent); }
+
+/* -------------------------------------------------------------- placing */
+.creative-app .lanes.pinning, .creative-app .lanes.pinning .card { cursor: crosshair; }
+.creative-app .lanes.pinning .card.pin-target { box-shadow: 0 0 0 2px var(--focus-ring), var(--card-shadow); /* style-ok: outlines the card a pin will go on */ }
+.creative-app .pin-ghost { position: absolute; left: 0; top: 0; pointer-events: none; }
+.creative-app .pin-ghost-face { position: absolute; width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--r-round) var(--r-round) var(--r-round) var(--r-2xs); background: var(--peer, var(--accent)); color: var(--on-peer); opacity: .75; font-size: var(--fs-micro); font-weight: var(--fw-semibold); transform: translate(-3px, -25px); box-shadow: var(--pill-shadow); }
+
+/* -------------------------------------------------------------- the Comment pill */
+.creative-app .pin-dock {
+  position: fixed; inset-block-end: var(--sp-4); inset-inline-end: var(--sp-4); z-index: 3; /* style-ok: local stacking, the pill floats over the board */
+  display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05);
+  border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--menu-shadow);
+  animation: creative-pin-dock var(--dur-enter) var(--ease-pop) both;
+}
+.creative-app .pin-dock-add, .creative-app .pin-dock-list { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: 0 var(--sp-25) 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); font-weight: var(--fw-medium); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.creative-app .pin-dock-list { min-width: var(--hit); padding: 0 var(--sp-15); justify-content: center; background: var(--wash); font-variant-numeric: tabular-nums; position: relative; }
+.creative-app .pin-dock-list.fresh::after { content: ""; position: absolute; top: 2px; inset-inline-end: 2px; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 2px var(--raised); /* style-ok: a cut-out ring so the dot reads on the pill */ }
+.creative-app .pin-dock-add:hover, .creative-app .pin-dock-list:hover { background: var(--wash); }
+.creative-app .pin-dock-add:focus-visible, .creative-app .pin-dock-list:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.creative-app .pin-glyph { width: 14px; height: 14px; border-radius: var(--r-round) var(--r-round) var(--r-round) var(--r-2xs); background: var(--peer, var(--accent)); transition: transform var(--dur-layout) var(--ease-pop); }
+.creative-app .pin-dock-add:hover .pin-glyph { transform: translateY(-2px) rotate(-8deg); }
+.creative-app .pin-dock.placing { padding-inline-start: var(--sp-25); }
+.creative-app .pin-dock-hint { font-size: var(--fs-body); color: var(--ink); }
+.creative-app .pin-error { position: fixed; inset-block-end: var(--sp-4); inset-inline-start: var(--sp-4); margin: 0; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--muted); font-size: var(--fs-sm); }
+
+/* -------------------------------------------------------------- a thread (inside a kit Popover, so not under .creative-app) */
+.pin-on { margin: 0; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-thread { display: grid; gap: var(--sp-2); padding: var(--sp-25); }
+.pin-thread-head { display: flex; align-items: center; gap: var(--sp-2); }
+.pin-thread-head > .pin-on { flex: 1; min-width: 0; }
+.pin-done { margin: 0; display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-sm); }
+.pin-resolve { color: var(--ok, var(--ink)); }
+.pin-msgs { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-25); max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
+.pin-msg { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-15); align-items: start; animation: creative-pin-msg var(--dur-enter) var(--ease) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 2); }
+.pin-msg-who { margin: 0; font-size: var(--fs-sm); }
+.pin-msg-who > .muted { font-size: var(--fs-meta); }
+.pin-msg-text { margin: 0; font-size: var(--fs-body); line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pin-mention { padding: 0 var(--sp-05); border-radius: var(--r-xs); background: var(--info-wash, var(--wash)); color: var(--accent); font-weight: var(--fw-medium); }
+.pin-mention.me { background: var(--accent); color: var(--on-accent); }
+.pin-avatar { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-round) var(--r-round) var(--r-round) var(--r-2xs); background: var(--peer, var(--accent)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
+.pin-avatar.sm { width: 20px; height: 20px; }
+.pin-writing { margin: 0; display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
+.pin-compose { display: grid; gap: var(--sp-1); position: relative; }
+.pin-compose > textarea { width: 100%; resize: none; min-height: var(--field-h); field-sizing: content; max-height: 140px; }
+.pin-compose-foot, .pin-thread-foot { display: flex; align-items: center; gap: var(--sp-1); }
+.pin-thread-foot { justify-content: space-between; }
+.pin-compose-foot > .grow { flex: 1; }
+.pin-problem { color: var(--danger); font-size: var(--fs-sm); margin: 0; }
+.pin-delete { color: var(--muted); }
+.pin-people { position: absolute; inset-inline: 0; bottom: calc(100% + var(--sp-05)); margin: 0; padding: var(--sp-05); list-style: none; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--menu-shadow); }
+.pin-people > [role="option"] { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); font-size: var(--fs-body); cursor: pointer; }
+.pin-people > [role="option"][aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+
+/* -------------------------------------------------------------- the list of every comment */
+.pin-list { display: grid; gap: var(--sp-1); padding: var(--sp-15); }
+.pin-list-head { margin: 0; padding: var(--sp-05) var(--sp-1); display: flex; align-items: baseline; justify-content: space-between; font-size: var(--fs-body); }
+.pin-list-head > .muted { font-size: var(--fs-sm); }
+.pin-list-empty { margin: 0; padding: var(--sp-1); font-size: var(--fs-sm); }
+.pin-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-05); max-height: 320px; overflow-y: auto; }
+.pin-row { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-15); align-items: start; padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.pin-row:hover { background: var(--wash); }
+.pin-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.pin-row.done { opacity: .65; }
+.pin-row-text { display: grid; gap: var(--sp-05); min-width: 0; font-size: var(--fs-sm); }
+.pin-row-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-row-first { color: var(--ink); font-size: var(--fs-body); }
+.pin-row.fresh .pin-row-first { font-weight: var(--fw-semibold); }
+.pin-list-more { justify-self: start; }
+
+/* -------------------------------------------------------------- motion */
+@keyframes creative-pin-drop { 0% { opacity: 0; translate: 0 -14px; scale: .6; } 60% { opacity: 1; translate: 0 2px; scale: 1.06; } 100% { translate: 0 0; scale: 1; } }
+@keyframes creative-pin-ripple { 0% { opacity: .55; transform: scale(1); } 100% { opacity: 0; transform: scale(6); } }
+@keyframes creative-pin-nudge { 0%, 100% { rotate: 0deg; } 30% { rotate: -12deg; } 65% { rotate: 8deg; } }
+@keyframes creative-pin-halo { 0%, 100% { opacity: 0; scale: .9; } 50% { opacity: .7; scale: 1.08; } }
+@keyframes creative-pin-typing { 0%, 60%, 100% { opacity: .35; translate: 0 0; } 30% { opacity: 1; translate: 0 -2px; } }
+@keyframes creative-pin-fan { from { opacity: 0; scale: .5; } to { opacity: 1; scale: 1; } }
+@keyframes creative-pin-burst { 0% { opacity: 1; transform: rotate(var(--a)) translateY(0) scale(1); } 100% { opacity: 0; transform: rotate(var(--a)) translateY(calc(-14px * var(--k) - 14px)) scale(.4); } }
+@keyframes creative-pin-dock { from { opacity: 0; translate: 0 10px; scale: .92; } to { opacity: 1; translate: 0 0; scale: 1; } }
+@keyframes creative-pin-msg { from { opacity: 0; translate: 0 4px; } to { opacity: 1; translate: 0 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .pin, .creative-app .pin-bubble, .creative-app .pin-dock, .pin-msg, .creative-app .pin-typing > i, .creative-app .pin.for-me::after, .creative-app .pin.arrived::before { animation: none; transition: none; }
+  .creative-app .pin.for-me::after { opacity: .7; }
+  .creative-app .pin-burst { display: none; }
+}
+:root[data-motion="reduced"] .creative-app .pin, :root[data-motion="reduced"] .creative-app .pin-bubble, :root[data-motion="reduced"] .creative-app .pin-dock, :root[data-motion="reduced"] .pin-msg, :root[data-motion="reduced"] .creative-app .pin-typing > i, :root[data-motion="reduced"] .creative-app .pin.for-me::after, :root[data-motion="reduced"] .creative-app .pin.arrived::before { animation: none; transition: none; }
+:root[data-motion="reduced"] .creative-app .pin.for-me::after { opacity: .7; }
+:root[data-motion="reduced"] .creative-app .pin-burst { display: none; }
