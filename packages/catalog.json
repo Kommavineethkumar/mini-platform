@@ -11078,6 +11078,13 @@
           "default": false
         },
         {
+          "key": "labsLiveNotify",
+          "type": "boolean",
+          "title": "Labs: Tell me when it's live",
+          "description": "Ring the small bell on a Creative session (it shows when you point at a session on the list) and Mini tells you when someone presses Start on it: a quiet note at the foot of Creative while you are there, or one toast wherever else you are in Mini, with Hop in to open the session. Mini may also show it as a notification when no Mini window has your attention, following Do Not Disturb and Settings › Notifications. While Do Not Disturb is on nothing is said; when it ends you hear once about the sessions that are still going. Sessions that start together are told in one line, never more than one toast every minute and a half. You are never told about a session you started or one you are already in. Bells and what was told stay on this device; nobody sees that you follow a session. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsStacks",
           "type": "boolean",
           "title": "Labs: Card stacks",
