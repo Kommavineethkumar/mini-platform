@@ -234,9 +234,55 @@ pub fn tile_rect(screen: &Screen, edge: Edge, tile: f64, slot: &Slot) -> Rect {
 
 /// The window's corner, as the shell draws it on macOS (the warm sheet ends on it).
 pub const WINDOW_CORNER: f64 = 12.0;
-/// How much of a Dock icon the flower's 64-unit canvas is (assets/brand/png/mac/icon_512.png: the flower spans half of
-/// the icon, and reaches from 2 to 62 of its 64 units).
-pub const FLOWER_OF_ICON: f64 = 0.533;
+/// Which drawing of Mini's icon the Dock shows, so the flower that leaves it is the same size and finish.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// A bundled `Mini.app`: the Dock draws the glass icon compiled from `assets/brand/Mini.icon` (`Assets.car`). Its
+    /// layers sit 12 to the unit on a 1024 canvas (64 units = 768), and the Dock fits that canvas into 824 of the tile's
+    /// 1024 points, as for every Mac icon.
+    Glass,
+    /// A bare binary: the Dock shows `assets/brand/png/mac`, drawn from `mini-icon.svg`, where the mark sits 9.156 to the
+    /// unit on the 1024 tile (64 units = 586).
+    Flat,
+}
+
+impl Look {
+    /// How much of the Dock tile the flower's 64-unit canvas is.
+    pub fn flower_of_icon(self) -> f64 {
+        match self {
+            Look::Glass => 768.0 / 1024.0 * 824.0 / 1024.0,
+            Look::Flat => 64.0 * 9.156 / 1024.0,
+        }
+    }
+}
+
+/// One petal of the mark as `assets/brand/mini/icon.svg` draws it: its centre on the 64-unit canvas (radius
+/// [`MARK_PETAL_R`]), and its gradient's two ends, from [`MARK_LIGHT`] at its tip to [`MARK_WARM`] at the centre.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MarkPetal {
+    pub centre: (f64, f64),
+    pub from: (f64, f64),
+    pub to: (f64, f64),
+}
+
+/// The six petals, in the order the mark draws them (the first under the rest).
+pub const MARK_PETALS: [MarkPetal; 6] = [
+    MarkPetal { centre: (32.0, 16.0), from: (22.0, 5.0), to: (30.5, 33.1) },
+    MarkPetal { centre: (45.9, 24.0), from: (50.4, 9.8), to: (30.3, 31.2) },
+    MarkPetal { centre: (45.9, 40.0), from: (60.4, 36.8), to: (31.8, 30.1) },
+    MarkPetal { centre: (32.0, 48.0), from: (42.0, 59.0), to: (33.5, 30.9) },
+    MarkPetal { centre: (18.1, 40.0), from: (13.6, 54.2), to: (33.7, 32.8) },
+    MarkPetal { centre: (18.1, 24.0), from: (3.6, 27.2), to: (32.2, 33.9) },
+];
+pub const MARK_PETAL_R: f64 = 14.0;
+/// The mark's centre: one flat circle of [`MARK_WARM`].
+pub const MARK_CENTRE: (f64, f64, f64) = (32.0, 32.0, 18.0);
+/// The eyes: two flat circles of [`MARK_INK`].
+pub const MARK_EYES: [(f64, f64); 2] = [(26.0, 31.0), (38.0, 31.0)];
+pub const MARK_EYE_R: f64 = 4.0;
+/// The petals' light end (`#FFE489`) and the eyes' ink (`#211742`).
+pub const MARK_LIGHT: [u8; 3] = [0xFF, 0xE4, 0x89];
+pub const MARK_INK: [u8; 3] = [0x21, 0x17, 0x42];
 
 /// Everything the overlay needs: where it is drawn, where the flower starts and lands, and the window it becomes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -253,6 +299,8 @@ pub struct Plan {
     /// The flower's 64-unit canvas once it has landed, in points (the page's `--uf-s`).
     pub size: f64,
     pub warm: [u8; 3],
+    /// Which icon the Dock shows (the flower leaves it at that size and finish).
+    pub look: Look,
 }
 
 impl Plan {
@@ -263,7 +311,7 @@ impl Plan {
 
     /// The flower's scale at the Dock, against its landed size.
     pub fn start_scale(&self) -> f64 {
-        (self.from.w.min(self.from.h) * FLOWER_OF_ICON / self.size).clamp(0.05, 1.0)
+        (self.from.w.min(self.from.h) * self.look.flower_of_icon() / self.size).clamp(0.05, 1.0)
     }
 }
 
@@ -293,7 +341,7 @@ pub fn plan(screen: &Screen, window: Rect, from: Rect, edge: Edge, warm: Option<
     let size = (window.w.min(window.h) * 0.22).clamp(88.0, 176.0).round();
     let v = screen.visible;
     let land = (v.x + v.w / 2.0, v.y + v.h / 2.0);
-    Some(Plan { screen: f, window, from, edge, land, size, warm: warm.unwrap_or(MARK_WARM) })
+    Some(Plan { screen: f, window, from, edge, land, size, warm: warm.unwrap_or(MARK_WARM), look: Look::Flat })
 }
 
 /// For the main window's page, before it loads: this start's opening is the Dock's, so the page does not play its own.
@@ -1027,4 +1075,53 @@ mod tests {
     fn the_page_mark_carries_its_time() {
         assert_eq!(page_script(42), "window.__MINI_UNFOLD_DOCK__ = Object.freeze({ at: 42 });");
     }
+
+    fn brand(path: &str) -> String {
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/brand").join(path)).unwrap()
+    }
+
+    fn attr(tag: &str, name: &str) -> f64 {
+        let at = tag.find(&format!(" {name}=\"")).unwrap_or_else(|| panic!("{name} in {tag}")) + name.len() + 3;
+        tag[at..at + tag[at..].find('"').unwrap()].parse().unwrap()
+    }
+
+    #[test]
+    fn the_flower_is_drawn_from_the_marks_own_numbers() {
+        let svg = brand("mini/icon.svg");
+        let circles: Vec<&str> = svg.split("<circle").skip(1).collect();
+        let gradients: Vec<&str> = svg.split("<linearGradient").skip(1).collect();
+        assert_eq!(circles.len(), 6 + 1 + 2, "six petals, the centre, two eyes");
+        for (i, p) in MARK_PETALS.iter().enumerate() {
+            let (c, g) = (circles[i], gradients[i]);
+            assert_eq!((attr(c, "cx"), attr(c, "cy"), attr(c, "r")), (p.centre.0, p.centre.1, MARK_PETAL_R), "petal {}", i + 1);
+            assert_eq!((attr(g, "x1"), attr(g, "y1"), attr(g, "x2"), attr(g, "y2")), (p.from.0, p.from.1, p.to.0, p.to.1), "petal {}", i + 1);
+            assert!(g.contains("#FFE489") && g.contains("#FC9E3D"));
+        }
+        assert_eq!((attr(circles[6], "cx"), attr(circles[6], "cy"), attr(circles[6], "r")), MARK_CENTRE);
+        assert!(circles[6].contains("#FC9E3D") && MARK_WARM == [0xFC, 0x9E, 0x3D] && MARK_LIGHT == [0xFF, 0xE4, 0x89]);
+        for (k, e) in MARK_EYES.iter().enumerate() {
+            let c = circles[7 + k];
+            assert_eq!((attr(c, "cx"), attr(c, "cy"), attr(c, "r")), (e.0, e.1, MARK_EYE_R));
+            assert!(c.contains("#211742") && MARK_INK == [0x21, 0x17, 0x42]);
+        }
+    }
+
+    #[test]
+    fn the_flower_leaves_the_dock_at_the_size_the_dock_draws_it() {
+        // The bare binary's icon: the mark is placed at 9.156 to the unit on the 1024 tile.
+        assert!(brand("mini-icon.svg").contains("scale(9.156)"));
+        // The bundle's glass icon: every layer at 12 to the unit on Icon Composer's 1024 canvas.
+        for n in 1..=6 {
+            assert!(brand(&format!("Mini.icon/Assets/{n}-petal.svg")).contains("translate(128 128) scale(12)"), "petal {n}");
+        }
+        assert!((Look::Flat.flower_of_icon() - 0.5723).abs() < 1e-3);
+        assert!((Look::Glass.flower_of_icon() - 0.6035).abs() < 1e-3);
+        let mut p = a_plan();
+        assert_eq!(p.look, Look::Flat);
+        let flat = p.start_scale() * p.size;
+        p.look = Look::Glass;
+        assert!((p.start_scale() * p.size / flat - Look::Glass.flower_of_icon() / Look::Flat.flower_of_icon()).abs() < 1e-6);
+        assert!((flat - p.from.w * 0.5723).abs() < 0.1, "the 64-unit canvas at the Dock is the tile's share of it");
+    }
+
 }

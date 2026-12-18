@@ -54,6 +54,12 @@ pub fn tray_rgba_marked(mark: crate::glance::TrayMark) -> (Vec<u8>, u32, bool) {
     (rgba, side, template)
 }
 
+/// macOS: Mini runs from a `Mini.app` bundle, whose Dock icon is its own glass icon (`Assets.car`).
+#[cfg(target_os = "macos")]
+pub fn macos_bundled() -> bool {
+    std::env::current_exe().map(|p| p.to_string_lossy().contains(".app/Contents/MacOS/")).unwrap_or(false)
+}
+
 /// macOS: set the Dock icon of a bare binary. A bundled `Mini.app` is left alone, so its `Info.plist` icon wins.
 #[cfg(target_os = "macos")]
 pub fn set_macos_app_icon() {
@@ -62,8 +68,7 @@ pub fn set_macos_app_icon() {
     use objc2_foundation::NSData;
 
     const PNG: &[u8] = include_bytes!("../../../assets/brand/png/mac/icon_512.png");
-    let bundled = std::env::current_exe().map(|p| p.to_string_lossy().contains(".app/Contents/MacOS/")).unwrap_or(false);
-    if bundled {
+    if macos_bundled() {
         return;
     }
     let Some(mtm) = MainThreadMarker::new() else { return };
@@ -85,8 +90,7 @@ pub fn set_macos_dock_ghost(on: bool) {
     const GHOST: &[u8] = include_bytes!("../../../assets/brand/mini-dock-ghost-512.png");
     let Some(mtm) = MainThreadMarker::new() else { return };
     if !on {
-        let bundled = std::env::current_exe().map(|p| p.to_string_lossy().contains(".app/Contents/MacOS/")).unwrap_or(false);
-        if bundled {
+        if macos_bundled() {
             // SAFETY: called on the main thread; no image puts the bundle's own icon back.
             unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(None) };
         } else {

@@ -102,12 +102,19 @@
       el.setAttribute("aria-hidden", "true"); el.setAttribute("data-wait", "");
       const geo = { cx, cy, dx: fx - cx, dy: fy - cy, s, w, h, far: Math.hypot(w, h) * 0.55, r };
       for (const k in geo) el.style.setProperty(`--uf-${k}`, `${Math.round(geo[k])}px`);
-      // The six petals of the mark (assets/brand/mini): where each sits on the 64-unit canvas, the way its glass deepens
-      // (from its tip to the centre) and its direction from the centre.
-      const petals = [[18, 2, 180, 0, -1], [31.9, 10, 240, 0.866, -0.5], [31.9, 26, 300, 0.866, 0.5], [18, 34, 0, 0, 1], [4.1, 26, 60, -0.866, 0.5], [4.1, 10, 120, -0.866, -0.5]];
+      // The six petals of the mark, from its own numbers (assets/brand/mini/icon.svg): each circle's centre (radius 14 on
+      // the 64-unit canvas) and its gradient's two ends, light at the tip, warm at the centre. The CSS gradient below is
+      // the SVG's, put on the petal's own box: its angle, and where its two ends fall on the line through the box.
+      const petals = [[32, 16, 22, 5, 30.5, 33.1], [45.9, 24, 50.4, 9.8, 30.3, 31.2], [45.9, 40, 60.4, 36.8, 31.8, 30.1], [32, 48, 42, 59, 33.5, 30.9], [18.1, 40, 13.6, 54.2, 33.7, 32.8], [18.1, 24, 3.6, 27.2, 32.2, 33.9]];
+      const petal = ([px, py, x1, y1, x2, y2]) => {
+        const len = Math.hypot(x2 - x1, y2 - y1), dx = (x2 - x1) / len, dy = (y2 - y1) / len, L = 28 * (Math.abs(dx) + Math.abs(dy));
+        const sx = px - dx * L / 2, sy = py - dy * L / 2, at = (x, y) => (((x - sx) * dx + (y - sy) * dy) / L * 100).toFixed(2);
+        const ox = (px - 32) / 16, oy = (py - 32) / 16, a = (Math.atan2(dx, -dy) * 180 / Math.PI).toFixed(2);
+        return `<i class="uf-p" style="--x:${px - 14};--y:${py - 14};--g:linear-gradient(${a}deg, #ffe489 ${at(x1, y1)}%, #fc9e3d ${at(x2, y2)}%);--ox:${ox.toFixed(3)};--oy:${oy.toFixed(3)}"></i>`;
+      };
       el.innerHTML = '<i class="uf-veil"></i><i class="uf-sheet"></i><div class="uf-x"><div class="uf-y"><div class="uf-body"><i class="uf-shadow"></i>'
-        + petals.map(([x, y, a, ox, oy]) => `<i class="uf-p" style="--x:${x};--y:${y};--a:${a}deg;--ox:${ox};--oy:${oy}"></i>`).join("")
-        + '<i class="uf-core"></i><i class="uf-eyes"><b></b><b></b></i><i class="uf-shine"></i></div></div></div>';
+        + petals.map(petal).join("")
+        + '<i class="uf-core"></i><i class="uf-eyes"><b></b><b></b></i></div></div></div>';
       const length = calm ? 900 : 1500;
       let over = false, timer = 0;
       const end = () => {

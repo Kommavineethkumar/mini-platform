@@ -26,7 +26,7 @@ opening tells a short story with it instead of only flying a picture, in one clo
 1. **Rise (0–32%).** The flower leaves the bottom edge of the screen, under its middle, where the Dock is, small and
    leaning into the climb, and travels to the middle of the screen. x and y run on separate easings, so the path bends
    instead of drawing a straight line. The layers do not move as one: the back petals trail the centre, and the centre
-   trails the eyes, the way jelly lags behind a spoon. A band of light crosses the glass while it climbs.
+   trails the eyes, the way jelly lags behind a spoon.
 2. **Land (32–56%).** It overshoots a touch, squashes, springs back and settles; the trailing layers catch up a beat
    later. Then the eyes blink once: the same blink as the mark on the About page, so it reads as Mini, not as an icon.
 3. **Breath (56–63%).** The petals part a little and the centre gathers: the moment before it opens.
@@ -94,9 +94,16 @@ The shell tells the desktop the switch, the motion setting and the theme's warm 
   menu bar, island, a runtime or a popped-out pane.
 - **Motion.** Motion "off" skips it. Reduced motion (the system setting, or Motion "reduced" in Settings) shows the flower
   still in the middle and lets it fade in 0.9 s: nothing travels, scales or flies. Forced colours skip it.
-- **Glass.** Each petal is translucent, so where two overlap the glass is denser; a white rim on the lit edge and a deep
-  warm inner edge give it thickness, and a small highlight sits on each. The centre is a glass bead. Nothing is a picture:
-  it is all CSS on a few elements, so it is sharp at any size.
+- **The flower is the mark.** It is drawn from the mark's own numbers (`assets/brand/mini/icon.svg`, which tests check
+  it against): six opaque petals, each with its own gradient from `#FFE489` at the tip to `#FC9E3D` at the centre, the
+  flat `#FC9E3D` centre and the two `#211742` eyes. No extra shine, rims, see-through petals or glints, so the flower
+  that leaves the Dock is the one in the Dock. On a Mac it starts at the Dock flower's exact size: the bundled app's
+  glass icon (`Mini.icon`, 12 to the unit on the 1024 canvas, which the Dock fits into 824 of the tile) or a bare
+  binary's flat icon (`mini-icon.svg`, 9.156 to the unit). The bundled app's flower keeps the glass icon's thin lit edge
+  on each layer. The Mac layers are drawn at twice the screen's sharpness, so they stay crisp when the flight stretches
+  them and the melt grows them; the page's are CSS shapes, sharp at any size. Dec 18: Vinny saw an earlier hand-drawn
+  copy (translucent petals with highlights, a glass bead centre, eyes with glints, drawn at 1x on a Retina screen and
+  about 5% smaller than the Dock's flower) and asked for the real one.
 
 ## Themes
 

@@ -1,4 +1,4 @@
-//! Unfold from the Dock, on screen (macOS): a window over the whole screen that takes no clicks, with the glass flower
+//! Unfold from the Dock, on screen (macOS): a window over the whole screen that takes no clicks, with Mini's flower
 //! drawn in Core Animation layers. The motion is unfold_dock.rs's frames, handed to Core Animation as keyframes, so it
 //! runs at the display's own rate while Mini is still starting: nothing here waits for the event loop.
 //!
@@ -8,8 +8,9 @@
 //!   bounds start where it is, so the warm wash and the light inside it (both as large as the screen) stay put on the
 //!   screen while it grows, wherever it starts.
 //! - `hold` > `body`: the flower, in the 64-unit box the mark is drawn in. `hold` breathes while Mini is still loading;
-//!   `body` carries the flight. In it: the warm glow under the flower, the six petals, the centre with its light, and
-//!   the eyes.
+//!   `body` carries the flight. In it: a soft shadow under the flower, then the mark itself, from its own numbers
+//!   (unfold_dock.rs `MARK_*`, checked against assets/brand/mini/icon.svg): six petals, the centre and the eyes, drawn
+//!   at twice the screen's sharpness so they stay crisp when stretched or grown.
 //!
 //! Nothing else is drawn: the overlay is clear, so the desktop stays in view behind the flower. While the flower is out
 //! of the Dock, Mini's Dock icon shows a faint ghost of it (icon.rs), and gets its own icon back when the window shows.
@@ -42,12 +43,13 @@ use objc2_quartz_core::{
 use tao::window::Window;
 
 use crate::magnet::Rect;
-use crate::unfold_dock::{self as plan_mod, DockPrefs, Edge, Flight, Frame, Part, Plan, Pref, Screen, Step};
+use crate::unfold_dock::{self as plan_mod, DockPrefs, Edge, Flight, Frame, Look, Part, Plan, Pref, Screen, Step};
 
 /// Keyframes per second (Core Animation draws in between at the display's rate).
 const FPS: f64 = 60.0;
-/// Where the mark's petals sit in its 64-unit box (assets/brand/mini/icon.svg).
-const PETALS: [(f64, f64); 6] = [(32.0, 16.0), (45.9, 24.0), (45.9, 40.0), (32.0, 48.0), (18.1, 40.0), (18.1, 24.0)];
+/// How much sharper than the screen the flower's layers are drawn, so they stay crisp when the flight stretches them
+/// and the melt grows them (up to about one and a half times).
+const SHARP: f64 = 2.0;
 
 struct Layers {
     stage: Retained<CALayer>,
@@ -96,6 +98,17 @@ fn paint(layer: &CAGradientLayer, stops: &[([u8; 3], f64, f64)]) {
     // SAFETY: `colors` holds only `CGColor`s, as `CAGradientLayer` requires.
     unsafe { layer.setColors(Some(&NSArray::from_slice(&colors))) };
     layer.setLocations(Some(&NSArray::from_retained_slice(&locations)));
+}
+
+/// Draw `layer` and everything in it at `scale` pixels to the point (a layer made outside a view draws at one).
+fn sharpen(layer: &CALayer, scale: f64) {
+    layer.setContentsScale(scale);
+    // SAFETY: read on the main thread, while the layers are being set up and nothing else changes them.
+    if let Some(subs) = unsafe { layer.sublayers() } {
+        for sub in subs.iter() {
+            sharpen(&sub, scale);
+        }
+    }
 }
 
 fn rect(x: f64, y: f64, w: f64, h: f64) -> CGRect {
@@ -222,58 +235,60 @@ impl Layers {
         place(&shadow, 32.0 * u, 54.0 * u, 62.0 * u, 18.0 * u);
         shadow.setStartPoint(CGPoint::new(0.5, 0.5));
         shadow.setEndPoint(CGPoint::new(1.0, 1.0));
-        paint(&shadow, &[(plan.warm, 0.55, 0.0), (plan.warm, 0.0, 1.0)]);
+        paint(&shadow, &[([0, 0, 0], 0.28, 0.0), ([0, 0, 0], 0.0, 1.0)]);
         shadow.setOpacity(0.0);
         body.addSublayer(&shadow);
 
-        // Glass petals: light at the top, the mark's orange below, a bright rim.
-        let petals = PETALS
+        // The mark itself (assets/brand/mini/icon.svg), drawn from its own numbers: six opaque petals, each with its
+        // gradient from the light tip to the warm centre, then the flat warm centre and the two eyes. Round, not the
+        // continuous corner (a circle is a circle). The bundle's Dock icon is the glass one, whose layers each carry a
+        // thin lit edge; a bare binary's Dock icon is the flat drawing, and so is its flower.
+        let glass = plan.look == Look::Glass;
+        let edge = |layer: &CALayer| {
+            if glass {
+                layer.setBorderWidth(0.4 * u);
+                layer.setBorderColor(Some(&rgb([255, 255, 255], 0.38)));
+            }
+        };
+        let r = plan_mod::MARK_PETAL_R;
+        let petals = plan_mod::MARK_PETALS
             .iter()
-            .map(|&(x, y)| {
+            .map(|m| {
                 let p = CAGradientLayer::new();
-                place(&p, x * u, y * u, 28.0 * u, 28.0 * u);
-                round(&p, 14.0 * u);
-                p.setStartPoint(CGPoint::new(0.3, 0.0));
-                p.setEndPoint(CGPoint::new(0.7, 1.0));
-                paint(&p, &[([255, 248, 214], 0.95, 0.0), ([255, 228, 137], 0.88, 0.4), ([252, 158, 61], 0.78, 1.0)]);
-                p.setBorderWidth(0.7 * u);
-                p.setBorderColor(Some(&rgb([255, 255, 255], 0.45)));
+                place(&p, m.centre.0 * u, m.centre.1 * u, 2.0 * r * u, 2.0 * r * u);
+                p.setCornerRadius(r * u);
+                p.setMasksToBounds(true);
+                // The gradient's ends, on the petal's own 0..1 square (the stage is flipped, so y runs down as in the SVG).
+                let at = |q: (f64, f64)| CGPoint::new((q.0 - (m.centre.0 - r)) / (2.0 * r), (q.1 - (m.centre.1 - r)) / (2.0 * r));
+                p.setStartPoint(at(m.from));
+                p.setEndPoint(at(m.to));
+                paint(&p, &[(plan_mod::MARK_LIGHT, 1.0, 0.0), (plan_mod::MARK_WARM, 1.0, 1.0)]);
+                edge(&p);
                 body.addSublayer(&p);
                 p
             })
             .collect();
 
+        let (cx, cy, cr) = plan_mod::MARK_CENTRE;
         let core = CAGradientLayer::new();
-        // SAFETY: a system constant.
-        core.setType(unsafe { kCAGradientLayerRadial });
-        place(&core, 32.0 * u, 32.0 * u, 36.0 * u, 36.0 * u);
-        round(&core, 18.0 * u);
-        core.setStartPoint(CGPoint::new(0.42, 0.36));
-        core.setEndPoint(CGPoint::new(1.05, 1.05));
-        paint(&core, &[(shade(plan.warm, 0.4), 1.0, 0.0), (plan.warm, 1.0, 0.6), (shade(plan.warm, -0.1), 1.0, 1.0)]);
-        // The light on the glass, which goes with the centre.
-        let shine = CAGradientLayer::new();
-        // SAFETY: a system constant.
-        shine.setType(unsafe { kCAGradientLayerRadial });
-        place(&shine, 12.0 * u, 9.0 * u, 16.0 * u, 9.0 * u);
-        shine.setStartPoint(CGPoint::new(0.5, 0.5));
-        shine.setEndPoint(CGPoint::new(1.0, 1.0));
-        paint(&shine, &[([255, 255, 255], 0.6, 0.0), ([255, 255, 255], 0.0, 1.0)]);
-        core.addSublayer(&shine);
+        place(&core, cx * u, cy * u, 2.0 * cr * u, 2.0 * cr * u);
+        core.setCornerRadius(cr * u);
+        core.setMasksToBounds(true);
+        paint(&core, &[(plan_mod::MARK_WARM, 1.0, 0.0), (plan_mod::MARK_WARM, 1.0, 1.0)]);
+        edge(&core);
         body.addSublayer(&core);
 
+        // The eyes' box: 20 by 8 units around their middle (32, 31).
+        let (ex, ey) = ((plan_mod::MARK_EYES[0].0 + plan_mod::MARK_EYES[1].0) / 2.0, plan_mod::MARK_EYES[0].1);
+        let er = plan_mod::MARK_EYE_R;
         let eyes = CALayer::new();
-        place(&eyes, 32.0 * u, 31.0 * u, 20.0 * u, 8.0 * u);
-        for x in [4.0, 16.0] {
+        let ew = plan_mod::MARK_EYES[1].0 - plan_mod::MARK_EYES[0].0 + 2.0 * er;
+        place(&eyes, ex * u, ey * u, ew * u, 2.0 * er * u);
+        for &(x, _) in &plan_mod::MARK_EYES {
             let eye = CALayer::new();
-            place(&eye, x * u, 4.0 * u, 8.0 * u, 8.0 * u);
-            eye.setCornerRadius(4.0 * u);
-            eye.setBackgroundColor(Some(&rgb([0x21, 0x17, 0x42], 1.0)));
-            let glint = CALayer::new();
-            place(&glint, 5.4 * u, 2.6 * u, 2.2 * u, 2.2 * u);
-            glint.setCornerRadius(1.1 * u);
-            glint.setBackgroundColor(Some(&rgb([255, 255, 255], 0.85)));
-            eye.addSublayer(&glint);
+            place(&eye, (x - ex + ew / 2.0) * u, er * u, 2.0 * er * u, 2.0 * er * u);
+            eye.setCornerRadius(er * u);
+            eye.setBackgroundColor(Some(&rgb(plan_mod::MARK_INK, 1.0)));
             eyes.addSublayer(&eye);
         }
         body.addSublayer(&eyes);
@@ -444,7 +459,8 @@ impl Overlay {
             let all = screens(mtm);
             let screen = *all.iter().find(|s| s.contains(win.x + win.w / 2.0, win.y + win.h / 2.0))?;
             let (from, edge) = dock_tile(&all)?;
-            let plan = plan_mod::plan(&screen, win, from, edge, pref.warm)?;
+            let mut plan = plan_mod::plan(&screen, win, from, edge, pref.warm)?;
+            plan.look = if crate::icon::macos_bundled() { Look::Glass } else { Look::Flat };
             Some(Self::show(mtm, plan))
         })
     }
@@ -475,6 +491,7 @@ impl Overlay {
                 | NSWindowCollectionBehavior::FullScreenAuxiliary,
         );
         let layers = Layers::build(&plan);
+        sharpen(&layers.stage, window.backingScaleFactor() * SHARP);
         if let Some(view) = window.contentView() {
             view.setWantsLayer(true);
             if let Some(root) = view.layer() {
