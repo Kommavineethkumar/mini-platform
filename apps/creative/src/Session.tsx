@@ -57,6 +57,8 @@ import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
 import { cardIdOf } from "./cardsLink";
 import { calmPresence, keepOffBoard, rawRoom, sameMapOr } from "./calmPresence";
 import { PLAY_KEY, SAY_KEY } from "./play";
+import { HostNotesDialog, useHostNotesLab, useSeenWhileHosting } from "./HostNotesDialog";
+import { hostNotesOf } from "./hostNotes";
 import { ChangedMark } from "./ChangedMark";
 import { ScreenPeek } from "./ScreenPeek";
 import { useSessionWhere } from "./SessionWhereChip";
@@ -1604,7 +1606,7 @@ export const SAVE_FAILED = "Could not save a file here. Copy the summary instead
 
 const NO_AWARDS: readonly Award[] = [];
 
-const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES }: {
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES, onNotes }: {
   recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; offline?: boolean; veiled?: boolean;
   /** Put on a board (Canvas) and Make an app from this (Builder): the session's cards to another app (handoff.ts). */
   onBoard?: () => void; onApp?: () => void;
@@ -1612,6 +1614,8 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
   awards?: readonly Award[];
   /** Card stacks (Labs): the board's stacks as themes, the ones with the most votes first. */
   themes?: readonly Theme[];
+  /** How it went, for the host (Labs; hostNotes.ts): opens the host's notes once the session has ended. */
+  onNotes?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [arriving, setArriving] = useState(() => arrive && motionLevel() === "full");
@@ -1742,6 +1746,7 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
             <div class="recap-foot">
               <span class="muted">{veiled ? "Votes hidden" : <><RecapN n={recap.votes} />{recap.votes === 1 ? " vote in all" : " votes in all"}</>}</span>
               <span class="grow" />
+              {onNotes && <Button size="sm" icon="chart" class="hn-open" haspopup="dialog" onClick={onNotes}>How it went</Button>}
               <span class={`recap-said${said && !said.ok ? " bad" : ""}${copied ? " sr-only" : ""}`} role="status">
                 {said ? said.text : ""}
               </span>
@@ -1922,6 +1927,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [opening.title]);
 
   const me = room?.scope.self ?? ME;
+  // How it went, for the host (Labs, hostNotes.ts): who was here is kept on this device while I host, and once the session
+  // has ended the person who hosted it can open a few notes on how it went from the recap. Nobody else sees them.
+  const hostNotesOn = useHostNotesLab();
+  const seenHere = useSeenWhileHosting(live, opening.session, hostNotesOn);
+  const endedState = useMemo(() => (ended ? live?.snapshot()?.state ?? null : null), [ended, live]);
+  const iHosted = hostNotesOn && endedState !== null && endedState.endedAt !== null && endedState.host.id === me.id;
+  const [notesOpen, setNotesOpen] = useState(false);
+  const openNotes = useCallback(() => setNotesOpen(true), []);
   // Writing round (Labs, round.ts): Creative's own `labsRound` setting, followed live. While a round is on, the cards other
   // people write in it are left out of this person's board and gather face down at the foot of their lane; off, or once
   // the round is over, every card shows as before.
@@ -2020,6 +2033,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // so with Light up off, someone coming or going does not draw every card again.
   const huesHeld = useRef<ReadonlyMap<string, number> | null>(null);
   const hues = useMemo(() => (huesHeld.current = sameMapOr(huesHeld.current, huesByName(peers))), [peers]);
+  // The host's notes are read from the whole board only while they are open (HostNotesDialog.tsx).
+  const hostNotes = useMemo(() => (notesOpen && iHosted && endedState && endedState.endedAt !== null
+    ? hostNotesOf({ entries: rs.entries, kind, startedAt: endedState.startedAt, endedAt: endedState.endedAt, host: endedState.host, seen: seenHere, veiled })
+    : null), [notesOpen, iHosted, endedState, rs.entries, kind, seenHere, veiled]);
   const dimmable = most !== undefined && board.votes > 0;
   const dimmed = dimmable && dim;
   // Fan out (Labs): a build session's To build cards, sent to Builder to be made one app each.
@@ -3043,6 +3060,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         </Popover>
       )}
       {inviting && inviteOn && room && <InviteSheet session={opening.session} title={opening.title} kind={kind} scope={room.scope} here={peers.length} onClose={() => setInviting(false)} />}
+      {hostNotes && <HostNotesDialog title={opening.title} kind={kind} notes={hostNotes} hues={hues} onClose={() => setNotesOpen(false)} />}
       {keysOpen && <KeyboardSheet groups={SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
 
       {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
@@ -3164,7 +3182,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} onNotes={iHosted ? openNotes : undefined} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {signalRoom && live && playOn && <PlayTray live={live} room={signalRoom} me={me.id} />}
       {room && live && playOn && <PlaySayBox live={live} />}
