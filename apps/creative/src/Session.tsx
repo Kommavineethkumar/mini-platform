@@ -55,6 +55,7 @@ import { ChangedMark } from "./ChangedMark";
 import { ScreenPeek } from "./ScreenPeek";
 import { useSessionWhere } from "./SessionWhereChip";
 import { AboutChip, AboutDraftChip } from "./AboutChip";
+import { LanePicture } from "./EmptyPicture";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
@@ -1010,9 +1011,10 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
         </div>
       )}
       {/* An empty lane you can write to shows no button: its add field is the way in, kept at the foot where it stays.
-          The dashed space above it is only a picture of where cards go; pressing it puts the pointer in that field.
+          The dashed space above it is only a picture of where cards go (a small pile of blank cards, EmptyPicture.tsx);
+          pressing it puts the pointer in that field.
           On a new board, a lane with suggested first cards shows them there instead, one press each. */}
-      {cards.length === 0 ? (readonly ? <p class="lane-empty muted">Nothing here yet. {lane.hint}</p> : offered ? (
+      {cards.length === 0 ? (readonly ? <p class="lane-empty muted"><LanePicture lane={lane.id} readonly />Nothing here yet. {lane.hint}</p> : offered ? (
         <ul ref={offerList} class="lane-starters" aria-label={`Suggested cards for ${lane.title}`}>
           {starters.map((s) => (
             <li key={s}>
@@ -1024,7 +1026,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
           ))}
         </ul>
       ) : (
-        <div class="lane-well" aria-hidden="true" onClick={() => field()?.focus()}><Icon name="plus" size={16} /></div>
+        <div class="lane-well" aria-hidden="true" onClick={() => field()?.focus()}><LanePicture lane={lane.id} typed={text.trim().length} /></div>
       )) : (
         <ul ref={list} onFocusIn={onCardFocus}>
           {visibleCards.map((c, i) => (
@@ -1591,7 +1593,7 @@ export const SAVE_FAILED = "Could not save a file here. Copy the summary instead
 
 const NO_AWARDS: readonly Award[] = [];
 
-const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES }: {
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES, canVote = false }: {
   recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; offline?: boolean; veiled?: boolean;
   /** Put on a board (Canvas) and Make an app from this (Builder): the session's cards to another app (handoff.ts). */
   onBoard?: () => void; onApp?: () => void;
@@ -1599,6 +1601,8 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
   awards?: readonly Award[];
   /** Card stacks (Labs): the board's stacks as themes, the ones with the most votes first. */
   themes?: readonly Theme[];
+  /** The person can still vote here: with no votes yet, the recap says how in one line. */
+  canVote?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [arriving, setArriving] = useState(() => arrive && motionLevel() === "full");
@@ -1676,7 +1680,10 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
             <div class="recap-cols" ref={colsRef}>
               <div class="recap-picks">
                 <h3>Most votes</h3>
-                {veiled ? <p class="muted">{VOTES_HIDDEN}</p> : recap.top.length === 0 ? <p class="muted">No votes yet.</p> : (
+                {veiled ? <p class="muted">{VOTES_HIDDEN}</p> : recap.top.length === 0 ? <>
+                  <p class="muted">No votes yet.</p>
+                  {canVote && <p class="muted recap-nudge">Press <span class="recap-nudge-vote" aria-hidden="true"><Icon name="up" size={12} /></span><span class="sr-only">Vote</span> on the cards you like most.</p>}
+                </> : (
                   <ol class="recap-top">
                     {recap.top.map((c) => <li key={c.id} style={rowIn(row++)}><RecapLine c={c} lane /></li>)}
                   </ol>
@@ -3114,7 +3121,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} canVote={!rs.readOnly && !ended} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {room && live && playOn && <PlayTray live={live} room={room} me={me.id} />}
       {room && live && playOn && <PlaySayBox live={live} />}
