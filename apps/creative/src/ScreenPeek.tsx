@@ -23,7 +23,7 @@
 //   card one small control, "The app" / "The sketch", shows the sketch as drawn on the board again (view state, never kept).
 // - What the app changed from the sketch (peekCompare.ts): with both, one line under that control says how the two differ, and
 //   each part that differs carries a quiet mark in words. A mark of since you last looked comes first on a part that has both.
-import { useEffect, useId, useMemo, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, LinkButton, Segmented, TRAIL_APP_ICON } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { appOutlineId, isAppOutline, type AppOutline, type CardAbout, type Kind, type ScreenWords } from "./model";
@@ -121,6 +121,17 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
   // What the app changed from the sketch: only with both.
   const compare = useMemo(() => (kept?.sketch ? peekCompare(kept.sketch.screen, kept.screen) : null), [kept]);
   const compareSourceId = useId();
+  const seenFocus = useRef<{ source: HTMLButtonElement; opener: HTMLButtonElement; session: string } | null>(null);
+  useLayoutEffect(() => {
+    const focus = seenFocus.current;
+    seenFocus.current = null;
+    // Clearing the cue retires its focused button. Return only to this same review's disclosure.
+    if (!focus || focus.session !== session || focus.source.isConnected || !focus.opener.isConnected) return;
+    const doc = focus.opener.ownerDocument;
+    if (doc.hasFocus() && (doc.activeElement === doc.body || doc.activeElement === focus.source)) {
+      focus.opener.focus({ preventScroll: true });
+    }
+  });
   if (!kept || !shown) return null;
   const app = kept.name;
   const sketch = kept.from === "canvas";
@@ -128,6 +139,14 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
   const shownName = shown.name;
   const figureName = both ? `${showSketch ? "Saved board sketch" : "Last shared app screen"}: ${shownName}` : `Sketch of ${shownName}`;
   const toggle = () => { const next = !open; setChosen(next); keepPeek(session, next); };
+  const clearSeen = (event: MouseEvent) => {
+    const source = event.currentTarget;
+    if (source instanceof HTMLButtonElement && source.ownerDocument.hasFocus() && source.ownerDocument.activeElement === source) {
+      const opener = source.parentElement?.querySelector<HTMLButtonElement>("button.screen-peek-toggle");
+      if (opener) seenFocus.current = { source, opener, session };
+    }
+    since.seen();
+  };
   const changes = sinceText(since.count);
   return (
     <div class="screen-peek">
@@ -138,7 +157,7 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
           {!open && changes && <><span class="sr-only">, </span><span class="screen-peek-since">{changes}</span></>}
           <Icon name={open ? "up" : "down"} size={12} />
         </Button>
-        {changes && (!open || !showSketch) && <LinkButton tone="muted" class="screen-peek-seen" label={`Seen: clear ${changes}`} onClick={since.seen}>Seen</LinkButton>}
+        {changes && (!open || !showSketch) && <LinkButton tone="muted" class="screen-peek-seen" label={`Seen: clear ${changes}`} onClick={clearSeen}>Seen</LinkButton>}
       </div>
       {open && (
         <figure class="screen-peek-card" aria-label={figureName} aria-describedby={both && compare ? compareSourceId : undefined}>

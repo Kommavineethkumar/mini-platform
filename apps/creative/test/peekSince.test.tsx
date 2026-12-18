@@ -139,6 +139,43 @@ describe("the sketch, since you last looked", () => {
     expect(root.querySelectorAll(".screen-peek-new, .screen-peek-was, .screen-peek-gone")).toHaveLength(0);
   });
 
+  it.each([false, true])("returns keyboard focus to this preview after Seen clears (open: %s)", async open => {
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      markLooked("s1", BEFORE);
+      await show(AFTER);
+      if (open) await act(() => { toggle()?.click(); });
+      const seen = seenButton(), opener = toggle();
+      if (!seen || !opener) throw new Error("Missing preview controls");
+      seen.focus();
+      await act(() => seen.click());
+      expect(seenButton()).toBeNull();
+      expect(lastLooked("s1")).toEqual(AFTER);
+      expect(opener.getAttribute("aria-expanded")).toBe(String(open));
+      expect(document.activeElement).toBe(opener);
+    } finally { hasFocus.mockRestore(); }
+  });
+
+  it.each(["outside", "moved", "parked"] as const)("does not move unrelated focus on Seen: %s", async where => {
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(where !== "parked");
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      markLooked("s1", BEFORE);
+      await show(AFTER);
+      const seen = seenButton();
+      if (!seen) throw new Error("Missing Seen");
+      (where === "outside" ? outside : seen).focus();
+      await act(() => {
+        seen.click();
+        if (where === "moved") outside.focus();
+      });
+      expect(seenButton()).toBeNull();
+      expect(lastLooked("s1")).toEqual(AFTER);
+      if (where === "parked") expect(document.activeElement).not.toBe(toggle());
+      else expect(document.activeElement).toBe(outside);
+    } finally { outside.remove(); hasFocus.mockRestore(); }
+  });
+
   it("first look: nothing marked, no count, no Seen", async () => {
     await show(AFTER);
     expect(toggle()?.textContent).toBe("The app's screen");
