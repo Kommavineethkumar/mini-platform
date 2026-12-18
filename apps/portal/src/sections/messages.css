@@ -83,6 +83,9 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-people-below { position: relative; bottom: auto; margin-top: var(--sp-1); }
 .msg-people li { padding: var(--sp-15) var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); cursor: pointer; font-size: var(--fs-body); min-height: var(--menu-row); }
 .msg-people li[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
+/* Keep the exact existing identity readable beside a same-name suggestion, even in a split pane. */
+.msg-input > .msg-people { box-sizing: border-box; min-width: min(200px, 100%); }
+.msg-input > .msg-people > li > .muted { overflow-wrap: anywhere; }
 
 .msg-field { display: flex; flex-direction: column; gap: var(--sp-1); position: relative; }
 .msg-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: var(--field-h); height: auto; padding: 3px var(--sp-15); }
