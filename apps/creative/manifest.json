@@ -114,6 +114,13 @@
       "default": false
     },
     {
+      "key": "labsActionItems",
+      "type": "boolean",
+      "title": "Labs: Action items to Tasks",
+      "description": "Any card can become an action item: from its menu, Make it an action, or Who's on it? on a card labelled Action or in a meeting's Actions lane. Pick who does it and by when (both guessed from the card's words, such as \"Priya to send the deck by Friday\"); everyone sees a small stamp on the card with the owner's face and the day, and anyone can say I'll take it. The action items line under the session lists them by person, and Send to Tasks puts each on your Board as a task labelled creative that says which session it came from, assigned to its owner when the board knows them. When the session ends the line opens by itself. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsRound",
       "type": "boolean",
       "title": "Labs: Writing round",
