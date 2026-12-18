@@ -84,6 +84,9 @@ export const REVEAL_MS = 900;
 export const EDIT_GONE = "This card was deleted while you were editing it. Copy your draft if you still need it.";
 /** Said in a card's edit on a phone when someone else moved the card to a lane not shown; the lane's name follows. */
 export const EDIT_MOVED = "This card moved to";
+/** The lines over the words of a card edit made offline that did not survive reconnecting: someone else's change, or a delete, came first. */
+export const EDIT_OVERTAKEN = "Someone changed this card while you were offline, so your edit was not saved. Copy your words if you still need them.";
+export const EDIT_GONE_OFFLINE = "This card was deleted while you were offline, so your edit was not saved. Copy your words if you still need them.";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
 
 /** Where a ⋯ menu opens: under its button, right edges lined up. */
@@ -2152,10 +2155,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return () => { off?.(); copyRequest.current++; };
   }, [room]);
 
+  // Card words written offline that the room only queued: if someone else's change or a delete reaches the portal first,
+  // the room reports a conflict after reconnecting, and the words come back as a draft to copy instead of vanishing.
+  const heldEdits = useRef(new Map<string, string>());
   const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text" | "label">>, failure: string) => {
     const r = ctxRef.current.room;
     if (!r) return Promise.resolve(false);
-    return track(r.patch(c.id, change, c.card)).then(() => { retried(c.id, failure); return true; }, (e: unknown) => { failed(failure, c.id)(e); return false; }).finally(() => {
+    heldEdits.current.delete(c.id);
+    return track(r.patch(c.id, change, c.card)).then(() => {
+      if (change.text !== undefined && ctxRef.current.room === r && r.get(c.id)?.pending) heldEdits.current.set(c.id, change.text);
+      retried(c.id, failure); return true;
+    }, (e: unknown) => { failed(failure, c.id)(e); return false; }).finally(() => {
       // An unchanged merge receipt clears pending without emitting a card change.
       if (ctxRef.current.room === r && ctxRef.current.spot === c.id) repaintSpotlight(n => n + 1);
     });
@@ -2386,8 +2396,26 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const addEpoch = useRef(0);
   const [drafts, setDrafts] = useState<{ id: string; text: string; reason: string }[]>([]);
   useLayoutEffect(() => {
-    const retire = () => { addEpoch.current++; setDrafts([]); edits.current.clear(); };
+    const retire = () => { addEpoch.current++; setDrafts([]); edits.current.clear(); heldEdits.current.clear(); };
+    const held = heldEdits.current;
     const off = [
+      room?.subscribe("change", () => {
+        // Words the portal took as written are settled; anything else waits for the conflict report.
+        for (const [id, text] of held) {
+          const e = room.get(id);
+          if (e && !e.pending && e.value.t === "card" && e.value.text === text) held.delete(id);
+        }
+      }),
+      room?.subscribe("conflict", ({ id, mine, theirs }) => {
+        const text = held.get(id);
+        if (text === undefined) return;
+        held.delete(id);
+        if (mine?.t !== "card" || text.trim() === "") return;
+        const now = theirs.value;
+        if (now?.t === "card" && now.text === text) return;
+        setDrafts((previous) => [...previous.filter((d) => d.id !== `offline-${id}`),
+          { id: `offline-${id}`, text, reason: now === undefined ? EDIT_GONE_OFFLINE : EDIT_OVERTAKEN }]);
+      }),
       room?.subscribe("replaced", retire),
       room?.subscribe("access", ({ readOnly }) => { if (readOnly) retire(); }),
       room?.subscribe("status", ({ status }) => { if (status === "closed" || status === "access-removed") retire(); }),
