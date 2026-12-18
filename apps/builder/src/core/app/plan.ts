@@ -101,7 +101,7 @@ HOW TO WORK (think it through silently; write only the change plan)
 2. Fit the change into the app that exists: reuse its data, its saved keys and its screen. Say what is added and what changes; everything else stays as it is.
 3. Fill in what they left out: fields and defaults, where the new control goes, what happens with empty input, zero, duplicates and deleting, and what data saved before the change looks like afterwards (old entries must keep working).
 4. Stay inside what Mini gives an app: one offline HTML file, localStorage under "app:" keys, mini.notify(text) while the app is open, inline SVG or canvas for charts. No internet, accounts, files, AI calls or work while the app is closed; swap in the closest thing the app can do and say so.
-5. Keep it small. The file must stay under 16 KB, so plan the one change asked for, done fully. Choose sensible defaults yourself; never leave a question open.
+5. Keep it small. Big rewrites are slow, so plan the one change asked for, done fully. Choose sensible defaults yourself; never leave a question open.
 
 TOKEN BUDGET
 The editor's whole prompt (its instructions, the current file, the plan and your change plan) must fit in ${BUILD_PROMPT_TOKEN_BUDGET} tokens. Keep the change plan under 150 words; anything longer is cut from the end.
@@ -156,9 +156,9 @@ REPLY WITH EXACTLY ONE OF THESE
 >>>>>>> REPLACE
 
 RULES
-- Fix only what a statement needs. Do not restyle, rename, reorder or add anything that is not asked for. When in doubt, the statement holds.
+- Fix only what a statement needs. Do not restyle, rename, reorder or add anything that is not asked for.
 - SEARCH text must match the file character for character and be unique in it; keep each block small; use several blocks. Do not rewrite the whole file. Do not write a header.
-- Keep the app's rules: everything inline, no external requests, data in localStorage under "app:" keys inside try/catch, events attached in the script, every function called, colours only through the CSS variables, the file under 16 KB.
+- Keep the app's rules: everything inline, no external requests, data in localStorage under "app:" keys inside try/catch, events attached in the script, every function called, colours only through the CSS variables, no emoji and no alert(), the file no larger than the change needs.
 - This whole prompt is kept inside a ${BUILD_PROMPT_TOKEN_BUDGET}-token budget, and your reply must be short: at most a few small edit blocks.`;
 
 export function reviewSystemPrompt(): string {

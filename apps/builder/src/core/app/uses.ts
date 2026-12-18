@@ -92,6 +92,9 @@ export function hostProblem(host: string): string | null {
   return null;
 }
 
+/** Things every app has without asking. A model that lists one is being careful, not asking for more. */
+const FREE_USES: readonly string[] = ["storage.kv", "storage", "localStorage", "notify", "inbox"];
+
 export interface ParsedUses {
   uses: AppUse[];
   /** One sentence per declaration that was refused. Each becomes a problem the model is asked to fix. */
@@ -106,8 +109,8 @@ export function parseUses(raw: unknown): ParsedUses {
   if (!Array.isArray(raw)) return { uses, problems: ['"uses" must be a list like [{"id":"net.fetch","hosts":["api.example.com"],"reason":"…"}].'] };
   for (const entry of raw) {
     const id = isRecord(entry) ? entry.id : entry;
-    // Storage and notifications come from the code alone, so naming them here changes nothing.
-    if (id === "storage.kv" || id === "notify") continue;
+    // Storage, notifications and the inbox come from the code alone, so naming them here changes nothing.
+    if (typeof id === "string" && FREE_USES.includes(id)) continue;
     if (typeof id === "string" && NEVER_USES.includes(id)) {
       problems.push(`An app made here can never use ${id}. Remove it from "uses" and build the nearest thing without it.`);
       continue;

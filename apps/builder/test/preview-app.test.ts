@@ -4,6 +4,8 @@
 import { Window } from "happy-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { draftOf } from "../src/core/blueprints";
+import { APP_KIT_ATTR } from "../src/core/app/kit";
+import { STYLE_ATTR, applyStyle, styleCss } from "../src/core/app/look";
 import { BRIDGE_ATTR, sanitize } from "../src/core/app/sanitize";
 import { buildAppDoc, buildPreviewDoc, DIALOG_LOOP_MESSAGE, previewSandbox, previewTabs } from "../src/core/preview";
 import type { AppDraft, Draft } from "../src/core/types";
@@ -61,6 +63,19 @@ describe("buildAppDoc", () => {
     expect(doc).toContain(`<style ${BRIDGE_ATTR}>`);
     expect(doc.startsWith("<!doctype html>")).toBe(true);
     expect(doc).not.toContain("@font-face");
+  });
+
+  it("puts a new app's style element after the kit and before the app's own styles, and keeps the bridge", () => {
+    const style = { layout: "dashboard", accent: "red", density: "compact", display: "rounded" } as const;
+    const doc = buildAppDoc(applyStyle(APP, style), { theme: "dark" });
+    const kit = doc.indexOf(`<style ${APP_KIT_ATTR}>`);
+    const mine = doc.indexOf(`<style ${STYLE_ATTR}="dashboard red compact rounded">`);
+    expect(kit).toBeGreaterThan(0);
+    expect(mine).toBeGreaterThan(kit);
+    expect(doc.indexOf(":root{--page:#fff")).toBeGreaterThan(mine);
+    expect(doc).toContain(styleCss(style));
+    expect(doc).toContain(`<style ${BRIDGE_ATTR}>`);
+    expect(doc).not.toMatch(/@font-face|fonts\.googleapis/);
   });
 
   it("wraps the app's script in __mb.start and leaves its text, `export default` included, untouched", () => {

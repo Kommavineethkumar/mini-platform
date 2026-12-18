@@ -236,12 +236,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [draft, setDraft] = useState<Draft>(initial);
   // A deep link opens its pane; the Workshop only when this copy has one.
   const [pane, setPane] = useState<Pane>(() => (forceOpen && (forceOpen !== "workshop" || host.loadWorkshop) ? forceOpen : "compose"));
-  // Start (plan §2): the html app engine's first screen, inside Mini (where there is a model to ask) for a draft that is
-  // not an app or a visual project yet. A deep link skips it. Outside Mini the studio opens as before.
-  const [atStart, setAtStart] = useState(() => Boolean(host.model) && !forceOpen && !initial.app && !initial.visual);
+  const [noCode, setNoCode] = useState(() => { try { return host.settings?.()?.labsNoCode === true; } catch { return false; } });
+  // No-code opens Start even with a saved draft. Explicit pane links still open the studio.
+  const [atStart, setAtStart] = useState(() => Boolean(host.model) && !forceOpen && (noCode || (!initial.app && !initial.visual)));
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
   // The working screen (plan §2): the chat beside the live app, for an html app inside Mini. A deep link opens the studio instead.
-  const [working, setWorking] = useState(() => Boolean(host.model) && !forceOpen && Boolean(initial.app));
+  const [working, setWorking] = useState(() => Boolean(host.model) && !forceOpen && !atStart && Boolean(initial.app));
   // The turn in flight, the first thing still wrong after the last one, and an ask that came to nothing (with why).
   const [running, setRunning] = useState<ThreadRun | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -281,7 +281,6 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     void host.actionsPromise.then((list) => { if (live) setLoadedActions(list); }, () => {});
     return () => { live = false; };
   }, [host.actions, host.actionsPromise]);
-  const [noCode, setNoCode] = useState(() => { try { return host.settings?.()?.labsNoCode === true; } catch { return false; } });
   const [firstLook, setFirstLook] = useState(() => { try { return host.settings?.()?.labsFirstLook === true; } catch { return false; } });
   const [storage, setStorage] = useState(() => ({
     durable: host.store.durable,
@@ -708,9 +707,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // One question when the request cannot be built sensibly without it; never a second one once it is answered or skipped.
         clarify: !answered,
         ...(answered?.question ? { answered: answered.question } : {}),
-        // The finished app is read once against the plan's "done when" list, and built from the patterns that fit its kind.
+        // The finished app is read once against the plan's "done when" list.
         review: true,
-        patterns: true,
         onPlan: (plan) => { if (live()) setRunning((r) => r && { ...r, plan }); },
         // Steps made for each build (Labs): what the writing reply says of its own steps, as it streams.
         ...(stepsLab ? { steps: (read) => { if (live()) setRunning((r) => r && { ...r, steps: read }); } } : {}),

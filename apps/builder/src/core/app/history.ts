@@ -18,10 +18,14 @@ export const MAX_SNAPSHOTS = 30;
 export const MAX_TURNS = 100;
 /** The most the serialised `app` may take, leaving room under the 1 MiB kv value for the rest of the draft. */
 export const APP_BUDGET_BYTES = 600 * 1024;
-/** Matches check.ts's `html.size` error: a source this large is never stored. */
-export const MAX_SOURCE_BYTES = 48 * 1024;
+/**
+ * Matches check.ts's `html.size` error (SIZE_ERROR_BYTES): a source this large is never stored. Anything smaller passes
+ * the checks without a repair turn, so it must save. The first and the current source (2 × 96 KB, plus JSON escaping)
+ * still fit inside APP_BUDGET_BYTES.
+ */
+export const MAX_SOURCE_BYTES = 96 * 1024;
 /** The most of a new app's plan (its build brief, on the first turn) that is stored or read back, in characters. */
-export const MAX_PLAN_CHARS = 8000;
+export const MAX_PLAN_CHARS = 12000;
 /** The most of a later change's plan that is stored or read back, so a hundred turns of plans stay well inside the budget. */
 export const MAX_CHANGE_PLAN_CHARS = 1500;
 const planOf = (plan: string, first: boolean): string => plan.trim().slice(0, first ? MAX_PLAN_CHARS : MAX_CHANGE_PLAN_CHARS);

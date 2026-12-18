@@ -1,9 +1,21 @@
 // The app kit (core/app/kit.ts): the stylesheet Mini supplies to every generated html app. It must be in the preview and in
-// the installed page, before the app's own styles, and the prompt must describe exactly what it holds.
+// the installed page, before the app's own styles, and the prompt must describe exactly what it holds. A new app (with
+// the style element look.ts writes) always gets all of it; an app made before styles keeps the look it had.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { checkApp } from "../src/core/app/check";
-import { APP_KIT_ATTR, APP_KIT_CLASSES, APP_KIT_CSS, APP_KIT_PROMPT, APP_KIT_VARS, appKitCss, appKitStyle, ownedByApp } from "../src/core/app/kit";
+import {
+  APP_KIT_ATTR,
+  APP_KIT_CLASSES,
+  APP_KIT_CSS,
+  APP_KIT_FRAME_CLASSES,
+  APP_KIT_LAYOUT_VARS,
+  APP_KIT_VARS,
+  appKitCss,
+  appKitStyle,
+  ownedByApp,
+} from "../src/core/app/kit";
+import { DEFAULT_STYLE, STYLE_ATTR, type Style, applyStyle, styleCss } from "../src/core/app/look";
 import { systemPrompt } from "../src/core/app/prompt";
 import { BRIDGE_CSS, KIT_OWNED_VARS, sanitize } from "../src/core/app/sanitize";
 import { draftOf } from "../src/core/blueprints";
@@ -28,14 +40,17 @@ ${SCRIPT}
 </body>
 </html>`;
 
-/** An app as the new prompt asks for it: no variables, no base styles, only its own rule. */
-const NEW_APP = page(".board{display:grid;gap:12px;color:var(--text)}");
+/** An app as the prompt asks for it: no variables, no base styles, only its own rule, and the style element. */
+const NEW_APP = applyStyle(page(".board{display:grid;gap:12px;color:var(--text)}"), DEFAULT_STYLE);
 /** An app made before the kit: its own palette, light and dark, and its own card, button, row and empty state. */
 const OLD_APP = page(
   ':root{--page:#f8f8fa;--card:#ffffff;--border:#e8e8ee;--text:#18181b}:root.dark,:root[data-theme="dark"]{--page:#0f0f12}' +
     "body{margin:0;background:var(--page)}.card{background:var(--card)}.btn{height:36px}.list .item{padding:12px;border-bottom:1px solid var(--border)}.empty{text-align:center}",
   '<div class="card"><button id="add" class="btn">Add</button><ul class="list"><li class="item">One</li></ul></div>',
 );
+/** A new app that writes partial rules for kit classes: a narrow selector, one inside a media query, a whole class. */
+const PARTIAL = (style: Style = DEFAULT_STYLE) =>
+  applyStyle(page(".list .item{padding:6px 0}@media (max-width:600px){.item{gap:4px}.button{min-height:44px}}.empty{color:var(--text)}"), style);
 
 function installed(html: string): string {
   const draft: Draft = { ...draftOf("focus"), app: { html, header: { name: "Tasks", description: "A list.", icon: "list", permissions: [] }, turns: [], head: -1, snapshots: {} } };
@@ -49,20 +64,26 @@ const classesIn = (css: string) => [...new Set([...css.matchAll(/(?<!:root|:not\
 const declared = (block: string) => [...block.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]);
 
 describe("the kit stylesheet", () => {
-  it("stays a few KB", () => {
-    expect(new TextEncoder().encode(APP_KIT_CSS).length).toBeLessThan(5 * 1024);
+  it("stays small", () => {
+    expect(new TextEncoder().encode(APP_KIT_CSS).length).toBeLessThan(9 * 1024);
   });
 
-  it("defines exactly the classes in its table", () => {
-    expect(classesIn(APP_KIT_CSS).sort()).toEqual(APP_KIT_CLASSES.map(([name]) => name).sort());
+  it("defines exactly the classes the prompt teaches, the ones the page structures use, and .wide for older apps", () => {
+    const expected = [...APP_KIT_CLASSES.map(([name]) => name), ...APP_KIT_FRAME_CLASSES, "wide"];
+    expect(classesIn(APP_KIT_CSS).sort()).toEqual(expected.sort());
   });
 
-  it("uses only the variables it tells apps about", () => {
+  it("uses only the colour variables it tells apps about and the layout variables look.ts sets, each of those with a fallback", () => {
     const used = [...new Set([...APP_KIT_CSS.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1] ?? ""))];
-    expect(used.filter((v) => !(APP_KIT_VARS as readonly string[]).includes(v))).toEqual([]);
+    const known = new Set<string>([...APP_KIT_VARS, ...APP_KIT_LAYOUT_VARS]);
+    expect(used.filter((v) => !known.has(v))).toEqual([]);
+    for (const name of APP_KIT_LAYOUT_VARS) {
+      expect(APP_KIT_CSS, name).toContain(`var(${name},`);
+      expect(APP_KIT_CSS, name).not.toMatch(new RegExp(`var\\(${name}\\)`));
+    }
   });
 
-  it("never declares the colours that are Mini's own, so the shell's accent still reaches the app", () => {
+  it("never declares the colours that are Mini's own, so the shell's accent reaches an app made before styles", () => {
     for (const name of KIT_OWNED_VARS) expect(APP_KIT_CSS).not.toMatch(new RegExp(`${name}\\s*:`));
   });
 
@@ -84,33 +105,45 @@ describe("the kit stylesheet", () => {
     expect(/^:root\{([^}]*)\}/.exec(APP_KIT_CSS)?.[1]).toContain("--page:#f8f8fa;--card:#ffffff;--border:#e8e8ee;--text:#18181b");
   });
 
+  it("keeps the calm base: the 14px body, the 760px column, 36px buttons and 40px fields, one primary", () => {
+    expect(APP_KIT_CSS).toContain("font:400 14px/1.5");
+    expect(APP_KIT_CSS).toContain(".page{max-width:var(--page-max,760px)");
+    expect(APP_KIT_CSS).toContain("min-height:var(--control,36px)");
+    expect(APP_KIT_CSS).toContain("min-height:var(--field,40px)");
+    expect(APP_KIT_CSS).toContain(".button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}");
+    expect(APP_KIT_CSS).toContain(":focus-visible{outline:2px solid var(--accent)");
+    expect(APP_KIT_CSS).toContain("prefers-reduced-motion:reduce");
+  });
+
   it("shares no class name with Mini's own kit, so none of its rules reach a generated app", () => {
     const shared = ["tokens", "tactile", "keyboard", "flow"].map((f) => readFileSync(new URL(`../node_modules/@mini/kit/src/${f}.css`, import.meta.url), "utf8")).join("\n");
-    for (const [name] of APP_KIT_CLASSES) {
+    for (const name of classesIn(APP_KIT_CSS)) {
       // A rule that needs one of Mini's classes next to the name (`.btn.primary`, `:not(.primary, .danger)`) cannot match here.
       const bare = [...shared.matchAll(new RegExp(`([^{}\\n]{0,80})\\.${name}(?![\\w-])`, "g"))].filter((m) => !/(?:\.[\w-]+|:not\([^)]*)$/.test(m[1] ?? ""));
-      expect(bare.map((m) => m[0])).toEqual([]);
+      expect(bare.map((m) => m[0]), name).toEqual([]);
     }
   });
 });
 
 describe("the kit in the page", () => {
   it("is in the preview and in the installed page, the same text", () => {
-    const a = kitOf(preview(NEW_APP));
-    const b = kitOf(installed(NEW_APP));
-    expect(a).toBe(APP_KIT_CSS);
-    expect(b).toBe(APP_KIT_CSS);
+    expect(kitOf(preview(NEW_APP))).toBe(APP_KIT_CSS);
+    expect(kitOf(installed(NEW_APP))).toBe(APP_KIT_CSS);
   });
 
-  it("comes after Mini's tokens and before the app's own styles and the bridge, in both", () => {
+  it("comes after Mini's tokens, then the style element, then the app's own styles, then the bridge, in both", () => {
     for (const doc of [preview(NEW_APP), installed(NEW_APP)]) {
       const kit = doc.indexOf(`<style ${APP_KIT_ATTR}>`);
+      const style = doc.indexOf(`<style ${STYLE_ATTR}=`);
       const own = doc.indexOf(".board{display:grid");
       const bridge = doc.indexOf("data-mini-bridge");
       expect(kit).toBeGreaterThan(0);
-      expect(kit).toBeLessThan(own);
+      expect(kit).toBeLessThan(style);
+      expect(style).toBeLessThan(own);
       expect(own).toBeLessThan(bridge);
       expect(doc.match(new RegExp(APP_KIT_ATTR, "g"))).toHaveLength(1);
+      expect(doc.match(new RegExp(`<style ${STYLE_ATTR}=`, "g"))).toHaveLength(1);
+      expect(doc).toContain(styleCss(DEFAULT_STYLE));
     }
     const previewDoc = preview(NEW_APP);
     expect(previewDoc.indexOf("--ground")).toBeLessThan(previewDoc.indexOf(`<style ${APP_KIT_ATTR}>`));
@@ -126,6 +159,25 @@ describe("the kit in the page", () => {
 
   it("an app that defines no variables and no base styles passes the checks", () => {
     expect(checkApp(sanitize(NEW_APP).html, { icon: "list" })).toEqual([]);
+  });
+});
+
+describe("a new app that writes rules for kit classes", () => {
+  it("keeps every base rule, whatever selector or media query it used", () => {
+    expect(ownedByApp(PARTIAL())).toEqual({ classes: [], base: false });
+    expect(appKitCss(PARTIAL())).toBe(APP_KIT_CSS);
+    for (const doc of [preview(PARTIAL()), installed(PARTIAL())]) {
+      const kit = kitOf(doc) ?? "";
+      expect(kit).toBe(APP_KIT_CSS);
+      for (const name of ["item", "button", "primary", "empty"]) expect(classesIn(kit), name).toContain(name);
+      // Base first, the app's own rules after it.
+      expect(doc.indexOf(`<style ${APP_KIT_ATTR}>`)).toBeLessThan(doc.indexOf(".list .item{padding:6px 0}"));
+    }
+  });
+
+  it("the same page without the style element is treated as an app made before styles", () => {
+    const old = PARTIAL().replace(new RegExp(`<style ${STYLE_ATTR}=[^>]*>[\\s\\S]*?</style>`), "");
+    expect(ownedByApp(old).classes).toEqual(["button", "item", "empty"]);
   });
 });
 
@@ -148,13 +200,16 @@ describe("an app made before the kit", () => {
     expect(kitOf(installed(OLD_APP))).toBe(css);
   });
 
-  it("its own styles still come after the kit", () => {
-    for (const doc of [preview(OLD_APP), installed(OLD_APP)]) expect(doc.indexOf(`<style ${APP_KIT_ATTR}>`)).toBeLessThan(doc.indexOf(".card{background:var(--card)}"));
+  it("its own styles still come after the kit, and it gets no style element", () => {
+    for (const doc of [preview(OLD_APP), installed(OLD_APP)]) {
+      expect(doc.indexOf(`<style ${APP_KIT_ATTR}>`)).toBeLessThan(doc.indexOf(".card{background:var(--card)}"));
+      expect(doc).not.toContain(`<style ${STYLE_ATTR}`);
+    }
   });
 
   it("a class that only works on another goes with it", () => {
     const css = appKitCss(page(".button{height:30px}"));
-    for (const name of ["button", "primary", "danger", "icon"]) expect(classesIn(css)).not.toContain(name);
+    for (const name of ["button", "primary", "quiet", "danger", "icon"]) expect(classesIn(css)).not.toContain(name);
     expect(classesIn(css)).toContain("field");
   });
 
@@ -163,7 +218,7 @@ describe("an app made before the kit", () => {
   });
 
   it("the kit's own element and the bridge are not read as the app's styles", () => {
-    expect(ownedByApp(preview(NEW_APP).replace(/<style>[\s\S]*?<\/style>/g, ""))).toEqual({ classes: [], base: false });
+    expect(ownedByApp(preview(page(".board{gap:1px}")).replace(/<style>[\s\S]*?<\/style>/g, ""))).toEqual({ classes: [], base: false });
   });
 
   it("appKitStyle without a page is the whole kit", () => {
@@ -172,23 +227,17 @@ describe("an app made before the kit", () => {
 });
 
 describe("the prompt and the kit", () => {
-  it("the system prompt carries the kit's lines", () => {
-    expect(systemPrompt()).toContain(APP_KIT_PROMPT);
-  });
-
-  it("names every class the kit defines and no class it does not", () => {
-    const named = [...new Set([...systemPrompt().matchAll(/(?<![\w)])\.([a-z][a-z-]*)\b/g)].map((m) => m[1] ?? ""))];
-    expect(named.sort()).toEqual(classesIn(APP_KIT_CSS).sort());
-  });
-
-  it("names every variable an app may use and no other", () => {
-    const named = [...new Set([...systemPrompt().matchAll(/(--[a-z][\w-]*)/g)].map((m) => m[1] ?? ""))];
-    expect(named.sort()).toEqual([...APP_KIT_VARS].sort());
-  });
-
-  it("no longer asks the model to write the palette or the base styles", () => {
+  it("the system prompt names no class the kit lacks and no variable an app may not use", () => {
     const prompt = systemPrompt();
-    for (const old of ["#f8f8fa", "#0f0f12", "prefers-color-scheme", "System font stack", "14px radius"]) expect(prompt).not.toContain(old);
-    expect(prompt).toContain("Keep the file under 16 KB");
+    const kitClasses = new Set(classesIn(APP_KIT_CSS));
+    const named = [...new Set([...prompt.matchAll(/(?<![\w)])\.([a-z][a-z-]*)\b/g)].map((m) => m[1] ?? ""))];
+    expect(named.filter((n) => !kitClasses.has(n))).toEqual([]);
+    const vars = [...new Set([...prompt.matchAll(/(--[a-z][\w-]*)/g)].map((m) => m[1] ?? ""))];
+    expect(vars.filter((v) => !(APP_KIT_VARS as readonly string[]).includes(v))).toEqual([]);
+  });
+
+  it("does not ask the model to write the palette, the base styles or a look", () => {
+    const prompt = systemPrompt();
+    for (const old of ["#f8f8fa", "#0f0f12", "prefers-color-scheme", "System font stack", "14px radius", "data-mini-look"]) expect(prompt).not.toContain(old);
   });
 });

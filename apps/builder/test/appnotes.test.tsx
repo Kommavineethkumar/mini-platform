@@ -75,8 +75,9 @@ describe("the notes themselves", () => {
     expect(notesText(undefined)).toBe("");
     expect(notesText([" "])).toBe("");
     const first = createMessages("A tally", ["Never use red"]);
-    expect(first[1]?.content).toBe(`A tally\n\nNotes the person keeps for this app. Keep the app true to them in this change too, unless one would break a HARD RULE:\n- Never use red`);
-    expect(createMessages("A tally")[1]?.content).toBe("A tally");
+    // The page structure always comes last, after the notes.
+    expect(first[1]?.content.startsWith(`A tally\n\nNotes the person keeps for this app. Keep the app true to them in this change too, unless one would break a HARD RULE:\n- Never use red\n\nPAGE`)).toBe(true);
+    expect(createMessages("A tally")[1]?.content.startsWith("A tally\n\nPAGE")).toBe(true);
     const edit = editMessages({ header, turns: [{ ask: "A tally" }] }, ONE, "Add reset", ["Short words"]);
     expect(edit[3]?.content.endsWith("Add reset\n\nNotes the person keeps for this app. Keep the app true to them in this change too, unless one would break a HARD RULE:\n- Short words")).toBe(true);
     // The first request, read back as history, never carries them: they go with the change only.

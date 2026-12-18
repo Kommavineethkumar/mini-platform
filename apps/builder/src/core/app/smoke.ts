@@ -12,7 +12,9 @@ import { buildAppDoc } from "../preview";
 import type { FixtureRun, FixtureStep } from "../workshop";
 import { syntaxProblem } from "./check";
 import type { SmokeProblem } from "./engine";
+import { armedTries } from "./tries";
 import { isPreviewNote, UNCAUGHT_MESSAGE } from "./uses";
+import { MAX_TRY_STEPS, type TryStep } from "./planread";
 
 export const SMOKE_FIXTURE = "Smoke run";
 /** No `allow-modals`: the frame stubs the dialogs itself, and a hidden frame must never block Builder (plan-review item 9). */
@@ -25,7 +27,7 @@ export const SMOKE_SANDBOX = "allow-scripts";
  * out of the way without counting as hidden.
  */
 export const SMOKE_FRAME_STYLE =
-  "position:fixed;left:0;top:0;width:480px;height:720px;border:0;opacity:0;pointer-events:none;z-index:-1";
+  "position:fixed;left:0;top:0;width:min(1280px,100vw);height:min(800px,100vh);border:0;opacity:0;pointer-events:none;z-index:-1";
 export const SMOKE_DEADLINE_MS = 15_000;
 export const TIMEOUT_MESSAGE = "The app took too long to start.";
 export const MAX_PRESSES = 40;
@@ -34,13 +36,66 @@ export const SKIP_PRESS = /delete|remove|clear|reset/i;
 /** Smallest height, in px, of a button or field that is easy to press. */
 export const MIN_TARGET_PX = 28;
 export const SAMPLE_RECORDS = 3;
-export const PASS_NAMES = { empty: "Empty", sample: "With sample data" } as const;
+export const PASS_NAMES = { empty: "Empty", sample: "With sample data", fresh: "Started fresh" } as const;
+/**
+ * The "Started fresh" seed: the app is told it already put in its sample content, so it opens on its real empty state
+ * (apps seed themselves on first run, and "Clear" is never pressed).
+ */
+export const FRESH_SEED: Readonly<Record<string, string>> = { "app:seeded": "1" };
+/**
+ * The theme a pass runs in: the Started fresh pass (exactly `FRESH_SEED`) runs dark, the others light, so every layout
+ * check (contrast, clipped labels, empty charts, narrow controls) is measured in both themes with no extra pass.
+ */
+export function themeOf(seed: Readonly<Record<string, string>>): "light" | "dark" {
+  const keys = Object.keys(seed);
+  return keys.length === 1 && seed["app:seeded"] === FRESH_SEED["app:seeded"] ? "dark" : "light";
+}
 /** Most problems of one code in a result; more only repeats the point. */
 const MAX_PER_CODE = 5;
 /** Longest report payload the frame may send (saved data included). */
 export const MAX_REPORT_CHARS = 2_000_000;
 
-export type LayoutCode = "layout.hidden" | "layout.small";
+export type LayoutCode =
+  | "layout.hidden"
+  | "layout.small"
+  | "layout.overlap"
+  | "layout.overflow"
+  | "layout.clipped"
+  | "layout.contrast"
+  | "layout.blank"
+  | "layout.plot"
+  | "layout.nomarks"
+  | "layout.narrow";
+const LAYOUT_CODES: ReadonlySet<string> = new Set<LayoutCode>([
+  "layout.hidden",
+  "layout.small",
+  "layout.overlap",
+  "layout.overflow",
+  "layout.clipped",
+  "layout.contrast",
+  "layout.blank",
+  "layout.plot",
+  "layout.nomarks",
+  "layout.narrow",
+]);
+/** Narrowest a filled text field may be before its value cannot be read, in px. */
+export const MIN_FIELD_PX = 56;
+
+/** How the brief's worked example (its TRY steps) went in the first-launch run. */
+export interface TryReport {
+  /** Steps run before the first that failed, or all of them. */
+  done: number;
+  total: number;
+  /** The first step that failed: `after` is true when a press or fill came before it (the start state was as planned). */
+  failed?: { step: string; after: boolean };
+}
+/** What the app had saved on its first launch, before anything was pressed. */
+export interface LaunchReport {
+  /** Reminders in "app:reminders" that are still to come. */
+  reminders: number;
+  /** "app:widget" was saved. */
+  widget: boolean;
+}
 export interface SmokeError {
   message: string;
   /** 1-based line in the app's html, when known. */
@@ -59,6 +114,10 @@ export interface SmokePass {
   filled: number;
   /** What the app saved first (or, failing that, at the end), keyed as the app names it. */
   saved: Record<string, string>;
+  /** The worked example, when the run had TRY steps. */
+  tried?: TryReport;
+  /** The first launch, in the run that starts with nothing saved. */
+  launch?: LaunchReport;
 }
 export interface SmokeResult {
   run: FixtureRun;
@@ -78,7 +137,13 @@ export interface SmokeTiming {
 const TIMING: SmokeTiming = { settleMs: 150, stepMs: 40 };
 
 /** The frame's document: the app's preview (§1.9) with the smoke script booted on its store. */
-export function smokeDoc(html: string, seed: Record<string, string>, channel: string, timing: SmokeTiming = TIMING): string {
+export function smokeDoc(
+  html: string,
+  seed: Record<string, string>,
+  channel: string,
+  timing: SmokeTiming = TIMING,
+  tries: readonly TryStep[] = Object.keys(seed).length === 0 ? armedTries(html) : [],
+): string {
   const cfg: FrameConfig = {
     channel,
     ...timing,
@@ -87,12 +152,19 @@ export function smokeDoc(html: string, seed: Record<string, string>, channel: st
     flags: SKIP_PRESS.flags,
     min: MIN_TARGET_PX,
     maxValue: 256 * 1024,
+    // Only the Empty run looks for a nearly empty first screen; an empty state is meant to be sparse.
+    blank: Object.keys(seed).length === 0,
+    minField: MIN_FIELD_PX,
+    // The worked example runs only on the first launch, where the app has just saved its sample content.
+    tries: Object.keys(seed).length === 0 ? tries.slice(0, MAX_TRY_STEPS) : [],
   };
-  const smoke = `function(w,s){(${smokeInFrame.toString()})(w,s,${JSON.stringify(cfg)})}`;
-  return buildAppDoc(html, { theme: "light", kv: seed, smoke }, channel);
+  // The helpers go in by key (property names survive minifying; function names may not).
+  const helpers = `{${Object.entries(FRAME_HELPERS).map(([key, f]) => `${key}:(${f.toString()})`).join(",")}}`;
+  const smoke = `function(w,s){(${smokeInFrame.toString()})(w,s,${JSON.stringify(cfg)},${helpers})}`;
+  return buildAppDoc(html, { theme: themeOf(seed), kv: seed, smoke }, channel);
 }
 
-/** Runs Empty, then With sample data, each under the deadline, and turns the reports into a `FixtureRun` and problems. */
+/** Runs Empty, then With sample data, then Started fresh, each under the deadline, and turns the reports into a `FixtureRun` and problems. */
 export async function runSmoke(runPass: SmokePassRunner, options: { signal: AbortSignal; deadlineMs?: number }): Promise<SmokeResult> {
   const { signal } = options;
   const deadlineMs = options.deadlineMs ?? SMOKE_DEADLINE_MS;
@@ -110,6 +182,7 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
     } else {
       record(PASS_NAMES.sample, await timed(runPass, sample, signal, deadlineMs), steps, problems, warnings);
     }
+    record(PASS_NAMES.fresh, await timed(runPass, { ...FRESH_SEED }, signal, deadlineMs), steps, problems, warnings);
   }
 
   const layout = capPerCode(dedupe(warnings, (w) => `${w.code}\n${w.label}`));
@@ -135,8 +208,8 @@ export function readSmokePass(data: unknown): SmokePass | null {
     .map((e): SmokeError => ({ message: text(e.message) || "Unknown error", line: line(e.line), ...(text(e.trigger, 60) ? { trigger: text(e.trigger, 60) } : {}) }));
   const warnings = list(data.warnings, 100)
     .filter(isRecord)
-    .filter((w) => w.code === "layout.hidden" || w.code === "layout.small")
-    .map((w) => ({ code: w.code as LayoutCode, label: text(w.label, 60) }));
+    .filter((w) => typeof w.code === "string" && LAYOUT_CODES.has(w.code))
+    .map((w) => ({ code: w.code as LayoutCode, label: text(w.label, 80) }));
   const saved: Record<string, string> = {};
   if (isRecord(data.saved)) {
     for (const [k, v] of Object.entries(data.saved).slice(0, 200)) saved[k] = typeof v === "string" ? v : JSON.stringify(v) ?? "";
@@ -149,7 +222,16 @@ export function readSmokePass(data: unknown): SmokePass | null {
     skipped: list(data.skipped, 100).map((v) => text(v, 60)),
     filled: typeof data.filled === "number" && Number.isFinite(data.filled) ? Math.max(0, Math.floor(data.filled)) : 0,
     saved,
+    ...(isRecord(data.tried) ? { tried: readTried(data.tried) } : {}),
+    ...(isRecord(data.launch) ? { launch: { reminders: count0(data.launch.reminders), widget: data.launch.widget === true } } : {}),
   };
+}
+
+const count0 = (v: unknown, max = 1000) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(0, Math.floor(v))) : 0);
+function readTried(t: Record<string, unknown>): TryReport {
+  const total = count0(t.total, MAX_TRY_STEPS);
+  const failed = isRecord(t.failed) && typeof t.failed.step === "string" ? { step: t.failed.step.slice(0, 120), after: t.failed.after === true } : undefined;
+  return { done: Math.min(count0(t.done, MAX_TRY_STEPS), total), total, ...(failed ? { failed } : {}) };
 }
 
 /** The "With sample data" seed: up to 3 records of each `app:` key (every key, if the app used no `app:` prefix). */
@@ -205,7 +287,11 @@ function record(name: string, pass: SmokePass | "timeout", steps: FixtureStep[],
     problems.push({ code: "app.timeout", severity: "error", message: TIMEOUT_MESSAGE });
     return;
   }
-  warnings.push(...pass.warnings);
+  // The dark pass (Started fresh, the last) adds only what the light passes did not find, and says so, so a polish turn
+  // fixes the right theme.
+  const seen = new Set(warnings.map((w) => `${w.code}\n${w.label}`));
+  const dark = (w: SmokePass["warnings"][number]) => (seen.has(`${w.code}\n${w.label}`) ? w : { ...w, label: `${w.label} (dark theme)` });
+  warnings.push(...(name === PASS_NAMES.fresh ? pass.warnings.map(dark) : pass.warnings));
   if (pass.syntax) {
     const problem = syntaxProblem(pass.syntax.message, pass.syntax.line ?? undefined);
     steps.push({ action: start, ok: false, error: problem.message });
@@ -231,13 +317,66 @@ function record(name: string, pass: SmokePass | "timeout", steps: FixtureStep[],
     ok: errors.length === 0,
     ...(errors.length === 0 ? { output: did } : { error: errors.map((e) => (e.after ? `${e.message} (after "${e.after}")` : e.message)).slice(0, 3).join(" ") }),
   });
+  if (pass.tried) {
+    const problem = tryProblem(pass.tried);
+    steps.push({
+      action: `${name}: worked example`,
+      ok: !problem,
+      ...(problem ? { error: problem.message } : { output: `All ${count(pass.tried.total, "step")} came out as planned.` }),
+    });
+    if (problem) problems.push(problem);
+  }
+  if (pass.launch && (pass.launch.reminders > 0 || pass.launch.widget)) {
+    const what = [pass.launch.reminders > 0 ? count(pass.launch.reminders, "upcoming reminder") : "", pass.launch.widget ? "a home widget" : ""].filter(Boolean).join(" and ");
+    problems.push({
+      code: "data.sample",
+      severity: "warn",
+      message: `On its first launch the app saved ${what} before the person added anything. Keep sample records out of "app:reminders" and "app:widget".`,
+    });
+  }
+}
+
+/**
+ * A worked example that did not come out as planned. Always a warning: the brief's expected text may differ from a working
+ * app's wording, so it goes to the review turn (engine.ts), which reads the code, rather than to a repair that must change it.
+ */
+export function tryProblem(tried: TryReport): SmokeProblem | null {
+  if (!tried.failed) return null;
+  const { step, after } = tried.failed;
+  return after
+    ? {
+        code: "try.failed",
+        severity: "warn",
+        message: `The worked example went wrong: after the steps before it, ${step} did not hold. Trace the click handler, the calculation and the render, and fix the code, not the expected result.`,
+      }
+    : { code: "try.missing", severity: "warn", message: `The worked example could not start: ${step} did not hold on the first screen.` };
 }
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-const layoutMessage = (w: { code: LayoutCode; label: string }) =>
-  w.code === "layout.hidden"
-    ? `"${w.label}" cannot be seen until something happens. Keep buttons and fields visible.`
-    : `"${w.label}" is smaller than ${MIN_TARGET_PX} px, so it is hard to press.`;
+function layoutMessage(w: { code: LayoutCode; label: string }): string {
+  switch (w.code) {
+    case "layout.hidden":
+      return `"${w.label}" cannot be seen until something happens. Keep buttons and fields visible.`;
+    case "layout.small":
+      return `"${w.label}" is smaller than ${MIN_TARGET_PX} px, so it is hard to press.`;
+    case "layout.overlap":
+      return `Text overlaps other text: ${w.label}. Give each label its own space (grid or flex with a gap; SVG labels outside the shapes).`;
+    case "layout.overflow":
+      return "The page scrolls sideways at desktop width. Let wide parts wrap or shrink (min-width:0, flex-wrap, max-width:100%).";
+    case "layout.clipped":
+      return `Text is cut off: "${w.label}". Let it wrap, or end it with an ellipsis.`;
+    case "layout.contrast":
+      return `Text is hard to read: ${w.label}. Use var(--text) or var(--muted) on var(--page) or var(--card), and var(--on-accent) on accent fills.`;
+    case "layout.blank":
+      return "The first screen is nearly empty. On first run, save the brief's SAMPLE content so the app opens full.";
+    case "layout.plot":
+      return `Chart labels outside the plot: ${w.label}. Fit all groups inside the viewBox. Reserve one slot per group, then divide its width among series.`;
+    case "layout.nomarks":
+      return `The chart "${w.label}" has labels but no visible bars, lines or dots. Draw every value as a mark at its final size on load.`;
+    case "layout.narrow":
+      return `"${w.label}" is under ${MIN_FIELD_PX}px wide. Put the slider or other actions on a second row.`;
+  }
+}
 
 function dedupe<T>(items: readonly T[], key: (item: T) => string): T[] {
   const seen = new Set<string>();
@@ -266,13 +405,46 @@ interface FrameConfig extends SmokeTiming {
   min: number;
   /** Saved values longer than this are left out of the report. */
   maxValue: number;
+  /** Look for a nearly empty first screen: only in the Empty run. */
+  blank: boolean;
+  /** Narrowest a filled text field may be, in px. */
+  minField: number;
+  /** The brief's worked example: only in the Empty run (the first launch). */
+  tries: readonly TryStep[];
 }
 
 /**
- * Serialised into the frame (via `AppPreviewOptions.smoke`): runs in the app's realm, after the runtime and before the app's
- * script, so it sees a parse error in that script. It uses nothing from this module.
+ * A chart's labels say there is no data yet: it shows numbers and every one is zero (an empty dashboard), so drawing no
+ * marks is right. Runs in the frame (`FRAME_HELPERS`).
  */
-function smokeInFrame(win: Window & typeof globalThis & { __mb?: unknown }, store: { dump(): Record<string, unknown> }, cfg: FrameConfig) {
+export function noDataYet(labels: readonly string[]): boolean {
+  const numbers = labels.map((t) => t.trim()).filter((t) => /^[^\d-]{0,3}-?\d[\d,]*(?:\.\d+)?\s*[^\d\s]{0,3}$/.test(t));
+  return numbers.length > 0 && numbers.every((t) => Number.parseFloat(t.replace(/[^\d.-]/g, "")) === 0);
+}
+
+/**
+ * The first screen is nearly empty: under three things or 20 characters of text, unless it is mostly a picture or controls,
+ * as a calculator, a timer or a small game is (a drawing area 120px each way, large text beside a control, or four
+ * controls or more). Runs in the frame (`FRAME_HELPERS`).
+ */
+export function nearlyEmpty(first: { things: number; chars: number; controls: number; drawing: boolean; big: boolean }): boolean {
+  if (first.drawing || first.controls >= 4 || (first.big && first.controls >= 1)) return false;
+  return first.things < 3 || first.chars < 20;
+}
+
+/** Pure helpers `smokeInFrame` calls, passed into the frame with it. Each uses nothing from outside itself. */
+const FRAME_HELPERS = { noDataYet, nearlyEmpty } as const;
+
+/**
+ * Serialised into the frame (via `AppPreviewOptions.smoke`): runs in the app's realm, after the runtime and before the app's
+ * script, so it sees a parse error in that script. It uses nothing from this module; `FRAME_HELPERS` come in as `helpers`.
+ */
+function smokeInFrame(
+  win: Window & typeof globalThis & { __mb?: unknown },
+  store: { dump(): Record<string, unknown> },
+  cfg: FrameConfig,
+  helpers: typeof FRAME_HELPERS,
+) {
   const doc = win.document;
   const mb = win.__mb as { flush(): Promise<void>; errors: Array<{ message: string; line: number | null; trigger?: string }> };
   // The frame has no allow-modals: a confirm() guarding an action says yes, and nothing waits on a dialog.
@@ -324,7 +496,7 @@ function smokeInFrame(win: Window & typeof globalThis & { __mb?: unknown }, stor
   // A checkbox or radio inside its label is a custom control: the label is what a person sees and presses.
   const boxed = (el: Element) => (el.matches("input[type=checkbox], input[type=radio]") ? el.closest("label") : null);
   const lint = () => {
-    const out: Array<{ code: "layout.hidden" | "layout.small"; label: string }> = [];
+    const out: Array<{ code: string; label: string }> = [];
     for (const el of Array.from(doc.querySelectorAll("button, input, select, textarea, a[href], [role=button]"))) {
       if ((el as HTMLInputElement).type === "hidden" || !shown(el)) continue;
       const box = boxed(el);
@@ -335,6 +507,194 @@ function smokeInFrame(win: Window & typeof globalThis & { __mb?: unknown }, stor
       if (!el.matches("button, input")) continue;
       const target = box ?? el;
       if (target.clientHeight < cfg.min) out.push({ code: "layout.small", label: label(target) });
+    }
+    return out;
+  };
+
+  // How the first screen looks at desktop size: text on text, sideways scrolling, cut-off text, hard-to-read text and a nearly
+  // empty first screen. Warnings only; they may start one polish turn.
+  const look = () => {
+    const out: Array<{ code: string; label: string }> = [];
+    const short = (t: string) => t.trim().replace(/\s+/g, " ").slice(0, 30);
+    type Box = { el: Element; text: string; left: number; top: number; right: number; bottom: number };
+    const boxes: Box[] = [];
+    const all = Array.from(doc.body ? doc.body.querySelectorAll("*") : []);
+    for (const el of all) {
+      if (boxes.length >= 400) break;
+      if (el.closest("dialog:not([open])") || el.closest("script, style, template, noscript")) continue;
+      const svgText = el.tagName.toLowerCase() === "text" || el.tagName.toLowerCase() === "tspan";
+      let text = "";
+      let left = Infinity;
+      let top = Infinity;
+      let right = -Infinity;
+      let bottom = -Infinity;
+      if (svgText) {
+        if (el.tagName.toLowerCase() === "text" && el.querySelector("tspan")) continue;
+        text = el.textContent ?? "";
+        const r = el.getBoundingClientRect();
+        ({ left, top, right, bottom } = r);
+      } else {
+        for (const node of Array.from(el.childNodes)) {
+          if (node.nodeType !== 3 || !(node.textContent ?? "").trim()) continue;
+          text += node.textContent;
+          const range = doc.createRange();
+          range.selectNodeContents(node);
+          const r = range.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) continue;
+          left = Math.min(left, r.left);
+          top = Math.min(top, r.top);
+          right = Math.max(right, r.right);
+          bottom = Math.max(bottom, r.bottom);
+        }
+      }
+      if (!text.trim() || right - left < 4 || bottom - top < 4) continue;
+      if (!shown(el) || faded(el)) continue;
+      boxes.push({ el, text, left, top, right, bottom });
+    }
+
+    // Text on text: two boxes, neither inside the other, that share a good part of the smaller one.
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+        const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (w <= 0 || h <= 0) continue;
+        const area = w * h;
+        const smaller = Math.min((a.right - a.left) * (a.bottom - a.top), (b.right - b.left) * (b.bottom - b.top));
+        if (area > 0.3 * smaller && area > 40) out.push({ code: "layout.overlap", label: `"${short(a.text)}" and "${short(b.text)}"` });
+      }
+    }
+
+    const page = doc.scrollingElement;
+    if (page && page.scrollWidth > win.innerWidth + 1) out.push({ code: "layout.overflow", label: "page" });
+
+    for (const { el, text } of boxes) {
+      if (!(el instanceof win.HTMLElement)) continue;
+      const cs = win.getComputedStyle(el);
+      const cut = (v: string) => v === "hidden" || v === "clip";
+      const clamp = cs.getPropertyValue("-webkit-line-clamp").trim();
+      if (
+        ((cut(cs.overflowX) && el.scrollWidth > el.clientWidth + 2) || (cut(cs.overflowY) && el.scrollHeight > el.clientHeight + 2)) &&
+        cs.textOverflow !== "ellipsis" &&
+        (clamp === "" || clamp === "none")
+      ) {
+        out.push({ code: "layout.clipped", label: short(text) });
+      }
+    }
+
+    // rgb(), rgba() and color(srgb r g b / a), the last as Chrome writes color-mix(); anything else is skipped.
+    const parse = (v: string): [number, number, number, number] | null => {
+      let m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(v.trim());
+      if (m) {
+        const a = m[4] === undefined ? 1 : m[4].endsWith("%") ? Number.parseFloat(m[4]) / 100 : Number(m[4]);
+        return [Number(m[1]), Number(m[2]), Number(m[3]), a];
+      }
+      m = /^color\(srgb\s+([\d.e-]+)\s+([\d.e-]+)\s+([\d.e-]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/.exec(v.trim());
+      if (m) {
+        const a = m[4] === undefined ? 1 : m[4].endsWith("%") ? Number.parseFloat(m[4]) / 100 : Number(m[4]);
+        return [Number(m[1]) * 255, Number(m[2]) * 255, Number(m[3]) * 255, a];
+      }
+      return null;
+    };
+    const lum = (c: readonly number[]) => {
+      const ch = (x: number) => {
+        const s = x / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
+    };
+    for (const { el, text } of boxes) {
+      if (!(el instanceof win.HTMLElement)) continue;
+      const cs = win.getComputedStyle(el);
+      const fg = parse(cs.color);
+      if (!fg) continue;
+      let bg: [number, number, number, number] | null = null;
+      let pictured = false;
+      for (let n: Element | null = el; n; n = n.parentElement) {
+        const ns = win.getComputedStyle(n);
+        if (ns.backgroundImage && ns.backgroundImage !== "none") {
+          pictured = true;
+          break;
+        }
+        const c = parse(ns.backgroundColor);
+        if (c && c[3] >= 0.5) {
+          bg = c;
+          break;
+        }
+      }
+      if (pictured) continue;
+      if (!bg) {
+        for (const n of [doc.body, doc.documentElement]) {
+          const c = n ? parse(win.getComputedStyle(n).backgroundColor) : null;
+          if (c && c[3] >= 0.5) {
+            bg = c;
+            break;
+          }
+        }
+      }
+      const back = bg ?? [255, 255, 255, 1];
+      const lf = lum(fg);
+      const lb = lum(back);
+      const ratio = (Math.max(lf, lb) + 0.05) / (Math.min(lf, lb) + 0.05);
+      const size = Number.parseFloat(cs.fontSize);
+      const large = size >= 24 || (size >= 18.66 && Number(cs.fontWeight) >= 700);
+      if (ratio < (large ? 3 : 4.5)) out.push({ code: "layout.contrast", label: `"${short(text)}" (${ratio.toFixed(1)}:1)` });
+    }
+
+    // Charts: labels pushed outside the plot, and a chart with labels but no visible marks (bars drawn at zero, or drawn later
+    // than the first frame). The whole page, below the fold too, with or without a viewBox. Small pictures (icons, empty
+    // states) are skipped. A chart whose every number is zero has nothing to draw yet, so no marks is right there.
+    const inside = (el: Element) => !el.closest("defs, clipPath, mask, symbol, marker, pattern");
+    for (const svg of Array.from(doc.querySelectorAll("svg")).slice(0, 80)) {
+      const box = svg.getBoundingClientRect();
+      if (box.width < 120 || box.height < 48 || !shown(svg) || svg.parentElement?.closest("svg")) continue;
+      const name = short(svg.getAttribute("aria-label") || svg.querySelector("title")?.textContent || "chart");
+      const texts = Array.from(svg.querySelectorAll("text")).filter((t) => inside(t) && shown(t) && (t.textContent ?? "").trim() !== "");
+      const labels = texts.map((t) => t.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+      if (labels.length >= 2 && !helpers.noDataYet(texts.map((t) => t.textContent ?? ""))) {
+        const marks = Array.from(svg.querySelectorAll("rect, circle, ellipse, polyline, polygon, path"))
+          .filter((m) => inside(m) && shown(m))
+          .map((m) => m.getBoundingClientRect())
+          // A background rect that fills the plot is not a mark.
+          .filter((r) => Math.max(r.width, r.height) >= 2 && !(r.width >= box.width * 0.9 && r.height >= box.height * 0.9));
+        if (marks.length === 0) out.push({ code: "layout.nomarks", label: name });
+      }
+      if (labels.length < 3) continue;
+      // A chart that clips loses labels past its own edge; one that does not (the kit's .plot) spills them over what is
+      // around it, so its edge is the box it sits in.
+      const cs = win.getComputedStyle(svg);
+      const clips = cs.overflowX !== "visible" || cs.overflowY !== "visible";
+      const edge = clips ? box : svg.parentElement?.getBoundingClientRect() ?? box;
+      const lost = labels.filter((r) => r.right > edge.right + 4 || r.left < edge.left - 4 || r.bottom > edge.bottom + 4 || r.top < edge.top - 4);
+      if (lost.length > 0) out.push({ code: "layout.plot", label: `${lost.length} of ${labels.length} labels in "${name}"` });
+    }
+
+    // A text field too narrow to read what is in it. One-character fields (a keypad, a code) and fields given a small size are meant to be narrow.
+    for (const el of Array.from(doc.querySelectorAll("input")).slice(0, 100)) {
+      const f = el as HTMLInputElement;
+      if (!["text", "search"].includes(f.type) || !shown(f) || faded(f)) continue;
+      if (!(f.value.trim() || f.placeholder.trim()) || f.maxLength === 1 || (f.hasAttribute("size") && f.size < 5)) continue;
+      const width = f.getBoundingClientRect().width;
+      if (width > 0 && width < cfg.minField) out.push({ code: "layout.narrow", label: label(f) });
+    }
+
+    if (cfg.blank) {
+      // Button text counts; what else keeps a first screen from being empty is in `nearlyEmpty`.
+      const first = boxes.filter((b) => b.top < win.innerHeight);
+      const chars = first.reduce((n, b) => n + b.text.trim().length, 0);
+      const onFirst = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return shown(el) && r.top < win.innerHeight && r.bottom > 0 && r.width > 0 && r.height > 0;
+      };
+      const controls = Array.from(doc.querySelectorAll("button, input:not([type=hidden]), select, textarea")).filter(onFirst).length;
+      const drawing = Array.from(doc.querySelectorAll("canvas, svg")).some((el) => {
+        const r = el.getBoundingClientRect();
+        return onFirst(el) && r.width >= 120 && r.height >= 120;
+      });
+      const big = first.some((b) => b.text.trim() !== "" && Number.parseFloat(win.getComputedStyle(b.el).fontSize) >= 32);
+      if (helpers.nearlyEmpty({ things: first.length, chars, controls, drawing, big })) out.push({ code: "layout.blank", label: "first screen" });
     }
     return out;
   };
@@ -377,7 +737,7 @@ function smokeInFrame(win: Window & typeof globalThis & { __mb?: unknown }, stor
       const value = typeof v === "string" ? v : JSON.stringify(v);
       if (typeof value === "string" && value.length <= cfg.maxValue) saved[k] = value;
     }
-    const report = { type: "smoke-report", errors: mb.errors.filter((e) => e !== syntaxEntry), syntax, warnings, pressed, skipped, filled, saved };
+    const report = { type: "smoke-report", errors: mb.errors.filter((e) => e !== syntaxEntry), syntax, warnings, pressed, skipped, filled, saved, tried, launch };
     try {
       win.parent.postMessage({ miniPreview: 1, channel: cfg.channel, payload: JSON.stringify(report) }, "*");
     } catch {
@@ -385,10 +745,103 @@ function smokeInFrame(win: Window & typeof globalThis & { __mb?: unknown }, stor
     }
   };
 
+  // The first launch, before anything is pressed: sample content must not reach the person's notifications or home screen.
+  let launch: { reminders: number; widget: boolean } | undefined;
+  const inspectLaunch = () => {
+    const now = store.dump();
+    let reminders = 0;
+    try {
+      const raw = now["app:reminders"];
+      const list: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (Array.isArray(list)) reminders = list.filter((r) => r && typeof r.at === "number" && r.at > Date.now()).length;
+    } catch {
+      // Not a list: Mini ignores it too.
+    }
+    const widget = now["app:widget"];
+    launch = { reminders, widget: widget !== undefined && widget !== null && widget !== "" };
+  };
+
+  // The brief's worked example (TRY): press and fill by visible name, then look for text on the page. Stops at the first
+  // step that does not hold; a missing control or a start state that differs is told apart from a wrong result.
+  const norm = (t: string) => t.replace(/[\s\u00a0\u202f]+/g, " ").trim().toLowerCase();
+  // biome-ignore lint/performance/useDomNodeTextContent: the example checks text a person can see, which textContent would not prove
+  const pageText = () => norm(((doc.body as HTMLElement | null)?.innerText ?? doc.body?.textContent ?? "").toString());
+  const pick = <E extends Element>(all: E[], names: (el: E) => string[], want: string) =>
+    all.find((el) => names(el).includes(want)) ?? all.find((el) => names(el).some((n) => n.includes(want))) ?? null;
+  const control = (name: string) =>
+    pick(
+      Array.from(doc.querySelectorAll("button, [role=button], [role=tab], input[type=button], input[type=submit], a[href]")).filter(
+        (el) => shown(el) && !faded(el) && !disabled(el),
+      ),
+      (el) => [el.getAttribute("aria-label"), el.textContent, (el as HTMLInputElement).value, el.getAttribute("title")].filter((v): v is string => Boolean(v)).map(norm),
+      norm(name),
+    );
+  const field = (name: string) =>
+    pick(
+      (Array.from(doc.querySelectorAll("input, textarea, select")) as HTMLInputElement[]).filter((el) => shown(el) && !el.disabled),
+      (el) =>
+        [el.getAttribute("aria-label"), el.getAttribute("placeholder"), el.getAttribute("name"), ...Array.from(el.labels ?? []).map((l) => l.textContent)]
+          .filter((v): v is string => Boolean(v))
+          .map(norm),
+      norm(name),
+    );
+  let tried: { done: number; total: number; failed?: { step: string; after: boolean } } | undefined;
+  const runTries = async () => {
+    const total = cfg.tries.length;
+    let acted = false;
+    let done = 0;
+    for (const step of cfg.tries) {
+      let ok = false;
+      let said = "";
+      if (step.kind === "press") {
+        said = `pressing "${step.name}"`;
+        const el = control(step.name);
+        if (el) {
+          (el as HTMLElement).click();
+          ok = true;
+        }
+      } else if (step.kind === "fill") {
+        said = `filling "${step.name}"`;
+        const el = field(step.name);
+        if (el) {
+          el.value = step.value;
+          el.dispatchEvent(new win.Event("input", { bubbles: true }));
+          el.dispatchEvent(new win.Event("change", { bubbles: true }));
+          ok = true;
+        }
+      } else {
+        said = step.kind === "expect" ? `the text "${step.text}" showing` : `the text "${step.text}" gone`;
+        const want = norm(step.text);
+        for (let i = 0; i < 6 && !ok; i++) {
+          ok = pageText().includes(want) === (step.kind === "expect");
+          if (!ok) await wait(50);
+        }
+      }
+      if (!ok) {
+        // A control that cannot be found is a missing target, not a wrong result.
+        tried = { done, total, failed: { step: said, after: acted && step.kind !== "press" && step.kind !== "fill" } };
+        return;
+      }
+      if (step.kind === "press" || step.kind === "fill") {
+        acted = true;
+        await wait(cfg.stepMs);
+        await mb.flush();
+      }
+      done += 1;
+    }
+    tried = { done, total };
+  };
+
   const run = async () => {
     await loaded;
     await wait(cfg.settleMs);
-    warnings = lint();
+    warnings = lint().concat(look());
+    if (cfg.blank) {
+      await mb.flush();
+      inspectLaunch();
+    }
+    await observe();
+    if (cfg.tries.length > 0) await runTries();
     for (const el of fields()) {
       if (!fill(el)) continue;
       filled += 1;

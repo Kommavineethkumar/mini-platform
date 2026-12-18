@@ -18,7 +18,10 @@ export type CheckCode =
   | "html.size"
   | "styles.color"
   | "app.icon"
-  | "js.syntax";
+  | "js.syntax"
+  | "js.dialog"
+  | "html.emoji"
+  | "html.placeholder";
 
 /** Structurally a `RepairProblem` (prompt.ts), so errors go straight into a repair turn. */
 export interface Problem {
@@ -29,8 +32,8 @@ export interface Problem {
   message: string;
 }
 
-const SIZE_WARN_BYTES = 16 * 1024;
-const SIZE_ERROR_BYTES = 48 * 1024;
+const SIZE_WARN_BYTES = 48 * 1024;
+const SIZE_ERROR_BYTES = 96 * 1024;
 /** More than this many problems of one code only repeats the point and costs repair tokens. */
 const MAX_PER_CODE = 5;
 
@@ -43,6 +46,7 @@ const MESSAGES = {
   storage: "The app reaches past localStorage to the browser's own storage. Use localStorage on its own; Mini saves it for the app.",
   color: "A color is set outside the color variables, so it may not match light and dark mode. Use a variable like var(--accent).",
   icon: "The icon the app asked for is not one of Mini's, so it uses the box icon.",
+  dialog: 'The app uses alert(), confirm() or prompt(). Use a .toast or a <dialog class="dialog"> in the page instead.',
 } as const;
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
@@ -92,6 +96,14 @@ const SCRIPT_STORAGE_RES: readonly RegExp[] = [
   /\bindexedDB\b/g,
 ];
 
+// Polish findings (warnings): browser dialogs, emoji and placeholder text make an app look unfinished.
+const DIALOG_RE = /(?<![\w$.])(?:window\.)?(alert|confirm|prompt)\s*\(/g;
+const OWN_DIALOG_RE = /\bfunction\s+(?:alert|confirm|prompt)\s*\(|\b(?:const|let|var)\s+(?:alert|confirm|prompt)\s*=/;
+const EMOJI_RE = /(?![\u00a9\u00ae\u2122])\p{Extended_Pictographic}/gu;
+const PLACEHOLDER_RE = /lorem ipsum|john doe|jane doe|\bItem [0-9]\b|sample text|your text here/gi;
+/** String literals in a script: single, double and template quotes. */
+const STRING_RE = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
+
 const TAG_RE = /<([a-zA-Z][^\s>/]*)([^>]*)>/g;
 const HANDLER_ATTR_RE = /(?:^|[\s"'/])on[a-z]+\s*=/i;
 const ACTION_ATTR_RE = /(?:^|[\s"'/])action\s*=/i;
@@ -135,7 +147,18 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
     for (const re of SCRIPT_STORAGE_RES) found.each(body, at, re, "html.storage", "error", MESSAGES.storage);
     // The internet only through mini.fetch, and only to a site the code names in plain text (reach.ts).
     for (const p of fetchProblems(body)) found.add("html.fetch-url", "error", p.at === undefined ? undefined : at + p.at, p.message);
+    const code = blankScriptComments(body);
+    // A script that defines its own alert/confirm/prompt is using an in-page dialog, which is what the warning asks for.
+    if (!OWN_DIALOG_RE.test(code)) found.each(code, at, DIALOG_RE, "js.dialog", "warn", MESSAGES.dialog);
+    for (const m of code.matchAll(EMOJI_RE)) found.add("html.emoji", "warn", at + m.index, emojiMessage(m[0]));
+    for (const literal of code.matchAll(STRING_RE)) {
+      for (const m of literal[0].matchAll(PLACEHOLDER_RE)) found.add("html.placeholder", "warn", at + literal.index + m.index, placeholderMessage(m[0]));
+    }
   }
+
+  // Markup text only: tags keep their attributes (placeholder= and title= are seen), script and style bodies are blank.
+  for (const m of markup.matchAll(EMOJI_RE)) found.add("html.emoji", "warn", m.index, emojiMessage(m[0]));
+  for (const m of markup.matchAll(PLACEHOLDER_RE)) found.add("html.placeholder", "warn", m.index, placeholderMessage(m[0]));
 
   for (const style of html.matchAll(STYLE_RE)) {
     if (BRIDGE_STYLE_RE.test(style[1])) continue;
@@ -148,12 +171,20 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
   if (bytes > SIZE_ERROR_BYTES) {
     found.add("html.size", "error", undefined, `The app is too large (${kb} KB). Keep it under ${SIZE_ERROR_BYTES / 1024} KB.`);
   } else if (bytes > SIZE_WARN_BYTES) {
-    found.add("html.size", "warn", undefined, `The app is large (${kb} KB), so changes will be slower.`);
+    found.add("html.size", "warn", undefined, `The app is large (${kb} KB), so changes will be slower. Keep it under ${SIZE_WARN_BYTES / 1024} KB.`);
   }
 
   if (!Object.hasOwn(ICONS, header.icon) || fixes.some(isIconFix)) found.add("app.icon", "warn", undefined, MESSAGES.icon);
 
   return found.problems;
+}
+
+function emojiMessage(char: string): string {
+  return `Emoji found ("${char}"). Use an inline SVG icon or words.`;
+}
+
+function placeholderMessage(match: string): string {
+  return `Placeholder text found ("${match}"). Use real, specific content.`;
 }
 
 /** The `js.syntax` problem for a parse failure the smoke frame reports (§1.10); `line` is in the script. */
@@ -228,6 +259,35 @@ function maskedMarkup(html: string): string {
 
 function blankComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, blank);
+}
+
+/** A script with its comments blanked (same length and line breaks); string and template text is kept. */
+function blankScriptComments(code: string): string {
+  let out = "";
+  let quote = "";
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i];
+    if (quote) {
+      out += c;
+      if (c === "\\" && i + 1 < code.length) out += code[++i];
+      else if (c === quote) quote = "";
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      quote = c;
+      out += c;
+      continue;
+    }
+    if (c === "/" && (code[i + 1] === "/" || code[i + 1] === "*")) {
+      const end = code[i + 1] === "/" ? code.indexOf("\n", i) : code.indexOf("*/", i + 2) + 2;
+      const stop = end <= 1 || end === -1 ? code.length : end;
+      out += blank(code.slice(i, stop));
+      i = stop - 1;
+      continue;
+    }
+    out += c;
+  }
+  return out;
 }
 
 function blank(text: string): string {

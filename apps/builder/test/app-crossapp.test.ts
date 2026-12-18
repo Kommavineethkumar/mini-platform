@@ -405,6 +405,7 @@ const turn = (model: TurnRequest["model"], extra: Partial<TurnRequest> = {}): Tu
 
 describe("runTurn with other apps' actions", () => {
   it("shows the planner the catalog, and asks the person before a new app that reads from it is kept", async () => {
+    // The plan, then the build.
     const { model, calls } = fakeModel([BRIEF, `${HEADER}\n${page(READS)}`]);
     const asked: unknown[] = [];
     const result = await runTurn(

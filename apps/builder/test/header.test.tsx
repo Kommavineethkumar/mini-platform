@@ -212,6 +212,12 @@ describe("More menu", () => {
 
   it("shows Start another app before Undo with No-code enabled", async () => {
     await mount({ settings: () => ({ labsNoCode: true }) });
+    expect(root.querySelector(".bd-start")).toBeTruthy();
+    expect(head()).toBeNull();
+    const resume = root.querySelector<HTMLButtonElement>(".bd-start-continue");
+    expect(resume?.textContent).toContain("Tally");
+    await act(async () => { resume!.click(); });
+    expect(control("App name")?.textContent?.trim()).toBe("Tally");
     const start = [...root.querySelectorAll<HTMLButtonElement>(".bd-work-head button")].find((b) => b.textContent?.trim() === "Start another app");
     expect(start?.nextElementSibling?.textContent?.trim()).toBe("Undo");
     await act(async () => { start!.click(); });
