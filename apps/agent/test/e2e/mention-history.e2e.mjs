@@ -6,8 +6,9 @@
 // Packs and installs the Agent and the Browser, points the Agent at a scripted local model, then:
 //   1. visits two pages in a normal Browser tab and one in a private tab (all on a local test server, whose hit counter is
 //      the evidence that nothing is fetched later),
-//   2. types "@" and a word the three pages share in the Agent's message box: the two normal pages are listed, the private
-//      one is not, and a word nobody visited lists nothing,
+//   2. types "@" and a word: no request to search the history is raised and no visited page is offered; types "@history:" and
+//      the word, approves the request: the two normal pages are listed, the private one is not, and a word nobody visited
+//      lists nothing,
 //   3. picks a page: a chip with its title appears and the test server saw no new request,
 //   4. sends: the model's request holds the title and address under the "not opened or read" notice and not the page's body.
 // KEEP=1 keeps the profile for inspection.
@@ -192,27 +193,27 @@ try {
   const af = await openApp("dev.mini.agent", "Agent");
   const input = af.locator("#ag-input");
   await input.waitFor({ timeout: 15_000 });
-  // The host asks before the Agent may search the Browser's history ("Allow once"). The script answers it as a person would.
+  // The host asks before the Agent may search the Browser's history: a request with "Approve" and "Deny" (the "N requests need
+  // you" pill opens the same list). The script answers only the request about the history, as a person would.
   const allowed = [];
+  const asks = () => page.locator("*").filter({ hasText: /wants to search history/ }).filter({ has: page.getByRole("button", { name: "Approve", exact: true }) });
   const approve = async () => {
-    const review = page.getByRole("button", { name: "Review", exact: true });
-    if (await review.count()) await review.last().click().catch(() => undefined);
-    const once = page.getByRole("button", { name: "Allow once", exact: true });
-    if (await once.count()) {
-      await once.first().click().catch(() => undefined);
+    const ask = asks().last();
+    if (await ask.count()) {
+      await ask.getByRole("button", { name: "Approve", exact: true }).first().click().catch(() => undefined);
       allowed.push(Date.now());
     }
   };
   const rows = () => af.getByRole("listbox", { name: "Mentions" }).getByRole("option");
   const texts = async () => (await rows().allInnerTexts()).join("\n");
 
-  // Type "@word" and answer the host's question: each search of the history is allowed once, and the word is typed again after
-  // an answer so that the list is asked afresh. Returns what the list shows when it settles.
+  // Type "@history:word" (visited pages are searched only on that form) and answer the host's question: each search of the
+  // history is allowed once, and the word is typed again after an answer so that the list is asked afresh. Returns what the list shows when it settles.
   const search = async (word) => {
     for (let round = 0; round < 6; round++) {
       const before = allowed.length;
       await input.fill("");
-      await input.pressSequentially(`@${word}`);
+      await input.pressSequentially(`@history:${word}`);
       const end = Date.now() + 8000;
       while (Date.now() < end && allowed.length === before) {
         await approve();
@@ -225,7 +226,15 @@ try {
     return texts();
   };
 
-  await check("@ lists pages the person visited, by a word in the address", async () => {
+  await check("plain @ and a word does not ask for the history and lists no visited pages", async () => {
+    await input.fill("");
+    await input.pressSequentially(`@${WORD}`);
+    await sleep(1500);
+    assert((await asks().count()) === 0, "no request to search the history was raised");
+    assert(!(await texts()).includes("Visited"), `no visited page offered: ${await texts()}`);
+    assert(allowed.length === 0, "nothing was approved");
+  });
+  await check("@history: lists pages the person visited, by a word in the address", async () => {
     let t = await search(WORD);
     for (let i = 0; i < 20 && (await rows().count()) < 2; i++) { await sleep(250); t = await texts(); }
     assert((await rows().count()) === 2, `two rows: ${t}`);
