@@ -6,7 +6,7 @@
 // light walks the ribbon and the lane each step works in lights on the small board. Under reduced motion nothing plays.
 import type { JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, Icon, motionLevel, Segmented } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, IconButton, motionLevel, Segmented } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { KIND_LABEL, LANES } from "./model";
 import {
@@ -14,6 +14,7 @@ import {
   templatesLab, templateTitle, totalMinutes, fitSteps, type Length, type Moment, type SessionTemplate, type Step,
   type TemplateChoice,
 } from "./templates";
+import { madeBy, type MadeTemplate } from "./saved";
 import "./templates.css";
 
 /** Whether the person has the Session templates lab on, kept up to date while the screen is open. */
@@ -24,6 +25,9 @@ export function useTemplatesLab(): boolean {
 }
 
 export const GALLERY_TITLE = "Start from a template";
+/** The shelf of templates people here made from their own sessions. */
+export const MADE_HERE = "Made here";
+const NO_MADE: readonly MadeTemplate[] = [];
 /** How long each step stays lit while a template plays through. */
 const BEAT_MS = 650;
 
@@ -40,7 +44,7 @@ function useRunThrough(playing: boolean, steps: number): number {
 }
 
 /** The small board: the template's lanes, its first cards in them, the lane of the lit step lit. */
-function MiniBoard({ template, lit, cards }: { template: SessionTemplate; lit: number; cards?: readonly { lane: string; text: string }[] }) {
+export function MiniBoard({ template, lit, cards }: { template: Pick<SessionTemplate, "kind" | "cards">; lit: number; cards?: readonly { lane: string; text: string }[] }) {
   const lanes = LANES[template.kind];
   const placed = cards ?? placedCards(template);
   return (
@@ -58,7 +62,7 @@ function MiniBoard({ template, lit, cards }: { template: SessionTemplate; lit: n
 }
 
 /** The ribbon of steps, each as wide as its minutes; the warm-up hatched, the lit step bright. */
-function Ribbon({ steps, lit }: { steps: readonly Step[]; lit: number }) {
+export function Ribbon({ steps, lit }: { steps: readonly Step[]; lit: number }) {
   const parts = ribbonOf(steps);
   return (
     <span class="tpl-ribbon" aria-hidden="true">
@@ -71,7 +75,13 @@ function Ribbon({ steps, lit }: { steps: readonly Step[]; lit: number }) {
 }
 
 /** One template in the gallery: the whole tile is one button that opens it. */
-function Tile({ template, index, onChoose }: { template: SessionTemplate; index: number; onChoose: (t: SessionTemplate, from: HTMLElement) => void }) {
+function Tile({ template, index, onChoose, by, onRemove }: {
+  template: SessionTemplate; index: number; onChoose: (t: SessionTemplate, from: HTMLElement) => void;
+  /** For a template someone here made: "by Rico" or "by you". */
+  by?: string;
+  /** Offered on the person's own templates. */
+  onRemove?: () => void;
+}) {
   const steps = useMemo(() => stepsOf(template), [template]);
   const [playing, setPlaying] = useState(false);
   const beat = useRunThrough(playing, steps.length);
@@ -80,7 +90,7 @@ function Tile({ template, index, onChoose }: { template: SessionTemplate; index:
   return (
     <li class={`tpl-tile-wrap ${template.kind}`} style={{ "--i": index } as JSX.CSSProperties}>
       <button type="button" class={`tpl-tile${playing ? " playing" : ""}`} data-template={template.id}
-        aria-label={`${template.name}. ${template.line} ${templateFacts(template)}.`}
+        aria-label={`${template.name}${by ? `, ${by}` : ""}. ${template.line} ${templateFacts(template)}.`}
         onPointerEnter={() => setPlaying(true)} onPointerLeave={() => setPlaying(false)}
         onFocus={() => setPlaying(true)} onBlur={() => setPlaying(false)}
         onClick={(e) => onChoose(template, e.currentTarget)}>
@@ -88,8 +98,9 @@ function Tile({ template, index, onChoose }: { template: SessionTemplate; index:
         <span class="tpl-name">{template.name}</span>
         <span class="tpl-line muted">{step ? step.name : template.line}</span>
         <Ribbon steps={steps} lit={beat} />
-        <span class="tpl-facts muted">{templateFacts(template)}</span>
+        <span class="tpl-facts muted">{by ? `${templateFacts(template)} · ${by}` : templateFacts(template)}</span>
       </button>
+      {onRemove && <span class="tpl-remove"><IconButton icon="x" size={14} label={`Remove ${template.name}`} onClick={onRemove} /></span>}
     </li>
   );
 }
@@ -169,13 +180,21 @@ function Setup({ template, now, origin, busy, blocked, failed, onBack, onStart }
  * The gallery: filters by what the session is for, "Surprise me", the templates as small boards, and the setup page of
  * the one chosen. `onStart` starts the session; the gallery stays open (busy) until it has.
  */
-export function TemplateGallery({ templates, now, busy, blocked, failed, onStart, onClose }: {
-  templates: readonly SessionTemplate[]; now: number; busy: boolean; blocked: string | null; failed: string | null;
+export function TemplateGallery({ templates, made = NO_MADE, meId = "", removed = null, now, busy, blocked, failed, onStart, onClose, onRemove, onUndoRemove }: {
+  templates: readonly SessionTemplate[];
+  /** Templates people in this workspace made from their own sessions: the "Made here" shelf, newest first. */
+  made?: readonly MadeTemplate[];
+  meId?: string;
+  /** The name of the template just removed, while it can be put back. */
+  removed?: string | null;
+  now: number; busy: boolean; blocked: string | null; failed: string | null;
   onStart: (c: TemplateChoice) => void; onClose: () => void;
+  onRemove?: (t: MadeTemplate) => void; onUndoRemove?: () => void;
 }) {
   const [moment, setMoment] = useState<Moment | null>(null);
   const [chosen, setChosen] = useState<{ template: SessionTemplate; origin: { x: number; y: number } | null } | null>(null);
   const shown = useMemo(() => templatesFor(moment, templates), [moment, templates]);
+  const shownMade = useMemo(() => templatesFor(moment, made) as MadeTemplate[], [moment, made]);
   const box = useRef<HTMLDivElement>(null);
   const lastTile = useRef<string | null>(null);
   const choose = (template: SessionTemplate, from: HTMLElement | null) => {
@@ -190,7 +209,8 @@ export function TemplateGallery({ templates, now, busy, blocked, failed, onStart
     box.current?.querySelector<HTMLElement>(`[data-template="${CSS.escape(lastTile.current)}"]`)?.focus();
   }, [chosen]);
   const pickAny = () => {
-    const t = surprise(shown.length ? shown : templates, Math.random(), lastTile.current ?? undefined);
+    const pool = [...shownMade, ...shown];
+    const t = surprise(pool.length ? pool : [...made, ...templates], Math.random(), lastTile.current ?? undefined);
     if (t) choose(t, box.current?.querySelector<HTMLElement>(`[data-template="${CSS.escape(t.id)}"]`) ?? null);
   };
   return (
@@ -214,8 +234,24 @@ export function TemplateGallery({ templates, now, busy, blocked, failed, onStart
               <span class="grow" />
               <Button size="sm" kind="ghost" icon="wand" onClick={pickAny}>Surprise me</Button>
             </div>
+            {removed !== null && (
+              <p class="tpl-removed" role="status">
+                {`Removed “${removed}”.`}
+                {onUndoRemove && <Button size="sm" kind="ghost" onClick={onUndoRemove}>Undo</Button>}
+              </p>
+            )}
+            {shownMade.length > 0 && <>
+              <h3 class="tpl-shelf">{MADE_HERE}</h3>
+              <ul class="tpl-grid tpl-made" aria-label={MADE_HERE}>
+                {shownMade.map((t, i) => (
+                  <Tile key={`${moment ?? ""}:${t.id}`} template={t} index={i} onChoose={choose} by={madeBy(t, meId)}
+                    onRemove={onRemove && t.by.id === meId ? () => onRemove(t) : undefined} />
+                ))}
+              </ul>
+              <h3 class="tpl-shelf">Ready-made</h3>
+            </>}
             <ul class="tpl-grid" aria-label={moment ? `${MOMENT_LABEL[moment]} templates` : "Templates"}>
-              {shown.map((t, i) => <Tile key={`${moment ?? ""}:${t.id}`} template={t} index={i} onChoose={choose} />)}
+              {shown.map((t, i) => <Tile key={`${moment ?? ""}:${t.id}`} template={t} index={i + shownMade.length} onChoose={choose} />)}
             </ul>
           </>
         )}

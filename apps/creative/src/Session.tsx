@@ -66,6 +66,7 @@ import { unseenSeeds } from "./talkAgain";
 import { GUIDE_ID, guideOf, type Guide } from "./guide";
 import { GuideLine } from "./GuideLine";
 import { useTemplatesLab } from "./TemplateGallery";
+import { SAVE_TITLE, SAVED_SAID, SaveTemplate } from "./SaveTemplate";
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
 keepOffBoard(PLAY_KEY, SAY_KEY);
@@ -1946,6 +1947,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Session templates (Labs; guide.ts): the steps a session from a template came with.
   const templatesOn = useTemplatesLab();
   const guide = useMemo(() => (templatesOn ? guideOf(rs.entries) : null), [templatesOn, rs.entries]);
+  // Saving the session as a template (Session templates, Labs): its cards as they stand when the sheet opens.
+  const [saveOpen, setSaveOpen] = useState(false);
+  const saveCards = useMemo(() => (saveOpen ? rs.entries.flatMap((e) => (e.value.t === "card" ? [{ lane: e.value.lane, text: e.value.text }] : [])) : []), [saveOpen, rs.entries]);
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
@@ -3038,6 +3042,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             ? <MenuItem icon="check" onClick={() => { setMenu(null); finishRound(); }}>Finish the writing round</MenuItem>
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
+          {templatesOn && <MenuItem icon="layers" onClick={() => { setMenu(null); setSaveOpen(true); }}>{SAVE_TITLE}</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -3048,6 +3053,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             <MenuItem check={dim} onClick={() => { setMenu(null); setDim(!dim); setSaid(dim ? DIM_OFF_SAID : DIM_ON_SAID); }}>{DIM_LABEL}</MenuItem>
           )}
         </Popover>
+      )}
+      {saveOpen && room && (
+        <SaveTemplate title={opening.title} kind={kind} cards={saveCards} guide={guide} me={me}
+          onClose={() => setSaveOpen(false)} onSaved={() => setSaid(SAVED_SAID)} />
       )}
       {keysOpen && <KeyboardSheet groups={SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
 

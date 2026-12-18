@@ -843,7 +843,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "templates",
     name: "Session templates",
-    sentence: "Start a Creative session from a template, such as a retro, a design crit or a hack day. Each one is drawn as the board it becomes and plays through its steps as you point at it. It opens with cards in their lanes, a warm-up and its steps, refitted to the time you have, and one line over the board shows the step on now and the time left.",
+    sentence: "Start a Creative session from a template, such as a retro, a design crit or a hack day. Each one is drawn as the board it becomes and plays through its steps as you point at it. It opens with cards in their lanes, a warm-up and its steps, refitted to the time you have, and one line over the board shows the step on now and the time left. A session that went well can be saved as a template for everyone in the workspace.",
     where: "Creative, the Templates button on the list of sessions",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsTemplates" },
   },

@@ -17,7 +17,7 @@
 
 /* The gallery: one tile per template, each a small board, its name, its line and its ribbon of steps. */
 .creative-templates .tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
-.creative-templates .tpl-tile-wrap { display: flex; animation: creative-tpl-in var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--i, 0) * var(--t-stagger)); }
+.creative-templates .tpl-tile-wrap { position: relative; display: flex; animation: creative-tpl-in var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--i, 0) * var(--t-stagger)); }
 .creative-templates .tpl-tile { flex: 1; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--ground); box-shadow: var(--c-card-sh, none); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: transform var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease); }
 .creative-templates .tpl-tile:hover, .creative-templates .tpl-tile.playing { border-color: color-mix(in srgb, var(--k) 45%, var(--hair)); box-shadow: var(--hover-shadow); transform: translateY(-2px); }
 .creative-templates .tpl-tile:active { transform: scale(var(--press-scale)); }
@@ -63,6 +63,15 @@
 .creative-templates .tpl-cards { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; border: 0; }
 .creative-templates .tpl-cards legend { margin-bottom: var(--sp-1); padding: 0; }
 .creative-templates .tpl-problem { margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); }
+/* Made here (saved.ts): the shelf of templates people saved from their sessions, its heading, and Remove on your own. */
+.creative-templates .tpl-shelf { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+.creative-templates .tpl-remove { position: absolute; top: var(--sp-1); right: var(--sp-1); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.creative-templates .tpl-tile-wrap:hover .tpl-remove, .creative-templates .tpl-tile-wrap:focus-within .tpl-remove { opacity: 1; }
+@media (hover: none) { .creative-templates .tpl-remove { opacity: 1; } }
+.creative-templates .tpl-removed { display: flex; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-sm); }
+/* Saved: the board the template will start with, and where to find it. */
+.creative-templates .tpl-saved { display: flex; flex-direction: column; gap: var(--sp-3); animation: creative-tpl-grow var(--dur-enter) var(--ease-pop) both; }
+.creative-templates .tpl-saved p { margin: 0; }
 .creative-templates .tpl-setup-foot { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
 
 /* The step line over the board (GuideLine.tsx), and the lane the step works in. */
@@ -89,12 +98,12 @@
   .creative-templates .tpl-setup-look .tpl-board { height: 150px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .creative-templates .tpl-tile-wrap, :root:not([data-motion="full"]) .creative-templates .tpl-setup,
+  :root:not([data-motion="full"]) .creative-templates .tpl-tile-wrap, :root:not([data-motion="full"]) .creative-templates .tpl-saved, :root:not([data-motion="full"]) .creative-templates .tpl-setup,
   :root:not([data-motion="full"]) .creative-templates .tpl-lane.lit .tpl-sticky, :root:not([data-motion="full"]) .creative-app .guide-line { animation: none; }
   :root:not([data-motion="full"]) .creative-app .guide-fill { transition: none; }
   :root:not([data-motion="full"]) .creative-templates .tpl-tile:hover, :root:not([data-motion="full"]) .creative-templates .tpl-tile.playing { transform: none; }
 }
-:root[data-motion="reduced"] .creative-templates .tpl-tile-wrap, :root[data-motion="reduced"] .creative-templates .tpl-setup, :root[data-motion="reduced"] .creative-app .guide-line { animation: none; }
+:root[data-motion="reduced"] .creative-templates .tpl-tile-wrap, :root[data-motion="reduced"] .creative-templates .tpl-saved, :root[data-motion="reduced"] .creative-templates .tpl-setup, :root[data-motion="reduced"] .creative-app .guide-line { animation: none; }
 :root[data-motion="reduced"] .creative-app .guide-fill { transition: none; }
 @media (forced-colors: active) {
   .creative-templates .tpl-lane.lit, .creative-templates .tpl-step.lit { outline: 2px solid Highlight; }

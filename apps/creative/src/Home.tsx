@@ -12,7 +12,8 @@ import { UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
-import { TemplateGallery, useTemplatesLab } from "./TemplateGallery";
+import { useTemplatesLab } from "./TemplateGallery";
+import { MadeGallery } from "./MadeGallery";
 import { startTemplate, TEMPLATES, type TemplateChoice } from "./templates";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
@@ -542,7 +543,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       </header>
       {keysOpen && <KeyboardSheet groups={HOME_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
       {templatesOn && gallery && (
-        <TemplateGallery templates={TEMPLATES} now={now} busy={tplBusy} blocked={tplBlocked} failed={tplFailed}
+        <MadeGallery templates={TEMPLATES} now={now} busy={tplBusy} blocked={tplBlocked} failed={tplFailed}
           onStart={(c) => { void startFrom(c); }} onClose={() => setGallery(false)} />
       )}
 
