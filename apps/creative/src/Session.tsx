@@ -60,6 +60,8 @@ import { AboutChip, AboutDraftChip } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
+import { CalmBand, CalmChip, CalmPanel, LaneLockLine, useCalm, type Away, type LaneLock } from "./CalmRoom";
+import { calmLiveRoom } from "./calmLive";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -159,6 +161,8 @@ interface CardActions {
   nameStack(top: CardView, name: string | null): void;
   show(id: string | null): void;
   look(id: string): void;
+  /** Keep the room calm (Labs): the host takes a card off everyone's board, with a way to bring it back. Absent otherwise. */
+  hide?(c: CardView): void;
   /** A card's open edit, kept by the session so it outlives the card's place on screen: a card moved to another lane
    *  while it is being edited opens there with the same draft, and one deleted meanwhile leaves its draft to copy. */
   kept(id: string): CardDraft | null;
@@ -278,6 +282,9 @@ export function grabbable(target: EventTarget | null, card: Element, pointerType
 
 interface CardProps {
   view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions;
+  /** Keep the room calm (Labs, calm.ts): the card's lane is locked, so it can still be voted on and reacted to, but not
+   *  edited, labelled, moved, stacked or deleted. */
+  fixed?: boolean;
   /** Dragging this card starts (a view) or ends (null); not given where cards cannot be dragged. */
   onDrag?: (c: CardView | null) => void;
   /** This card is the one being dragged. */
@@ -341,7 +348,7 @@ const stackClaims = new WeakSet<Event>();
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn, fixed = false }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -518,8 +525,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     if (readonly || e.repeat) return;
     const k = e.key.toLowerCase();
     if (k === KEYS.vote) { e.preventDefault(); act.vote(view, true); }
-    else if (k === KEYS.edit) { e.preventDefault(); startEdit(); }
-    else if (k === KEYS.label) { e.preventDefault(); act.label(view, nextLabel(card.label)); }
+    else if (k === KEYS.edit && !fixed) { e.preventDefault(); startEdit(); }
+    else if (k === KEYS.label && !fixed) { e.preventDefault(); act.label(view, nextLabel(card.label)); }
   };
   // A second way to move a card, beside its menu: pick it up with a mouse or pen and drop it on another lane.
   const canDrag = onDrag !== undefined && !readonly && draft === null && menu === null && naming === null;
@@ -731,18 +738,20 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {canShow && (
             <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Put on screen"}</MenuItem>
           )}
-          <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem>
-          <MenuItem icon="tag" sub={label ? LABEL_TEXT[label] : undefined} onClick={showMenu("label")}><span ref={labelRow}>Label</span></MenuItem>
-          {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
+          {/* A card in a locked lane (Keep the room calm) keeps only what does not change it. */}
+          {!fixed && <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem>}
+          {!fixed && <MenuItem icon="tag" sub={label ? LABEL_TEXT[label] : undefined} onClick={showMenu("label")}><span ref={labelRow}>Label</span></MenuItem>}
+          {!fixed && laneOptions.filter((o) => o.value !== lane.id).map((o) => (
             <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
           ))}
-          {choices.length > 0 && <MenuItem icon="layers" onClick={showMenu("stack")}><span ref={stackRow}>Stack onto</span></MenuItem>}
-          {tucked && <MenuItem icon="layers" onClick={pick(() => act.unstack(view))}>Take out of the stack</MenuItem>}
-          {stackMore > 0 && <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem>}
-          {stackMore > 0 && <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem>}
+          {!fixed && choices.length > 0 && <MenuItem icon="layers" onClick={showMenu("stack")}><span ref={stackRow}>Stack onto</span></MenuItem>}
+          {!fixed && tucked && <MenuItem icon="layers" onClick={pick(() => act.unstack(view))}>Take out of the stack</MenuItem>}
+          {!fixed && stackMore > 0 && <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem>}
+          {!fixed && stackMore > 0 && <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem>}
           <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
-          <MenuSep />
-          <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
+          {(!fixed || act.hide) && <MenuSep />}
+          {act.hide && <MenuItem icon="eyeoff" onClick={pick(() => act.hide?.(view))}>Hide from everyone</MenuItem>}
+          {!fixed && <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>}
         </Popover>
       )}
     </li>
@@ -753,7 +762,7 @@ interface LaneProps {
   /** Writing round (Labs): the lane's face-down pile while a round is on, and the cards turning over once it ends. */
   pile?: Pile;
   turning?: ReadonlyMap<string, number>;
-  view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions;
+  view: LaneView; laneOptions: LaneOption[]; readonly: boolean; /** Keep the room calm (Labs): this lane is locked, or the whole board is paused. */ lock?: LaneLock; spot: string | null; canShow: boolean; act: CardActions;
   onAdd: (lane: string, text: string, about?: CardAbout) => void;
   /** A card about a part (Trail, Labs): the part the next card written here is about; `n` changes on each press of a part. */
   about?: AboutAsk;
@@ -819,7 +828,11 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly: viewOnly, lock, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
+  // Keep the room calm (Labs): a lane the host locked takes no new cards and no changes from anyone else, but its cards
+  // can still be voted on and reacted to. The host's own board stays open.
+  const shut = lock !== undefined && !lock.free;
+  const readonly = viewOnly || shut;
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   // A card about a part: a press on a part in the sketch brings the person here, to write the card.
@@ -999,7 +1012,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   }, [folding]);
   return (
     <section
-      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} hidden={hidden} data-lane={lane.id}
+      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} hidden={hidden} data-lane={lane.id} data-calm-lock={lock ? "" : undefined}
       role={panel ? "tabpanel" : undefined}
       onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onLaneDrop}
     >
@@ -1034,7 +1047,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
         <ul ref={list} onFocusIn={onCardFocus}>
           {visibleCards.map((c, i) => (
             <CardItem
-              key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act}
+              key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={viewOnly} fixed={shut} onScreen={spot === c.id} canShow={canShow} act={act}
               top={top === c.id} landed={landed.has(c.id) && !away.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)} current={current === c.id}
               onDrag={readonly ? undefined : onDrag} dragged={drag?.id === c.id} away={away.get(c.id)}
               veiled={veiled} spent={spent} reveal={revealing ? i : undefined} most={most} hues={hues}
@@ -1061,6 +1074,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
           {text.trim() !== "" && <IconButton icon="plus" label={lane.add} onClick={add} />}
         </form>
       )}
+      {lock && !viewOnly && <LaneLockLine lock={lock} />}
     </section>
   );
 });
@@ -1832,6 +1846,8 @@ interface SessionProps {
   rename?: (title: string, base: string) => Promise<unknown>;
   /** Opened from the list: the screen slides in from the side. */
   enter?: boolean;
+  /** Keep the room calm (calm.ts): the host asked this person to step out, or closed the session to new people. */
+  onAway?: (why: Away) => void;
   /**
    * Started from another app (Start a session about this, Get feedback in a session; handoff.ts): where it came from, said
    * beside the kind with the way back when there is one, and the starting cards the person kept, added once when the board
@@ -1846,7 +1862,7 @@ interface SessionProps {
   trail?: readonly TrailStop[];
 }
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, onAway }: SessionProps) {
   const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
   const rs = useCollabRoom<Item, unknown>(room);
   // Trail (Labs, trail.ts): this session's room is one Creative can say who is in; the trail asks who is at its earlier stops.
@@ -1896,9 +1912,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [fanOut, setFanOut] = useState(() => { try { return fanOutLab(mini.settings); } catch { return false; } });
   useEffect(() => { try { return mini.on("settings", (s) => setFanOut(fanOutLab(s))); } catch { return undefined; } }, []);
 
+  // Keep the room calm (calm.ts): the reactions of someone the host paused are left out of what this screen hears. Every
+  // screen honours it, with or without the lab, so a pause holds for everyone.
+  const calmQuiet = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (!room) { setLive(null); return; }
-    const s = liveSession(room);
+    const s = liveSession(calmLiveRoom(room, () => calmQuiet.current));
     setLive(s);
     return () => s.close();
   }, [room]);
@@ -1925,12 +1944,22 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
-  const entries = useMemo(() => withoutDown(rs.entries, down), [rs.entries, down]);
+  // Keep the room calm (Labs for the host's tools; calm.ts, CalmRoom.tsx): what the host hid or paused is left out of the
+  // board on every screen, and a lane the host locked takes no changes from anyone else.
+  const calm = useCalm({ room, entries: rs.entries, live, me, readOnly: rs.readOnly });
+  calmQuiet.current = calm.quiet;
+  const [calmOpen, setCalmOpen] = useState(false);
+  useEffect(() => { if (calm.away) onAway?.(calm.away); }, [calm.away]);
+  useEffect(() => { if (!calm.canCalm) setCalmOpen(false); }, [calm.canCalm]);
+  const entries = useMemo(() => calm.filter(withoutDown(rs.entries, down)), [rs.entries, down, calm.filter]);
   const piles = useMemo(() => pilesOf(down), [down]);
   const roundTally = useMemo(() => roundCount(rs.entries, round), [rs.entries, round]);
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
+  // A card cannot be moved into a lane the host locked (Keep the room calm); each lane's lock, read once per change.
+  const laneLocks = useMemo(() => new Map(LANES[kind].map((l) => [l.id, calm.lockFor(l.id)] as const)), [kind, calm.lockFor]);
+  const laneMoves = useMemo(() => laneOptions.filter((o) => { const l = laneLocks.get(o.value); return !l || l.free; }), [laneOptions, laneLocks]);
   // Cards and lanes that did not change keep their objects, so a vote or a new card re-renders only what it touched.
   // How the session votes (a limit each, counts hidden until shown), set by whoever runs it.
   const rules = useMemo(() => rulesOf(rs.entries), [rs.entries]);
@@ -2348,6 +2377,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (held.current.has(id)) { letGone.current.add(id); letGo((n) => n + 1); }
     },
   }), [failed, retried, host, patchCard, track, offerUndo, dropUndo]);
+  // The host's "Hide from everyone" joins a card's menu only while the host has the tools (Keep the room calm).
+  const cardAct = useMemo<CardActions>(() => (calm.hide ? { ...act, hide: calm.hide } : act), [act, calm.hide]);
 
   // Dragging a card to another lane: the drop goes through act.move, as the menu's "Move to" does. Escape puts it back.
   const [dragging, setDragging] = useState<Dragging | null>(null);
@@ -2944,7 +2975,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [cards]);
 
   return (
-    <main ref={screen} class={`creative-app session ${kind}${enter ? " slide-in" : ""}${roundLive ? " round-on" : ""}`}>
+    <main ref={screen} class={`creative-app session ${kind}${enter ? " slide-in" : ""}${roundLive ? " round-on" : ""}${calm.calm.room?.paused ? " calm-paused" : ""}`}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         {marksOn && <SessionMark session={opening.session} kind={kind} cards={rs.status === "loading" ? 0 : board.cards} when={markWhen(opening, Date.now(), onNow(opening, Date.now()))} size="head" />}
@@ -2964,6 +2995,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}
         {room && <StatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
+        {room && <CalmChip state={calm} onOpen={() => setCalmOpen(true)} />}
         {room && hasMenu && <IconButton icon="more" label="More" haspopup="menu" expanded={menu !== null} onClick={(e) => { setMenuView("main"); setMenu(menu ? null : menuAt(e)); }} />}
       </header>
       {menu && menuView === "voting" && (
@@ -3012,6 +3044,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             ? <MenuItem icon="check" onClick={() => { setMenu(null); finishRound(); }}>Finish the writing round</MenuItem>
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
+          {calm.canCalm && live && <MenuItem icon="shield" onClick={() => { setMenu(null); setCalmOpen(true); }}>Keep the room calm</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -3023,6 +3056,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </Popover>
       )}
+      {calmOpen && calm.canCalm && live && <CalmPanel state={calm} live={live} lanes={LANES[kind]} me={me} onClose={() => setCalmOpen(false)} />}
       {keysOpen && <KeyboardSheet groups={SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
 
       {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
@@ -3072,6 +3106,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         </>
       )}
 
+      {room && !loading && <CalmBand state={calm} me={me.id} />}
       {room && !loading && roundLive && round && (
         <RoundBar round={round} count={roundTally} canRun={canRun} onFinish={finishRound} />
       )}
@@ -3104,7 +3139,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             aria-busy={loading ? "true" : undefined}>
             {loading ? slowLoad && <BoardSkeleton /> : lanesShown.lanes.map((l, i) => (
               <LaneColumn
-                key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
+                key={l.lane.id} view={l} laneOptions={laneMoves} readonly={rs.readOnly} lock={laneLocks.get(l.lane.id)} spot={spot} canShow={canShow} act={cardAct} onAdd={add}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)} holdOver={hold.over === l.lane.id}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={hues}

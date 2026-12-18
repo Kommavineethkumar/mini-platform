@@ -113,6 +113,13 @@
       "description": "The session helper in a Creative session: anyone who can write invites it from More, and it keeps a line above the board, marked as a bot. Ask it to find cards that say the same thing and name the theme (with a press to stack them when Card stacks is on), sum up where the session stands, argue the other side of a card with a few questions, or give the room a prompt. Riding along, it offers a prompt when the room goes quiet and sums up when the writing round ends, the votes are shown or the session ends. It works from the cards on each device with no model and nothing sent anywhere, never says hidden vote counts, and reads no cards during a writing round. Off by default; also in Settings › Labs.",
       "default": false
     },
+      {
+        "key": "labsCalmRoom",
+        "type": "boolean",
+        "title": "Labs: Keep the room calm",
+        "description": "Keep the room calm in a Creative session: the host (only the host) gets one place under More for when things go wrong. Pause the board for a moment or lock one lane (votes and reactions still count; the host can still change things), pause one person's reactions, ask someone to step out of the session, keep it to the people here now, and hide a card from everyone. A small shield chip beside More counts what is in effect, and every one of them turns back with one press. Everyone sees a pause or a lock; nobody is told who was paused or asked to leave, and the person themselves gets a kind line. Every Creative screen honours what the host set, with or without this switch, but nothing here is a permission: it is a courtesy each screen keeps. Off by default; also in Settings › Labs.",
+        "default": false
+      },
     {
       "key": "labsHoldMove",
       "type": "boolean",

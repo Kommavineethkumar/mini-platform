@@ -185,6 +185,23 @@ Rest a finger on a card for about a third of a second. A soft ring gathers round
 
 A screen reader hears what was picked up and where it went (`Picked up “Try a shorter standup”…`, `Moved to Shortlist.`, `Shortlist is open.`, `Put back.`). Under reduced motion the copy follows without leaning, the board does not scroll by itself, and it goes when you let go, without flying. In forced colours the target tab and card are outlined in the system highlight.
 
+### Labs: Keep the room calm
+
+Off by default. Turn it on in Settings › Labs (`Keep the room calm`) or in Creative's own settings. It gives the host of a session (the person who started it, or ran it last) a few calm tools for when things go wrong, kept out of sight until then: one row in More, `Keep the room calm`, opens them.
+
+- **Pause the board:** nobody else can add, edit, move or delete cards for a moment. Votes and reactions still count. Everyone sees a soft band under the live header, `The host paused the board for a moment.`, with a mark that breathes slowly.
+- **Lock a lane:** the same for one lane. Its add field gives way to `<Host> locked this lane. You can still vote.`, a small lock drops shut beside its title, and other lanes' cards cannot be moved into it.
+- **Pause someone's reactions:** their reactions stop flying up on every screen, and their card reactions are left out. Only they are told, privately: `The host paused your reactions for now. Everything else works as before.`
+- **Ask someone to leave:** asked once more in place (`Ask Ben to leave? What they wrote stays.`). Their screen closes the session and shows `The host asked you to step out of this session.`, with `All sessions` and `Try again`. Cards they already wrote stay; new ones from them are left out while they are asked out. `Let back in` undoes it.
+- **Who can join:** `Anyone with the session` or `Only people here now`. Someone arriving after that sees `This session isn't taking new people right now.`
+- **Hide from everyone:** a row in a card's menu, for the host. The card leaves every board; the host gets `Show again` for a few seconds, and the panel lists hidden cards to bring back. The person who wrote it is told once that the host hid a card of theirs.
+
+While anything is in effect, a small shield beside More shows how many things (only the host sees it), and `Lift everything` at the foot of the panel turns them all back at once. Asking someone to leave and closing the session apply only while it runs; a pause, a lock or a hidden card stays until the host lifts it.
+
+Nobody is told who was paused or asked to leave, so nobody is shamed in front of the room. Every Creative screen honours what the host set, with or without the switch, but this is a courtesy each screen keeps, not a permission: a room has no per-person rights, and someone using another client could ignore it.
+
+The tools come from Vinny's live-building prototype, "Apps made together", where a host runs the room; Mini takes them past a kick button towards something gentler, where each step can be taken back and the person on the other end is spoken to kindly.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.

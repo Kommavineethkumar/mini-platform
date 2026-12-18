@@ -19,6 +19,7 @@ import { arrivalSeeds, type SeedCard } from "./talkOver";
 import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionIn, type TalkArrival } from "./talkAgain";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { Session } from "./Session";
+import { CalmAway, type Away } from "./CalmRoom";
 import { slideOut } from "./slide";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
@@ -27,6 +28,9 @@ type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "fo
 
 export function App() {
   const [open, setOpen] = useState<ScopedOpening | null>(null);
+  // Keep the room calm (calm.ts): the session this person was asked to step out of, or found closed to new people. The
+  // session closes (so they leave the room's presence) and a calm screen says why, with the way back and a way to try again.
+  const [away, setAway] = useState<{ session: string; why: Away } | null>(null);
   /** A session another app sent the person to, until the list knows it. */
   const [sent, setSent] = useState<ScopedOpening | null>(null);
   const [refused, setRefused] = useState(false);
@@ -261,8 +265,19 @@ export function App() {
 
   const origin = open ? started.get(open.opening.session) : undefined;
   const kept = trailOn && open ? trailFor(book, open.opening.session) : [];
+  const leave = () => {
+    if (!open) return;
+    const current = open.listVisit === listVisit && mini.collab.scope();
+    const returnedVisit = current && current.key === open.scope &&
+      current.self?.id === index.room?.scope.self?.id ? listVisit : undefined;
+    setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined, listVisit: returnedVisit });
+    setOpen(null);
+  };
+  if (open && opening && !offer && away?.session === open.opening.session) {
+    return <CalmAway why={away.why} title={opening.title} onBack={() => { setAway(null); leave(); }} onRetry={() => setAway(null)} />;
+  }
   if (open && opening && !offer) return <SessionScope.Provider value={open.scope}>
-    <Session key={open.opening.session} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
+    <Session key={open.opening.session} onAway={(why) => setAway({ session: open.opening.session, why })} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
         ...(origin.back ? { back: origin.back } : {}),
@@ -271,11 +286,7 @@ export function App() {
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
       onBack={() => {
         slideOut(document.querySelector("main.creative-app.session"));
-        const current = open.listVisit === listVisit && mini.collab.scope();
-        const returnedVisit = current && current.key === open.scope &&
-          current.self?.id === index.room?.scope.self?.id ? listVisit : undefined;
-        setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined, listVisit: returnedVisit });
-        setOpen(null);
+        leave();
       }} />
   </SessionScope.Provider>;
   return (
