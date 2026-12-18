@@ -543,3 +543,49 @@ describe("One surface, the Team board as the third view", () => {
     expect(lastState("t1")?.objects[0]?.elsewhere).toEqual([{ app: NOTES, appName: "Notes", where: "Notes" }]);
   });
 });
+
+it.each(["timeout", "copy made"] as const)("handles an old %s after a fresh One surface visit linked the note", async (oldResult) => {
+  let finishOld: (r: FrameCommandReply) => void = () => {};
+  const oldReply = new Promise<FrameCommandReply>(resolve => { finishOld = resolve; });
+  let takes = 0;
+  const save = vi.fn((book: SurfaceBook | null) => { saved = book?.objects.length ? structuredClone(book) : null; return true; });
+  setSurfaceDepsForTest({
+    frame: (item) => frames.get(item),
+    call: async (item, name, args) => {
+      calls.push({ item, name, args });
+      if (name !== "surface.take") return { output: { ok: true } };
+      if (++takes === 1) return oldReply;
+      return { output: { place: sticky } };
+    },
+    visible: () => new Set(["n1", "c1"]),
+    open: vi.fn(), installed: () => true, nameOf: (app) => app === CANVAS ? "Canvas" : "Notes",
+    toast: (text) => { toasts.push(text); }, announce: vi.fn(), now: () => clock,
+    load: () => saved, save,
+  });
+  labSurface.value = true;
+  from("n1", { type: "surface.hello" });
+  from("c1", { type: "surface.hello" });
+  from("n1", { type: "surface.put", place, text: "Old fictional offer", to: CANVAS });
+  await flush();
+  const old = need(surfaceBook.peek().objects[0], "old pending offer");
+  expect(old.pending?.app).toBe(CANVAS);
+
+  labSurface.value = false;
+  clock += 1;
+  labSurface.value = true;
+  from("n1", { type: "surface.put", place, text: "New fictional offer", to: CANVAS });
+  await flush();
+  const current = need(surfaceBook.peek().objects[0], "new offer");
+  expect(current.id).not.toBe(old.id);
+  expect(current.places.map((p) => p.app)).toEqual([NOTES, CANVAS]);
+  expect(lastState("n1")?.objects[0]).toMatchObject({ id: current.id, text: "New fictional offer" });
+  expect(takes).toBe(2);
+
+  save.mockClear(); toasts.length = 0;
+  const detached = { ...sticky, item: "cd:2", params: { surfaceShape: "cd:2" } };
+  finishOld(oldResult === "timeout" ? { error: { code: "timeout", message: "Fixture only" } } : { output: { place: detached } });
+  await flush();
+  expect(surfaceBook.peek().objects).toEqual([current]);
+  expect(save).not.toHaveBeenCalled();
+  expect(toasts).toEqual(oldResult === "timeout" ? [] : ["Launch canvas keeps it as its own copy: it stopped being shared before it got there."]);
+});
