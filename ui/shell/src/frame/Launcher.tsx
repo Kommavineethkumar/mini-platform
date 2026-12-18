@@ -245,7 +245,12 @@ export function Launcher() {
     } else if (arrow && !e.metaKey && !e.ctrlKey && !e.altKey) {
       const cur = document.activeElement as HTMLElement | null;
       if (cur === input.current) {
-        if (e.key === "ArrowDown" && t[0]) { e.preventDefault(); t[0].focus(); }
+        if (e.key === "ArrowDown" && t[0]) {
+          // Let the search field handle text selection without also firing a shortcut behind the launcher.
+          if (e.shiftKey) { e.stopPropagation(); return; }
+          e.preventDefault();
+          t[0].focus();
+        }
         return;
       }
       const from = cur?.classList.contains("lc-open") ? cur : (cur?.closest(".lc-row")?.querySelector<HTMLElement>(".lc-open") ?? null);

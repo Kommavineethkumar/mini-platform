@@ -100,3 +100,19 @@ it.each([{ isComposing: true }, { keyCode: 229 }])("leaves composing keys with t
   key(field, { key: "Enter" });
   expect(layout.value.items.map((item) => item.appId)).toEqual(["a"]);
 });
+
+it("keeps Shift+Down in the launcher search without forwarding it to the app", () => {
+  const field = input();
+  act(() => { field.value = "alp"; field.dispatchEvent(new Event("input", { bubbles: true })); field.focus(); });
+  const shifted = new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true, cancelable: true });
+  act(() => { field.dispatchEvent(shifted); });
+  expect(document.activeElement).toBe(field);
+  expect(shifted.defaultPrevented).toBe(false);
+  expect(outside).not.toHaveBeenCalled();
+  expect(field.value).toBe("alp");
+  expect(launcher.open.value).toBe(true);
+  expect(layout.value.items).toEqual([]);
+  expect(arrangeFor.value).toBeNull();
+  key(field, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(root.querySelector('.lc-grid[data-group="results"] .lc-row[data-app="a"] .lc-open'));
+});
