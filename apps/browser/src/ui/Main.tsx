@@ -176,6 +176,15 @@ function opaquePreviewSource() {
   return untracked(() => capturePageActionSource(tab.id));
 }
 
+// A readable refusal belongs to this frame address and page visit, not to a button left over from another preview.
+function readableFrameRefusalSource() {
+  if (!frameRefusedOn.value || mode.value !== "iframe") return;
+  const tab = activeTab.value;
+  if (!tab || !isWebUrl(tab.url) || activeReader.value || activeBlocked.value || activeShellPage.value?.loading) return;
+  if (iframeSrc.value[tab.id] !== tab.url || !refusedFor(tab.id, tab.url) || blockFor(tab.url)) return;
+  return untracked(() => capturePageActionSource(tab.id));
+}
+
 /** The load bar is the only part of the shell that draws progress, so it alone re-renders on a tick. */
 function ActiveLoadBar() {
   const { loading, progress } = activeLoad.value;
@@ -425,6 +434,7 @@ export function Main() {
   const hole = holeAt ? holeFor(tab) : undefined;
   useEffect(() => { if (!holeAt) setMenu((m) => (m?.kind === "exthole" ? null : m)); }, [!holeAt]);
   const offscreenTab = info?.adapter === "offscreen";
+  const refusal = readableFrameRefusalSource();
   const preview = opaquePreviewSource();
   const previewAction = preview && (
     <Button size="sm" kind="ghost" title="If the page looks blank, try the original address in a new tab" onClick={() => {
@@ -1538,7 +1548,9 @@ export function Main() {
             <BlockedNote blocked={blockedInfo} agent={!!tab.agent} onOpen={(u) => void navigate(tab.id, u).catch(toastErr)} />
           )}
           {/* This site does not allow embedding (Labs, SET-39): a framed page the site refused, in place of the blank frame. */}
-          {mode.value === "iframe" && web && !covered && tab && !blockedInfo && (() => { const url = refusedFor(tab.id, iframeSrc.value[tab.id]); return url ? <FrameRefusedNote url={url} /> : null; })()}
+          {refusal && <FrameRefusedNote url={refusal.url} onOpen={() => {
+            if (readableFrameRefusalSource()?.tabId === refusal.tabId && isCurrentPageActionSource(refusal)) openRefusedOutside(refusal.url);
+          }} />}
           {info?.starting && !info.failed && !info.wvId && web && !covered && <StartingNote engineName={info.starting} />}
           {info?.failed && !blockedInfo && web && !covered && tab && (
             <FailedNote failed={info.failed} engineName={info.failedEngine ? shortName(engineById(info.failedEngine)) : undefined} url={tab.url} crashedAgain={crashedAgain(tab.id)}
