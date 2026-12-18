@@ -142,7 +142,7 @@ export function MicTest({ deviceId, lang, deps = realMicTestDeps }: { deviceId: 
 export function VoiceSettings(props: PageProps) {
   const installed = launchable.value.some((a) => a.id === VOICE_APP_ID);
   const load = useLoad(() => (installed ? api.settings(VOICE_APP_ID) : Promise.resolve({} as Record<string, unknown>)), [installed]);
-  const providers = useLoad(() => api.providers().catch(() => []), []);
+  const providers = useLoad(() => api.providers().catch(() => null), []);
   const act = useAction();
   const [inputs, setInputs] = useState<{ id: string; label: string }[]>([]);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -207,7 +207,7 @@ export function VoiceSettings(props: PageProps) {
           control={<Select ariaLabel="Input device" width={220} value={prefs.inputDevice} options={inputOptions} onChange={(inputDevice) => save({ inputDevice })} />} />
         <MicTest deviceId={prefs.inputDevice} lang={micTestLanguage(load.data, typeof navigator === "undefined" ? undefined : navigator.language)} />
         <Setting id="voice-engine" title="Speech recognition" sub="Who turns your voice into words (the speech engine)." help="Automatic picks a speech model from Settings › Models, else the browser's own recognition. Audio goes only to the provider you pick."
-          control={<Select ariaLabel="Speech recognition" width={220} value={prefs.provider} options={engineOptions(providers.data ?? [], prefs.provider)} onChange={(provider) => save({ provider })} />} />
+          control={<Select ariaLabel="Speech recognition" width={220} value={prefs.provider} options={engineOptions(providers.data, prefs.provider)} onChange={(provider) => save({ provider })} />} />
         <Setting id="voice-autosend" title="Send after I stop talking" sub="Sends after two seconds of silence."
           control={<Toggle label="Send after I stop talking" on={prefs.autoSend} onChange={(autoSend) => save({ autoSend })} />} />
       </SettingGroup>
