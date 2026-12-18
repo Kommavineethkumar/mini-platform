@@ -118,6 +118,8 @@ import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, p
 import type { LineUpNoteProps } from "./LineUpNote";
 import { listNotesLab } from "./listNotes";
 import { useListNotes } from "./useListNotes";
+import { speakerNotesLab } from "./speakerNotes";
+import { useSpeakerNotes } from "./useSpeakerNotes";
 import { findLab, findMatches, matchFrame, sameIds, matchWords, selectWords, startIndex, stepIndex, viewFor, type FindLook, type FindMatch } from "./find";
 import { FindBar } from "./FindBar";
 import { heldSketch } from "./sketchMade";
@@ -371,6 +373,7 @@ export function App() {
   // Find on the board (Labs, find.ts): what is typed, the match in view, and how often the bar was asked for.
   const [findOn, setFindOn] = useState(() => { try { return findLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [listNotesOn, setListNotesOn] = useState(() => { try { return listNotesLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const [speakerNotesOn, setSpeakerNotesOn] = useState(() => { try { return speakerNotesLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const findOnRef = useRef(findOn);
   findOnRef.current = findOn;
   const [finding, setFinding] = useState<{ query: string; at: ShapeId | null; ask: number } | null>(null);
@@ -605,6 +608,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => setLineUpOn(lineUpLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setFindOn(findLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setListNotesOn(listNotesLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => setSpeakerNotesOn(speakerNotesLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = focusLab(s); setFocusOn(on); if (!on && focusedRef.current) focusAct.current.leave(); }), []);
   useEffect(() => mini.on("settings", (s) => setTimerOn(timerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setFacesOn(facesLab(s))), []);
@@ -1450,6 +1454,11 @@ export function App() {
     layout: () => store.current, stage: () => stageRef.current, viewport: () => vpRef.current, nextId, fits,
     commit: (ops) => commit(ops), setSelection, copyTarget: readableCopyTarget, pasteTarget, say: sayDone,
   });
+  // Speaker notes (useSpeakerNotes.tsx, Labs): notes written for each slide, read by the presenter alone.
+  const speakerNotes = useSpeakerNotes({
+    on: speakerNotesOn, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection,
+    layout: () => store.current, frameName, commit: (ops) => commit(ops), copyTarget: readableCopyTarget, say: sayDone,
+  });
   // Describe a diagram (diagram.tsx, Labs): ask the person's model for a diagram, preview it, insert or refine in place.
   const diagram = useDiagram({
     on: diagramLab, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection, layout: () => store.current, nextId,
@@ -1492,7 +1501,7 @@ export function App() {
     settle: () => { if (editing) finishText(editing, draft); if (past.open) past.close(); },
     frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
     removeSelection, duplicateSelection, reorderSelection, zoomBy, fit, overview: { on: overview.on, set: overview.set },
-    peers: room?.presence() ?? [], present,
+    peers: room?.presence() ?? [], present, speakerNotes: speakerNotes.notesFor,
     panels: [
       { id: "layers", label: "Layers", available: true, open: layersOpen, show: () => setLayersOpen(true) },
       { id: "comments", label: "Comments", available: !!room, open: feedbackOpen, show: () => setFeedbackOpen(true) },
@@ -2279,6 +2288,7 @@ export function App() {
       focusNote={focusOn && focused ? <FocusPill name={frameName(focused.id)} people={(() => { const b = store.current.bounds(focused.id); return b && room && room.scope.kind !== "personal" ? peopleIn(rs.peers, b) : []; })()} onDone={finishFocus} /> : null}
       lineUpNote={lineUpNote}
       findNote={nav.presenting ? null : findNote}
+      notesPanel={nav.presenting ? null : speakerNotes.panel}
       lineUp={lineUpOn && !readOnly ? () => lineUp("grid") : null}
       voteNote={running ? <VotePill run={running} mine={myDots.length} voted={votedCount(votedBy)} onShow={() => voteAct.current.show()} onEnd={() => voteAct.current.end()} onClear={() => voteAct.current.clear()} /> : null}
       timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}

@@ -1,0 +1,40 @@
+/* Speaker notes (Labs, speakerNotes.ts): the panel that writes them (NotesPanel.tsx) and the strip the presenter reads
+   them from (PresenterNotes.tsx). Both are quiet surfaces in the pop colours; the only tone is the calm warning on the
+   pace line once a slide runs over its notes. */
+
+/* Writing: docked at the bottom right of the board, over the stage, under the toasts. */
+.canvas-app .notes-panel { position: absolute; right: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 7; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-1); width: min(320px, calc(100% - var(--sp-6))); padding: var(--sp-15) var(--sp-2) var(--sp-2); border: 1px solid var(--hair); border-radius: min(var(--c-pop-r, var(--r-md)), 12px); background: var(--c-pop-c, var(--pop)); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--c-pop-sh, var(--pop-shadow)); animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 matches the other board notes: over the bubbles (6), under the toasts (10); popover radius clamp (12px) */
+.canvas-app .notes-panel-head { display: flex; align-items: center; gap: var(--sp-1); }
+.canvas-app .notes-panel-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-weight: 600; }
+.canvas-app .notes-panel-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-app .notes-panel-field { box-sizing: border-box; width: 100%; min-height: 6em; max-height: 40vh; padding: var(--sp-15) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-field-r, var(--r-md)); background: var(--ground); color: var(--ink); font: inherit; line-height: 1.5; resize: vertical; }
+.canvas-app .notes-panel-field:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.canvas-app .notes-panel-field::placeholder { color: var(--muted); }
+.canvas-app .notes-panel-empty { margin: var(--sp-1) 0; color: var(--muted); }
+.canvas-app .notes-panel-foot { display: flex; align-items: center; gap: var(--sp-2); }
+.canvas-app .notes-panel-said { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.canvas-app .notes-panel-copy { flex: none; min-height: var(--row); padding: 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.canvas-app .notes-panel-copy:hover { background: var(--hover); }
+.canvas-app .notes-panel-copy:focus-visible, .canvas-app .notes-panel-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.canvas-app .notes-panel-deck { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+:root[data-motion="reduced"] .canvas-app .notes-panel { animation: none; }
+@media (prefers-reduced-motion: reduce) { .canvas-app .notes-panel { animation: none; } }
+@media (forced-colors: active) { .canvas-app .notes-panel { border: 1px solid CanvasText; } }
+
+/* Presenting: a strip above the presenter's bar, wide enough to read at a glance, short enough to leave the slide. */
+.canvas-app .canvas-notes-strip { position: relative; box-sizing: border-box; width: min(640px, calc(100% - var(--sp-6))); margin: 0 0 var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: min(var(--c-pop-r, var(--r-md)), 12px); background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow)); } /* style-ok: popover radius clamp (12px) so a short panel never becomes a stadium */
+.canvas-app .canvas-notes-say { max-height: 24vh; overflow-y: auto; font-size: var(--fs-lead); line-height: 1.55; }
+.canvas-app .canvas-notes-say p { margin: 0 0 var(--sp-05); }
+.canvas-app .canvas-notes-none { color: var(--muted); }
+.canvas-app .canvas-notes-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin-top: var(--sp-15); padding-top: var(--sp-15); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .canvas-notes-pace { display: inline-flex; align-items: center; gap: var(--sp-15); font-variant-numeric: tabular-nums; }
+.canvas-app .canvas-notes-line { position: relative; display: inline-block; width: 64px; height: 3px; overflow: hidden; border-radius: var(--r-pill); background: var(--hair); }
+.canvas-app .canvas-notes-line > span { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; background: var(--accent); transition: inline-size var(--dur-slow) linear; }
+.canvas-app .canvas-notes-strip[data-over] .canvas-notes-pace { color: var(--warn-ink); }
+.canvas-app .canvas-notes-strip[data-over] .canvas-notes-line > span { background: var(--warn); }
+.canvas-app .canvas-notes-next { min-width: 0; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-app .canvas-notes-left { margin-inline-start: auto; }
+:root[data-motion="reduced"] .canvas-app .canvas-notes-line > span { transition: none; }
+@media (prefers-reduced-motion: reduce) { .canvas-app .canvas-notes-line > span { transition: none; } }
+@media (forced-colors: active) { .canvas-app .canvas-notes-line > span { background: Highlight; } .canvas-app .canvas-notes-strip { border: 1px solid CanvasText; } }
+@media print { .canvas-app .canvas-notes-strip { display: none; } }

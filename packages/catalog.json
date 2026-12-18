@@ -9666,6 +9666,13 @@
           "default": false
         },
         {
+          "key": "labsSpeakerNotes",
+          "type": "boolean",
+          "title": "Labs: Speaker notes",
+          "description": "Write what to say over each slide. Speaker notes in the command menu opens a small panel for the frame in hand and says how long the notes take to say. While you present, the notes show above your controls with the next slide and the pace, to you alone; people following along never see them. Copy speaker notes copies the whole talk in slide order. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTurn",
           "type": "boolean",
           "title": "Labs: Turn by a corner",

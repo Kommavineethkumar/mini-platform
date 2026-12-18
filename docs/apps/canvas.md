@@ -1161,6 +1161,19 @@ When it is on, notes written somewhere else (a chat, a doc, a spreadsheet) come 
 - One paste adds at most 120 notes; the message says how many lines were left out.
 - `Copy notes as a list` in the command menu writes the selected notes as lines: notes not in a frame first, in the order you read them, then each selected frame as a heading (`Name:`) over its notes, with a blank line between groups. A note's own line breaks become spaces. Pasting that list on a board with this switch on brings back the same groups and frames. Copying works on a board you can only view; pasting does not.
 
+## Speaker notes
+
+Speaker notes is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Speaker notes`; the Canvas also lists it under its own settings as `Labs: Speaker notes`.
+
+When it is on, each slide (a top-level frame, as presenting uses them) can carry what you mean to say over it.
+
+- `Speaker notes` in the command menu opens a small panel at the board's bottom right. It writes for the selected frame, or for the slide the selected shape sits on. What you type is kept when you leave the field, pick another slide or close the panel, as one undo step. Escape closes it.
+- The panel says roughly how long the notes take to say (at about 130 words a minute) and what the whole deck comes to, such as `3 of 8 slides have notes, about 4 minutes to say.`
+- While you present, the notes show above your controls: the notes for this slide, the next slide's name, and the pace, a thin line that fills as the slide's time passes, with `0:32 of about 1:00` beside it. Past the notes' time it reads `Over by 0:12` in a calm warning colour. At the end is roughly how much is left to say in the whole talk. Press `N` or the notes button in the bar to hide or show them; this device remembers your choice.
+- People following your presentation never see the notes. They are part of the board, though, so anyone who can open the board can read them in the panel; keep anything private elsewhere.
+- `Copy speaker notes` copies the whole talk in slide order: each slide's number and name, then its notes. Slides without notes are listed by name.
+- On a board you can only view, the notes are shown but not changed. Notes stay on the board when the switch is turned off, and copies of a frame keep them.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.
