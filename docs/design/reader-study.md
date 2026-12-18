@@ -47,10 +47,30 @@ with a team or send it on to Builder or Creative.
 - **No new permissions.** The Reader opens Canvas the way every Mini app opens another (`mini.ui.openView`), and Canvas
   opens the Reader the same way. Agents gain nothing.
 
+## Study review (Labs: `labsRecall`)
+
+MarginNote turns excerpts into flashcards and reviews them in a separate card deck. Mini reviews them **where you read
+them**. Start a review from Review in the Study panel; the Reader turns to each due excerpt's page and covers the passage
+with its card's colour. The bar at the bottom gives the cue (your own words on the card, else its chapter, else its page)
+and asks what the covered passage says. Space shows it; 1 to 4 say how well you recalled it (Again, Hard, Good, Easy),
+and each button says when the excerpt comes back. The page around the cover is the hint, the way a book remembers where
+a sentence was on the page.
+
+- **A short, gentle schedule.** A small SM-2 style rule (`src/study/recall.ts`): Again brings the passage back in ten
+  minutes and up to twice more in the same review; Good brings a new one back tomorrow, then further each time. At most
+  20 new excerpts join one review, in reading order, after the ones that are overdue.
+- **The page shows what you hold.** With the lab on, each margin dot says how well its passage is held: hollow when it
+  has not been reviewed, ringed when it is due, faint when it is fading, solid when it is held. You see the shape of
+  your memory of the book while you read it.
+- **Kept with the study, on this device** (`mini.reader.recall.v1:<workspace>:<path>`), separate from the excerpts, so
+  turning the lab off leaves the cards as they were.
+- **Keys.** Space or Enter shows, 1 to 4 rate, Escape ends. Screen readers hear the cue, then the passage when shown;
+  the covered dot's label never names the passage.
+
 ## Where it still differs from MarginNote
 
-- **No flashcards or spaced review yet.** That is the next step: review on the page itself, the key words covered on
-  the PDF where you read them.
+- **Review is of whole excerpts.** MarginNote can cloze single words inside a card; Mini covers the whole passage.
+- **No review across PDFs.** Each PDF has its own review; there is no daily queue across every book yet.
 - **One way, Reader to Canvas.** Editing the map in Canvas does not change the cards in the Reader. Mapping again adds
   a new map rather than updating the old one.
 - **PDF only.** No EPUB, and no excerpts of pictures or regions, only selected text.

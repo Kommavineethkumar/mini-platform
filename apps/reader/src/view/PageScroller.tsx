@@ -45,7 +45,13 @@ export interface PageScrollerHandle {
 }
 
 /** Study (Labs): a kept excerpt's boxes on its page, already turned as the pages are drawn now. */
-export interface StudyMark { id: string; page: number; rects: Box[]; hue: Hue; focused: boolean; label: string }
+export interface StudyMark {
+  id: string; page: number; rects: Box[]; hue: Hue; focused: boolean; label: string;
+  /** Recall (Labs): how well the passage is held, shown on its margin dot. */
+  strength?: "new" | "due" | "fading" | "held";
+  /** Recall (Labs): the passage is being recalled, so it is covered where it was read. */
+  covered?: boolean;
+}
 export interface ScrollerStudy { marks: StudyMark[]; onPick(id: string): void }
 
 /** What find marks on the pages: the query and options, and the current hit, marked apart on its page. */
@@ -757,12 +763,12 @@ function StudyLayer({ layout, near, study }: { layout: Layout; near: ReadonlySet
         const first = m.rects[0];
         if (!b || !near.has(m.page) || !first) return null;
         return (
-          <div key={m.id} class="studyMarks" data-hue={m.hue} data-focused={m.focused ? "" : undefined}>
+          <div key={m.id} class="studyMarks" data-hue={m.hue} data-focused={m.focused ? "" : undefined} data-covered={m.covered ? "" : undefined}>
             {m.rects.map((r, i) => (
               <div key={i} class="studyMark" aria-hidden="true"
                 style={{ left: `${b.x + r.x * b.w}px`, top: `${b.y + r.y * b.h}px`, width: `${r.w * b.w}px`, height: `${r.h * b.h}px` }} />
             ))}
-            <button type="button" class="studyDot" aria-label={m.label} title={m.label}
+            <button type="button" class="studyDot" aria-label={m.label} title={m.label} data-strength={m.strength}
               style={{ left: `${b.x + Math.max(0, first.x * b.w - 14)}px`, top: `${b.y + (first.y + first.h / 2) * b.h}px` }}
               onClick={(e) => { e.stopPropagation(); study.onPick(m.id); }} />
           </div>

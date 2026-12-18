@@ -646,4 +646,46 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   .studyDot { forced-color-adjust: none; background: Highlight; opacity: 1; }
   .study-card::before, .study-swatch { forced-color-adjust: none; background: CanvasText; }
 }
-@media print { .studyMarks, .studyDot, .excerpt-chip { display: none; } }
+@media print { .studyMarks, .studyDot, .excerpt-chip, .recall-bar { display: none; } }
+
+/* ------------------------------------------------------------------ Study review (Labs: labsRecall; src/study/recall.ts) */
+/* The passage being recalled is covered where it was read: an opaque wash of its card's colour over each line. */
+.studyMarks[data-covered] .studyMark { z-index: 2; background: color-mix(in srgb, var(--study-ink) 34%, var(--bg)); mix-blend-mode: normal; box-shadow: inset 0 0 0 1px var(--study-ink); /* style-ok: over the page's words so they cannot be read until shown */ }
+.studyMarks[data-covered] .studyDot { opacity: 1; box-shadow: 0 0 0 3px var(--study-wash); /* style-ok: a halo marks the dot of the covered passage */ }
+/* How well each passage is held, on its margin dot: hollow when new, a ring when due, faint when fading, solid when held. */
+.studyDot[data-strength="new"] { background: transparent; box-shadow: inset 0 0 0 2px var(--study-ink); /* style-ok: a hollow dot is a ring, not a shadow */ }
+.studyDot[data-strength="due"] { opacity: 1; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--study-ink); /* style-ok: a ring around the dot says it is due */ }
+.studyDot[data-strength="fading"] { opacity: .4; }
+.studyDot[data-strength="held"] { opacity: .9; }
+
+.recall-bar { position: absolute; z-index: 14; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(560px, calc(100% - 24px)); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2) var(--sp-2); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); /* style-ok: over the pages, under the side panels and notices */ }
+.recall-head { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.recall-progress { flex: 1; height: 3px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.recall-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.recall-head .tool { width: 24px; height: 24px; }
+.recall-ask { display: flex; align-items: center; gap: var(--sp-2); }
+.recall-cue { flex: 1; margin: 0; font-size: var(--fs-sm); line-height: 1.45; }
+.recall-q { display: block; color: var(--muted); font-size: var(--fs-meta); }
+.recall-show { display: inline-flex; align-items: center; gap: var(--sp-1); height: 32px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--ink); color: var(--bg); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
+.recall-show kbd { opacity: .7; }
+.recall-rate { display: flex; flex-direction: column; gap: var(--sp-15); }
+.recall-quote { margin: 0; max-height: 7.5em; overflow: auto; padding-left: var(--sp-15); border-left: 3px solid var(--accent); font-size: var(--fs-sm); line-height: 1.45; }
+.recall-grades { display: grid; margin: 0; padding: 0; border: 0; min-width: 0; grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); }
+.recall-grade { display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); padding: var(--sp-1) var(--sp-05); border: 0; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; box-shadow: inset 0 0 0 1px var(--hair); }
+.recall-grade:hover { background: var(--hover); }
+.recall-grade[data-grade="1"] { box-shadow: inset 0 -2px 0 var(--danger), inset 0 0 0 1px var(--hair); /* style-ok: a coloured underline, not a shadow */ }
+.recall-grade[data-grade="3"] { box-shadow: inset 0 -2px 0 var(--ok), inset 0 0 0 1px var(--hair); /* style-ok: a coloured underline, not a shadow */ }
+.recall-name { display: inline-flex; align-items: center; gap: var(--sp-05); font-weight: var(--fw-medium); }
+.recall-name kbd { opacity: .6; }
+.recall-when { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.recall-show:focus-visible, .recall-grade:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .recall-bar { animation: excerpt-chip-in var(--dur-base) var(--ease-pop) both; }
+  :root:not([data-motion="reduced"]) .recall-progress > span { transition: width var(--dur-base) var(--ease); }
+  :root:not([data-motion="reduced"]) .studyMarks .studyMark { transition: box-shadow var(--dur-base) var(--ease), background-color var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .studyMarks[data-covered] .studyMark { forced-color-adjust: none; background: CanvasText; }
+  .studyDot[data-strength="new"] { background: Canvas; box-shadow: inset 0 0 0 2px Highlight; /* style-ok: system colour ring in forced colours */ }
+  .recall-progress > span { forced-color-adjust: none; background: Highlight; }
+}

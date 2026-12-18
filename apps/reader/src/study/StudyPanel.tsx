@@ -13,7 +13,11 @@ const NOTE_SAVE_MS = 500;
 /** How long "Removed · Undo" stays. */
 const UNDO_MS = 8000;
 
-export function StudyPanel({ api, title, onClose, onGoChapter }: { api: StudyApi; title: string; onClose(): void; onGoChapter(page: number): void }) {
+export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: {
+  api: StudyApi; title: string; onClose(): void; onGoChapter(page: number): void;
+  /** Recall (Labs): how many excerpts are due, and the start of a review. Null while the lab is off. */
+  review?: { due: number; start(): void } | null;
+}) {
   const count = api.study.excerpts.length;
   const listRef = useRef<HTMLDivElement>(null);
   // The focused card comes into view, without moving keyboard focus unless the focus is already in the panel.
@@ -118,6 +122,12 @@ export function StudyPanel({ api, title, onClose, onGoChapter }: { api: StudyApi
       )}
       {api.keeps && count > 0 && (
         <div class="study-foot">
+          {review && (
+            <Button size="sm" icon="refresh" kind={review.due ? "primary" : undefined} onClick={review.start}
+              title={review.due ? "Recall each due excerpt on its own page" : "Nothing is due now"}>
+              {review.due ? `Review ${review.due}` : "Review"}
+            </Button>
+          )}
           <Button size="sm" icon="map" onClick={api.mapInCanvas} title="Open Canvas beside the PDF with this study as a mind map">Map it in Canvas</Button>
           {count >= STUDY_LIMITS.excerpts * 0.9 && <span class="study-room">{STUDY_LIMITS.excerpts - count} left</span>}
         </div>
