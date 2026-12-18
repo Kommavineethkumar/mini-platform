@@ -114,13 +114,14 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.3.0",
+    "version": "0.4.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "schedule.live.upcoming.v1"
         ]
       },
+      "notify": {},
       "shell.views": {},
       "storage.kv": {}
     }

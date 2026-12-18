@@ -21,6 +21,7 @@ import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
 import { Session } from "./Session";
+import { useFrameHidden, useLiveDoor, useLiveDoorLab } from "./LiveDoorBand";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
 
@@ -263,6 +264,11 @@ export function App() {
   useServeSessionFeedback(trailOn, () => ({ collab: mini.collab, kv: mini.kv, listed: (s) => index.room?.get(s)?.value }));
   // New cards from the session (Labs, Trail; cardsLink.ts): a board made from a session asks for the cards added since.
   useServeSessionCards(trailOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
+  // Live sessions at the top of Mini (Labs): while Creative is out of sight, the sessions on now wait as one entry in Mini's top band.
+  const liveDoorOn = useLiveDoorLab(), frameAway = useFrameHidden();
+  const doorScope = index.room?.scope.key ?? null;
+  useLiveDoor({ on: liveDoorOn, entries: list.entries, ready: !!index.room && list.status !== "loading", scope: doorScope, me: index.room?.scope.self?.id,
+    inSession: open && open.scope === doorScope ? open.opening.session : null, hidden: frameAway });
   const offerHere = useStopsHere(offerTrail, trailOn);
   const offerSheet = offer && (!offer.talk || offer.talk.checked) && (!offer.sketchKey || !!offer.talk || offer.reviewChecked) && (
     <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} returnProblem={offerReturnProblem?.offer === offer.id ? offerReturnProblem.message : undefined} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
