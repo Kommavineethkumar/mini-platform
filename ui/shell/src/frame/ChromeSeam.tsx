@@ -135,7 +135,12 @@ export function ChromeSeam({ band, traffic }: { band: boolean; traffic: boolean 
     <div class="cod-seam">
       {traffic && <span class="cod-tab cod-tab-mac" aria-hidden="true" onMouseDown={windowDrag} />}
       <button type="button" class="cod-grip nodrag" aria-label="Show the top bar" aria-keyshortcuts={isMac ? "F6" : "F6 Alt"} title={`Show the top bar (F6${isMac ? "" : " or Alt"})`}
-        onClick={() => bringBandBack("grip")}
+        onClick={(e) => {
+          const doc = e.currentTarget.ownerDocument;
+          const owned = bandSettled.peek() && e.detail === 0 && doc.hasFocus() && doc.activeElement === e.currentTarget;
+          bringBandBack("grip");
+          if (owned) focusBand();
+        }}
         onPointerDown={(e) => { swipe.current = { id: e.pointerId, y: e.clientY }; try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* not capturable */ } }}
         onPointerMove={(e) => { const s = swipe.current; if (s && s.id === e.pointerId && e.clientY - s.y > SWIPE_PX) { swipe.current = null; bringBandBack("swipe"); } }}
         onPointerUp={() => { swipe.current = null; }}

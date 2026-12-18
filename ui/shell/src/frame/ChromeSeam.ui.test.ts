@@ -170,6 +170,25 @@ describe("Chrome on demand: the ways back, none needing hover", () => {
     expect(grip()).toBeNull();
   });
 
+  it.each(["keyboard", "pointer", "inactive document", "other control"] as const)("keeps focus with the person after a %s grip press", (kind) => {
+    settleNotes();
+    const handle = grip();
+    const draft = $(".notes-ta");
+    if (!handle || !draft) throw new Error("missing grip or draft");
+    (kind === "other control" ? draft : handle).focus();
+    const ownDocument = vi.spyOn(document, "hasFocus").mockReturnValue(kind !== "inactive document");
+    try {
+      act(() => {
+        handle.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: kind === "pointer" ? 1 : 0 }));
+      });
+      expect(bandBackBy.value).toBe("grip");
+      expect(grip()).toBeNull();
+      expect(document.activeElement).toBe(kind === "keyboard" ? $(".topband .first") : kind === "other control" ? draft : document.body);
+    } finally {
+      ownDocument.mockRestore();
+    }
+  });
+
   it("a swipe down on the grip", () => {
     settleNotes();
     const g = grip();
