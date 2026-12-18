@@ -339,6 +339,8 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     if (!geomRef.current || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     const t = e.target as Element | null;
     if (t?.closest?.(OWN_KEYS)) return;
+    // When this code block overflows, horizontal arrows scroll it instead of turning the page.
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && t?.matches("pre") && t.scrollWidth > t.clientWidth) return;
     if ((e.key === " " || e.key === "Spacebar") && t?.closest?.("button,a,summary")) return;
     const next = keyTurn(e.key, e.shiftKey, atRef.current, countRef.current, geomRef.current.perView);
     if (next === null) return;

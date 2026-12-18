@@ -144,6 +144,37 @@ const button = (name: string) => must(root.querySelector<HTMLButtonElement>(`but
 const shownAt = () => Math.round(-px("--ts-shift") / (px("--ts-page-w") + px("--ts-gap")));
 
 describe("pages", () => {
+  it.each([390, 1260])("keeps horizontal arrows inside focused overflowing code at %dpx", async (width) => {
+    await show({ article: {
+      ...article,
+      blocks: [{ t: "code", text: "long synthetic code line ".repeat(24) }, { t: "code", text: "x" }, ...article.blocks],
+    } }, width);
+    const long = must(root.querySelector<HTMLElement>('pre[data-b="0"]'), "long code");
+    const short = must(root.querySelector<HTMLElement>('pre[data-b="1"]'), "short code");
+    Object.defineProperties(long, { clientWidth: { value: 100 }, scrollWidth: { value: 800 } });
+    Object.defineProperties(short, { clientWidth: { value: 100 }, scrollWidth: { value: 100 } });
+    const send = async (target: HTMLElement, key: string) => {
+      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      await act(async () => { target.dispatchEvent(e); });
+      await settle();
+      return e.defaultPrevented;
+    };
+    long.focus();
+    const before = shownAt();
+    expect(await send(long, "ArrowRight")).toBe(false);
+    expect(await send(long, "ArrowLeft")).toBe(false);
+    expect(shownAt()).toBe(before);
+    expect(document.activeElement).toBe(long);
+    expect(await send(long, "PageDown")).toBe(true);
+    expect(shownAt()).toBeGreaterThan(before);
+    expect(await send(long, "PageUp")).toBe(true);
+    expect(shownAt()).toBe(before);
+    short.focus();
+    const shortAt = shownAt();
+    expect(await send(short, "ArrowRight")).toBe(true);
+    expect(shownAt()).toBeGreaterThan(shortAt);
+  });
+
   it("scrolls by default, with no page bar", async () => {
     await show({ prefs: DEFAULT_READER });
     expect(reader().classList.contains("paged")).toBe(false);
