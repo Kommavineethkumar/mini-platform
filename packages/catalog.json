@@ -11193,6 +11193,13 @@
           "default": false
         },
         {
+          "key": "labsAgree",
+          "type": "boolean",
+          "title": "Labs: Agree together",
+          "description": "Agree together in a Creative session: a card's menu has Put on the table, for whoever runs the session. Everyone here holds a button cut into one segment per person to say they agree, and their segment fills. Decide moves the card to Decided, where the kind of session has that lane, with a mark that says who agreed, and the summary lists what was agreed together. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPark",
           "type": "boolean",
           "title": "Labs: Parking lot",

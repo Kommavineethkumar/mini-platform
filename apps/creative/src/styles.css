@@ -1044,3 +1044,33 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .park-ticket, :root[data-motion="reduced"] .creative-app .park-ticket:nth-child(even) { transition: none; animation: none; rotate: 0deg; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .park-ticket, :root:not([data-motion="full"]) .creative-app .park-ticket:nth-child(even) { transition: none; animation: none; rotate: 0deg; } }
 @media (forced-colors: active) { .creative-app .park-lot { border: 1px solid CanvasText; } .creative-app .park-ticket { border-color: CanvasText; } }
+
+/* Agree together (Labs, agree.ts): the card on the table, and a hold button cut into one segment per person here.
+   Each person's segment fills as they agree; the one being held fills over the hold time. */
+.creative-app .agree-bar { flex: none; display: grid; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-sm); transition: border-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
+.creative-app .agree-bar.all { border-color: color-mix(in srgb, var(--ok) 55%, var(--hair)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent); /* style-ok: the room's agreement as a soft halo */ }
+.creative-app .agree-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.creative-app .agree-mark { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--r-round); background: var(--ok-wash); color: var(--ok-ink); }
+.creative-app .agree-words { display: grid; gap: var(--sp-05); min-width: 0; }
+.creative-app .agree-label { font-size: var(--fs-meta); }
+.creative-app .agree-card { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.creative-app .agree-row { display: grid; gap: var(--sp-05); }
+.creative-app .agree-hold, .creative-app .agree-meter { position: relative; display: grid; place-items: center; min-height: 40px; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); color: var(--ink); font: inherit; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.creative-app .agree-hold { cursor: pointer; }
+.creative-app .agree-hold:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.creative-app .agree-segs { position: absolute; inset: var(--sp-05); display: flex; gap: var(--sp-05); }
+.creative-app .agree-seg { position: relative; flex: 1; border-radius: var(--r-sm); background: color-mix(in srgb, var(--ink) 5%, transparent); overflow: hidden; }
+.creative-app .agree-seg::after { content: ""; position: absolute; inset: 0; background: var(--ok-fill, var(--ok)); transform: scaleX(0); transform-origin: left center; transition: transform var(--dur-base) var(--ease); transition-delay: calc(min(var(--i, 0), 11) * var(--t-stagger)); }
+.creative-app .agree-seg.part::after { transform: scaleX(var(--part, 0)); opacity: .6; }
+.creative-app .agree-seg.yes::after { transform: scaleX(1); }
+.creative-app .agree-seg.mine { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 45%, transparent); /* style-ok: marks this person's own segment */ }
+.creative-app .agree-seg.filling::after { transition: transform 900ms linear; transform: scaleX(1); /* style-ok: the hold time, HOLD_MS in agree.ts */ }
+.creative-app .agree-hold-words { position: relative; display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); border-radius: var(--r-pill); background: color-mix(in srgb, var(--raised) 82%, transparent); font-weight: var(--fw-semibold); }
+.creative-app .agree-how:empty { display: none; }
+.creative-app .agree-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.creative-app .agree-count { font-variant-numeric: tabular-nums; color: var(--muted); }
+.creative-app .agree-bar.all .agree-count { color: var(--ok-ink); font-weight: var(--fw-semibold); }
+.creative-app .seal-mark { display: inline-flex; align-items: center; gap: var(--sp-05); flex: none; max-width: 100%; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--ok-wash); color: var(--ok-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-flat); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root[data-motion="reduced"] .creative-app .agree-seg:not(.filling)::after { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .agree-seg:not(.filling)::after { transition: none; } }
+@media (forced-colors: active) { .creative-app .agree-bar, .creative-app .agree-hold, .creative-app .agree-meter { border: 1px solid CanvasText; } .creative-app .agree-seg { border: 1px solid CanvasText; } .creative-app .agree-seg::after { background: Highlight; } .creative-app .seal-mark { border: 1px solid CanvasText; } }

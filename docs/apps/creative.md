@@ -264,6 +264,16 @@ In a session with an end time, the lot opens once in the last five minutes and s
 
 The idea comes from vibrant.design's [Sardine Tin Mini-Projects](https://vibrant.design/feed/ee7afuq-sardine-tin-mini-projects) by Anni Wang, small projects as numbered tickets spilling from an open tin with a Surprise me die; nothing is copied. Mini turns it into a facilitator's parking lot, so a room can move on without anyone's idea being thrown away.
 
+### Labs: Agree together
+
+Off by default. Turn it on in Settings › Labs (`Agree together`) or in Creative's own settings. Whoever runs the session can choose `Put on the table` from a card's menu. The card shows above the board (`On the table · put there by Ana`), one card at a time; putting another card there starts again with nobody agreeing.
+
+Everyone who can write holds `Hold to agree`. The button is cut into one segment per person here, and each person's segment fills when they agree, so the room sees how near it is and who is still to say; with more than 12 people a segment stands for a few. A pointer holds the button until its segment fills (under a second); letting go early agrees to nothing and says `Hold the button until it fills to agree.` A keyboard or a screen reader presses it once, which agrees at once. The line under it says where the room is (`2 of 5 here agree`, `All 5 here agree`), and someone who agreed and then left still counts. `Take it back` withdraws an agreement until the card is decided.
+
+`Decide` (or `Decide now`, before everyone here agrees) decides the card with the names of those who agreed. In a brainstorm it moves to `Decided`; in other kinds it stays in its lane. The card keeps a mark (`Agreed by Ana, Ben and 2 more`, every name on hover and for a screen reader), and Copy summary and Save as file list it under `Agreed together` with the names. `Take it off the table` clears the card and its agreements. Looking back with Rewind shows a mark only from when the card was decided. With the lab off, the bar and the marks are not shown, and decided cards stay where they are.
+
+The idea comes from vibrant.design's [Hold to Delete Confirmation](https://vibrant.design/feed/g830j8v-hold-to-delete-confirmation) by aadi, a delete dialog whose wide button is cut into segments that fill while it is held; nothing is copied. Mini turns the deliberate hold from "are you sure" into "I agree", with one segment per person, so a group decision is visible and nobody is counted who did not take part.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -372,5 +382,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Within thumb reach (Labs) | `apps/creative/src/thumbReach.ts` (what the dock offers, dots, slide side), `ThumbDock.tsx` (draws it, Raise hand), `thumbDock.css`, `Session.tsx` |
 | Rewind a session (Labs) | `apps/creative/src/rewind.ts` (the span, the board as it was, ticks, moments and words), `RewindBar.tsx`, `Session.tsx`, `styles.css` |
 | Parking lot (Labs) | `apps/creative/src/park.ts` (tickets, numbering, words and the summary part), `ParkLot.tsx`, `model.ts` (the stored parking), `Session.tsx`, `styles.css` |
+| Agree together (Labs) | `apps/creative/src/agree.ts` (the call, agreements, segments, words and the summary part), `AgreeBar.tsx`, `model.ts` (the stored call, agreements and decided cards), `Session.tsx`, `styles.css` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

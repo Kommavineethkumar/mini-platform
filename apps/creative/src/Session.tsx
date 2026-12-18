@@ -56,6 +56,8 @@ import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether"
 import { asOf, momentsOf, spanOf, tallyAt, ticksOf, type Moment as RewindMoment } from "./rewind";
 import { RewindBar, useRewindLab } from "./RewindBar";
 import { backSaid, drawOne, laneTitle, parkedSummary, parkId, parkSaid, ticketsOf, withoutParked, type Ticket } from "./park";
+import { agreeId, agreementOf, CALL_ID, decidedLane, SEALED_MAX, sealedId, sealedSummary, sealSaid, type Agreement, type Sealed } from "./agree";
+import { AgreeBar, SealMark, useAgreeLab } from "./AgreeBar";
 import { ParkLot, useParkLab } from "./ParkLot";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
@@ -108,6 +110,10 @@ const NOW_SAID = "Back to now.";
 const PARK_FAILED = "The card was not parked";
 const BACK_FAILED = "The card did not come back";
 const NO_TICKETS: readonly Ticket[] = [];
+const CALL_FAILED = "The card was not put on the table";
+const AGREE_FAILED = "Your agreement was not saved";
+const DECIDE_FAILED = "The card was not decided";
+const NO_AGREEMENT: Agreement = { call: null, agreed: [], sealed: new Map() };
 /** The line near the cards while the votes are hidden; whoever runs the session also gets Show votes beside it. */
 export const VOTES_HIDDEN = "Votes are hidden until they are shown.";
 /** What the session menu and the line near the cards call showing hidden votes, and how long the counts take to come in. */
@@ -184,6 +190,9 @@ interface CardActions {
   /** Parking lot (Labs): whether a card can be parked now, and parking it (with any stack under it). */
   canPark(): boolean;
   park(c: CardView): void;
+  /** Agree together (Labs): whether this person may put a card on the table, and doing so. */
+  canCall(): boolean;
+  call(c: CardView): void;
   /** Make an app from this card: its words go to Builder's prompt box (handoff.ts). */
   app(c: CardView): void;
   /** Card stacks (Labs): puts the card (and any stack under it) into the stack `onto` is in, or under `onto`. */
@@ -366,6 +375,8 @@ interface CardProps {
   /** Writing round (Labs): the round has just ended and this card was face down; its place in the order written, so the
    *  cards turn over one after another. */
   turn?: number;
+  /** Agree together (Labs): the card was decided, and who agreed. */
+  sealed?: Sealed;
 }
 const NO_HUES: ReadonlyMap<string, number> = new Map();
 const NO_REACTS: readonly ReactionView[] = [];
@@ -377,7 +388,7 @@ const stackClaims = new WeakSet<Event>();
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn, sealed }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -693,6 +704,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         {arrived && <span class="new-mark" title={`Just added by ${writerOf(card)}`}><span class="new-dot" aria-hidden="true" />New</span>}
         {landed && <span class="landed-mark"><Icon name="move" size={12} />Moved here</span>}
         {top && <span class="top-mark" title="Most votes in this lane"><Icon name="star" size={12} />Top</span>}
+        {sealed && <SealMark sealed={sealed} />}
         {/* Closing the loop (Trail, Labs): dealt with in Builder. */}
         <ChangedMark mark={card.changed} />
         {/* Last before the gap, so coming and going it moves none of the marks beside it. */}
@@ -777,6 +789,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {stackMore > 0 && <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem>}
           {stackMore > 0 && <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem>}
           <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
+          {act.canCall() && !sealed && <MenuItem icon="flag" onClick={pick(() => act.call(view))}>Put on the table</MenuItem>}
           {act.canPark() && <MenuItem icon="box" onClick={pick(() => act.park(view))}>{stackMore > 0 ? "Park the stack for later" : "Park for later"}</MenuItem>}
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
@@ -840,6 +853,8 @@ interface LaneProps {
   stacks?: Stacks;
   /** Each stack's name, by its top card. */
   stackNames?: ReadonlyMap<string, string>;
+  /** Agree together (Labs): the decided cards, by id. */
+  sealed?: ReadonlyMap<string, Sealed>;
   openStacks?: ReadonlySet<string>;
   onStackToggle?: (id: string) => void;
   onStackDrop?: (onto: CardView) => void;
@@ -856,7 +871,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, sealed, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   // A card about a part: a press on a part in the sketch brings the person here, to write the card.
@@ -1079,7 +1094,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
               reactions={reacts ? reacts.get(c.id) ?? NO_REACTS : undefined} meId={meId}
               {...(stacks ? stackProps(c, stacks, views, openStacks, dragTop, readonly) : null)} stackName={stackNames?.get(c.id)}
               stackChoices={stacks && !readonly ? choicesOf : undefined} onStackToggle={onStackToggle} onStackDrop={onStackDrop}
-              turn={turning?.get(c.id)}
+              turn={turning?.get(c.id)} sealed={sealed?.get(c.id)}
             />
           ))}
           {lineY !== null && <li class="drop-line" aria-hidden="true" style={{ transform: `translateY(${lineY}px)` }} />}
@@ -2043,6 +2058,22 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   kindNow.current = kind;
   const parkNow = useRef(false);
   parkNow.current = parkLabOn && !rewinding;
+  const callNow = useRef(false);
+  // Agree together (Labs, agree.ts): Creative's own `labsAgree` setting, followed live. One card at a time goes on the
+  // table, everyone here holds to agree, and whoever runs the session decides it; decided cards keep who agreed.
+  const agreeLabOn = useAgreeLab();
+  const agreement = useMemo<Agreement>(() => (agreeLabOn ? agreementOf(asThen) : NO_AGREEMENT), [agreeLabOn, asThen]);
+  const agreementNow = useRef(agreement);
+  agreementNow.current = agreement;
+  const agreeHere = useMemo(() => {
+    const people = [me, ...peers.map((p) => ({ id: p.id || p.session || p.name, name: p.name || "Someone" }))];
+    const seen = new Set<string>();
+    return people.filter((p) => {
+      if (seen.has(p.id)) return false;
+      seen.add(p.id);
+      return true;
+    });
+  }, [me, peers]);
   // Changes each time this person parks a card, so the lot opens to show the ticket.
   const [parkedAt, setParkedAt] = useState(0);
   const stackNames = useMemo(() => (stacks ? stackNamesOf(asThen, stacks) : undefined), [stacks, asThen]);
@@ -2079,6 +2110,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const hasMenu = room !== null;
   // Whoever runs the session sets how it votes: the host while it runs, else anyone who can write on the board.
   const canRun = room !== null && !rs.readOnly && (!running || canShow);
+  callNow.current = agreeLabOn && !rewinding && canRun;
   const left = rs.readOnly ? null : votesLeft(board, rules);
   const used = votesUsed(board);
   const spent = left === 0 ? spentText(rules.votes) : undefined;
@@ -2428,6 +2460,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       track(r.batch(ops)).catch((e: unknown) => { if (offered?.()) dropUndo(); failed(DELETE_FAILED, c.id)(e); });
     },
     canPark: () => parkNow.current,
+    canCall: () => callNow.current,
+    call(c) {
+      const { room: r, me: self } = ctxRef.current;
+      if (!r || r.readOnly || !callNow.current) return;
+      setSaid("");
+      const was = agreementNow.current.call?.id;
+      // A new card on the table starts with nobody agreeing: agreements to the one before it go.
+      const clear = was && was !== c.id ? agreementNow.current.agreed.map((p) => ({ op: "del" as const, id: agreeId(was, p.id) })) : [];
+      track(r.batch([...clear, { op: "set" as const, id: CALL_ID, value: { t: "call" as const, card: c.id, by: self, at: Date.now() } }]))
+        .then(() => { retried(c.id, CALL_FAILED); setSaid(`On the table: ${oneLine(c.card.text, 60)}. Everyone here can hold to agree.`); }, failed(CALL_FAILED, c.id));
+    },
     park(c) {
       const { room: r, me: self, spot: sp, canShow: cs, live: lv } = ctxRef.current;
       if (!r || r.readOnly || !parkNow.current) return;
@@ -2561,7 +2604,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // Card reactions (Labs) add their awards after the lanes; never while the votes are hidden.
     // Card stacks (Labs) add the themes after that, with their votes only once the votes can be seen.
     return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "")
-      + themesText(themesNow.current, veiled) + parkedSummary(ticketsNow.current, LANES[kind]);
+      + themesText(themesNow.current, veiled) + parkedSummary(ticketsNow.current, LANES[kind])
+      + sealedSummary(agreementNow.current.sealed, new Map(read.lanes.flatMap((l) => l.cards.map((c) => [c.id, c.card] as const))));
   };
   const awardsNow = useRef<readonly Award[] | undefined>(undefined);
   const saveRecapNow = useRef<() => boolean>(() => false);
@@ -2975,6 +3019,48 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     track(r.batch([{ op: "del" as const, id: parkId(t.id) }]))
       .then(() => { retried(t.id, BACK_FAILED); setSaid(backSaid(t, lane)); }, failed(BACK_FAILED, t.id));
   }, [track, retried, failed]);
+  // Agree together (Labs): this person agrees or takes it back; whoever runs the session decides or takes the card off.
+  const agree = useCallback((yes: boolean) => {
+    const { room: r, me: self } = ctxRef.current;
+    const on = agreementNow.current.call;
+    if (!r || r.readOnly || !on) return;
+    const id = agreeId(on.id, self.id);
+    setSaid("");
+    track(r.batch([yes ? { op: "set" as const, id, value: { t: "agree" as const, card: on.id, by: self, at: Date.now() } } : { op: "del" as const, id }]))
+      .then(() => { retried(on.id, AGREE_FAILED); setSaid(yes ? "You agree." : "You took your agreement back."); }, failed(AGREE_FAILED, on.id));
+  }, [track, retried, failed]);
+  const dropCall = useCallback(() => {
+    const r = ctxRef.current.room;
+    const { call: on, agreed } = agreementNow.current;
+    if (!r || r.readOnly || !on) return;
+    setSaid("");
+    track(r.batch([{ op: "del" as const, id: CALL_ID }, ...agreed.map((p) => ({ op: "del" as const, id: agreeId(on.id, p.id) }))]))
+      .then(() => { retried(on.id, CALL_FAILED); setSaid("The card is off the table."); }, failed(CALL_FAILED, on.id));
+  }, [track, retried, failed]);
+  const decide = useCallback(() => {
+    const { room: r, me: self } = ctxRef.current;
+    const { call: on, agreed } = agreementNow.current;
+    if (!r || r.readOnly || !on || agreed.length === 0) return;
+    const with_ = agreed.slice(0, SEALED_MAX);
+    const to = decidedLane(LANES[kindNow.current]);
+    const v = cardsNow.current.get(on.id);
+    setSaid("");
+    track(r.batch([
+      { op: "set" as const, id: sealedId(on.id), value: { t: "sealed" as const, card: on.id, with: with_, by: self, at: Date.now() } },
+      { op: "del" as const, id: CALL_ID },
+      ...agreed.map((p) => ({ op: "del" as const, id: agreeId(on.id, p.id) })),
+    ])).then(async () => {
+      retried(on.id, DECIDE_FAILED);
+      // Moved as any move is: a stack goes with its top card, and a card moved out of a stack leaves it.
+      if (to && v && v.card.lane !== to.id) {
+        const st = stacksNow.current;
+        const going = [v, ...(st.piles.get(v.id) ?? []).flatMap((id) => cardsNow.current.get(id) ?? [])];
+        const ok = await Promise.all(going.map((c) => patchCard(c, { lane: to.id }, "The card was not moved")));
+        if (st.under.has(v.id)) track(r.batch([{ op: "del" as const, id: stackId(v.id) }])).catch(failed(STACK_FAILED, v.id));
+        setSaid(sealSaid(on.card.text, with_, ok[0] ? to.title : null));
+      } else setSaid(sealSaid(on.card.text, with_, null));
+    }, failed(DECIDE_FAILED, on.id));
+  }, [track, retried, failed, patchCard]);
   const surprise = useCallback(() => {
     const t = drawOne(ticketsNow.current);
     if (t) bringBack(t);
@@ -3232,6 +3318,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && rewinding && span && rewind && (
         <RewindBar span={span} at={rewind.at} ticks={ticks} moments={moments} tally={rewindTally} onAt={moveRewind} onClose={closeRewind} focus={rewind.focus} />
       )}
+      {room && !loading && !rewinding && agreement.call && (
+        <AgreeBar
+          card={agreement.call.card} by={agreement.call.by} agreed={agreement.agreed} here={agreeHere} me={me}
+          canAgree={!rs.readOnly} canRun={canRun} onAgree={() => agree(true)} onWithdraw={() => agree(false)} onDecide={decide} onDrop={dropCall}
+        />
+      )}
       {room && !loading && roundLive && round && (
         <RoundBar round={round} count={roundTally} canRun={canRun} onFinish={finishRound} />
       )}
@@ -3277,7 +3369,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)} holdOver={hold.over === l.lane.id}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={most !== undefined ? hues : undefined}
                 marks={marks} pulse={pulse} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
-                stacks={stacks} stackNames={stackNames} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
+                stacks={stacks} stackNames={stackNames} sealed={agreeLabOn ? agreement.sealed : undefined} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} revealing={revealing}
                 pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined}
                 about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}

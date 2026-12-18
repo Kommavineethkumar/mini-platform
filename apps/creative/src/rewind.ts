@@ -30,7 +30,7 @@ export const PLAY_MS = 6000;
 /** The kinds of entry that happened at a moment and so leave the board when you look back past it. Everything else (the
  *  session itself, its voting rules, its round, a sketch from Canvas) stays as it is now: hiding the rules could show
  *  votes that are still hidden. */
-const TIMED = new Set<Item["t"]>(["card", "vote", "react", "stack", "stackname", "park"]);
+const TIMED = new Set<Item["t"]>(["card", "vote", "react", "stack", "stackname", "park", "agree", "sealed"]);
 const timeOf = (v: Item): number | null => (TIMED.has(v.t) ? (v as { at: number }).at : null);
 
 /** The stretch of time a session covers: from its first card to now. Null while there are fewer than two cards, when
