@@ -90,6 +90,38 @@ describe("the top bar at rest", () => {
     expect(b.querySelector(".tb-acts .quiet-n")?.textContent).toBe("1");
   });
 
+  it("keeps the focused More actions button as the tab stop when the toolbar widens", () => {
+    winW.value = 1000;
+    mount();
+    const controls = () => [...band().querySelectorAll<HTMLButtonElement>(".tb-acts button[data-tbact]")];
+    const names = () => controls().map(b => b.getAttribute("aria-label"));
+    const currentStops = () => controls().filter(b => b.tabIndex === 0);
+    const more = must(controls().at(-1), "More actions");
+    const key = (target: HTMLElement, k: string) => act(() => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    });
+    expect(names()).toEqual(["New note", "More actions"]);
+    const first = must(controls()[0], "New note");
+    act(() => first.focus());
+    key(first, "End");
+    expect(document.activeElement).toBe(more);
+    act(() => { winW.value = 1150; });
+    expect(names()).toEqual(["New note", "Pin", "More actions"]);
+    expect(controls().at(-1)).toBe(more);
+    expect(document.activeElement).toBe(more);
+    expect(currentStops()).toEqual([more]);
+    key(more, "ArrowRight");
+    expect(document.activeElement).toBe(first);
+    key(first, "End");
+    key(more, "ArrowLeft");
+    expect(document.activeElement).toBe(controls()[1]);
+    expect(currentStops()).toEqual([controls()[1]]);
+    key(must(controls()[1], "Pin"), "End");
+    act(() => { winW.value = 1000; });
+    expect(document.activeElement).toBe(more);
+    expect(currentStops()).toEqual([more]);
+  });
+
   it("shows the pane count and Edit layout without hover while they are in use", () => {
     layout.value = { mode: 2, items: [{ id: "v1", appId: APP, viewId: "main", slot: "pane" }, { id: "v2", appId: "dev.test.timer", viewId: "main", slot: "pane" }] } as never;
     mount();

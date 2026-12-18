@@ -26,7 +26,7 @@ const tip = (a: TopbarAction) => (a.shortcut ? `${a.title} (${shortcutLabel(a.sh
 export function TopbarActions() {
   useEffect(() => { wireTopbarActions(); }, []);
   const more = useMoreActions();
-  const [cur, setCur] = useState(0);
+  const [cur, setCur] = useState<number | "more">(0);
   const bar = useRef<HTMLDivElement>(null);
   // The pointer or focus can arrive before the user presses the show-calls shortcut.
   const trackCalls = labCopyCall.value;
@@ -52,7 +52,7 @@ export function TopbarActions() {
   if (!s || !more || lockedNow.value) return null;
   const { model, appId, appName, preview } = s;
   const buttons = model.visible.length + 1; // the strip's actions and "More"
-  const at = Math.min(cur, buttons - 1);
+  const at = cur === "more" ? model.visible.length : Math.min(cur, buttons - 1);
   // A running action stays focusable and in the strip's one tab stop (aria-disabled, not `disabled`, which would drop focus), so
   // the press is refused here instead.
   const busy = (a: TopbarAction) => running.value.has(`${appId}/${a.id}`);
@@ -74,7 +74,7 @@ export function TopbarActions() {
     const all = bar.current?.querySelectorAll<HTMLButtonElement>("button[data-tbact]");
     if (!all?.length) return;
     const i = (to + all.length) % all.length;
-    setCur(i);
+    setCur(i === all.length - 1 ? "more" : i);
     all[i]!.focus();
   };
   const onKeyDown = (e: KeyboardEvent) => {
@@ -102,7 +102,7 @@ export function TopbarActions() {
         </button>
       ))}
       <button type="button" class="ib tb-act tb-more" data-tbact="more" aria-label="More actions" title="More actions" aria-describedby={overflow > 0 ? moreNote : undefined} aria-haspopup="menu" aria-expanded={more.expanded ? "true" : "false"}
-        tabIndex={model.visible.length === at ? 0 : -1} onFocus={() => { setCur(model.visible.length); if (trackCalls) setFocusId("more"); }} onBlur={() => { if (focusId === "more") setFocusId(null); }}
+        tabIndex={model.visible.length === at ? 0 : -1} onFocus={() => { setCur("more"); if (trackCalls) setFocusId("more"); }} onBlur={() => { if (focusId === "more") setFocusId(null); }}
         onMouseEnter={() => { if (trackCalls) setHover("more"); }} onMouseLeave={() => { if (hover === "more") setHover(null); }}
         onClick={(e) => more.open(e.currentTarget as HTMLElement)}>
         <Icon name="more" size={BAND_ICON} />
