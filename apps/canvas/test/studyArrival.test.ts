@@ -5,7 +5,7 @@ import { treeToBoard } from "../src/graphBoard";
 import { mindForest } from "../src/mindTree";
 import { buildTree, transact, type Doc, type ShapeId } from "../src/model";
 import {
-  keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, studyPath, studyRefusal, studySentence, studyWays, wayWords,
+  keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, studyPath, studyRefusal, studySentence, studyWayNames, studyWays, wayWords,
 } from "../src/studyArrival";
 
 const must = <T>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("expected a value"); return v; };
@@ -87,12 +87,26 @@ describe("putting it on the board", () => {
     const book = readStudyLinks(keepStudyLinks([], { board: "ws|", at: NOW, path: r.value.path, links }));
     const excerptShape = must(placed.nodes.get(must([...r.value.sources].find(([, s]) => s.excerpt === "xcccccccccc"))[0]));
     const ways = studyWays(book, "ws|", after, [excerptShape]);
-    expect(ways).toEqual([{ shape: excerptShape, path: "/Books/cells.pdf", page: 21, excerpt: "xcccccccccc" }]);
+    expect(ways).toEqual([{ shape: excerptShape, path: "/Books/cells.pdf", page: 21, excerpt: "xcccccccccc", nodeLabel: "“ATP”" }]);
     expect(readerParams(must(ways[0]))).toEqual({ path: "/Books/cells.pdf", page: 21, excerpt: "xcccccccccc" });
     expect(wayWords(must(ways[0]))).toBe("Open in Reader · p. 21");
+    expect(studyWayNames(ways)).toEqual(["Open in Reader · p. 21, “ATP”"]);
     // Another board, or a shape since deleted, has no way back.
     expect(studyWays(book, "other|", after, [excerptShape])).toEqual([]);
     expect(studyWays(book, "ws|", new Map(), [excerptShape])).toEqual([]);
+  });
+
+  it("distinguishes separate same-page ways with identical node words without renaming other ways", () => {
+    const a = { shape: "a:1" as ShapeId, path: "/Books/cells.pdf", page: 9, excerpt: "xaaaaaaaaaa", nodeLabel: "Cells" };
+    const b = { ...a, shape: "a:2" as ShapeId, excerpt: "xbbbbbbbbbb" };
+    const c = { ...b, shape: "a:3" as ShapeId, nodeLabel: "Energy" };
+    expect(studyWayNames([a, c, b])).toEqual([
+      "Open in Reader · p. 9, Cells (1 of 2)",
+      "Open in Reader · p. 9, Energy",
+      "Open in Reader · p. 9, Cells (2 of 2)",
+    ]);
+    expect(studyWayNames([{ ...a, nodeLabel: undefined }])).toEqual(["Open in Reader · p. 9, the passage this came from"]);
+    expect(readerParams(b)).toEqual({ path: "/Books/cells.pdf", page: 9, excerpt: "xbbbbbbbbbb" });
   });
 
   it("keeps at most 40 maps and reads nothing it does not know", () => {

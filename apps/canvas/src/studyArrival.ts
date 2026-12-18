@@ -9,7 +9,7 @@
 // only text, page numbers and ids, so the map cannot carry anything the board would run. Pure but for nothing: App.tsx does the rest.
 import { HANDOFF_KEY, HANDOFF_MAX_AGE_MS, HANDOFF_V, type Read } from "./handoff";
 import type { GraphColor, TreeNode } from "./graph/types";
-import type { Doc, ShapeId } from "./model";
+import { textOf, type Doc, type ShapeId } from "./model";
 
 export const READER_APP = "dev.mini.reader";
 export const READER_NAME = "Reader";
@@ -153,7 +153,7 @@ export function linksFor(sources: ReadonlyMap<string, StudySource>, placed: Read
 }
 
 /** A way back from one shape on the board open now. */
-export interface StudyWay { shape: ShapeId; path: string; page: number; excerpt?: string }
+export interface StudyWay { shape: ShapeId; path: string; page: number; excerpt?: string; nodeLabel?: string }
 
 /** The ways back from the shapes in `ids` on `board` that are still there (newest arrival first wins), at most `max`. */
 export function studyWays(book: readonly StudyLinks[], board: string | null, doc: Doc, ids: readonly ShapeId[], max = 8): StudyWay[] {
@@ -166,7 +166,9 @@ export function studyWays(book: readonly StudyLinks[], board: string | null, doc
       if (out.length >= max) break;
       if (!want.has(shape) || done.has(shape) || !doc.has(shape)) continue;
       done.add(shape);
-      out.push({ shape, path: a.path, page: at, ...(excerpt ? { excerpt } : {}) });
+      // Use the visible node's words, not the private PDF path or excerpt id, to tell same-page links apart.
+      const label = cut(line(textOf(doc.get(shape)) ?? ""), 80);
+      out.push({ shape, path: a.path, page: at, ...(excerpt ? { excerpt } : {}), ...(label ? { nodeLabel: label } : {}) });
     }
   }
   return out;
@@ -176,3 +178,18 @@ export function studyWays(book: readonly StudyLinks[], board: string | null, doc
 export const readerParams = (w: StudyWay) => ({ path: w.path, page: w.page, ...(w.excerpt ? { excerpt: w.excerpt } : {}) });
 /** The button's words. */
 export const wayWords = (w: StudyWay): string => `Open in Reader · p. ${w.page}`;
+
+/** Preserve the visible action words; break identical names within this selection in display order. */
+export function studyWayNames(ways: readonly StudyWay[]): string[] {
+  const names = ways.map((w) => `${wayWords(w)}, ${w.nodeLabel ?? "the passage this came from"}`);
+  const totals = new Map<string, number>();
+  const seen = new Map<string, number>();
+  for (const name of names) totals.set(name, (totals.get(name) ?? 0) + 1);
+  return names.map((name) => {
+    const total = totals.get(name) ?? 1;
+    if (total === 1) return name;
+    const at = (seen.get(name) ?? 0) + 1;
+    seen.set(name, at);
+    return `${name} (${at} of ${total})`;
+  });
+}
