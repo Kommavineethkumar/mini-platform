@@ -503,6 +503,39 @@ describe("the list", () => {
 });
 
 describe("a thread", () => {
+  it("describes exact ready history with the visible scope and read-only state of the current thread", async () => {
+    const template = must(world.convs[2]);
+    world.convs = [
+      { ...template, id: "studio-mail", scope: { kind: "workspace", id: "ws1" }, head: 1, mine: [{ address: me, readSeq: 1, unread: 0 }] },
+      { ...template, id: "field-mail", scope: { kind: "workspace", id: "ws2" }, head: 1, members: ["user:bea", "bot:amy/review"],
+        mine: [{ address: "bot:amy/review", readSeq: 1, unread: 0 }] },
+    ];
+    world.messages = {
+      "studio-mail": [stored("studio-mail", 1, { body: "Same confirmed text" })],
+      "field-mail": [stored("field-mail", 1, { body: "Same confirmed text" })],
+    };
+    const s = session();
+    await mount({ ...s, org: { ...s.org, workspaces: [...s.org.workspaces, { id: "acct/ws2", name: "Field", role: "member", projects: [] }] } });
+    const select = async (id: string) => {
+      const button = must(root.querySelector<HTMLButtonElement>(`[data-conversation="${id}"]`));
+      await act(() => button.click());
+      await settle();
+      const log = must(root.querySelector('[role="log"]'));
+      expect(log.getAttribute("aria-label")).toBe("Messages in Launch notes");
+      expect(log.querySelector("[data-id]")?.getAttribute("data-id")).toBe(`${id}-m1`);
+      return (log.getAttribute("aria-describedby") ?? "").split(" ").map(key => document.getElementById(key)?.textContent).join(" ");
+    };
+    expect(await select("studio-mail")).toContain("Studio");
+    const field = await select("field-mail");
+    expect(field).toContain("Field");
+    expect(field).toContain("so you cannot write here");
+    expect(field).not.toContain("Studio");
+    const studio = await select("studio-mail");
+    expect(studio).toContain("Studio");
+    expect(studio).not.toContain("so you cannot write here");
+    expect(world.calls.some(([kind]) => kind === "markRead" || kind === "send" || kind === "mail.send")).toBe(false);
+  });
+
   it("shows the latest page with a bot's via, mentions, a send that waits, and marks it read", async () => {
     await mount();
     await open(/^Channel: design/);
