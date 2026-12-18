@@ -1,6 +1,6 @@
 // One row of the person's Dashboard widgets under the new tab page's tiles, drawn by the kit's widget renderer. Quiet: no row
 // at all when there is nothing to show, one "Open Dashboard" link beside it when there is. When the Dashboard has widgets but none
-// is fresh, the row's place holds one quiet line that is itself the link, never old numbers.
+// is fresh, the row explains why and offers the Dashboard, never old numbers.
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { GlanceBody, HiddenBody, Icon, RedactedBody, WidgetBody, WidgetCard, type WgActions, type WgData } from "@mini/kit";
@@ -99,9 +99,9 @@ function DashboardRow({ privateTab }: { privateTab: boolean }) {
     return (
       <section class="start-picks start-widgets" aria-label="Your Dashboard">
         <div class="start-picks-head">
-          <span />
+          <span class="start-note">Widgets are out of date here.</span>
           <button ref={openButton} type="button" class="start-link" onClick={openDashboard}>
-            Open Dashboard to bring your widgets back here <Icon name="right" size={12} />
+            Open Dashboard <Icon name="right" size={12} />
           </button>
         </div>
       </section>

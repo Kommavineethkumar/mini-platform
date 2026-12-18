@@ -134,7 +134,7 @@ describe("StartWidgets", () => {
       expect(root.textContent).toContain("Widget newer");
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
       expect(root.querySelector(".start-widgets-row")).toBeNull();
-      expect(root.textContent).toContain("Open Dashboard to bring your widgets back here");
+      expect(root.textContent).toContain("Widgets are out of date here.");
       expect(call).toHaveBeenCalledTimes(1);
       expect(openView).not.toHaveBeenCalled();
       await act(() => { root.querySelector<HTMLButtonElement>(".start-widgets .start-link")?.click(); });
@@ -143,7 +143,7 @@ describe("StartWidgets", () => {
       await mount(true);
       expect(root.querySelector(".start-widgets")).toBeNull();
       await mount();
-      expect(root.textContent).toContain("Open Dashboard to bring your widgets back here");
+      expect(root.textContent).toContain("Widgets are out of date here.");
       await act(() => { settings.value = { startWidgets: false }; });
       expect(root.querySelector(".start-widgets")).toBeNull();
       expect(call).toHaveBeenCalledTimes(1);
@@ -165,7 +165,7 @@ describe("StartWidgets", () => {
       vi.setSystemTime(now + 10_000);
       await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
       expect(root.querySelector(".start-widgets-row")).toBeNull();
-      expect(root.textContent).toContain("Open Dashboard to bring your widgets back here");
+      expect(root.textContent).toContain("Widgets are out of date here.");
       expect(call).toHaveBeenCalledTimes(1);
 
       call.mockResolvedValueOnce({ widgets: [] });
@@ -360,7 +360,7 @@ describe("StartWidgets", () => {
 });
 
 describe("StartWidgets when the Dashboard has nothing fresh", () => {
-  const hintLink = () => [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Open Dashboard to bring your widgets back here"));
+  const hintLink = () => root.querySelector(".start-widgets .start-picks-head > .start-note")?.parentElement?.querySelector<HTMLButtonElement>("button");
 
   it("reads the Dashboard's word that it has widgets but none fresh, and nothing else as that", () => {
     expect(readStartStale({ widgets: [], stale: true })).toBe(true);
@@ -369,14 +369,22 @@ describe("StartWidgets when the Dashboard has nothing fresh", () => {
     expect(readStartStale(undefined)).toBe(false);
   });
 
-  it("shows one quiet line, which opens the Dashboard, in the row's place, and no cards", async () => {
+  it("explains stale widgets and opens the Dashboard without claiming a refresh here", async () => {
     call.mockResolvedValue({ widgets: [], stale: true });
     await mount();
     expect(root.querySelector(".start-widgets-row")).toBeNull();
     expect(root.querySelectorAll("button")).toHaveLength(1);
-    expect(hintLink()).toBeTruthy();
+    expect(root.querySelector(".start-widgets .start-note")?.textContent).toBe("Widgets are out of date here.");
+    expect(hintLink()?.textContent?.trim()).toBe("Open Dashboard");
+
+    // Even when newer values are available, opening Dashboard is not a reread by this New Tab page.
+    call.mockResolvedValueOnce({ widgets: [card("ready")] });
     await act(() => { hintLink()?.click(); });
-    expect(openView).toHaveBeenCalledWith({ app: "dev.mini.dashboard", view: "main", slot: "full-page" });
+    await flush();
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.dashboard", view: "main", slot: "full-page" });
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(root.querySelector(".start-widgets-row")).toBeNull();
+    expect(root.querySelector(".start-widgets .start-note")?.textContent).toBe("Widgets are out of date here.");
   });
 
   it("shows no line for a Dashboard that was never opened or has no widgets to show", async () => {
