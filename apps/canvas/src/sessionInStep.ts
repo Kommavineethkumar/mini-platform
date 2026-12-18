@@ -305,11 +305,13 @@ export function useSessionNews(
     setNews(null);
     askRef.current = () => {};
     if (!source || !board || blocked) return;
-    let alive = true, active = !frameHidden(), asking = false;
+    let alive = true, active = !frameHidden(), asking = false, again = false;
     const ask = () => {
-      if (!alive || !active || asking) return;
+      if (!alive || !active) return;
+      // An ask while one is out (an Update's hint, sessionUpdate.ts) waits for it, so it is never lost.
+      if (asking) { again = true; return; }
       asking = true;
-      findRef.current(source).then((n) => { if (alive) setNews(n && n.count > 0 ? n : null); }, () => {}).finally(() => { asking = false; });
+      findRef.current(source).then((n) => { if (alive) setNews(n && n.count > 0 ? n : null); }, () => {}).finally(() => { asking = false; if (again) { again = false; ask(); } });
     };
     askRef.current = ask;
     ask();

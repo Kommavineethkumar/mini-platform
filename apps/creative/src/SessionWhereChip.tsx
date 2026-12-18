@@ -11,6 +11,7 @@
 // (`boards`, `work.feedback.canvas` 1.7) when the session opens, so a board can make the chip a button on its own, and again each
 // time the panel opens, so what it says is current. Nothing waits for the answer; an answer for an earlier ask or another session is
 // dropped; no answer (Canvas not there, older, its lab off, late) keeps what was last known, which at first is nothing: as before.
+// A board that shows an older version offers Update (sessionWhere.ts): the same open, with Canvas's in-step hint on its link.
 //
 // Motion: the panel fades and scales in as every kit pop-up does, and not with reduced motion; the rows do not move. Kit tokens
 // only (SessionWhereChip.css). Off, or with nothing known: no button and no panel.
@@ -61,7 +62,7 @@ export function SessionWhere(p: SessionWhereProps) {
                 <span class="session-where-state">{place.state}</span>
               </span>
               {place.open && (
-                <button type="button" class={linkButtonClass("accent", "inline", "hover", "session-where-act")} aria-label={place.open.title} title={place.open.title}
+                <button type="button" class={linkButtonClass("accent", "inline", "hover", "session-where-act")} aria-label={place.open.name ?? place.open.title} title={place.open.title}
                   onClick={() => { const o = place.open; if (!o) return; p.onClose(); p.onOpen(o.to, o.params); }}>{place.open.label}</button>
               )}
             </li>
@@ -141,7 +142,7 @@ export function useSessionWhere(o: UseSessionWhere): { chip: TrailHereOpen | und
     }, () => undefined).finally(() => { if (n === boardAsk.current) source.rest(); });
   }, [source, o.session, asked]);
   const shown = boards && boards.session === o.session ? boards.list : null;
-  const places = useMemo(() => (on ? sessionWhere({ trail: o.trail, ...facts, ...kept, boards: shown }) : []), [on, o.trail, facts, kept, shown]);
+  const places = useMemo(() => (on ? sessionWhere({ session: o.session, trail: o.trail, ...facts, ...kept, boards: shown }) : []), [on, o.trail, facts, kept, shown]);
   const [at, setAt] = useState<{ x: number; y: number; w: number; chip: HTMLButtonElement } | null>(null);
   const has = places.length > 0;
   useEffect(() => { if (!has) setAt(null); }, [has]);

@@ -133,6 +133,7 @@ import {
   arrivalCardIds, bringInPlan, broughtText, broughtWhere, keepSessionCards, litOnArrival, newCards, newsText, readSessionCards, restoreSessionCards, SESSION_CARDS_KEY,
   sessionArrivalRecord, sessionArrivals, useSessionNews, type SessionNews,
 } from "./sessionInStep";
+import { ALREADY_SHOWN, useInStepHint, wantedFirst } from "./sessionUpdate";
 
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -266,6 +267,8 @@ export function App() {
   const surfaceShow = useRef<(params: unknown) => void>(() => {});
   /** Links: follow a link to a frame or shapes (set below, once navigation exists). */
   const linkOpen = useRef<(params: unknown) => void>(() => {});
+  /** Update from the session (sessionUpdate.ts): set below, once New cards from the session exists. */
+  const inStepHint = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
   const boardEpoch = useRef(0);
   // Access can change without a new Room. Retire only notices, not the edits themselves.
@@ -277,6 +280,7 @@ export function App() {
     surfaceShow.current(args);
     void seamActs.current(args);
     linkOpen.current(args);
+    inStepHint.current(args);
     void arrivalActs.current(args);
   }), []);
   /** Hand-offs (handoff.ts): put what another app sent on the board (set each render below, once the board helpers exist). */
@@ -288,7 +292,7 @@ export function App() {
   /** Everyone sees the made mark (madeIn.ts): set each render below, once the board helpers exist. */
   const madeActs = useRef<(frame: ShapeId, name: string, board: string | undefined, sketched?: readonly SketchedPart[]) => Promise<boolean> | null>(() => null);
   // A hand-off the Canvas was opened with is in its first view params.
-  useEffect(() => { try { void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
+  useEffect(() => { try { inStepHint.current(mini.view.params); void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
   const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Describe a diagram (Labs): the Canvas's own `labsDiagram` setting, off by default, heard on the same listener.
@@ -1880,22 +1884,28 @@ export function App() {
   // line. Bring them in: at the end of their lane's frame, one step of Undo, people's stickies untouched. Off: nothing is asked.
   const cardsSource = useMemo(() => { const link = linkApi(); return trailOn && link ? workCardsSource(link) : null; }, [trailOn]);
   const newsBoard = room && copyBoard === roomBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" ? boardKey(room) : null;
+  // Update from the session (sessionUpdate.ts): opened from Creative's Update, the wanted session is looked at first, its offer
+  // takes the focus, or "already shows" is said when nothing is new; when Canvas cannot tell, nothing is said.
+  const hint = useInStepHint(say);
   const findNews = async (src: WorkCardsSource): Promise<SessionNews | null> => {
-    const r = roomRef.current, k = kvApi(), board = boardKey(r);
+    const r = roomRef.current, k = kvApi(), board = boardKey(r), want = hint.wanted(copyBoard);
     if (!r || !k || !board) return null;
     let book: ReturnType<typeof readBook>, records: ReturnType<typeof readSessionCards>;
     try { [book, records] = [readBook(await k.get(TRAIL_BOOK_KEY)), readSessionCards(await k.get(SESSION_CARDS_KEY))]; } catch { return null; }
-    for (const a of sessionArrivals(book, board)) {
+    for (const a of wantedFirst(sessionArrivals(book, board), want)) {
       if (!(a.entry.ids ?? []).some((id) => store.current.doc.has(id as ShapeId))) continue;
       const answer = await src.ask(a.back);
       if (!answer || boardKey(roomRef.current) !== board) continue;
       const { doc, tree } = store.current;
       const found = newCards({ doc, tree, ids: a.entry.ids ?? [], record: records.find((x) => x.key === a.entry.key) ?? null, answer });
+      if (a.session === want) hint.settle(found?.count ? { kind: "news", key: a.entry.key, count: found.count, title: a.title } : { kind: found ? "none" : "unknown", key: a.entry.key });
       if (found?.count) return { key: a.entry.key, title: a.title, count: found.count, answer };
     }
+    if (want) hint.settle({ kind: "unknown" });
     return null;
   };
   const sessionNews = useSessionNews(cardsSource, newsBoard, readOnly || past.open || nav.presenting, findNews, activeApi());
+  inStepHint.current = (params) => { if (hint.take(params, trailOn)) sessionNews.ask(); };
   const bringIn = async () => {
     const n = sessionNews.news, r = roomRef.current, k = kvApi();
     const open = () => !!r && roomRef.current === r && trailRef.current && r.status !== "loading" && r.status !== "closed" && r.status !== "access-removed"
@@ -2318,7 +2328,8 @@ export function App() {
           openTalk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards, open: true }); }} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} open={openInReader} />
       </>}
-      sessionNews={sessionNews.news && { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn() }}
+      sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }
+        : hint.quiet ? { arrival: `quiet:${hint.quiet}`, text: ALREADY_SHOWN } : null}
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
       sendSelection={(to) => void sendSelection(to)}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
