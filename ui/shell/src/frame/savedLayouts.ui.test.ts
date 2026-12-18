@@ -150,6 +150,45 @@ describe("the band's arrange picker", () => {
     expect(JSON.parse(localStorage.getItem(SAVED_LAYOUTS_KEY)!)[0].name).toBe("Shell work");
   });
 
+  it("retains the saved-layout rename draft when typing and tabbing in both directions", async () => {
+    show({ mode: 1, items: [term] });
+    const first = saveCurrentLayout({name: "Review layout"});
+    const other = saveCurrentLayout({name: "Another layout"});
+    const before = localStorage.getItem(SAVED_LAYOUTS_KEY);
+    openPicker();
+    const rename = () => picker()!.querySelector<HTMLButtonElement>('[aria-label="Rename Review layout"]')!;
+    click(rename());
+    const edit = () => picker()!.querySelector<HTMLInputElement>('[aria-label="New name for Review layout"]')!;
+    const input = edit();
+    const commit = picker()!.querySelector<HTMLButtonElement>('.lp-rename .lp-savebtn')!;
+    act(() => {
+      input.focus();
+      input.value = "Weekly review";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const key = (target: Element, k: string, shiftKey = false) => act(() => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true, cancelable: true }));
+    });
+    key(input, "Tab");
+    expect(document.activeElement).toBe(commit);
+    key(commit, "Tab", true);
+    expect(picker()).toBeTruthy();
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("Weekly review");
+    expect(localStorage.getItem(SAVED_LAYOUTS_KEY)).toBe(before);
+    key(input, "Escape");
+    expect(picker()).toBeTruthy();
+    expect(localStorage.getItem(SAVED_LAYOUTS_KEY)).toBe(before);
+    await vi.waitFor(() => expect(document.activeElement).toBe(rename()));
+    click(rename());
+    const again = edit();
+    act(() => { again.value = "Weekly review"; again.dispatchEvent(new Event("input", { bubbles: true })); });
+    key(again, "Enter");
+    expect(savedLayouts.value.find(s => s.id === first.id)?.name).toBe("Weekly review");
+    expect(savedLayouts.value.find(s => s.id === other.id)?.name).toBe("Another layout");
+    await vi.waitFor(() => expect(document.activeElement).toBe(picker()!.querySelector('[aria-label="Rename Weekly review"]')));
+  });
+
   it("lists saved layouts with their kind, the one on screen marked, and pins, updates and deletes them", () => {
     show({ mode: 2, items: [term, notes] });
     const bundle = saveCurrentLayout({ name: "Both" });

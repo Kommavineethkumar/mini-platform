@@ -100,7 +100,7 @@ export function RenameField({ s, onDone }: { s: SavedLayout; onDone: (renamed: b
   };
   const errId = `lp-rename-err-${s.id}`;
   return (
-    <div class="lp-rename">
+    <form class="lp-rename" onSubmit={e => e.preventDefault()}>
       <div class="lp-rename-row">
         <SavedGlyph s={s} w={26} h={18} />
         <input ref={input} class="lp-input" type="text" data-own-escape="" aria-label={`New name for ${s.name}`} value={value} maxLength={MAX_NAME}
@@ -113,7 +113,7 @@ export function RenameField({ s, onDone }: { s: SavedLayout; onDone: (renamed: b
         <button type="button" class="lp-savebtn" onClick={save}>Rename</button>
       </div>
       {error && <div id={errId} class="lp-rename-err" role="alert">{error}</div>}
-    </div>
+    </form>
   );
 }
 
