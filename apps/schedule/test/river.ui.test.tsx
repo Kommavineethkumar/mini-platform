@@ -952,6 +952,107 @@ describe("the River in Schedule", () => {
     expect(root.textContent).not.toContain("That block is already gone.");
   });
 
+  it.each(["confirmed", "removal refused", "copy unconfirmed", "unrelated plan"] as const)("retires a River plan receipt only when its Shared copy is confirmed (%s)", async outcome => {
+    let confirmCopy!: () => void;
+    let finishRemoval!: () => void;
+    const copied = new Promise<void>(resolve => { confirmCopy = resolve; });
+    const removed = new Promise<void>(resolve => { finishRemoval = resolve; });
+    mineUpdate.mockImplementationOnce(async (id, value) => {
+      const entry = { id, value, seq: 7 };
+      mock.mine = [...mock.mine, entry];
+      return entry;
+    });
+    const toShared = vi.fn(async (id: string, value: unknown, _guard: { ifSeq: number }) => {
+      await copied;
+      const entry = { id, value, seq: 12, ...(outcome === "copy unconfirmed" ? { pending: true } : {}) };
+      mock.shared = [...mock.shared, entry];
+      return entry;
+    });
+    const fromPrivate = vi.fn(async (ops: { id: string; ifSeq: number }[], options: { onApplied: () => void }) => {
+      await removed;
+      if (outcome === "removal refused") throw new Error("Fixture source removal refused");
+      mock.mine = mock.mine.filter(entry => entry.id !== ops[0]?.id);
+      options.onApplied();
+    });
+    mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
+      ? { ...scopedRoom(name), get: mineGet, remove: mineRemove, batch: fromPrivate }
+      : { ...scopedRoom(name), get: (id: string) => mock.shared.find(entry => entry.id === id), update: toShared, remove: sharedRemove });
+    const editor = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Edit event"]') ?? document.querySelector<HTMLElement>('[role="dialog"]');
+    const title = "Write the release notes";
+    const newer = "Newer synthetic task";
+    if (outcome === "unrelated plan") {
+      mock.call.mockImplementation(async () => ({ tasks: [
+        { id: "t1", title, due: "2024-02-05" }, { id: "t2", title: newer, due: "2024-02-05" },
+      ] }));
+    }
+    try {
+      await act(async () => render(<App />, root));
+      await vi.waitFor(() => expect(button("River")).toBeTruthy());
+      await act(() => need(button("River"), "River").click());
+      await vi.waitFor(() => expect(buttonStarting(title)).toBeTruthy());
+      await act(() => need(buttonStarting(title), "task").click());
+      await act(() => need(buttonStarting("Plan here"), "Plan here").click());
+      await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
+      const id = need(mineUpdate.mock.calls[0], "original plan")[0];
+      let newerId: string | undefined;
+      if (outcome === "unrelated plan") {
+        await act(() => need(buttonStarting(newer), "second task").click());
+        await act(() => need(buttonStarting("Plan here"), "second Plan here").click());
+        await vi.waitFor(() => expect(root.querySelector(".river-planned")?.textContent).toContain(newer));
+        newerId = need(mineUpdate.mock.calls[1], "second plan")[0];
+        expect(newerId).not.toBe(id);
+      }
+      const stone = () => [...root.querySelectorAll<HTMLButtonElement>(".river-stone")].find((x) => x.textContent?.includes(title));
+      await vi.waitFor(() => expect(stone()?.textContent).toContain("Only me"));
+      await act(() => need(stone(), "original private stone").click());
+      const dialog = need(editor(), "event editor");
+      const choice = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === "Everyone here");
+      await act(() => need(choice, "Everyone here").click());
+      const save = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === "Save");
+      await act(() => need(save, "Save").click());
+      await vi.waitFor(() => expect(toShared).toHaveBeenCalledExactlyOnceWith(id, expect.objectContaining({ title }), { ifSeq: 0 }));
+      expect(root.querySelector(".river-planned")?.textContent).toContain("only on this device");
+      const owned = need(dialog.querySelector<HTMLElement>("input"), "editable focus");
+      owned.focus();
+      expect(document.activeElement === owned).toBe(true);
+
+      await act(async () => { confirmCopy(); await copied; });
+      if (outcome === "copy unconfirmed") {
+        expect(fromPrivate).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(editor()?.textContent).toContain("The destination copy could not be confirmed"));
+        expect(button("Undo")).toBeTruthy();
+        expect(mock.mine.map(x => x.id)).toEqual([id]);
+        return;
+      }
+      expect(fromPrivate).toHaveBeenCalledExactlyOnceWith([{ op: "del", id, ifSeq: 7 }], expect.objectContaining({ onApplied: expect.any(Function) }));
+      expect(mock.shared.filter(x => x.id === id)).toHaveLength(1);
+      expect(mock.mine.some(entry => entry.id === id), "the original still exists while the source response is held").toBe(true);
+      if (newerId) {
+        expect(root.querySelector(".river-planned")?.textContent).toContain(newer);
+        expect(button("Undo")).toBeTruthy();
+      } else {
+        expect(Boolean(root.querySelector(".river-planned")), "a confirmed Shared copy cannot still be advertised as Only me").toBe(false);
+        expect(button("Undo")).toBeUndefined();
+      }
+      expect(document.activeElement === owned).toBe(true);
+      await act(async () => { finishRemoval(); await removed; });
+      if (outcome === "removal refused") {
+        await vi.waitFor(() => expect(editor()?.textContent).toContain("The event was copied, but the old one could not be removed"));
+        expect(mock.mine.map(x => x.id)).toEqual([id]);
+      } else {
+        await vi.waitFor(() => expect(editor()).toBeNull());
+        expect(mock.mine.map(entry => entry.id)).toEqual(newerId ? [newerId] : []);
+      }
+      expect(Boolean(button("Undo"))).toBe(!!newerId);
+      expect(sharedRemove).not.toHaveBeenCalled();
+      expect(mineRemove).not.toHaveBeenCalled();
+    } finally {
+      confirmCopy();
+      finishRemoval();
+    }
+  });
+
+
   it("leaves a block that changed after it was planned", async () => {
     await act(async () => render(<App />, root));
     await vi.waitFor(() => expect(button("River")).toBeTruthy());

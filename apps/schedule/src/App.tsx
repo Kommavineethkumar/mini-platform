@@ -782,6 +782,9 @@ export function App() {
     if (!delivered || delivered.pending || delivered.seq !== written.seq || roomFor(toPrivate) !== destination || roomFor(s.private) !== source) {
       throw new Error("The destination copy could not be confirmed. The original event was kept.");
     }
+    // Undo of the River plan cannot take back a copy that is already in another calendar.
+    const receipt = latestPlan.current;
+    if (receipt?.id === s.id && receipt.private === s.private) setPlanned(null);
     let removed = false;
     try {
       await source.batch([{ op: "del", id: s.id, ifSeq: seq }], { onApplied: () => { removed = true; } });
