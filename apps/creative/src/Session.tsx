@@ -1243,8 +1243,8 @@ interface StageView { id: string; text: string; lane: string; by: string }
 export const STAGE_LABEL = "On screen for everyone";
 /** The Full view button's hint: what it does and its key. */
 export const FULL_VIEW_TITLE = "Show the card on screen big (F)";
-/** The line shown when the host takes the card off screen while someone has it in Full view, and how long it stays. */
-export const OFF_SCREEN_TEXT = "The host took this card off screen.";
+/** The line shown when a card leaves Full view while the session is still running, and how long it stays. */
+export const OFF_SCREEN_TEXT = "This card is no longer on screen.";
 export const OFF_SCREEN_MS = 3000;
 const PENDING_TEXT = "This edit is waiting for confirmation. Teammates may still see the previous version.";
 
