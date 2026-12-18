@@ -171,6 +171,12 @@ Under reduced motion nothing moves: the board's still line says who reacted, a c
 
 The idea comes from Vinny's live-building prototype, "Apps made together", where people wave, react and see each other at work; Creative takes it further by putting each reaction where its sender is and letting the room answer together.
 
+### Labs: Invite people to a session
+
+Off by default. Turn it on in Settings › Labs (`Invite people to a session`) or in Creative's own settings. A session in a shared workspace or project shows `Invite` beside the people at the top. It opens a sheet with a QR code, one line on who can join (`Anyone in Studio can join with this link.`), the link with `Copy link`, `Copy invite message` (the session's name, how to open it and the link, ready for a chat) and `Show to the room`, which fills the window with a large code, the session's name in its kind's colour and how many people are already here, for a shared screen or a projector; Escape or `Done` goes back to the sheet. The code draws itself as round dots that ripple out from the middle, the three corner eyes landing last; under reduced motion it is simply there. The code is dark on light paper in both themes, so cameras can read it. A session on this device only has no `Invite`, because nobody else could open it.
+
+The link is Mini's own deep link, `mini://open?app=dev.mini.creative&view=main&session=…&ws=…` (`prj=…` for a project's session). It names the session and where it lives, never its title or cards. Pasted into Mini's search, it opens that session for someone already in that workspace or project, with the title the list there has; for anyone else the shell says `That link is for a workspace you are not in.` A session that is no longer in the list says so on the list, and nothing opens. Opening a session by its link never adds it to the list or changes it. Links clicked outside Mini do not open Creative yet, so the hint under the link says to paste it into Mini's search.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -269,6 +275,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Card stacks (Labs) | `apps/creative/src/stacks.ts` (stacks, names, `themesOf`), `model.ts` (`Stack`, `StackName`, `removalOf`), `cardLeave.ts`, `Session.tsx`, `styles.css` |
 | Session marks (Labs) | `apps/creative/src/marks.ts` (the glyph field, `litCount`, `markWhen`, what is kept per session), `SessionMark.tsx`, `Home.tsx`, `Session.tsx`, `styles.css` |
 | Writing round (Labs) | `apps/creative/src/round.ts` (the round entry, which cards are face down, piles, counts and words), `RoundBar.tsx`, `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
+| Invite people to a session (Labs) | `apps/creative/src/invite.ts` (the link, what it may carry, who can join), `InviteSheet.tsx`, `invite.css`, `App.tsx` (opening by link), `Session.tsx`; the shell's copy of the link rules in `ui/shell/src/state/openLink.ts`; the QR encoder in `ui/kit/src/qr.ts` |
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, on or off on this device), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

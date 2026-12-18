@@ -1,0 +1,46 @@
+/* Invite people to a session (Labs, InviteSheet.tsx). */
+.invite-sheet .invite-body { display: grid; gap: var(--sp-3); justify-items: stretch; }
+.invite-qr-wrap { display: grid; place-items: center; padding: var(--sp-2) 0 var(--sp-1); }
+
+/* The code is dark dots on light paper in both themes: a reader cannot be trusted with a light-on-dark code. */
+.invite-qr .qr-paper { fill: #ffffff; /* style-ok: a QR code needs light paper in every theme to scan */ }
+.invite-qr .qr-ink { fill: #15161a; /* style-ok: a QR code needs dark ink in every theme to scan */ }
+.invite-qr .qr-ring { fill: none; stroke: #15161a; /* style-ok: a QR code needs dark ink in every theme to scan */ stroke-width: 1; }
+.invite-qr { display: block; border-radius: var(--r-lg); box-shadow: var(--card-shadow); }
+.invite-qr.sheet { width: min(220px, 60vw); height: auto; }
+.invite-qr.room { width: min(56vh, 70vw); height: auto; }
+
+/* The ripple: every dot comes up from its own point, later the further it is from the middle; the eyes land last. */
+.invite-qr .qr-dot, .invite-qr .qr-eye {
+  transform-box: fill-box; transform-origin: center;
+  animation: invite-dot var(--dur-settle) var(--ease-pop) both;
+  animation-delay: calc(var(--dur-slow) * var(--f, 0));
+}
+.invite-qr .qr-eye { animation-name: invite-eye; }
+@keyframes invite-dot { from { opacity: 0; transform: scale(.2); } to { opacity: 1; transform: none; } }
+@keyframes invite-eye { from { opacity: 0; transform: scale(1.35) rotate(-12deg); } to { opacity: 1; transform: none; } }
+
+.invite-who { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0; color: var(--ink2); font-size: var(--fs-body); }
+.invite-who > svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.invite-link { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+.invite-link-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); user-select: all; }
+.invite-how { margin: 0; font-size: var(--fs-sm); }
+.invite-more { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+
+/* "Show to the room": the whole window, one big code, the session's name in its kind's colour. */
+.invite-room { position: fixed; inset: 0; z-index: var(--z-lightbox); display: grid; place-items: center; background: var(--scrim-lightbox); animation: invite-room-in var(--dur-overlay) var(--ease-settle) both; outline: none; }
+.invite-room-card { display: grid; justify-items: center; gap: var(--sp-3); padding: var(--sp-8) var(--sp-10); border-radius: var(--r-3xl); background: var(--sheet); box-shadow: var(--card-lift); max-width: calc(100vw - var(--sp-8)); animation: invite-card-in var(--dur-enter) var(--ease-pop) both; }
+.invite-room-card.meeting { --k: var(--progress); }
+.invite-room-card.brainstorm { --k: var(--agent); }
+.invite-room-card.build { --k: var(--ok); }
+.invite-room-card.review { --k: var(--warn-ink); }
+.invite-room-kind { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--k); font-size: var(--fs-sm); font-weight: 600; }
+.invite-room-title { margin: 0; font-size: var(--fs-title); text-align: center; max-width: 70vw; overflow-wrap: anywhere; }
+.invite-room-here { margin: 0; font-size: var(--fs-lead); color: var(--ink2); }
+.invite-room-link { max-width: min(70vw, 640px); overflow-wrap: anywhere; text-align: center; font-size: var(--fs-sm); color: var(--muted); user-select: all; }
+@keyframes invite-room-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes invite-card-in { from { opacity: 0; transform: translateY(var(--sp-4)) scale(.96); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .invite-qr .qr-dot, .invite-qr .qr-eye, .invite-room, .invite-room-card { animation: none; }
+}

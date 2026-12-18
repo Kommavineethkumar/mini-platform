@@ -242,10 +242,11 @@ describe("which text is a Mini link at all", () => {
 });
 
 describe("the list of params a link may carry", () => {
-  it("names Canvas only, with a pattern for each param", () => {
-    expect(Object.keys(LINK_PARAMS)).toEqual([CANVAS]);
+  it("names Canvas and Creative only, with a pattern for each param", () => {
+    expect(Object.keys(LINK_PARAMS)).toEqual([CANVAS, "dev.mini.creative"]);
     expect(Object.keys(LINK_PARAMS[CANVAS] ?? {}).sort()).toEqual(["board", "go", "prj", "ws"]);
-    expect(LINK_PLACE).toEqual({ [CANVAS]: { workspace: "ws", project: "prj" } });
+    expect(Object.keys(LINK_PARAMS["dev.mini.creative"] ?? {}).sort()).toEqual(["prj", "session", "ws"]);
+    expect(LINK_PLACE).toEqual({ [CANVAS]: { workspace: "ws", project: "prj" }, "dev.mini.creative": { workspace: "ws", project: "prj" } });
   });
 });
 
