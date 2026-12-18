@@ -202,7 +202,7 @@ describe("Moving day", () => {
     expect(box("bookmarks").textContent).toContain("Undo isn't available for this move any more.");
   });
 
-  it("an approval the Browser is waiting on says an undo will not be offered", async () => {
+  it("a move sent for approval keeps its no-undo notice without offering a retry", async () => {
     act(() => { labMoving.value = true; });
     act(() => render(h(MovingPage, props), root));
     await settle();
@@ -211,8 +211,65 @@ describe("Moving day", () => {
     await act(async () => { button("Move in")?.click(); });
     await settle();
     expect(box("bookmarks").dataset.state).toBe("packed");
-    expect(box("bookmarks").textContent).toContain("waiting for your approval in Requests");
+    expect(box("bookmarks").textContent).toContain("sent this move to Requests for approval");
     expect(box("bookmarks").textContent).toContain("can't offer an undo");
+    expect(button("Move in")?.disabled).toBe(true);
+    expect(button("Choose a file…")?.disabled).toBe(false);
+    expect(button("Undo")).toBeUndefined();
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["denied", "pending", "ok"] as const)("keeps a %s Move in receipt after closing and reopening the Lab", async (status) => {
+    const outcomes = {
+      denied: { status: "denied", invocation: "move", error: { code: "request_denied", message: "The Browser declined this move." } },
+      pending: { status: "pending", invocation: "move", request: "fixture", expiresAt: 1234 },
+      ok: { status: "ok", invocation: "move", output: { recognized: true, added: 203, batch: "imp_reopened" } },
+    } as const;
+    let finish: (v: Awaited<ReturnType<typeof api.invoke>>) => void = () => {};
+    const held = new Promise<Awaited<ReturnType<typeof api.invoke>>>((resolve) => { finish = resolve; });
+    act(() => { labMoving.value = true; });
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    await pick();
+    expect(button("Move in")?.disabled).toBe(false);
+    invoke.mockImplementationOnce(() => held);
+    await act(async () => { button("Move in")?.click(); });
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(box("bookmarks").dataset.state).toBe("moving");
+
+    act(() => { labMoving.value = false; });
+    await settle();
+    expect(root.textContent).toContain("Moving day is a lab");
+    finish(outcomes[status]);
+    await settle();
+    expect(root.textContent).not.toContain("203 bookmarks");
+    act(() => { labMoving.value = true; });
+    await settle();
+
+    if (status === "ok") {
+      expect(box("bookmarks").dataset.state).toBe("unpacked");
+      expect(box("bookmarks").textContent).toContain("Moved 203 bookmarks");
+      expect(button("Undo")?.disabled).toBe(false);
+      await act(async () => { button("Undo")?.click(); });
+      await settle();
+      expect(invoke.mock.calls[2]?.[0]).toEqual({ action: UNDO_ACTION, input: { batch: "imp_reopened" } });
+    } else {
+      expect(box("bookmarks").dataset.state).toBe("packed");
+      expect(button("Choose a file…")?.disabled).toBe(false);
+      expect(button("Move in")?.disabled).toBe(true);
+      expect(box("bookmarks").textContent).not.toContain("203 bookmarks");
+      expect(box("bookmarks").textContent).toContain(status === "denied" ? "The Browser declined this move." : "can't offer an undo");
+      expect(button("Undo")).toBeUndefined();
+      expect(invoke).toHaveBeenCalledTimes(2);
+      if (status === "denied") {
+        // A fresh file selection is a new dry run, not an implicit reattempt of the retired move.
+        await pick('<DL><DT><A HREF="https://next-fixture.invalid/">Next</A></DL>');
+        expect(invoke).toHaveBeenCalledTimes(3);
+        expect(invoke.mock.calls[2]?.[0]).toMatchObject({ action: IMPORT_ACTION, input: { dryRun: true, html: expect.stringContaining("next-fixture.invalid") } });
+        expect(button("Move in")?.disabled).toBe(false);
+        expect(box("bookmarks").textContent).not.toContain("The Browser declined this move.");
+      }
+    }
   });
 
   describe("changing workspace while a call is out", () => {

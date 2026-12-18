@@ -194,12 +194,17 @@ export async function moveIn(): Promise<void> {
   try {
     for (const b of started.boxes.filter((x) => x.state === "moving")) {
       // Every result lands in the workspace the press was made in, even if the person has moved on to another.
-      const land = (r: BoxResult) => landIn(home, (m) => finishBox(m, b.kind, r), b.kind);
+      const land = (r: BoxResult, clearCount = false) => landIn(home, (m) => {
+        const next = finishBox(m, b.kind, r);
+        return clearCount ? setCount(next, b.kind, null) : next;
+      }, b.kind);
       if (b.kind === "bookmarks" && started.source === "file" && html) {
         const r = await invoke(IMPORT_ACTION, { html, source: sourceOf(started.source).name });
         if (!r.ok) {
+          // A retired preview cannot be retried. Drop its count before saving the actual move outcome.
+          const clearCount = r.pending || ws !== home || pendingHtml === null;
           if (r.pending && ws === home) pendingHtml = null;
-          land({ ok: false, note: r.pending ? "The Browser is waiting for your approval in Requests. If you approve it there, the bookmarks move, but Mini can't offer an undo for them. Choose the file again to check." : r.note });
+          land({ ok: false, note: r.pending ? "The Browser sent this move to Requests for approval. If it moves after approval, Mini can't offer an undo. Choose the file again to check." : r.note }, clearCount);
           continue;
         }
         const added = r.out.added ?? 0;
