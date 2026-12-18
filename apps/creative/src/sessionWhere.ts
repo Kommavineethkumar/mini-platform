@@ -1,0 +1,128 @@
+// Where this session is (Trail, Labs: Creative `labsTrail`, no switch of its own; docs/design/trail.md "Where this session is").
+// Builder has "Where this app is" and Canvas "Where this frame went"; a review session in Creative had no one place that says
+// where it connects. What it knows was scattered: the board it came from is a chip in the Trail path, the Builder app it reviews
+// is only in the sketch's line, the app a sketch review followed into is in a record nobody sees, and the frame a talk is about
+// is nowhere at all. This is the pure part of one quiet panel that lists them, opened from the session's own chip at the end of
+// its Trail path (SessionWhereChip.tsx):
+//
+// - One row per place, always in this order: the board, the Builder app, the frame a talk is about. Each is the place's app
+//   (Canvas or Builder), its name in words, its state in a short phrase, and at most one action, Open, through the way back
+//   this device already keeps (Trail's book, the sketch reviews' record), checked again by Creative's own rule when it was kept.
+// - Rows only for places this device knows: a stop in the session's Trail path, or the app a sketch's review followed into.
+//   What the session's own room says (a sketch from the board, the app Builder last described, cards marked "Changed in
+//   Builder", how the talk's cards are going) only gives those rows their words; it never makes a row by itself.
+// - A talk session (Talk over the differences) is about one frame on the board it came from, so that stop is the talk's row
+//   rather than a board row: the same place is never listed twice.
+// - Creative cannot know whether a board shows an older version of a session (Canvas never says which board a session was put
+//   on), so no row offers Update: every action only opens.
+//
+// Words only: the names the places had, counts of cards. No people, ids or votes.
+import type { TrailApp, TrailStop } from "@mini/kit";
+import { appOutlineId, isAppOutline, type Card, type Kind } from "./model";
+import { keptSketch } from "./sketchSession";
+import { talkProgress } from "./talkAgain";
+
+/** The panel's name and the chip's: "Where Spring launch is". */
+export const whereLabel = (title: string): string => `Where ${title.trim() || "this session"} is`;
+
+export const BOARD_SKETCH = "The sketch came from here";
+export const STARTED_HERE = "This session started here";
+export const WAS_HERE = "The work was here before";
+export const REVIEWING = "Reviewing this app";
+export const MADE_FROM_SKETCH = "Made from the reviewed sketch";
+export const TALK_FRAME = "The frame this talk is about";
+
+export type SessionPlaceKind = "board" | "app" | "talk";
+
+/** One row: the place, its app's mark, its name and state in words, and its one action (null: words only). */
+export interface SessionPlace {
+  kind: SessionPlaceKind;
+  app: Extract<TrailApp, "canvas" | "builder">;
+  name: string;
+  state: string;
+  open: { label: string; title: string; to: "canvas" | "builder"; params: Record<string, unknown> } | null;
+}
+
+/** What the session's own room says about where it connects (`sessionFacts`). */
+export interface SessionFacts {
+  /** The room keeps a sketch drawn on the board (Review a sketch before it's built). */
+  sketched: boolean;
+  /** The Builder app's name as Builder last described it to this session, when it did. */
+  appName: string | null;
+  /** Cards people wrote that are marked "Changed in Builder". */
+  changed: number;
+  /** How the cards about a part are going (Talk over the differences), counts only. */
+  progress: { cards: number; done: number };
+}
+
+/** What this device knows of the session, beside what its room says. */
+export interface SessionWhereInput extends Partial<SessionFacts> {
+  /** The session's Trail path as kept on this device, oldest first; the sender is the last stop. */
+  trail?: readonly TrailStop[] | null;
+  /** The app a sketch's review followed into (The review follows the sketch into the app), from this device's record. */
+  made?: { project: string; name: string } | null;
+  /** This device started the session as a talk over a frame's differences (Pick the talk up again's record). */
+  talk?: boolean;
+}
+
+const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+
+/** What a session's room says about where it connects, read from its entries. Anything that cannot be read says nothing. */
+export function sessionFacts(kind: Kind, entries: readonly { id: string; value: unknown }[]): SessionFacts {
+  const outline = entries.find((e) => e.id === appOutlineId("builder"))?.value;
+  const appName = isAppOutline(outline) ? outline.outline.title.trim() || null : null;
+  let changed = 0;
+  for (const e of entries) {
+    const c = rec(e.value) as Partial<Card> | null;
+    if (c?.t === "card" && !c.fromApp && rec(c.changed)) changed++;
+  }
+  return { sketched: keptSketch(entries) !== null, appName, changed, progress: talkProgress(kind, entries) };
+}
+
+/** "2 cards changed in Builder", or nothing for none. */
+export const changedWords = (n: number): string => (n > 0 ? `${n} ${n === 1 ? "card" : "cards"} changed in Builder` : "");
+
+/** "3 of 5 cards done", "All 5 cards done", "1 of 1 card done" (Canvas's talk words, as a phrase of its own). */
+export function progressWords(p: { cards: number; done: number } | undefined): string {
+  if (!p || p.cards <= 0) return "";
+  if (p.cards >= 2 && p.done >= p.cards) return `All ${p.cards} cards done`;
+  return `${Math.min(p.done, p.cards)} of ${p.cards} ${p.cards === 1 ? "card" : "cards"} done`;
+}
+
+const joined = (...parts: string[]): string => parts.filter(Boolean).join(" · ");
+
+/** The way back to a stop as Open's target; null when the stop has none. */
+function openOf(app: "canvas" | "builder", name: string, back: Record<string, unknown> | undefined): SessionPlace["open"] {
+  if (!back) return null;
+  const where = app === "canvas" ? "Canvas" : "Builder";
+  return { label: "Open", title: `Open ${name} in ${where}`, to: app, params: back };
+}
+
+/** The rows, in their one order, for the places this device knows. */
+export function sessionWhere(i: SessionWhereInput): SessionPlace[] {
+  const trail = i.trail ?? [];
+  const sender = trail.at(-1);
+  const newest = (app: TrailApp) => [...trail].reverse().find((s) => s.from === app);
+  const board = newest("canvas");
+  const builder = newest("builder");
+  const rows: SessionPlace[] = [];
+  // A talk is about a frame on the board that sent it: that stop is the talk's row, not a board row.
+  const talkStop = i.talk && board && board === sender ? board : null;
+  if (board && !talkStop) {
+    const state = board !== sender ? WAS_HERE : i.sketched ? BOARD_SKETCH : STARTED_HERE;
+    rows.push({ kind: "board", app: "canvas", name: board.title, state, open: openOf("canvas", board.title, board.back) });
+  }
+  const changed = changedWords(i.changed ?? 0);
+  if (i.made) {
+    const name = i.appName || i.made.name;
+    rows.push({ kind: "app", app: "builder", name, state: joined(MADE_FROM_SKETCH, changed), open: openOf("builder", name, { project: i.made.project }) });
+  } else if (builder) {
+    const name = i.appName || builder.title;
+    const state = i.appName ? REVIEWING : builder === sender ? STARTED_HERE : WAS_HERE;
+    rows.push({ kind: "app", app: "builder", name, state: joined(state, changed), open: openOf("builder", name, builder.back) });
+  }
+  if (talkStop) {
+    rows.push({ kind: "talk", app: "canvas", name: talkStop.title, state: joined(TALK_FRAME, progressWords(i.progress)), open: openOf("canvas", talkStop.title, talkStop.back) });
+  }
+  return rows;
+}

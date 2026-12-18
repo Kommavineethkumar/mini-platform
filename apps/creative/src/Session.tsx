@@ -49,6 +49,7 @@ import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
 import { cardIdOf } from "./cardsLink";
 import { ChangedMark } from "./ChangedMark";
 import { ScreenPeek } from "./ScreenPeek";
+import { useSessionWhere } from "./SessionWhereChip";
 import { AboutChip, AboutDraftChip } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
@@ -2489,6 +2490,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     });
     if (current()) handedOff(sent);
   };
+  // Where this session is (Trail, Labs; SessionWhereChip.tsx): the session's own chip opens where it connects, once one is known.
+  const where = useSessionWhere({ session: opening.session, title: opening.title, kind, trail, entries: rs.entries, onOpen: (to, p) => { void openSource(to, p); } });
   const putOnBoard = () => sendFromSession("canvas", () => {
     const read = boardOf(entries, kind, me.id);
     // New cards from the session (Trail, Labs; cardsLink.ts): with the lab on, each note's card id goes too, so the board knows
@@ -2908,10 +2911,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <div class="heading">
           <SessionTitleM title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && !trail && <span class="origin"> · {origin.text}</span>}{originBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void openSource(originBack.app, originBack.params); }}>{`Open in ${APP_NAME[originBack.app]}`}</Button>}</p>
-          {trail && trail.length > 0 && (
+          {(!!trail?.length || !!where.chip) && (
             <div class="session-trail">
-              <Trail stops={trail.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(trailHere[i] ? { here: trailHere[i] } : {}), ...(s.back ? { onOpen: () => { const b = s.back; if (b) void openSource(s.from, b); } } : {}) }))}
-                here={{ app: "Creative", icon: TRAIL_APP_ICON.creative, title: opening.title }} />
+              <Trail stops={(trail ?? []).map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(trailHere[i] ? { here: trailHere[i] } : {}), ...(s.back ? { onOpen: () => { const b = s.back; if (b) void openSource(s.from, b); } } : {}) }))}
+                here={{ app: "Creative", icon: TRAIL_APP_ICON.creative, title: opening.title, ...(where.chip ? { open: where.chip } : {}) }} />
+              {where.sheet}
             </div>
           )}
           {/* The screen in the session (Labs, ScreenPeek.tsx): a small sketch of the Builder app a review session is about. */}
