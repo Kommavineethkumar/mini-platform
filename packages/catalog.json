@@ -17398,6 +17398,22 @@
           ]
         }
       ],
+      "settings": [
+        {
+          "key": "labsStudy",
+          "type": "boolean",
+          "title": "Labs: Study",
+          "description": "Select words on a PDF's page and keep them as an excerpt: it stays softly lit on the page and becomes a card beside it, under its chapter, where you can add your own words and hang one card under another. Map it in Canvas opens the same tree as a mind map whose cards go back to their passage. Kept on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRecall",
+          "type": "boolean",
+          "title": "Labs: Study review",
+          "description": "Review the excerpts you kept with Study on spaced days, on their own page: the passage is covered where you read it, your own words on it are the cue, and you say how well you recalled it, which sets when it comes back. Margin dots show which passages are held, fading or due. Needs Study. Kept on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        }
+      ],
       "capabilities": [
         {
           "id": "host.fs",

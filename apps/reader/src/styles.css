@@ -237,8 +237,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
    each one is on, and the floating toolbar and find bar stay centred over what is left. */
 @media (min-width: 761px) {
   .reader { --pad-l: 0px; --pad-r: 0px; }
-  .reader:has(.side:not(.review)) { --pad-l: 280px; }
-  .reader:has(.side.review) { --pad-r: 340px; }
+  .reader:has(.side:not(.review):not(.study)) { --pad-l: 280px; }
+  .reader:has(.side.review), .reader:has(.side.study) { --pad-r: 340px; }
   .reader:has(.side) .stage { margin-left: var(--pad-l); margin-right: var(--pad-r); }
   /* Beside a panel, pages keep 22 px from each edge of the stage rather than 12 (the 20 px the old 300 px allowance gave). */
   .reader[data-view="page"]:has(.side) .stage { scroll-padding-inline: 10px; }
@@ -575,3 +575,117 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .reader[data-chrome="away"] .readleft { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .readleft { transition: opacity var(--dur-slow) var(--ease); } }
 @media print { .readleft { display: none; } }
+
+/* ------------------------------------------------------------------ Study (Labs: labsStudy; src/study/) */
+/* A card's colour: the kit's state colours, so every theme pack keeps them readable. */
+[data-hue="amber"] { --study-ink: var(--warn); --study-wash: var(--warn-wash); }
+[data-hue="green"] { --study-ink: var(--ok); --study-wash: var(--ok-wash); }
+[data-hue="blue"] { --study-ink: var(--info); --study-wash: var(--info-wash); }
+[data-hue="violet"] { --study-ink: var(--accent); --study-wash: color-mix(in srgb, var(--accent) 14%, transparent); }
+[data-hue="rose"] { --study-ink: var(--danger); --study-wash: var(--danger-wash); }
+.studyMark { position: absolute; z-index: 1; pointer-events: none; box-sizing: border-box; border-radius: var(--r-2xs); background: var(--study-wash); mix-blend-mode: multiply; /* style-ok: under the link layer, over the page picture, as find's marks sit */ }
+:root[data-theme="dark"] .studyMark, .reader[data-hdr="on"] .studyMark { mix-blend-mode: normal; }
+.studyMarks[data-focused] .studyMark { box-shadow: inset 0 -2px 0 var(--study-ink); /* style-ok: an underline the width of a line of text marks the card that is open */ }
+.studyDot { position: absolute; z-index: 3; width: 10px; height: 10px; margin: -5px 0 0 -5px; padding: 0; border: 0; border-radius: var(--r-round); background: var(--study-ink); opacity: .55; cursor: pointer; /* style-ok: above the marks and the link layer so the margin dot takes its press */ }
+.studyDot:hover, .studyDot:focus-visible, .studyMarks[data-focused] .studyDot { opacity: 1; }
+.studyDot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.studyDot::after { content: ""; position: absolute; inset: -8px; }
+
+.side.study { left: auto; right: 0; width: min(340px, 92%); border-right: 0; border-left: 1px solid var(--hair); }
+.study-title { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.study-count { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
+.study-body { display: flex; flex-direction: column; gap: var(--sp-2); }
+.study-empty { color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.study-empty p { margin: 0 0 var(--sp-15); }
+.study-empty-lead { color: var(--ink); }
+.study-tree, .study-kids { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.study-kids .study-kids { padding-left: var(--sp-3); border-left: 1px solid var(--hair); margin-left: var(--sp-1); }
+.study-branch { display: flex; flex-direction: column; gap: var(--sp-1); }
+.study-branch + .study-branch { margin-top: var(--sp-2); }
+.study-chapter { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .02em; text-transform: uppercase; text-align: left; cursor: pointer; }
+.study-chapter:hover:not(:disabled) { color: var(--ink); }
+.study-chapter.quiet, .study-chapter:disabled { cursor: default; }
+.study-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15) var(--sp-2) var(--sp-1) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); cursor: default; }
+.study-card::before { content: ""; position: absolute; left: var(--sp-1); top: var(--sp-15); bottom: var(--sp-15); width: 3px; border-radius: var(--r-pill); background: var(--study-ink); }
+.study-card[data-focused] { box-shadow: inset 0 0 0 1px var(--study-ink); background: var(--study-wash); }
+.study-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.study-quote { margin: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.study-card[data-focused] .study-quote { -webkit-line-clamp: unset; display: block; }
+.study-note { width: 100%; box-sizing: border-box; resize: none; overflow: hidden; min-height: 28px; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--bg); color: var(--ink); font: inherit; font-size: var(--fs-sm); line-height: 1.4; box-shadow: inset 0 0 0 1px var(--hair); }
+.study-note:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.study-card-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); min-height: 26px; }
+.study-page { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-1); height: 22px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.study-page:hover { background: var(--hover); color: var(--ink); }
+.study-acts { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: 0; }
+.study-card:hover .study-acts, .study-card:focus-within .study-acts, .study-card[data-focused] .study-acts { opacity: 1; }
+@media (hover: none) { .study-acts { opacity: 1; } }
+.study-acts .tool { width: 24px; height: 24px; }
+.study-hue { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; cursor: pointer; }
+.study-hue:hover { background: var(--hover); }
+.study-swatch { width: 10px; height: 10px; border-radius: var(--r-round); background: var(--study-ink); }
+.study-undo { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-meta); }
+.study-undo-btn { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); }
+.study-undo-btn:hover { background: var(--hover); }
+.study-undo-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.study-foot { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); }
+.study-room { color: var(--muted); font-size: var(--fs-meta); }
+
+.excerpt-chip { position: absolute; z-index: 16; display: inline-flex; align-items: center; gap: var(--sp-1); height: 30px; padding: 0 var(--sp-15) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--ink); color: var(--bg); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); box-shadow: var(--c-pop-sh, 0 0 0 1px var(--hair2)); cursor: pointer; /* style-ok: above the pages and the side panels, under menus */ }
+.excerpt-chip kbd { opacity: .7; }
+.excerpt-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .excerpt-chip { animation: excerpt-chip-in var(--dur-fast) var(--ease-pop) both; }
+  :root:not([data-motion="reduced"]) .study-card[data-fresh] { animation: study-arrive var(--dur-slow) var(--ease-pop) both; }
+  :root:not([data-motion="reduced"]) .studyMarks .studyMark { transition: box-shadow var(--dur-base) var(--ease); }
+  :root:not([data-motion="reduced"]) .study-acts { transition: opacity var(--dur-fast) var(--ease); }
+}
+@keyframes excerpt-chip-in { from { opacity: 0; transform: translateY(4px) scale(.96); } }
+@keyframes study-arrive { 0% { opacity: 0; transform: translateX(-24px) scale(.96); background: var(--study-wash); } 60% { opacity: 1; } }
+@media (forced-colors: active) {
+  .studyMark { forced-color-adjust: none; background: transparent; mix-blend-mode: normal; box-shadow: inset 0 -2px 0 Highlight; /* style-ok: system colour underline in forced colours */ }
+  .studyDot { forced-color-adjust: none; background: Highlight; opacity: 1; }
+  .study-card::before, .study-swatch { forced-color-adjust: none; background: CanvasText; }
+}
+@media print { .studyMarks, .studyDot, .excerpt-chip, .recall-bar { display: none; } }
+
+/* ------------------------------------------------------------------ Study review (Labs: labsRecall; src/study/recall.ts) */
+/* The passage being recalled is covered where it was read: an opaque wash of its card's colour over each line. */
+.studyMarks[data-covered] .studyMark { z-index: 2; background: color-mix(in srgb, var(--study-ink) 34%, var(--bg)); mix-blend-mode: normal; box-shadow: inset 0 0 0 1px var(--study-ink); /* style-ok: over the page's words so they cannot be read until shown */ }
+.studyMarks[data-covered] .studyDot { opacity: 1; box-shadow: 0 0 0 3px var(--study-wash); /* style-ok: a halo marks the dot of the covered passage */ }
+/* How well each passage is held, on its margin dot: hollow when new, a ring when due, faint when fading, solid when held. */
+.studyDot[data-strength="new"] { background: transparent; box-shadow: inset 0 0 0 2px var(--study-ink); /* style-ok: a hollow dot is a ring, not a shadow */ }
+.studyDot[data-strength="due"] { opacity: 1; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--study-ink); /* style-ok: a ring around the dot says it is due */ }
+.studyDot[data-strength="fading"] { opacity: .4; }
+.studyDot[data-strength="held"] { opacity: .9; }
+
+.recall-bar { position: absolute; z-index: 14; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(560px, calc(100% - 24px)); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2) var(--sp-2); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); /* style-ok: over the pages, under the side panels and notices */ }
+.recall-head { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.recall-progress { flex: 1; height: 3px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.recall-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.recall-head .tool { width: 24px; height: 24px; }
+.recall-ask { display: flex; align-items: center; gap: var(--sp-2); }
+.recall-cue { flex: 1; margin: 0; font-size: var(--fs-sm); line-height: 1.45; }
+.recall-q { display: block; color: var(--muted); font-size: var(--fs-meta); }
+.recall-show { display: inline-flex; align-items: center; gap: var(--sp-1); height: 32px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--ink); color: var(--bg); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
+.recall-show kbd { opacity: .7; }
+.recall-rate { display: flex; flex-direction: column; gap: var(--sp-15); }
+.recall-quote { margin: 0; max-height: 7.5em; overflow: auto; padding-left: var(--sp-15); border-left: 3px solid var(--accent); font-size: var(--fs-sm); line-height: 1.45; }
+.recall-grades { display: grid; margin: 0; padding: 0; border: 0; min-width: 0; grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); }
+.recall-grade { display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); padding: var(--sp-1) var(--sp-05); border: 0; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; box-shadow: inset 0 0 0 1px var(--hair); }
+.recall-grade:hover { background: var(--hover); }
+.recall-grade[data-grade="1"] { box-shadow: inset 0 -2px 0 var(--danger), inset 0 0 0 1px var(--hair); /* style-ok: a coloured underline, not a shadow */ }
+.recall-grade[data-grade="3"] { box-shadow: inset 0 -2px 0 var(--ok), inset 0 0 0 1px var(--hair); /* style-ok: a coloured underline, not a shadow */ }
+.recall-name { display: inline-flex; align-items: center; gap: var(--sp-05); font-weight: var(--fw-medium); }
+.recall-name kbd { opacity: .6; }
+.recall-when { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.recall-show:focus-visible, .recall-grade:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .recall-bar { animation: excerpt-chip-in var(--dur-base) var(--ease-pop) both; }
+  :root:not([data-motion="reduced"]) .recall-progress > span { transition: width var(--dur-base) var(--ease); }
+  :root:not([data-motion="reduced"]) .studyMarks .studyMark { transition: box-shadow var(--dur-base) var(--ease), background-color var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .studyMarks[data-covered] .studyMark { forced-color-adjust: none; background: CanvasText; }
+  .studyDot[data-strength="new"] { background: Canvas; box-shadow: inset 0 0 0 2px Highlight; /* style-ok: system colour ring in forced colours */ }
+  .recall-progress > span { forced-color-adjust: none; background: Highlight; }
+}

@@ -28,6 +28,11 @@ import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
 import type { LinkTarget } from "./view/links";
 import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view/PageScroller";
 import { usePageFind } from "./view/usePageFind";
+import { useStudy } from "./study/useStudy";
+import { StudyPanel } from "./study/StudyPanel";
+import { ExcerptChip } from "./study/ExcerptChip";
+import { recallMarks, useRecall } from "./study/useRecall";
+import { RecallBar } from "./study/RecallBar";
 import { useSaveCopy } from "./view/useSaveCopy";
 import { orderNotices } from "./notices";
 import { usePrint } from "./view/usePrint";
@@ -212,6 +217,7 @@ export function App() {
   const scroller = useRef<HTMLElement | null>(null);
   /** The page view's scroller, while it is mounted. */
   const pagesHandle = useRef<PageScrollerHandle | null>(null);
+  const studyRef = useRef<ReturnType<typeof useStudy> | null>(null);
   const setPagesHandle = useCallback((h: PageScrollerHandle | null) => { pagesHandle.current = h; }, []);
   /** One render queue for the app's lifetime: the page view and the thumbnails now, print later. */
   const [queue] = useState(() => new RenderQueue());
@@ -445,6 +451,9 @@ export function App() {
       if (ref) { void openReview(ref); return; }
       const target = openTarget(p);
       if (!target.path) return;
+      // Study (Labs): Canvas's "Open in Reader" names the excerpt a node of the map came from; it is lit once the study is read.
+      const ex = (p as { excerpt?: unknown } | null)?.excerpt;
+      if (typeof ex === "string" && /^x[a-z0-9]{10}$/.test(ex)) { try { studyRef.current?.arrive(requirePdfPath(target.path), ex); } catch { /* openPath says why */ } }
       // Kin: a hand-off that names the row it came from (its sender stamped by Mini) is remembered for the PDF it opened.
       const source = kinSourceOf(p);
       const visit = commentsContextVisit.current;
@@ -647,6 +656,14 @@ export function App() {
     tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice,
   });
   placesRef.current = places;
+
+  // ---- Study (Labs: the Reader's `labsStudy`; study/) --------------------------------------------------------------------
+  // Excerpts of the PDF become cards beside the pages, under its chapters, and a mind map in Canvas. Off, nothing is read.
+  const study = useStudy({ session, pages: pagesHandle, view: () => ui.current.view(), tell: (t) => mini.ui.toast(t), say: (t) => say(t) }, s);
+  studyRef.current = study;
+  // Recall (Labs: the Reader's `labsRecall`; study/recall.ts): spaced review of the excerpts, each on its own page.
+  const recall = useRecall(study, s, { tell: (t) => mini.ui.toast(t), say: (t) => say(t) });
+  const recallCovered = recall.round && !recall.round.shown ? recall.current?.id ?? null : null;
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned PDF this pane shows, so going back to it opens here.
   useGravityPlace(places.pinned ? places.rowNow() ?? null : null, gravityLab);
 
@@ -1373,7 +1390,7 @@ export function App() {
     }
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
-    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={scrollerFind} handle={setPagesHandle} />;
+    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={scrollerFind} study={presenting ? null : recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on)} handle={setPagesHandle} />;
     if (!presenting || !presented) return scrollerEl;
     const current = () => layers.current.presenting && presented.visit === presentVisit.current
       && session.state.status === "ready" && presented.generation === session.state.generation && ui.current.view() === "page";
@@ -1452,6 +1469,11 @@ export function App() {
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          {study.on && <button type="button" role="menuitem" onClick={() => {
+            setPopover("");
+            if (visibleReviewTools) closeReviewTools(visibleReviewTools);
+            study.setOpen(true);
+          }}><Icon name="bookmark" size={14} />{study.study.excerpts.length ? "Study this PDF" : "Start studying this PDF"}</button>}
           <button type="button" role="menuitem" onClick={() => {
             if (menuVisit.current !== reviewedMenuVisit) return;
             setPopover("");
@@ -1545,6 +1567,14 @@ export function App() {
           </div>
         </aside>
       ))}
+      {ready && !presenting && study.open && !visibleReviewTools && (
+        <StudyPanel api={study} title={s.title || s.name} onGoChapter={go} review={recall.on ? { due: recall.due, start: () => { if (ui.current.view() !== "page") change({ view: "page" }); recall.start(); } } : null}
+          onClose={() => { study.setOpen(false); scroller.current?.focus({ preventScroll: true }); }} />
+      )}
+      {ready && !presenting && recall.round && <RecallBar api={recall} />}
+      {ready && !presenting && study.on && study.keeps && view === "page" && picked?.generation === s.generation && (
+        <ExcerptChip where={() => pagesHandle.current?.selectionEnd?.() ?? null} root={rootRef} stage={scroller} onExcerpt={study.excerpt} />
+      )}
       {propertiesOpen && propertiesFor && (
         <Properties key={propertiesFor.visit} name={s.name} size={session.size()} pages={s.pages} page={s.page}
           properties={currentMetadata?.value ?? null}
