@@ -32,6 +32,7 @@ import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneSwitch";
+import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
@@ -771,6 +772,8 @@ interface LaneProps {
   drag?: Dragging | null;
   onDrag?: (c: CardView | null) => void;
   onDrop?: (lane: string) => void;
+  /** A card carried by a finger is over this lane (Move cards by holding them, Labs): it shows as a pointer drop would. */
+  holdOver?: boolean;
   /** Where the dragged card would stand among this lane's cards (see dropIndex): the drop line is drawn there. */
   dropAt?: number;
   /** The lane's id in the page, for the lane switch that names it; set while lanes show one at a time. */
@@ -817,7 +820,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   // A card about a part: a press on a part in the sketch brings the person here, to write the card.
@@ -830,15 +833,16 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const { lane, cards } = view;
   // A lane that can take the dragged card shows it softly; the one under the pointer says "Drop here" in a dashed edge.
   const takes = dropsOn(drag, lane.id, readonly);
-  const [over, setOver] = useState(false);
+  const [overByPointer, setOver] = useState(false);
+  const over = overByPointer || holdOver;
   useEffect(() => { if (!takes) setOver(false); }, [takes]);
   const onDragOver = (e: DragEvent) => {
     if (!takes) return;
     // Over the middle of a card, the drop goes into a stack with that card (Card stacks), not into the lane.
-    if (stackClaims.has(e)) { if (over) setOver(false); return; }
+    if (stackClaims.has(e)) { if (overByPointer) setOver(false); return; }
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-    if (!over) setOver(true);
+    if (!overByPointer) setOver(true);
   };
   const onDragLeave = (e: DragEvent) => {
     const to = e.relatedTarget;
@@ -996,7 +1000,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   }, [folding]);
   return (
     <section
-      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} hidden={hidden}
+      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} hidden={hidden} data-lane={lane.id}
       role={panel ? "tabpanel" : undefined}
       onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onLaneDrop}
     >
@@ -2635,6 +2639,19 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (narrow && i >= 0) showLane(i);
   }, [board.lanes, aboutTo, narrow, showLane]);
   useSwipe(lanesRef, narrow && room !== null, (step) => showLane(laneStep(at, laneCount, step)));
+  // Move cards by holding them (Labs; HoldCarry.tsx): a finger that rests on a card picks it up and carries it, through the
+  // same drag state a mouse uses, so the lanes, the drop line and Card stacks answer it the same way.
+  const holdLab = useHoldMoveLab();
+  const holdLanes = useMemo(() => board.lanes.map((l) => l.lane.id), [board.lanes]);
+  const holdTitle = useCallback((id: string) => board.lanes.find((l) => l.lane.id === id)?.lane.title ?? "", [board.lanes]);
+  const holdCard = useCallback((id: string) => cardsRef.current.get(id), []);
+  const holdCancel = useCallback(() => onDrag(null), [onDrag]);
+  const hold = useHoldMove({
+    on: holdLab && writable && !loading, lanesRef, narrow, at, showLane, stacks: stacks !== undefined,
+    laneIds: holdLanes, laneTitle: holdTitle, cardOf: holdCard,
+    sameStack: stacks ? (a, b) => (stacks.under.get(a) ?? a) === (stacks.under.get(b) ?? b) : undefined,
+    onLift: onDrag, onDrop, onStack: stacks ? onStackDrop : undefined, onCancel: holdCancel,
+  });
 
   // Card reactions (Labs): each card's reactions, kept card by card so a reaction re-renders only its own card. While
   // the votes are hidden, each person sees only their own reactions: other people's would give a favourite away.
@@ -3095,7 +3112,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
               <LaneColumn
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
-                drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
+                drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)} holdOver={hold.over === l.lane.id}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={hues}
                 marks={marks} pulse={pulse} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
                 stacks={stacks} stackNames={stackNames} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
@@ -3108,6 +3125,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
             {room && live && playOn && <PlaySays live={live} room={room} me={me.id} host={lanesRef} />}
           </div>
+          {holdLab && writable && <HoldMoveSaid said={hold.said} />}
           {showPeople && live && (
             <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
               onKeyDown={e => {
