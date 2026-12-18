@@ -1207,31 +1207,59 @@ describe("teammate", () => {
   }
   const status = () => need(root.querySelector('.prompt-t[role="status"]'), "root.querySelector('.prompt-t[role='status']')").textContent;
 
-  it("retries a failed saved-walkthrough read without contacting Portal or joining", async () => {
+  it.each(["saved", "empty", "newer focus"] as const)("keeps saved-walkthrough retry and its result reachable without contacting Portal (%s)", async (result) => {
     const owner = JSON.stringify(["acct-a", "org-a", "ws-a", "project-a", "u-me"]);
     const key = `browser.walkthrough.follow.v1.${createHash("sha256").update(owner).digest("hex")}`;
-    savedWalkthroughs.set(key, { v: 1, owner, room: "walkthrough-abc", presenter: "u-asha", started: 17, savedAt: Date.now() });
+    if (result !== "empty") savedWalkthroughs.set(key, { v: 1, owner, room: "walkthrough-abc", presenter: "u-asha", started: 17, savedAt: Date.now() });
     const get = need(localWalkthrough.get.getMockImplementation(), "local storage fixture");
-    const rejected = new Error("Fixture read temporarily unavailable");
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => { finish = resolve; });
     let readCount = 0;
     localWalkthrough.get.mockImplementation(async (name) => {
-      if (name === key && ++readCount === 1) throw rejected;
+      if (name === key) {
+        const n = ++readCount;
+        if (n === 1 || n === 2) {
+          if (n === 2) await held;
+          throw new Error("Fixture read temporarily unavailable");
+        }
+      }
       return get(name);
     });
     try {
       await open();
       await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t load your saved walkthrough"));
       expect(button("Check saved walkthrough")).toBeUndefined();
-      expect(readCount).toBe(1);
-      await act(() => { press("Retry saved walkthrough"); press("Retry saved walkthrough"); });
-      await vi.waitFor(() => expect(button("Check saved walkthrough")).toBeDefined());
+      const retry = need(button("Retry saved walkthrough"), "saved walkthrough Retry");
+      await act(async () => { retry.focus(); retry.click(); retry.click(); });
+      await vi.waitFor(() => expect(readCount).toBe(2));
+      expect(button("Retry saved walkthrough")).toBe(retry);
+      expect(retry.getAttribute("aria-busy")).toBe("true");
+      expect(document.activeElement).toBe(retry);
+      finish();
+      await vi.waitFor(() => expect(retry.hasAttribute("aria-busy")).toBe(false));
+      expect(button("Retry saved walkthrough")).toBe(retry);
+      expect(document.activeElement).toBe(retry);
+      const field = need(root.querySelector<HTMLInputElement>('input[placeholder="walkthrough:…"]'), "invite field");
+      await act(async () => {
+        retry.click();
+        if (result === "newer focus") field.focus();
+      });
+      await vi.waitFor(() => expect(button("Retry saved walkthrough")).toBeUndefined());
       expect(root.querySelector('[role="alert"]')).toBeNull();
-      expect(readCount).toBe(2);
+      if (result === "empty") {
+        expect(document.activeElement?.textContent).toBe("No walkthrough from this project is currently saved on this device.");
+        expect(button("Check saved walkthrough")).toBeUndefined();
+      } else {
+        expect(button("Check saved walkthrough")).toBeDefined();
+        if (result === "newer focus") expect(document.activeElement).toBe(field);
+        else expect(document.activeElement?.textContent).toBe("Saved walkthrough from this project");
+      }
+      expect(readCount).toBe(3);
       expect(checkWalkthrough).not.toHaveBeenCalled();
       expect(openRoom).not.toHaveBeenCalled();
       expect(openTab).not.toHaveBeenCalled();
       expect(localWalkthrough.compareExchange).not.toHaveBeenCalled();
-    } finally { localWalkthrough.get.mockImplementation(get); }
+    } finally { finish(); localWalkthrough.get.mockImplementation(get); }
   });
 
   it("remembers one invited walkthrough locally and checks it without joining or opening a page", async () => {

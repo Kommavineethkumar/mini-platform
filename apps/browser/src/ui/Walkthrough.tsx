@@ -269,8 +269,10 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
 
   const savedBinding = useRef(currentWalkthroughBinding()).current;
   const [saved, setSaved] = useState<SavedWalkthrough | undefined>();
-  const [savedReadFailed, setSavedReadFailed] = useState(false);
-  const retrySavedRead = useRef<() => void>();
+  const [savedRead, setSavedRead] = useState<"failed" | "retrying" | "empty">();
+  const retrySavedRead = useRef<(from: HTMLButtonElement) => void>();
+  const savedReadResult = useRef<HTMLSpanElement>(null);
+  const savedReadFocus = useRef<{ from: HTMLButtonElement; dialog: Element; entry: SavedWalkthrough | undefined }>();
   const presenterBinding = useRef(currentWalkthroughBinding(true)).current;
   const [presentation, setPresentation] = useState<SavedWalkthrough | undefined>();
   const [presentationNote, setPresentationNote] = useState("");
@@ -325,16 +327,23 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
     const binding = savedBinding;
     let live = true, reading = false, failed = false;
     const current = () => live && savedCurrent(binding);
-    const load = async () => {
+    const load = async (from?: HTMLButtonElement) => {
       if (!current() || reading) return;
       reading = true;
       failed = false;
-      setSavedReadFailed(false);
+      if (from) setSavedRead("retrying");
       try {
         const entry = await walkthroughResumeStore(mini.kv, binding).read();
-        if (current()) setSaved(entry);
+        if (current()) {
+          const dialog = from?.closest('[role="dialog"]');
+          if (from && dialog && from.ownerDocument.hasFocus() && from.ownerDocument.activeElement === from) {
+            savedReadFocus.current = { from, dialog, entry };
+          }
+          setSaved(entry);
+          setSavedRead(from && !entry ? "empty" : undefined);
+        }
       } catch {
-        if (current()) { failed = true; setSavedReadFailed(true); }
+        if (current()) { failed = true; setSavedRead("failed"); }
       } finally { reading = false; }
     };
     const off = mini.collab.onScope(() => {
@@ -342,15 +351,26 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
         live = false;
         savedScopeActive.current = false;
         setSaved(undefined);
-        setSavedReadFailed(false);
+        savedReadFocus.current = undefined;
+        setSavedRead(undefined);
         setCanResume(false);
         setSavedNote("");
       }
     });
-    retrySavedRead.current = () => { if (failed && !savedAction.current) void load(); };
+    retrySavedRead.current = (from) => { if (failed && !savedAction.current) void load(from); };
     void load();
-    return () => { live = false; retrySavedRead.current = undefined; off(); };
+    return () => { live = false; retrySavedRead.current = undefined; savedReadFocus.current = undefined; off(); };
   }, [savedBinding]);
+  useLayoutEffect(() => {
+    const restore = savedReadFocus.current;
+    savedReadFocus.current = undefined;
+    const result = savedReadResult.current;
+    if (!restore || !result || restore.entry !== saved || !savedBinding || !savedCurrent(savedBinding)) return;
+    // Retry retired after a local read. Don't move to Check: a repeated Enter would contact Portal.
+    const doc = restore.from.ownerDocument;
+    if (!restore.from.isConnected && doc.hasFocus() && doc.activeElement === doc.body &&
+      result.closest('[role="dialog"]') === restore.dialog) result.focus({ preventScroll: true });
+  }, [saved, savedRead]);
   useEffect(() => {
     if (!presenterBinding) return;
     const binding = presenterBinding;
@@ -899,12 +919,14 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
           <Button disabled={busy || savedBusy || !code.trim()} onClick={() => void join()}>Join</Button>
         </section>
         {busy && canConnect() && <p role="status">Connecting to the walkthrough…</p>}
-        {savedReadFailed && <div>
-          <p role="alert">Couldn’t load your saved walkthrough from this device.</p>
-          <Button disabled={savedBusy || busy} onClick={() => retrySavedRead.current?.()}>Retry saved walkthrough</Button>
+        {(savedRead === "failed" || savedRead === "retrying") && <div>
+          {savedRead === "retrying" ? <p role="status">Reading the saved walkthrough from this device…</p>
+            : <p role="alert">Couldn’t load your saved walkthrough from this device.</p>}
+          <Button busy={savedRead === "retrying"} disabled={savedBusy || busy} onClick={(e) => retrySavedRead.current?.(e.currentTarget as HTMLButtonElement)}>Retry saved walkthrough</Button>
         </div>}
+        {savedRead === "empty" && <span ref={savedReadResult} tabIndex={-1} role="status">No walkthrough from this project is currently saved on this device.</span>}
         {saved && <section aria-label="Saved walkthrough" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
-          <span>Saved walkthrough from this project</span>
+          <span ref={savedReadResult} tabIndex={-1}>Saved walkthrough from this project</span>
           <Button disabled={savedBusy || busy} onClick={() => void doSaved("check")}>Check saved walkthrough</Button>
           {canResume && <Button kind="primary" disabled={savedBusy || busy} onClick={() => void doSaved("resume")}>Resume paused</Button>}
           <Button disabled={savedBusy || busy} onClick={() => void doSaved("forget")}>Forget saved walkthrough</Button>
