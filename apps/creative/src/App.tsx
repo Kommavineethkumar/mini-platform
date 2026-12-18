@@ -22,6 +22,7 @@ import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveT
 import type { Ahead } from "./liveAhead";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
+import { INVITE_GONE, readInvite } from "./invite";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
 /** `via`: "form" when it was started from the list's title field, so coming back returns the keyboard there. */
@@ -32,6 +33,9 @@ export function App() {
   /** A session another app sent the person to, until the list knows it. */
   const [sent, setSent] = useState<ScopedOpening | null>(null);
   const [refused, setRefused] = useState(false);
+  /** A session an invite link opened (invite.ts), until the list says what it is. A link names only the session: its title and
+   *  kind come from this workspace's list, and an opening by link never writes to that list. */
+  const [linked, setLinked] = useState<{ session: string; scope: string } | null>(null);
   /** The session the person last came back from, so the list brings its row into view. */
   const [back, setBack] = useState<{ session: string; to?: "title"; listVisit?: object }>();
   const [now, setNow] = useState(() => Date.now());
@@ -79,6 +83,7 @@ export function App() {
       scope = next;
       setOpen(current => current?.scope === key ? current : null);
       setSent(current => current?.scope === key ? current : null);
+      setLinked(current => current?.scope === key ? current : null);
       setRefused(false);
     });
     const handedIn = new Set<string>();
@@ -117,8 +122,15 @@ export function App() {
         setOffer({ ...h, ...(trail ? { trail } : {}), ...(outline ? { outline } : {}), ...(screen ? { screen } : {}), ...(sketch ? { sketch } : {}), ...(sketchKey ? { sketchKey } : {}), ...(seeds ? { seeds } : {}), ...(talk ? { talk } : {}) });
         return;
       }
+      const invite = readInvite(params);
+      if (invite && collab) {
+        accepted = ++delivery;
+        setSent(null); setLinked({ session: invite.session, scope: collab.scope().key }); setRefused(false);
+        return;
+      }
       const opening = parseParams(params);
       if (opening && collab) {
+        setLinked(null);
         accepted = ++delivery;
         const next = { opening, scope: collab.scope().key };
         setOpen(next); setSent(next); setRefused(false);
@@ -152,6 +164,17 @@ export function App() {
     // Listing the session is a convenience: when it cannot be written the session itself still opens, so say nothing.
     room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now() }).catch(() => undefined);
   }, [sent, index.room, list.status, list.readOnly]);
+
+  // An invite opens the session the list knows by that id, as it is listed; one the list does not have is said on Home.
+  useEffect(() => {
+    const room = index.room;
+    if (!linked || !room || list.status === "loading" || room.scope.key !== linked.scope || mini.collab.scope().key !== linked.scope) return;
+    setLinked(null);
+    const info = room.get(linked.session)?.value;
+    if (!info) { setOpen(null); setHandoffProblem(INVITE_GONE); return; }
+    setHandoffProblem(undefined);
+    setOpen({ opening: { session: linked.session, title: info.title, kind: info.kind, ...(info.starts !== undefined ? { starts: info.starts } : {}), ...(info.ends !== undefined ? { ends: info.ends } : {}) }, scope: room.scope.key });
+  }, [linked, index.room, list.status]);
 
   const sendHost = { request: (m: string, path: string) => mini.request(m, path), openView: (o: { app: string; view: string; params: unknown }) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) };
   const openBack = async (back: Back | { app: TrailStop["from"]; params: Record<string, unknown> }) => {
