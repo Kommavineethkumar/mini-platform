@@ -11106,6 +11106,13 @@
           "default": false
         },
         {
+          "key": "labsPins",
+          "type": "boolean",
+          "title": "Labs: Comment pins",
+          "description": "Comment pins on a Creative session's board. Press C, or Comment at the foot of the board, then choose a card or a spot in a lane: a pin in your colour drops there for everyone in the session. Open a pin to reply in a short thread, mention someone with @ (they see the pin glow and get a note), and resolve it when it is done; a resolved pin leaves the board and stays in the list. A pin on a card follows the card, pins close together gather into one bubble that fans out when pressed, and pins a lane has scrolled away wait at its edge. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPlay",
           "type": "boolean",
           "title": "Labs: Playful sessions",
