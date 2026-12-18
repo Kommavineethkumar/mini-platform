@@ -764,7 +764,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "invite",
     name: "Invite people to a session",
-    sentence: "An Invite button in a shared Creative session gives a link and a QR code that bring someone straight into that session, a message to paste into a chat, and a Show to the room card for a shared screen. The link names only the session and its workspace, so it opens for people who are already in that workspace.",
+    sentence: "An Invite button in a shared Creative session gives a link and a QR code that bring someone straight into that session, a message to paste into a chat, and a Show to the room card for a shared screen. The link names only the session and its workspace, so it opens for people who are already in that workspace. Knock first asks people who arrive later to knock, and you let them in.",
     where: "Creative, the Invite button at the top of a shared session",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsInvite" },
   },

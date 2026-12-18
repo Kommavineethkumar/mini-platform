@@ -74,6 +74,8 @@ import { GUIDE_ID, guideOf, type Guide } from "./guide";
 import { GuideLine } from "./GuideLine";
 import { useTemplatesLab } from "./TemplateGallery";
 import { SAVE_TITLE, SAVED_SAID, SaveTemplate } from "./SaveTemplate";
+import { DoorKnocks, DoorScreen, useDoor } from "./KnockDoor";
+import { isGuest } from "./door";
 
 /** No moments: what Occasions adds while its lab is off. */
 const NO_OCCASION_MOMENTS: readonly Moment[] = [];
@@ -1998,6 +2000,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const marksOn = useMarksLab();
   // Invite people (Labs, invite.ts): a button beside the people here, for a shared session only.
   const inviteOn = useInviteLab();
+  // Knock first (door.ts): with the lab on I can close my door from the invite sheet; a door someone else closed is
+  // honoured either way, so their ask to knock reaches everyone.
+  const door = useDoor(live, signalRoom, me.id, inviteOn && !!room && room.scope.kind !== "personal");
   const [inviting, setInviting] = useState(false);
   const loaded = rs.status !== "loading";
   useEffect(() => { if (marksOn && loaded) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, opening.session, board.cards]);
@@ -3080,7 +3085,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </Popover>
       )}
-      {inviting && inviteOn && room && <InviteSheet session={opening.session} title={opening.title} kind={kind} scope={room.scope} here={peers.length} onClose={() => setInviting(false)} />}
+      {inviting && inviteOn && room && <InviteSheet session={opening.session} title={opening.title} kind={kind} scope={room.scope} here={peers.length}
+        door={live ? { closed: !!door.mine, onChange: door.setClosed } : undefined} onClose={() => setInviting(false)} />}
+      <DoorKnocks door={door} onSaid={setSaid} />
+      <DoorScreen door={door} guest={!!room && isGuest(room.scope)} onBack={onBack} />
       {saveOpen && room && (
         <SaveTemplate title={opening.title} kind={kind} cards={saveCards} guide={guide} me={me}
           onClose={() => setSaveOpen(false)} onSaved={() => setSaid(SAVED_SAID)} />
