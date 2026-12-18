@@ -23,9 +23,11 @@ export interface StartOfferProps {
   onCancel: () => void;
   /** Trail (Labs, trail.ts): the whole path the work came by, shown in place of "From X: title"; its chips are the ways back. */
   trail?: ComponentChildren;
+  /** Review a sketch before it's built (Trail, Labs): the session starts with the screen drawn on the board. */
+  sketched?: boolean;
 }
 
-export function StartOffer({ offer, blocked, failed, busy = false, onStart, onBack, onCancel, trail }: StartOfferProps) {
+export function StartOffer({ offer, blocked, failed, busy = false, onStart, onBack, onCancel, trail, sketched = false }: StartOfferProps) {
   const [title, setTitle] = useState(offer.title);
   const [kind, setKind] = useState<Kind>(offer.kind);
   const [picked, setPicked] = useState<readonly boolean[]>(() => offer.cards.map(() => true));
@@ -66,7 +68,7 @@ export function StartOffer({ offer, blocked, failed, busy = false, onStart, onBa
               ))}
             </ul>
           </fieldset>
-        ) : <p class="muted offer-count">The session starts with no cards. People add what they think once it is open.</p>}
+        ) : <p class="muted offer-count">{sketched ? "The session starts with the sketch from the board and no cards. People add what they think once it is open." : "The session starts with no cards. People add what they think once it is open."}</p>}
         {blocked && <p class="offer-why" role="status">{blocked}</p>}
         {failed && <p class="offer-why" role="alert">{failed}</p>}
       </div>

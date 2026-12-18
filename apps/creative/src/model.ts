@@ -195,7 +195,15 @@ export const stackNameId = (card: string): string => `sn:${card}`;
 /** The longest name a stack can have: a theme, not a sentence. */
 export const STACK_NAME_MAX = 40;
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline;
+/**
+ * Review a sketch before it's built (Trail, Labs; sketchSession.ts): the screen a person drew on a board, kept in a review
+ * session started from it under `SKETCH_ID`, words only: where it came from, the frame's name, its parts in page order, when.
+ */
+export interface SketchEntry { t: "sketch"; from: "canvas"; title: string; screen: ScreenWords; at: number }
+/** The one place in a session that holds a sketch from a board. */
+export const SKETCH_ID = "sketch";
+
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -232,6 +240,7 @@ export function sessionProblem(x: unknown): string | null {
 export function itemProblem(x: unknown): string | null {
   if (!isRecord(x)) return "This is not a card.";
   if (x.t === "outline") return isAppOutline(x) ? null : "What the app said of itself cannot be read.";
+  if (x.t === "sketch") return isSketchEntry(x) ? null : "The sketch from the board cannot be read.";
   // A card an app wrote names the app and no person; every other item names who wrote it.
   if (x.t === "card" && x.by === undefined && x.fromApp !== undefined) {
     if (!isFromApp(x.fromApp) || !isTime(x.at)) return "The card does not say which app wrote it.";
@@ -300,6 +309,13 @@ export function isAppOutline(x: unknown): x is AppOutline {
   return jsonChars(x) <= OUTLINE_LIMITS.entryChars;
 }
 
+const SKETCH_KEYS = ["t", "from", "title", "screen", "at"];
+/** A sketch from a board, read strictly: exactly its own keys, from Canvas, a name on one line, a kept screen, a time. */
+export function isSketchEntry(x: unknown): x is SketchEntry {
+  if (!isRecord(x) || x.t !== "sketch" || Object.keys(x).length !== SKETCH_KEYS.length || !SKETCH_KEYS.every((k) => k in x)) return false;
+  return x.from === "canvas" && isText(x.title, OUTLINE_LIMITS.title) && !/[\n\r]/.test(x.title) && isScreenWords(x.screen) && isTime(x.at);
+}
+
 /** A mark holds a time and maybe an app's name, nothing else: no person can ride along in it. */
 export function isChangedMark(c: unknown): c is ChangedMark {
   if (!isRecord(c) || !isTime(c.at) || Object.keys(c).some((k) => k !== "at" && k !== "app")) return false;
@@ -314,6 +330,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   const outline = (value as { t?: unknown }).t === "outline";
   if (outline !== id.startsWith("o:")) return outline ? "What an app said of itself has its own place in a session." : "This place holds what an app said of itself.";
   if (outline && id !== appOutlineId((value as AppOutline).app)) return "What an app said of itself has its own place in a session.";
+  // A sketch from a board lives under its own id, and that id holds nothing else.
+  if (((value as { t?: unknown }).t === "sketch") !== (id === SKETCH_ID)) return id === SKETCH_ID ? "This place holds the sketch from the board." : "The sketch from the board has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
