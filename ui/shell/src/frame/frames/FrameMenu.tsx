@@ -44,7 +44,7 @@ function agentOpen(): boolean {
 function MenuBody({ omit, close, to }: { omit: ReadonlySet<FrameMenuEntry>; close: () => void; to: (kind: "workspace" | "arrange") => void }) {
   const has = (e: FrameMenuEntry) => !omit.has(e);
   const run = (f: () => void) => () => { close(); f(); };
-  const mode = Math.min(layout.value.mode, maxPanes.value);
+  const mode = layout.value.mode;
   const f = focused.value;
   const ws = activeLabel.value.workspace;
   const agent = agentOpen();
