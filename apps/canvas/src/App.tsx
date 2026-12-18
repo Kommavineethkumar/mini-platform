@@ -113,6 +113,8 @@ import { sketchInStepPlan } from "./screenSketch";
 import { MadeMarks, useMadeMarks } from "./MadeMark";
 import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, putBackOps, LINE_UP_MAX, type LineUpPlan, type LineUpWay } from "./lineup";
 import type { LineUpNoteProps } from "./LineUpNote";
+import { listNotesLab } from "./listNotes";
+import { useListNotes } from "./useListNotes";
 import { findLab, findMatches, matchFrame, sameIds, matchWords, selectWords, startIndex, stepIndex, viewFor, type FindLook, type FindMatch } from "./find";
 import { FindBar } from "./FindBar";
 import { heldSketch } from "./sketchMade";
@@ -363,6 +365,7 @@ export function App() {
   const lineUpAct = useRef({ run: (_way: LineUpWay) => {}, can: (_way: LineUpWay): boolean => false });
   // Find on the board (Labs, find.ts): what is typed, the match in view, and how often the bar was asked for.
   const [findOn, setFindOn] = useState(() => { try { return findLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const [listNotesOn, setListNotesOn] = useState(() => { try { return listNotesLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const findOnRef = useRef(findOn);
   findOnRef.current = findOn;
   const [finding, setFinding] = useState<{ query: string; at: ShapeId | null; ask: number } | null>(null);
@@ -591,6 +594,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => setVoteOn(voteLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setLineUpOn(lineUpLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setFindOn(findLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => setListNotesOn(listNotesLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = focusLab(s); setFocusOn(on); if (!on && focusedRef.current) focusAct.current.leave(); }), []);
   useEffect(() => mini.on("settings", (s) => setTimerOn(timerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setFacesOn(facesLab(s))), []);
@@ -1429,6 +1433,12 @@ export function App() {
     viewport: () => vpRef.current, nextId, commit: (ops) => commit(ops), setSelection,
     commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null, say: sayDone,
+  });
+  // Notes from a list (useListNotes.ts, Labs): a plain list pasted on the board becomes sticky notes, and notes copy out as a list.
+  useListNotes({
+    on: listNotesOn, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection: () => selRef.current,
+    layout: () => store.current, stage: () => stageRef.current, viewport: () => vpRef.current, nextId, fits,
+    commit: (ops) => commit(ops), setSelection, copyTarget: readableCopyTarget, pasteTarget, say: sayDone,
   });
   // Describe a diagram (diagram.tsx, Labs): ask the person's model for a diagram, preview it, insert or refine in place.
   const diagram = useDiagram({
