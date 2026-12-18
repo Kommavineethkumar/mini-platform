@@ -36,7 +36,7 @@ import { readBoardShapes, readRoomOnce } from "./boardRead";
 import { FEEDBACK_ROOM, MAX_CHANGED_APP, validNote, type Note, type Thread, type ThreadId } from "./feedback";
 import { isMiniReceipt } from "./nextVersion";
 import { LINK_RULES } from "./links";
-import { textOf, type Doc, type ShapeId } from "./model";
+import { textOf, type Doc, type ShapeId, type SketchedPart } from "./model";
 import type { FeedbackRoom } from "./panelHooks";
 import { INSTEP_KEY, readInStep, type InStepRecord } from "./boardInStep";
 import { fitBoardNotes, keepSketchDone, readSketchDone, SKETCH_DONE_KEY, sketchChanges } from "./sketchChanges";
@@ -157,8 +157,9 @@ export interface BoardFeedbackPane {
   /**
    * Everyone sees the made mark (madeIn.ts): mark `frame` on the board open here as made into the app called `name`, when that is
    * the board `board` names (undefined: the shared board). Null when it is not the board open here; false when it could not be written.
+   * `sketched`: the frame's parts as drawn, kept on it with a first mark (The board remembers the sketch, sketchKept.ts).
    */
-  mark?: (frame: ShapeId, name: string, board: string | undefined) => Promise<boolean> | null;
+  mark?: (frame: ShapeId, name: string, board: string | undefined, sketched?: readonly SketchedPart[]) => Promise<boolean> | null;
 }
 
 /**

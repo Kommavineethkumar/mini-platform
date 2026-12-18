@@ -1,5 +1,5 @@
 import { useLayoutEffect } from "preact/hooks";
-import type { DocOp } from "./model";
+import type { DocOp, SketchedPart } from "./model";
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -277,7 +277,7 @@ export function App() {
   /** Ask the board (askLink.ts): set each render below, once the board helpers exist. */
   const askActs = useRef<(q: WorkQuestion, until: number) => Promise<string | null>>(async () => null);
   /** Everyone sees the made mark (madeIn.ts): set each render below, once the board helpers exist. */
-  const madeActs = useRef<(frame: ShapeId, name: string, board: string | undefined) => Promise<boolean> | null>(() => null);
+  const madeActs = useRef<(frame: ShapeId, name: string, board: string | undefined, sketched?: readonly SketchedPart[]) => Promise<boolean> | null>(() => null);
   // A hand-off the Canvas was opened with is in its first view params.
   useEffect(() => { try { void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
@@ -495,7 +495,7 @@ export function App() {
     ask: (q, until) => askActs.current(q, until),
     // The sketch knows its app (sketchMade.ts): a `made` that names a copy board is kept only while it is the board open here.
     copy: copyBoard && roomRef.current && roomRef.current.status !== "loading" ? { board: copyBoard, doc: store.current.doc } : null,
-    mark: (frame, name, board) => madeActs.current(frame, name, board),
+    mark: (frame, name, board, sketched) => madeActs.current(frame, name, board, sketched),
   }));
   const views = useMemo(
     () => threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame"),
@@ -1757,15 +1757,15 @@ export function App() {
   // Everyone sees the made mark (Labs, Trail; madeIn.ts): the frame a Builder app was made from says so on the board itself, when
   // it is the board open here. Idle on the live board: one step of Undo, as Keeping the board in step writes. Otherwise (mid-gesture,
   // its history open, presenting) the one field goes straight to the room, merged. Null for any other board.
-  madeActs.current = (frame, name, board) => {
+  madeActs.current = (frame, name, board, sketched) => {
     const r = roomRef.current;
     if (!r || r.status === "loading" || (board ?? null) !== copyBoard) return null;
     if (r.readOnly || r.status === "closed" || r.status === "access-removed") return Promise.resolve(false);
     if (mode.current.kind === "idle" && !past.isOpen() && edits.current) {
-      const ops = madeInOps(store.current.doc, frame, name, Date.now());
+      const ops = madeInOps(store.current.doc, frame, name, Date.now(), sketched);
       return Promise.resolve(!ops.length ? !!madeInOf(store.current.doc.get(frame)) : commit(ops));
     }
-    return markInRoom(r, frame, name, Date.now()).catch(() => false);
+    return markInRoom(r, frame, name, Date.now(), sketched).catch(() => false);
   };
   // Ask the board (Labs, Trail; askLink.ts): Builder's question opens a comment thread from Builder on the newest arrival from that
   // app on the shared board open here. The person on this board sees "Builder asked: …" with Undo until someone replies. A

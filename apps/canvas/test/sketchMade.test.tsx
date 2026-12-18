@@ -222,8 +222,10 @@ describe("The sketch knows its app, on a board (Labs, Trail)", () => {
     expect(readBook(appKv.store.get(TRAIL_BOOK_KEY)).at(-1)?.trail.at(-1)).toMatchObject({ from: "builder", title: "Tally", back: { project: "p1" } });
     // On the board only the frame changed: it now says which app it became (the app's name and when; no project, no person).
     const after = await board();
-    const { madeIn, ...frame } = must(after.get("f:1" as ShapeId), "frame");
+    const { madeIn, sketched, ...frame } = must(after.get("f:1" as ShapeId), "frame");
     expect(madeIn).toEqual({ app: "builder", name: "Tally", at: expect.any(Number) });
+    // With the first mark the frame keeps its parts as drawn (The board remembers the sketch, sketchKept.ts).
+    expect(sketched).toEqual([{ k: "heading", t: "Tally" }, { k: "button", t: "Add" }, { k: "field", t: "Name" }, { k: "field", t: "Due date" }]);
     expect(new Map([...after, ["f:1" as ShapeId, frame]])).toEqual(drawn());
 
     const button = must(mark(), "mark");
@@ -301,6 +303,62 @@ describe("The sketch knows its app, on a board (Labs, Trail)", () => {
     await act(async () => { button.click(); });
     await tick(40);
     expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.builder", params: { project: "p1" } }));
+  });
+
+  it("the board remembers the sketch: after an Update the mark gains one line that opens the sketch and the app", async () => {
+    await mount();
+    expect(await made()).toEqual({ ok: true });
+    const kept = (await board()).get("f:1" as ShapeId)?.sketched;
+    expect(kept).toHaveLength(4);
+    // Right after, the frame shows exactly the sketch: nothing to say.
+    expect(root.querySelector(".sketch-kept")).toBeNull();
+    // The app dropped "Due date" and added "Export".
+    const drop = [{ k: "heading", t: "Tally" }, { k: "button", t: "Add" }, { k: "field", t: "Name" }, { k: "button", t: "Export" }];
+    expect(await call("update", { project: "p1", outline: { title: "Tally", groups: GROUPS }, screen: drop })).toEqual({ ok: true, added: 1, gone: 1 });
+    const line = must(root.querySelector<HTMLButtonElement>("button.sketch-kept"), "line");
+    expect(line.textContent).toBe("Keeps 3 of 4 sketched parts, adds 1");
+    expect(line.getAttribute("aria-label")).toBe("Keeps 3 of 4 sketched parts, adds 1, compare the sketch with the app");
+    expect(line.getAttribute("aria-expanded")).toBe("false");
+    expect(line.closest(".pin-at")?.getAttribute("data-frame")).toBe("f:1");
+    // Opened: the sketch part for part, states in words, then what the app added.
+    line.focus();
+    await act(async () => { line.click(); });
+    await tick(40);
+    const pop = must(document.querySelector<HTMLElement>('[role="dialog"][aria-label="The sketch and the app"]'), "panel");
+    expect(line.getAttribute("aria-expanded")).toBe("true");
+    expect(pop.querySelector(".sketch-kept-sum")?.textContent).toBe("The app keeps 3 of 4 sketched parts, and adds 1 part that isn't in the sketch.");
+    const rows = [...pop.querySelectorAll(".sketch-kept-row")].map((r) => `${r.querySelector(".sketch-kept-words")?.textContent} / ${r.querySelector(".sketch-kept-meta")?.textContent}`);
+    expect(rows).toEqual([
+      "Tally / Heading · In the app", "Add / Button · In the app", "Name / Field · In the app", "Due date / Field · Not in the app yet",
+      "Export / Button · Added in the app",
+    ]);
+    expect(pop.querySelectorAll("button")).toHaveLength(0);
+    // Escape closes it, and the focus goes back to the line.
+    await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await tick(40);
+    expect(document.querySelector('[aria-label="The sketch and the app"]')).toBeNull();
+    expect(document.activeElement).toBe(root.querySelector("button.sketch-kept"));
+    // A later Update never rewrites what was first drawn.
+    expect(await call("update", { project: "p1", outline: { title: "Tally", groups: GROUPS }, screen: SCREEN })).toMatchObject({ ok: true });
+    expect((await board()).get("f:1" as ShapeId)?.sketched).toEqual(kept);
+    expect(root.querySelector(".sketch-kept")?.textContent).toBe("Keeps all 4 sketched parts, adds 1");
+  });
+
+  it("everyone on the board sees the line, also where the mark is words only; with the lab off, nothing new", async () => {
+    // Another person's device: the frame keeps its sketch, and the app no longer has "Due date".
+    const doc = transact(drawn(), [
+      ...madeInOps(drawn(), "f:1" as ShapeId, "Tally", 4000, [{ k: "heading", t: "Tally" }, { k: "button", t: "Add" }, { k: "field", t: "Name" }, { k: "field", t: "Due date" }]),
+      { op: "update", id: "r:2" as ShapeId, patch: { notInApp: { at: 4500 } } },
+    ]).doc as Map<ShapeId, Shape>;
+    await mount(doc);
+    expect(root.querySelector(".made-mark-words")).not.toBeNull();
+    expect(must(root.querySelector<HTMLButtonElement>("button.sketch-kept"), "line").textContent).toBe("Keeps 3 of 4 sketched parts");
+    render(null, root);
+    mocks.settings = { labsTrail: false };
+    await act(async () => { render(<App />, root); });
+    await tick(60);
+    expect(root.querySelector(".sketch-kept")).toBeNull();
+    expect(root.querySelector(".made-mark")).toBeNull();
   });
 
   it("told again with the app's new name, the frame's mark follows it for everyone", async () => {

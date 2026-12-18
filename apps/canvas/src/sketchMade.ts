@@ -24,7 +24,7 @@ import { INSTEP_KEY, INSTEP_LIMITS, keepInStep, readInStep, type InStepRecord, t
 import { readBoardShapes } from "./boardRead";
 import type { BoardFeedbackPane } from "./feedbackLink";
 import { BOARD_LIMITS } from "./handoff";
-import { isBox, type BoxShape, type Doc, type ShapeId } from "./model";
+import { isBox, readSketched, SKETCHED_LIMITS, type BoxShape, type Doc, type ShapeId, type SketchedPart } from "./model";
 import { madeInOf, markMadeOnce } from "./madeIn";
 import { kindOfShape } from "./screenSketch";
 import { readBook, TRAIL_BOOK_KEY } from "./trail";
@@ -70,6 +70,15 @@ export function framedParts(doc: Doc, frame: string): SketchRecord["parts"] {
     if (k && w) out.push({ id, k, w, x: s.x, y: s.y, i: i++ });
   }
   return out.sort((a, b) => a.y - b.y || a.x - b.x || a.i - b.i).slice(0, INSTEP_LIMITS.sketch).map((p): SketchRecord["parts"][number] => [p.id, p.k, p.w]);
+}
+
+/**
+ * The parts the frame keeps on the board as the sketch had them when it was made (The board remembers the sketch, sketchKept.ts):
+ * `framedParts` by kind and words, at most 40, each cut to 60 characters, as Make an app from this sends them. None when the frame
+ * holds no part with words.
+ */
+export function sketchedFrom(doc: Doc, frame: string): SketchedPart[] | undefined {
+  return readSketched(framedParts(doc, frame).slice(0, SKETCHED_LIMITS.parts).map(([, k, w]) => ({ k, t: cut(w, SKETCHED_LIMITS.text) })));
 }
 
 /**
@@ -182,10 +191,12 @@ export async function keepMade(m: WorkMade, pane: MadePane, until: number, now: 
   const ok = await run.catch(() => false);
   // Everyone sees the made mark (madeIn.ts): the frame itself says which app it became, on the board open here, else (the shared
   // board only) through its room opened once with presence off. The device's records stand whether or not that could be written.
+  // With the first mark the frame also keeps its parts as drawn (sketchKept.ts), before any Update brings it in step.
   if (ok) {
-    const here = pane.mark?.(m.frame as ShapeId, m.name, m.board) ?? null;
+    const sketched = sketchedFrom(doc, m.frame);
+    const here = pane.mark?.(m.frame as ShapeId, m.name, m.board, sketched) ?? null;
     if (here) await here.catch(() => false);
-    else if (m.board === undefined) await markMadeOnce(collab as MiniCollab, scope, m.frame as ShapeId, m.name, now());
+    else if (m.board === undefined) await markMadeOnce(collab as MiniCollab, scope, m.frame as ShapeId, m.name, now(), sketched);
   }
   if (ok) for (const f of [...listeners]) { try { f(); } catch { /* one listener's trouble is its own */ } }
   return ok;

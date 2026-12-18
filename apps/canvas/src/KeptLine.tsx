@@ -1,0 +1,57 @@
+// The board remembers the sketch (Trail, Labs; sketchKept.ts): beside "Made in Builder · Tally" under a frame, one quiet line,
+// "Keeps 4 of 6 sketched parts", when the frame keeps its sketch and no longer shows exactly that. It is a real button: it opens a
+// small panel (the kit's Popover as a dialog, "The sketch and the app") with one sentence and the sketch's parts in order, each its
+// words over its kind and state ("Button · Not in the app yet"), then, under a hairline, what only the app has. States are words,
+// never colour alone. Escape or a press outside closes it and the focus goes back to the line (the kit's pop-up manager). It only
+// reads, so a board this person can only view shows it too; the panel fades in as every kit pop-up does, and not with reduced motion.
+import { useRef, useState } from "preact/hooks";
+import { Popover } from "@mini/kit";
+import type { KeptCompare, KeptRow } from "./sketchKept";
+import "./sketchKept.css";
+
+/** What the line's button is called: its words, then what pressing it does. */
+export const keptLabel = (k: Pick<KeptCompare, "line">): string => `${k.line}, compare the sketch with the app`;
+/** The panel's name. */
+export const KEPT_TITLE = "The sketch and the app";
+
+function Rows({ rows, label }: { rows: readonly KeptRow[]; label: string }) {
+  return (
+    <ul class="sketch-kept-list" aria-label={label}>
+      {rows.map((r, i) => (
+        <li key={i} class="sketch-kept-row" data-state={r.state}>
+          <span class="sketch-kept-words">{r.words}</span>
+          <span class="sketch-kept-meta">{r.meta}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The line beside a made mark, and the panel it opens. */
+export function KeptLine({ kept }: { kept: KeptCompare }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const open = () => {
+    if (at) { setAt(null); return; }
+    const r = btn.current?.getBoundingClientRect();
+    setAt({ x: Math.round(r?.left ?? 0), y: Math.round(r?.bottom ?? 0) + 4 });
+  };
+  return (
+    <>
+      <button ref={btn} type="button" class="sketch-kept" aria-label={keptLabel(kept)} aria-haspopup="dialog" aria-expanded={at ? "true" : "false"}
+        title="Compare the sketch with the app" onClick={open}>
+        {kept.line}
+      </button>
+      {at && (
+        <Popover x={at.x} y={at.y} width={300} role="dialog" label={KEPT_TITLE} onClose={() => setAt(null)}>
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the panel's body is a scrolling region the keyboard reaches and starts on */}
+          <div class="sketch-kept-pop" tabIndex={0} autofocus>
+            <p class="sketch-kept-sum">{kept.summary}</p>
+            <Rows rows={kept.sketch} label="Sketched parts" />
+            {kept.added.length > 0 && <Rows rows={kept.added} label="Added in the app" />}
+          </div>
+        </Popover>
+      )}
+    </>
+  );
+}

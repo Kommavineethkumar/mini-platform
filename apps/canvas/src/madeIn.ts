@@ -8,13 +8,15 @@
 //   step writes), or, when that board is not open here, once through its room opened with presence off (`markMadeOnce`).
 // - A copy of the frame (Duplicate, Pour, bringing shapes back from history, a copy of the whole board) does not carry it
 //   (`withoutMadeIn`): the copy is not what the app was made from.
+// - The first time a frame is marked, the same op may also keep the parts as the sketch had them then (`sketched`, "The board
+//   remembers the sketch", sketchKept.ts), never rewritten afterwards; a copy leaves that off too.
 // - Deleting the frame takes the mark with it; taking the field off takes the mark away.
 //
 // Pure, but for `markMadeOnce`.
 import type { MiniCollab } from "@mini/sdk";
 import { readRoomOnce } from "./boardRead";
 import { CANVAS_ROOM, type CanvasRoom, type Coords } from "./collab";
-import { isBox, MADE_IN_NAME_MAX, validMadeIn, validShape, type Doc, type DocOp, type MadeIn, type Shape, type ShapeId } from "./model";
+import { isBox, MADE_IN_NAME_MAX, readSketched, validMadeIn, validShape, type Doc, type DocOp, type MadeIn, type Shape, type ShapeId, type SketchedPart } from "./model";
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
 const line = (s: string): string => s.replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ").trim();
@@ -30,19 +32,25 @@ export function madeInOf(s: Shape | undefined): MadeIn | undefined {
   return isBox(s) && s.kind === "frame" && validMadeIn(s.madeIn) ? s.madeIn : undefined;
 }
 
-/** What marks `frame` as made into the Builder app called `name`: one update op, or none when it already says so (or cannot). */
-export function madeInOps(doc: Doc, frame: ShapeId, name: string, now: number): DocOp[] {
+/**
+ * What marks `frame` as made into the Builder app called `name`: one update op, or none when it already says so (or cannot). With
+ * `sketched` (the frame's parts as drawn, sketchMade.ts `sketchedFrom`), a frame marked for the first time keeps them in the same
+ * op; a frame already marked, or already keeping parts, never has them rewritten.
+ */
+export function madeInOps(doc: Doc, frame: ShapeId, name: string, now: number, sketched?: readonly SketchedPart[]): DocOp[] {
   const s = doc.get(frame), words = madeInName(name);
   if (!isBox(s) || s.kind !== "frame" || !words) return [];
-  if (madeInOf(s)?.name === words) return [];
+  const had = madeInOf(s);
+  if (had?.name === words) return [];
   const madeIn: MadeIn = { app: "builder", name: words, at: Math.max(0, Math.round(now)) };
-  return [{ op: "update", id: frame, patch: { madeIn } }];
+  const keep = !had && s.sketched === undefined ? readSketched(sketched ? [...sketched] : undefined) : undefined;
+  return [{ op: "update", id: frame, patch: { madeIn, ...(keep ? { sketched: keep } : {}) } }];
 }
 
-/** A shape as a copy of it is made: without the made mark, which belongs to the frame the app was made from. */
+/** A shape as a copy of it is made: without the made mark, or the sketch it keeps, which belong to the frame the app was made from. */
 export function withoutMadeIn<S extends Shape>(s: S): S {
-  if (!("madeIn" in s)) return s;
-  const { madeIn: _, ...rest } = s as S & { madeIn?: unknown };
+  if (!("madeIn" in s) && !("sketched" in s)) return s;
+  const { madeIn: _, sketched: __, ...rest } = s as S & { madeIn?: unknown; sketched?: unknown };
   return rest as S;
 }
 
@@ -50,10 +58,10 @@ export function withoutMadeIn<S extends Shape>(s: S): S {
  * Mark `frame` straight in `room`, over the frame as stored, merged with whatever else changed there (not a step of Undo): only on
  * a live board this person can write to. True when the frame says so now.
  */
-export async function markInRoom(room: Pick<CanvasRoom, "get" | "batch" | "status" | "readOnly">, frame: ShapeId, name: string, now: number): Promise<boolean> {
+export async function markInRoom(room: Pick<CanvasRoom, "get" | "batch" | "status" | "readOnly">, frame: ShapeId, name: string, now: number, sketched?: readonly SketchedPart[]): Promise<boolean> {
   const seen = room.get(frame);
   if (room.status !== "live" || room.readOnly || !seen || seen.pending) return false;
-  const op = madeInOps(new Map([[frame, seen.value]]), frame, name, now)[0];
+  const op = madeInOps(new Map([[frame, seen.value]]), frame, name, now, sketched)[0];
   if (!op) return madeInOf(seen.value)?.name === madeInName(name);
   if (op.op !== "update") return false;
   await room.batch([{ op: "set", id: frame, value: { ...seen.value, ...op.patch } as Shape, base: seen.value }]);
@@ -64,7 +72,7 @@ export async function markInRoom(room: Pick<CanvasRoom, "get" | "batch" | "statu
  * Mark `frame` on the shared board of `scope` when that board is not open here: open its room just for this with presence off (so
  * nobody is shown on the board), write the one field (`markInRoom`) and close it.
  */
-export async function markMadeOnce(collab: MiniCollab, scope: string, frame: ShapeId, name: string, now: number): Promise<boolean> {
-  const out = await readRoomOnce<Shape, Coords, boolean>(collab, CANVAS_ROOM, validShape, scope, (room) => markInRoom(room, frame, name, now)).catch(() => null);
+export async function markMadeOnce(collab: MiniCollab, scope: string, frame: ShapeId, name: string, now: number, sketched?: readonly SketchedPart[]): Promise<boolean> {
+  const out = await readRoomOnce<Shape, Coords, boolean>(collab, CANVAS_ROOM, validShape, scope, (room) => markInRoom(room, frame, name, now, sketched)).catch(() => null);
   return out === true;
 }
