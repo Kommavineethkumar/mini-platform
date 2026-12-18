@@ -11172,6 +11172,13 @@
           "default": false
         },
         {
+          "key": "labsThumbReach",
+          "type": "boolean",
+          "title": "Labs: Within thumb reach",
+          "description": "Within thumb reach, when a narrow window shows one Creative lane at a time: a small dock rests at the foot of the screen with the lane before and the lane after (one press each), Add a card for the lane shown (it takes you to that lane's add field), a dot per lane with the shown one drawn long and a lane with new cards lit, and, once the live session has started, Raise hand. It steps out of the way while you write or carry a card. Wide windows are unchanged. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTogether",
           "type": "boolean",
           "title": "Labs: Build an app together",

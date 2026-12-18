@@ -63,6 +63,7 @@ The rules are one entry of the session's room (`rules`, validated in `model.ts`)
 
 At 760 px wide or less, the board shows one lane at a time, with a row of lane tabs above it (each with its card count). Swipe the board sideways with one finger to go to the next or previous lane. A card you move to another lane is followed there.
 With `Life on the lane tabs` (Labs) on, the hidden lanes' tabs also show who is there and what is new.
+With `Within thumb reach` (Labs) on, a small dock at the foot of the screen holds the lane before and after, `Add a card` and, once live, Raise hand.
 
 ### Touch
 
@@ -229,6 +230,20 @@ Off by default. Turn it on in Settings › Labs (`Life on the lane tabs`) or in 
 
 A screen reader hears each tab's name, its cards, what is new and who is there (`Shortlist, 5 cards, 2 new, Amy Park here`), and one line when cards arrive out of sight (`2 new cards in Shortlist.`). Under reduced motion nothing pops. In forced colours the faces and the count are outlined.
 
+
+### Labs: Within thumb reach
+
+Off by default. Turn it on in Settings › Labs (`Within thumb reach`) or in Creative's own settings. It shows only in a narrow window (one lane at a time); a wide window is unchanged.
+
+On a phone held in one hand the top of the screen is the hardest to reach, and that is where the lane tabs and the live bar sit. A small dock rests at the foot of the screen instead, clear of the home indicator:
+
+- **The lanes either side:** one press goes back or on (`Back to Ideas`, `On to Shortlist`). At the first or last lane that button is dimmed. The tabs stay at the top for reading.
+- **Add a card:** the lane's own wording and its name (`Add an idea · Ideas`); a press takes you to that lane's add field, wherever it is in a long lane. Someone who can only look sees the lane's name instead.
+- **A dot per lane:** the shown lane's dot stretches long, and with `Life on the lane tabs` on, a hidden lane with cards new to you glows in the session's colour.
+- **Raise hand:** once the live session has started.
+
+The dock rises in once, the lane's name slides in from the side the lane came from, and the dock steps down out of the way while you write or edit a card or carry one, coming back when you are done. Every target is at least 44 px. Under reduced motion nothing moves; in forced colours the dock and its dots are outlined. In a right-to-left language the arrows turn round.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -334,5 +349,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Move cards by holding them (Labs) | `apps/creative/src/holdMove.ts` (targets, paging, scrolling, lean and words), `HoldCarry.tsx` (the touch path and the copy that follows the finger), `holdMove.css`, `LaneSwitch.tsx` (no swipe while a card is carried), `Session.tsx` |
 | Live sessions from the Schedule (Labs) | `apps/creative/src/liveAhead.ts` (reading Schedule's answer, warmth, answers, nudges), `LiveTickets.tsx`, `liveAhead.css`, `App.tsx`, `Home.tsx`; Schedule's side: `apps/schedule/src/liveAhead.ts` (action `schedule.live.upcoming.v1`), `planLive.ts` |
 | Life on the lane tabs (Labs) | `apps/creative/src/laneLife.ts` (who is in each lane, what is new, words), `LaneLifeWatch.tsx` (follows the board and the live session), `laneLife.css`, `LaneSwitch.tsx` (draws it in each tab), `Session.tsx` |
+| Within thumb reach (Labs) | `apps/creative/src/thumbReach.ts` (what the dock offers, dots, slide side), `ThumbDock.tsx` (draws it, Raise hand), `thumbDock.css`, `Session.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

@@ -1,0 +1,54 @@
+/* Within thumb reach (Labs; thumbReach.ts, ThumbDock.tsx). A narrow session's lane tabs and live bar sit at the top,
+   where a thumb reaches worst. This dock rests at the foot of the screen instead, clear of the home indicator: the lane
+   before and after, "Add a card" for the lane shown, one dot per lane and, once live, Raise hand. It rises in once; the
+   lane's name slides in from the side the lane came from; the shown lane's dot stretches; a lane with new cards glows.
+   It steps down out of the way while you write a card or carry one, and comes back when you are done. */
+.creative-app .thumb-dock {
+  position: sticky; bottom: calc(var(--safe-bottom) + var(--sp-2)); z-index: 5; /* style-ok: above the cards it floats over, below menus */
+  grid-column: 1 / -1; justify-self: center; box-sizing: border-box; width: min(100%, 440px);
+  display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1);
+  border: 1px solid var(--hair); border-radius: var(--r-3xl);
+  background: color-mix(in srgb, var(--raised) 86%, transparent); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  box-shadow: var(--pill-shadow);
+  transition: transform var(--dur-enter) var(--ease), opacity var(--dur-base) var(--ease);
+}
+.creative-app .thumb-dock > .ib { flex: none; min-width: 44px; min-height: 44px; border-radius: var(--r-pill); }
+.creative-app .thumb-dock > .ib:disabled { opacity: .35; }
+.creative-app .thumb-dock > .ib svg:dir(rtl) { transform: scaleX(-1); }
+.creative-app .thumb-mid { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); }
+.creative-app .thumb-add { box-sizing: border-box; width: 100%; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: color-mix(in srgb, var(--k) 18%, transparent); color: var(--ink); font: inherit; font-size: var(--fs-body); cursor: pointer; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.creative-app .thumb-add > svg { flex: none; color: var(--k-ink, var(--ink)); }
+.creative-app .thumb-add:hover { background: color-mix(in srgb, var(--k) 26%, transparent); }
+.creative-app .thumb-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .thumb-add-words, .creative-app .thumb-title { min-width: 0; display: inline-flex; align-items: baseline; gap: var(--sp-1); overflow: hidden; white-space: nowrap; }
+.creative-app .thumb-add-label { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; }
+.creative-app .thumb-add-lane { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; }
+.creative-app .thumb-title { min-height: 44px; align-items: center; font-weight: var(--fw-semibold); }
+/* One dot per lane, 5px apart enough for the shown one to stretch without touching its neighbours. */
+.creative-app .thumb-dots { display: inline-flex; align-items: center; gap: var(--sp-2); height: 6px; }
+.creative-app .thumb-dot { width: 5px; height: 5px; border-radius: var(--r-pill); background: var(--hair2, var(--muted)); transition: transform var(--dur-enter) var(--ease-pop, var(--ease)), background-color var(--dur-base) var(--ease); }
+.creative-app .thumb-dot.on { background: var(--ink); transform: scaleX(2.6); }
+.creative-app .thumb-dot.fresh { background: var(--k); box-shadow: 0 0 0 2px color-mix(in srgb, var(--k) 30%, transparent); /* style-ok: a soft halo round a lit dot */ }
+/* Writing a card (the add field or a card being edited) or carrying one: the dock steps down out of the way. */
+.creative-app .work:has(.lane-add:focus-within, .card-edit, .lanes[data-carrying]) > .thumb-dock { transform: translateY(calc(100% + var(--sp-4) + var(--safe-bottom))); opacity: 0; pointer-events: none; }
+@keyframes creative-dock-in { from { opacity: 0; transform: translateY(calc(100% + var(--sp-4))); } to { opacity: 1; transform: none; } }
+@keyframes creative-thumb-in { from { opacity: 0; transform: translateX(calc(14px * var(--thumb-from, 1))); } to { opacity: 1; transform: none; } }
+@keyframes creative-dot-glow { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+:root:not([data-motion="reduced"]) .creative-app .thumb-dock { animation: creative-dock-in var(--dur-enter) var(--ease-pop, var(--ease)) both; }
+:root:not([data-motion="reduced"]) .creative-app .thumb-mid [data-from] { animation: creative-thumb-in var(--dur-enter) var(--ease, ease-out) both; }
+:root:not([data-motion="reduced"]) .creative-app .thumb-dot.fresh { animation: creative-dot-glow var(--dur-loop) var(--ease) 2; }
+.creative-app .thumb-mid [data-from="prev"], .creative-app .thumb-mid [data-from="next"]:dir(rtl) { --thumb-from: -1; }
+.creative-app .thumb-mid [data-from="prev"]:dir(rtl) { --thumb-from: 1; }
+@media (pointer: coarse) {
+  :root:not([data-motion="reduced"]) .creative-app .thumb-add:active { transform: scale(.98); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .thumb-dock, .creative-app .thumb-mid [data-from], .creative-app .thumb-dot, .creative-app .thumb-add { animation: none; transition: none; }
+}
+:root[data-motion="reduced"] .creative-app :is(.thumb-dock, .thumb-dot, .thumb-add) { transition: none; }
+@media (forced-colors: active) {
+  .creative-app .thumb-dock { border-color: ButtonText; background: Canvas; }
+  .creative-app .thumb-add { border: 1px solid ButtonText; }
+  .creative-app .thumb-dot { forced-color-adjust: none; background: CanvasText; }
+  .creative-app .thumb-dot.on, .creative-app .thumb-dot.fresh { background: Highlight; box-shadow: none; }
+}
