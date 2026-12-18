@@ -33,7 +33,7 @@ import { App } from "../src/App";
 import { KeptLine } from "../src/KeptLine";
 import type { Outline } from "../src/handoff";
 import { validShape, type BoxShape as Shape, type ShapeId } from "../src/model";
-import type { KeptCompare } from "../src/sketchKept";
+import { keptRow, type KeptCompare } from "../src/sketchKept";
 import { TALK_LABEL, TALK_LIMITS, talkCard, talkCards, toCreativeTalk } from "../src/talkOver";
 
 function must<T>(v: T | null | undefined, what = "value"): T {
@@ -109,6 +109,33 @@ describe("the action in the list", () => {
     render(null, root);
     await act(async () => { render(<KeptLine kept={kept([{ text: "Not in this frame now: the field “Name”", part: { k: "field", t: "Name" } }])} />, root); });
     expect((await open()).querySelectorAll("button")).toHaveLength(0);
+  });
+
+  it.each([12, 13, 14])("describes only the differences left out of the starting cards (%i differences)", async (n) => {
+    const sketch: WorkScreen = [{ k: "heading", t: "Tally" }];
+    const frame: WorkScreen = [...sketch, ...Array.from({ length: n }, (_, i) => ({ k: "field" as const, t: `Field ${i}` }))];
+    const compare = must(compareWorkScreens(sketch, frame));
+    const talk = talkCards(compare.rows);
+    const onTalk = vi.fn();
+    await act(async () => { render(<KeptLine kept={{
+      ...kept(talk), counts: compare.counts,
+      sketch: compare.rows.filter((r) => r.state !== "added").map(keptRow),
+      added: compare.rows.filter((r) => r.state === "added").map(keptRow),
+    }} onTalk={onTalk} />, root); });
+    const panel = await open();
+    const button = must(panel.querySelector("button"), "Talk it over");
+    expect(panel.querySelectorAll('[data-state="added"]')).toHaveLength(n);
+    const description = button.getAttribute("aria-describedby");
+    if (n === 12) {
+      // The regular title tooltip is not an omitted-differences description.
+      expect(description).toBeNull();
+    } else {
+      const id = must(description, "limit description");
+      expect(document.getElementById(id)?.textContent).toBe(
+        `The review can start with the first 12 of ${n} differences. ${n === 13 ? "1 stays" : "2 stay"} on this board.`,
+      );
+    }
+    expect(onTalk).not.toHaveBeenCalled();
   });
 
   it("is one quiet button that closes the list and starts the session", async () => {
