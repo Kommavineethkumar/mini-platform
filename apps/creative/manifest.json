@@ -142,6 +142,13 @@
       "default": false
     },
     {
+      "key": "labsCommands",
+      "type": "boolean",
+      "title": "Labs: Session commands",
+      "description": "Session commands in Creative: K outside a field opens a bar over the session. Type to find any action (vote, label, move, react, raise your hand, start a timer, show people, copy the summary), a card by its words, or a person by name (or @ to list everyone here: Enter goes to the card they are looking at). Plain words become a new card in the lane you are in, or in the lane they start with (Risks: …). 1 to 5 send a reaction and H raises your hand while a session runs, N on a card goes to its lane's add field. Each row shows its key, and the first time you use one from the bar a small tip says which key does it next time. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsHoldMove",
       "type": "boolean",
       "title": "Labs: Move cards by holding them",
