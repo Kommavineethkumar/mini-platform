@@ -6,6 +6,7 @@
 
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { ROUND_ID, roundProblem, type Round } from "./round";
+import { stickerProblem, type Sticker } from "./stickers";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -213,7 +214,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | Sticker;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -265,6 +266,8 @@ export function itemProblem(x: unknown): string | null {
   // Session helper (Labs; helperItems.ts): the helper being in the session, and its notes. Both name the person they came from.
   if (x.t === "helper") return helperProblem(x);
   if (x.t === "helpnote") return noteProblem(x);
+  // Stickers and stamps (Labs; stickers.ts): one person's sticker on one card, where it sits.
+  if (x.t === "sticker") return stickerProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -468,7 +471,7 @@ function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname") {
+    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "sticker") {
       let list = idx.get(e.value.card);
       if (!list) {
         list = [];
@@ -677,11 +680,11 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    // Its votes, its reactions and its place in a stack (Labs) go with it, and come back with its Undo.
+    // Its votes, its reactions, its place in a stack and its stickers (Labs) go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "sticker") && e.value.card === card) ops.push({ op: "del", id: e.id });
   return ops;
 }
 
