@@ -6,6 +6,8 @@
 
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { ROUND_ID, roundProblem, type Round } from "./round";
+import { PLAN_ID, planProblem, type Plan } from "./hostPlan";
+import { LEAD_ID, leadProblem, type Lead } from "./lead";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -213,7 +215,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | Plan | Lead;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -262,6 +264,10 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "stackname") return isText(x.card, LIMITS.id) && isText(x.name, STACK_NAME_MAX) ? null : `Give the stack a name of up to ${STACK_NAME_MAX} characters.`;
   // Writing round (Labs; round.ts): when it starts and ends, and who started it.
   if (x.t === "round") return roundProblem(x);
+  // Session plan (Labs; hostPlan.ts): the steps, the one on now, and who set it.
+  if (x.t === "plan") return planProblem(x);
+  // Follow the host (Labs; lead.ts): whether the room follows the host, and the latest call to a card.
+  if (x.t === "lead") return leadProblem(x);
   // Session helper (Labs; helperItems.ts): the helper being in the session, and its notes. Both name the person they came from.
   if (x.t === "helper") return helperProblem(x);
   if (x.t === "helpnote") return noteProblem(x);
@@ -357,6 +363,10 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if (((value as { t?: unknown }).t === "sketch") !== (id === SKETCH_ID)) return id === SKETCH_ID ? "This place holds the sketch from the board." : "The sketch from the board has its own place in a session.";
   // A writing round lives under its own id, and that id holds nothing else.
   if (((value as { t?: unknown }).t === "round") !== (id === ROUND_ID)) return id === ROUND_ID ? "This place holds the writing round." : "The writing round has its own place in a session.";
+  // A session plan lives under its own id, and that id holds nothing else.
+  if (((value as { t?: unknown }).t === "plan") !== (id === PLAN_ID)) return id === PLAN_ID ? "This place holds the session plan." : "The session plan has its own place in a session.";
+  // The host's lead lives under its own id, and that id holds nothing else.
+  if (((value as { t?: unknown }).t === "lead") !== (id === LEAD_ID)) return id === LEAD_ID ? "This place holds the host's lead." : "The host's lead has its own place in a session.";
   // The helper lives under its own id, and its notes under theirs.
   if (((value as { t?: unknown }).t === "helper") !== (id === HELPER_ID)) return id === HELPER_ID ? "This place holds the session helper." : "The session helper has its own place in a session.";
   if (((value as { t?: unknown }).t === "helpnote") !== id.startsWith(NOTE_PREFIX)) return id.startsWith(NOTE_PREFIX) ? "This place holds a note from the session helper." : "A note from the session helper has its own place in a session.";
