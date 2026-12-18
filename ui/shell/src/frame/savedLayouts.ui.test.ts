@@ -82,7 +82,7 @@ describe("the band's arrange picker", () => {
       expect(currentChoice('[aria-checked="true"]')).toBe("3 panes");
       expect(choices()?.querySelector<HTMLButtonElement>('[aria-label="3 panes"]')?.disabled).toBe(true);
       expect(choices()?.querySelector<HTMLButtonElement>(`[aria-label="${fits}"]`)?.disabled).toBe(false);
-      expect(widthNote()?.textContent).toContain(`This window fits ${fits}.`);
+      expect(widthNote()?.textContent).toBe(`Your 3-pane layout is kept. You can choose up to ${fits} at this width.`);
       expect(layout.value).toEqual(retained);
       openPicker(); // toggle closed before another width
     }
