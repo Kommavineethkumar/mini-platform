@@ -51,8 +51,8 @@ describe("names and sizes", () => {
     expect(sellingPoint(chromium({ features: {} }))).toBe("For developers: DevTools and Chromium compatibility.");
   });
   it("lists features", () => {
-    expect(featureRows(chromium()).map((r) => [r.label, r.value, r.on])).toEqual([["Extensions", "Chrome extensions", true], ["DevTools", "Supported", true], ["DRM video", "Protected video plays in Built-in", false]]);
-    expect(featureRows(system({ features: { devtools: true, drm: [] } })).find((r) => r.label === "DRM video")!.value).toBe("Not supported");
+    expect(featureRows(chromium()).map((r) => [r.label, r.value, r.on])).toEqual([["Extensions", "Chrome extensions", true], ["DevTools", "Supported", true], ["DRM video", "No result reported", false]]);
+    expect(featureRows(system({ features: { devtools: true, drm: [] } })).find((r) => r.label === "DRM video")!.value).toBe("No key systems reported");
     expect(featureSummary(system())).toEqual(["DevTools", "DRM (FairPlay)"]);
     expect(featureRows(webkit()).every((r) => !r.on)).toBe(true);
   });

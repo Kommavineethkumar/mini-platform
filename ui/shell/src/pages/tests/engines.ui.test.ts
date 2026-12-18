@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { EngineInfo, SwitchResult } from "../../api/client";
-import { api } from "../../api/client";
+import { api, normalizeEngines } from "../../api/client";
 import { apps } from "../../state/store";
 import { Engine, EngineRow, SwitchDialog } from "../settings/engine";
 import { EngineChoice } from "../onboarding/EngineStep";
@@ -57,7 +57,7 @@ describe("Settings › Browser engine", () => {
     expect(row.textContent).toContain("DevTools: Supported");
     expect(row.textContent).toContain("Chromium · developer preview");
     expect(row.textContent).toContain("Intended for developers. A testing build (Chrome for Testing); updates come through Mini.");
-    expect(row.textContent).toContain("DRM video: Protected video plays in Built-in");
+    expect(row.textContent).toContain("DRM video: No result reported");
     expect(row.textContent).toContain("Download 203 MB");
     expect(must(root.querySelector('[data-engine="system"]')).getAttribute("data-status")).toBe("current");
     expect(must(root.querySelector('[role="switch"]')).getAttribute("aria-checked")).toBe("true");
@@ -501,4 +501,32 @@ describe("first-run step: How should Mini browse?", () => {
     expect([...root.querySelectorAll('[role="radio"]')].map((c) => c.getAttribute("data-engine"))).toEqual(["system", "dev.mini.engine.webkit", "dev.mini.engine.chromium"]);
     expect(must(root.querySelector('[data-engine="system"]')).textContent).toContain("WebView2");
   });
+});
+
+it.each([
+  { case: "a new unprobed pack", features: { drm: [], drmProbed: false }, copy: "Not checked" },
+  { case: "a probe found no keys", features: { drm: [], drmProbed: true }, copy: "No key systems reported" },
+  { case: "a probe reported one key", features: { drm: ["com.widevine.alpha"], drmProbed: true }, copy: "com.widevine.alpha" },
+  { case: "the older host did not report DRM", features: {}, copy: "No result reported" },
+  { case: "the pack says it is not checked", features: { drm: ["com.widevine.alpha"], drmProbed: false }, copy: "Not checked" },
+])("labels DRM reports without promising protected playback when $case", async ({ features, copy }) => {
+  vi.stubGlobal("navigator", { ...navigator, userAgent: "Mozilla/5.0 (X11; Linux x86_64)" });
+  const rows = normalizeEngines({ current: "system", engines: [
+    system({ label: "System", features: { drm: [] } }),
+    chromium({ features, downloaded: true }),
+  ] });
+  const onPress = vi.fn();
+  const controls = { busy: false, onDownload: onPress, onStop: onPress, onSwitch: onPress, onRemove: onPress, onGet: onPress };
+  await act(() => { render(h("div", null,
+    h(EngineRow, { ...controls, e: must(rows[0]), status: "current" }),
+    h(EngineRow, { ...controls, e: must(rows[1]), status: "ready" }),
+  ), root); });
+  const builtIn = must(root.querySelector('[data-engine="system"]'));
+  const pack = must(root.querySelector('[data-engine="dev.mini.engine.chromium"]'));
+  expect(builtIn.textContent).toContain("Built-in · WebKit (GTK)");
+  expect(pack.textContent).toContain(`DRM video: ${copy}`);
+  expect(builtIn.textContent).toContain("DRM video: No key systems reported");
+  expect(text()).not.toContain("Protected video plays in Built-in");
+  expect(pack.getAttribute("data-status")).toBe("ready");
+  expect(onPress).not.toHaveBeenCalled();
 });
