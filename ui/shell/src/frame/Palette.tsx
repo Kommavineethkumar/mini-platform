@@ -11,7 +11,7 @@ import type { ActionInfo } from "@mini/types";
 import { needsComputer } from "@mini/types/needsComputer";
 import { loadUsage, usageInfo } from "../state/usage";
 import { activeChordHints, shortcutOs } from "../state/shortcuts";
-import { formatChord } from "../state/shortcutsModel";
+import { DEFAULT_KEYS, formatChord, platformKeys } from "../state/shortcutsModel";
 import { api } from "../api/client";
 import { framesOf, post } from "./bridge";
 import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
@@ -202,10 +202,17 @@ export const symbolItem = (s: SymbolEntry): PaletteItem => ({
   keywords: symbolWords(s).slice(1), data: { symbol: s.value },
 });
 
-/** The chord that runs a command row on its own, as the person has it now; null for rows that are not shell commands or have no key. */
+/** The key a command carries that no binding does (`shortcut`: F11 for Full screen); a bound command follows its binding, so a rebind shows. */
+const carriedKey = (c: { name: string; shortcut?: string }): string | undefined => (c.name in DEFAULT_KEYS || c.name in platformKeys(shortcutOs) ? undefined : c.shortcut);
+
+/**
+ * The chord that runs a command row on its own, as the person has it now; null for rows that are not shell commands or have no key.
+ * A key the command itself carries (`data.key`, its `shortcut`: F11 for Full screen, which is no binding) stands in when the
+ * bindings have none.
+ */
 export function rowKeyHint(it: PaletteItem, hints: ReadonlyMap<string, string>): string | null {
-  const cmd = it.kind === "view" && it.id.startsWith("command:") ? (it.data as { command?: string } | undefined)?.command : undefined;
-  const chord = cmd ? hints.get(cmd) : undefined;
+  const data = it.kind === "view" && it.id.startsWith("command:") ? (it.data as { command?: string; key?: string } | undefined) : undefined;
+  const chord = data?.command ? hints.get(data.command) ?? data.key : undefined;
   return chord ? formatChord(chord, shortcutOs) : null;
 }
 
@@ -245,7 +252,7 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
       out.push({ id: `view:${a.id}/${v.id}`, kind: "view", title: `${a.manifest.name} · ${v.title}`, sub: `${a.id}/${v.id}`, data: { appId: a.id, viewId: v.id } });
     }
   }
-  for (const c of paletteCommands()) if (c.available()) out.push({ id: `command:${c.name}`, kind: "view", title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, data: { command: c.name } });
+  for (const c of paletteCommands()) if (c.available()) out.push({ id: `command:${c.name}`, kind: "view", title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, data: { command: c.name, key: carriedKey(c) } });
   const pages = getPages().filter((p) => p.palette);
   const have = new Set(pages.map((p) => p.id));
   for (const p of pages) {
