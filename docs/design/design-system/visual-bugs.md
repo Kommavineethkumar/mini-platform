@@ -9,13 +9,13 @@ Evidence: **read** = a research agent read the code; **inferred** = follows from
 | 1 | A theme pack does not set `--sheet`, `--pop`, `--mat-*`, `--hair`, `--sel` or `--scrim`, so the palette, dialogs, launcher, menu-bar popover, menus and toasts keep Mini's default colours under any pack. | inferred. **Fixed**: `packTokens` writes `--sheet`, `--pop`, `--mat-*`, `--hair`, `--sel` and `--scrim` from the pack (`themePack.ts`, `themePack.test.ts`). | `ui/shell/src/state/themePack.ts:207-249` | Theme format |
 | 2 | Pane radius (`--pane-r` 14px) and the palette radius (16px) are literals, so panes and the palette ignore a pack's radius while menus, toasts and dialogs scale. | inferred. **Fixed**: `--pane-r` and `--stage-r` are `var(--r-2xl)` and `var(--r-3xl)`, and the pack scales `--r-3xl` with the rest (`paneRadiusToken.test.ts`). | `ui/shell/src/styles.css:539` | Scales |
 | 3 | Pane radius is defined twice: literal 11px, then `var(--pane-r)` 14px overrides it. | read. **Fixed**: one declaration remains. | `ui/shell/src/styles.css:539` | Scales |
-| 4 | No z-index scale. `.sl-modal` 10050, `.lightbox` 3000 and `.upd-tip` 2000 sit above toasts (80) and every other overlay. | read | `frame/shareLayout.css:2`, `styles.css:306`, `sidebar.css:292` | Scales |
+| 4 | No z-index scale. `.sl-modal` 10050, `.lightbox` 3000 and `.upd-tip` 2000 sit above toasts (80) and every other overlay. | read. **Fixed**: the scrims, lightbox and modal use the `--z-*` scale in `ui/kit/src/tokens.css`; `--z-tooltip` (100) now places both `.mini-tooltip` and `.upd-tip`, so the update tip no longer sits over dialogs, the lightbox or the modal. | `frame/shareLayout.css:2`, `styles.css:306`, `sidebar.css:292` | Scales |
 | 5 | Share-layout modal uses a literal scrim (`#000 28%`), literal shadow and radius 12 instead of the kit Dialog and tokens. | read | `ui/shell/src/frame/shareLayout.css:2-3` | Kit adoption |
 | 6 | Top-bar height 48px is a variable and also a literal in four places (`.main` top, `voice/geometry.ts`, `sidebar.css`, `voice.css`). | read | `ui/shell/src/styles.css:11` and callers | Scales |
 | 7 | Rail width 68px is written in both `Frame.tsx` and `styles.css`. | read | `ui/shell/src/frame/Frame.tsx`, `styles.css` | Scales |
-| 8 | `tools/relay-web` carries a 647-line copy of the tokens that has drifted from `ui/kit/src/tokens.css`. | read | `tools/relay-web/public/vendor/mini-tokens.css` | Scales |
+| 8 | `tools/relay-web` carries a 647-line copy of the tokens that has drifted from `ui/kit/src/tokens.css`. | read. **Fixed**: re-synced with `tools/relay-web/scripts/sync-kit.mjs`; the copy is now identical. | `tools/relay-web/public/vendor/mini-tokens.css` | Scales |
 | 9 | Main ships seven built-in packs; Tint and Matte from `ui/mock` are missing (the `theme-frames` branch has all nine). | read | `ui/shell/src/state/themePack.ts:300-311` | Theme frames |
-| 10 | `layer/geometry.ts:72-76` comment says menus are z35; the kit's menu is z70. | read | `ui/shell/src/frame/layer/geometry.ts` | Scales |
+| 10 | `layer/geometry.ts:72-76` comment says menus are z35; the kit's menu is z70. | read. **Fixed**: the comment now says 70. | `ui/shell/src/frame/layer/geometry.ts` | Scales |
 
 ## Needs an owner decision
 

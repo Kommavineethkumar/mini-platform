@@ -175,9 +175,10 @@
 :root, .mini, .dark { --ground-solid:var(--ground); --cover:var(--ground); }
 :root { color-scheme: light dark; }
 /* The layers a covering overlay sits on, lowest first. A scrim names its layer here instead of a bare number, so a new
-   overlay is placed against the others in one place. Only the scrims are on this scale so far: toasts (60/80), menus (69/70) and the
-   kit's own sheets keep literal numbers, so check them when placing something between layers. Scrims over native webviews also call occlude() (shell state/occlusion). */
-:root { --z-dialog-scrim: 40; --z-sheet-scrim: 44; --z-picker-scrim: 60; --z-lightbox: 3000; --z-modal-scrim: 10050; }
+   overlay is placed against the others in one place. Only the scrims and tooltips are on this scale so far: toasts (60/80), menus (69/70) and the
+   kit's own sheets keep literal numbers, so check them when placing something between layers. Scrims over native webviews also call occlude() (shell state/occlusion).
+   --z-tooltip is every hover tip (the kit's .mini-tooltip and the shell's update tip): over menus and toasts, under the lightbox and modal. */
+:root { --z-dialog-scrim: 40; --z-sheet-scrim: 44; --z-picker-scrim: 60; --z-tooltip: 100; --z-lightbox: 3000; --z-modal-scrim: 10050; }
 /* The lowest an overlay's top edge may be where it reaches the corner under macOS's window buttons (the shell sets data-traffic-room
    on <html> while they are shown, and --traffic-w/--traffic-h in styles.css; trafficZone.ts is the same rule for placed menus). */
 :root { --traffic-clear: 0px; }
@@ -654,7 +655,7 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-menu.up { transform-origin: bottom left; }
 /* The tooltip (tooltip.css) is above every pop-up an icon button can sit in: menus and collab pop-overs 70, toasts 80, Circle it's prompt 85, Glide 86.
    Below the lock screen (1000), which has no icon buttons. The rest of its rules are in tooltip.css. */
-.mini-tooltip, .mini-hovercard { z-index: 100; }
+.mini-tooltip, .mini-hovercard { z-index: var(--z-tooltip); }
 /* A tall menu scrolls its rows in this inner box: the outer .mini-menu keeps its shadow, rim and radius, while the inner one
    fades the row cut at its edge (.mini-scroll-fade, set by useScrollEdges) so a person can tell more follows. A menu that fits
    has no scrollbar and no fade, and draws exactly as before. */
