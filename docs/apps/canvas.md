@@ -1122,6 +1122,18 @@ Dot vote is a Labs feature and is off by default. Turn it on in Settings › Lab
 - Whoever started the vote chooses `Show votes` on the note, or `Show the votes` in the command menu: every dot appears at once, with a count on each shape, and the shapes with the most dots are marked in the accent colour. A screen reader hears the leaders and their counts.
 - `End` on the note, or `End the vote`, takes the vote down for everyone. Nothing is written to the board: the vote travels with its starter's presence, so it also ends if they leave. `Take back my dots` clears yours while the vote is on.
 
+## Line up
+
+Line up is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Line up`; the Canvas also lists it under its own settings as `Labs: Line up`.
+
+When it is on, a loose pile of notes and shapes becomes a neat wall in one step.
+
+- Select two or more shapes and choose `Line up in a grid` in `Arrange`, press `Alt+G`, or choose it in the command menu. The shapes glide into a grid in the order you read them, rows top to bottom and each row left to right, from the selection's top-left corner. A row stays a row and a column stays a column; anything else gets at least as many columns as a square would.
+- The spacing is the one the shapes already use (the middle of the gaps between neighbours), kept between 12 and 64 points. Each column is as wide as its widest shape and each row as tall as its tallest.
+- A note at the foot of the board says what moved and offers the other ways: `By colour` puts each colour in its own column, in the order the colours are first read, and `By votes`, while a dot vote's votes are shown, puts the shapes with the most dots first. A way that does not apply is left out. `Put back` returns every shape to where it was before the first line-up.
+- Switching keeps the order read at the start, so `Grid`, `By colour` and `Grid` again lands where it began. Each way is one undo step, and everyone on the board sees the shapes move.
+- Frames carry what they hold, connectors follow their ends and are not moved themselves, and a frame and a shape inside it count once. It works with up to 300 shapes, and not on a board you can only read. With reduced motion the shapes move at once.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

@@ -66,6 +66,7 @@ import { useZoomStirring } from "./zoomReadout";
 import { addedShapes, addedWords, toolWords, zoomWords } from "./boardSay";
 import { freshSince, markerOf, newFromOthers, replay } from "./commentMotion";
 import { SessionNewsLine } from "./SessionNews";
+import { LineUpNote, type LineUpNoteProps } from "./LineUpNote";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
 const AGENT_HUE = 5;
@@ -106,6 +107,9 @@ export interface BoardViewProps {
   focusNote?: import("preact").ComponentChild;
   /** Dot vote (Labs): the note at the top while a vote runs. */
   voteNote?: import("preact").ComponentChild;
+  /** Line up (Labs): the note after a line-up, and the Arrange menu's row (null when the switch is off or the board is read only). */
+  lineUpNote?: LineUpNoteProps | null;
+  lineUp?: (() => void) | null;
   /** Laser (Labs): everyone's trails, drawn while its switch is on; `on` while mine is in hand, with a way to put it down. */
   laser?: { handle: { current: LaserHandle | null }; selfHue: number; on: boolean; stop(): void } | null;
   /** Edge marks (Labs): tabs on the edge of the view for teammates out of it; `go` takes the view to a board point. */
@@ -565,6 +569,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       </> }
     : p.landed ? { key: "landed", cls: "toast-wrap", node: <ArrivalNotice {...p.landed} onUndo={p.undoLanded} onBack={p.openLandedBack} onDismiss={p.dismissLanded} /> }
     : p.deleted ? { key: "deleted", cls: "toast-wrap", node: <Toast icon="trash" text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /> }
+    : p.lineUpNote ? { key: "lineup", cls: "toast-wrap", node: <LineUpNote {...p.lineUpNote} /> }
       : exported ? { key: "exported", cls: "toast-wrap export-notice", node: <Toast icon="check" text={exported.text} onDismiss={dismissExported} /> }
         : null;
   // Last, and quiet: new cards from a session on this board (Labs, Trail; sessionInStep.ts) wait behind every other notice.
@@ -667,7 +672,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     // A fieldset, so the buttons are one named group ("Selection") for a screen reader, as the sticky's surface strip is.
     <fieldset class={narrow ? "sel-group sel-float" : "group sel-group"} aria-label="Selection">
       {hasSel && <IconButton icon="trash" label="Delete" shortcut="Delete" onClick={removeSelection} />}
-      {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} onOrder={reorderSelection} onTidy={tidy} />}
+      {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} onOrder={reorderSelection} onTidy={tidy} onLineUp={p.lineUp ?? null} />}
       {narrow && canComment && focus && <IconButton icon="note" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
       <IconButton icon="link" label={focus ? "Copy link to this frame" : "Copy link to selection"} onClick={() => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection"))} />
     </fieldset>

@@ -39,7 +39,7 @@ export function ShapePicker({ tool, shapes, onPick }: { tool: string; shapes: re
 }
 
 /** Order and tidy the selection: front and back for any selection, align and distribute for two or more top-level shapes. */
-export function ArrangeMenu({ count, onOrder, onTidy }: { count: number; onOrder: (side: "front" | "back") => void; onTidy: (a: TidyAction) => void }) {
+export function ArrangeMenu({ count, onOrder, onTidy, onLineUp = null }: { count: number; onOrder: (side: "front" | "back") => void; onTidy: (a: TidyAction) => void; onLineUp?: (() => void) | null }) {
   const [at, toggle, close] = useAnchored();
   return (
     <>
@@ -52,6 +52,7 @@ export function ArrangeMenu({ count, onOrder, onTidy }: { count: number; onOrder
           {count >= 2 && TIDY_ITEMS.map((it) => (
             <MenuItem key={it.label} shortcut={it.keys} disabled={count < needsFor(it.action)} onClick={() => { close(); onTidy(it.action); }}>{it.label}</MenuItem>
           ))}
+          {count >= 2 && onLineUp && <MenuItem shortcut="Alt+G" onClick={() => { close(); onLineUp(); }}>Line up in a grid</MenuItem>}
         </Popover>
       )}
     </>

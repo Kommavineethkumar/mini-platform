@@ -556,6 +556,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .vote-pill { border: 1px solid CanvasText; }
   .canvas-app .vote-dot { forced-color-adjust: none; }
   .canvas-app .vote-btn:focus-visible { outline-color: Highlight; }
+  .canvas-app .lineup-way[aria-pressed="true"] { outline: 1px solid Highlight; }
+  .canvas-app .lineup-way:focus-visible, .canvas-app .lineup-back:focus-visible { outline-color: Highlight; }
 }
 
 /* Cursor chat (Labs, SayBubble.tsx): a bubble in the writer's colour just below their pointer's name tag. It takes no
@@ -683,3 +685,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .vote-btn.vote-show { background: var(--accent); color: var(--on-accent); }
 .canvas-app .vote-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 :root[data-motion="reduced"] .canvas-app .vote-pill { animation: none; }
+/* Line up (Labs): the note after a line-up offers the other ways as one quiet track, the way in use raised on it. */
+.canvas-app .lineup-note { min-width: 0; max-width: min(560px, calc(100% - var(--sp-4))); }
+.canvas-app .lineup-ways { flex: none; display: inline-flex; min-inline-size: 0; margin: 0; border: 0; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-pill); background: var(--hover); }
+.canvas-app .lineup-way, .canvas-app .lineup-back { flex: none; min-height: calc(var(--row) - var(--sp-1)); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast) var(--ease, ease-out), color var(--dur-fast) var(--ease, ease-out), box-shadow var(--dur-fast) var(--ease, ease-out); }
+.canvas-app .lineup-way:hover, .canvas-app .lineup-back:hover { color: var(--ink); }
+.canvas-app .lineup-way[aria-pressed="true"] { background: var(--side); color: var(--ink); box-shadow: var(--pop-shadow); }
+.canvas-app .lineup-back { color: var(--ink2); }
+.canvas-app .lineup-back:hover { background: var(--hover); }
+.canvas-app .lineup-way:focus-visible, .canvas-app .lineup-back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

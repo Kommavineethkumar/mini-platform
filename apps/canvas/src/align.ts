@@ -28,7 +28,7 @@ const items = (layout: Layout, ids: readonly ShapeId[]): Item[] => {
 };
 
 /** The updates that move each shape by its canvas offset, naming only the fields that change (fields merge between writers). */
-const shift = (layout: Layout, moves: readonly { id: ShapeId; dx: number; dy: number }[]): DocOp[] => {
+export const shiftOps = (layout: Layout, moves: readonly { id: ShapeId; dx: number; dy: number }[]): DocOp[] => {
   const out: DocOp[] = [];
   for (const m of moves) {
     for (const op of moveOps(layout, [m.id], m.dx, m.dy, false)) {
@@ -56,7 +56,7 @@ export function alignOps(layout: Layout, ids: readonly ShapeId[], edge: AlignEdg
     vcenter: (b) => [0, (y0 + y1) / 2 - (b.y + b.h / 2)],
     bottom: (b) => [0, y1 - (b.y + b.h)],
   };
-  return shift(layout, list.map(({ id, box }) => { const [dx, dy] = offset[edge](box); return { id, dx, dy }; }));
+  return shiftOps(layout, list.map(({ id, box }) => { const [dx, dy] = offset[edge](box); return { id, dx, dy }; }));
 }
 
 /**
@@ -83,5 +83,5 @@ export function distributeOps(layout: Layout, ids: readonly ShapeId[], axis: Dis
     moves.push(h ? { id, dx: d, dy: 0 } : { id, dx: 0, dy: d });
     at += size(box) + gap;
   }
-  return shift(layout, moves.slice(1, -1));
+  return shiftOps(layout, moves.slice(1, -1));
 }
