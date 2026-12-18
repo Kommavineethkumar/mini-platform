@@ -3,7 +3,7 @@
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Icon, IconButton } from "@mini/kit";
-import { mini } from "@mini/sdk";
+import { mini, type LiveSession } from "@mini/sdk";
 import { clockText, leftText } from "./round";
 import { LANES, type Kind } from "./model";
 import {
@@ -54,20 +54,20 @@ function useNow(on: boolean): number {
 
 /** A warm-up dealt for whoever runs the session: the prompt is ready, Shuffle deals another, every word can be changed,
  *  and Start begins it for everyone. Nobody else sees it until it starts. */
-export function WarmDeal({ game, kind, onStart, onCancel }: {
-  game: Game; kind: Kind; onStart: (ask: string, options: string[]) => void; onCancel: () => void;
+export function WarmDeal({ game, kind, from = 0, onStart, onCancel }: {
+  game: Game; kind: Kind; from?: number; onStart: (ask: string, options: string[]) => void; onCancel: () => void;
 }) {
-  const [n, setN] = useState(0);
-  const [ask, setAsk] = useState(() => deal(game, kind, 0).ask);
-  const [options, setOptions] = useState(() => padded(game, deal(game, kind, 0).options));
+  const [n, setN] = useState(from);
+  const [ask, setAsk] = useState(() => deal(game, kind, from).ask);
+  const [options, setOptions] = useState(() => padded(game, deal(game, kind, from).options));
   const [tried, setTried] = useState(false);
   const start = useRef<HTMLButtonElement | null>(null);
   // The keyboard lands on Start, so Enter starts the dealt warm-up at once: a warm-up takes seconds, not a form.
   useLayoutEffect(() => { start.current?.focus(); }, [game]);
-  useEffect(() => { // A new game dealt from the menu starts from its own first prompt.
-    const p = deal(game, kind, 0);
-    setN(0); setAsk(p.ask); setOptions(padded(game, p.options)); setTried(false);
-  }, [game, kind]);
+  useEffect(() => { // A new game dealt from the menu starts from its own first prompt; Play again from the next one.
+    const p = deal(game, kind, from);
+    setN(from); setAsk(p.ask); setOptions(padded(game, p.options)); setTried(false);
+  }, [game, kind, from]);
   const shuffle = () => {
     const p = deal(game, kind, n + 1);
     setN(n + 1); setAsk(p.ask); setOptions(padded(game, p.options)); setTried(false);
@@ -137,9 +137,11 @@ export type WarmGive = { pick: number } | { word: string } | { line: string; n: 
 /** How long after the result lands the panel folds, when the flying copy does not say so first. */
 const FOLD_AFTER_MS = 1600;
 
-export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer, onIdea, onFinish, onLand, onClose }: {
+export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer, onIdea, onFinish, onLand, onClose, onAgain }: {
   warm: Warmup; answers: readonly WarmAnswer[]; me: string; kind: Kind; canRun: boolean; readonly: boolean;
   onAnswer: (a: WarmGive) => void; onIdea: (text: string) => void; onFinish: () => void; onLand: () => void; onClose: () => void;
+  /** Deal the same game again, with a new prompt; for whoever runs the session, once this one is over. */
+  onAgain?: () => void;
 }) {
   const live = useWarmLive(warm, answers);
   const now = useNow(live);
@@ -193,6 +195,9 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
         <span class="grow" />
         {live && <span class="warm-clock" role="timer" aria-label={leftText(left)} title={leftText(left)}>{clockText(left)}</span>}
         {live && canRun && <Button size="sm" kind="ghost" onClick={onFinish}>Finish now</Button>}
+        {!live && canRun && !readonly && onAgain && (
+          <Button size="sm" kind="ghost" icon={GAME_ICON[warm.game]} onClick={onAgain}>Play again</Button>
+        )}
         {!live && warm.landed && (
           <IconButton icon={fold ? "down" : "up"} label={fold ? "Show the warm-up" : "Fold the warm-up"} expanded={!fold} onClick={() => setFolded(!fold)} />
         )}
@@ -452,21 +457,29 @@ function PenBody({ warm, pen, me, can, live, onAnswer }: {
 /** The games a quiet board offers first: the quickest to join, then the one that fills the board. */
 const OFFERED: readonly Game[] = ["pair", "word", "sprint"];
 
-/** An empty board with people on it: an offer to start with a warm-up, for whoever runs the session. One press deals
- *  the game; Not now puts the offer away for this visit. It goes by itself once a card or a warm-up is there. */
-export function WarmOffer({ people, onPick, onDismiss }: {
-  people: readonly { id: string; name: string; hue?: number }[]; onPick: (game: Game) => void; onDismiss: () => void;
+/** An empty board with people on it, or a planned session that people are gathering for: an offer to warm up, for
+ *  whoever runs the session. One press deals the game; Not now puts the offer away for this visit. On an empty board it
+ *  goes by itself once a card or a warm-up is there; while people wait, until a warm-up has been played. */
+export function WarmOffer({ people, waiting = false, onPick, onDismiss }: {
+  people: readonly { id: string; name: string; hue?: number }[];
+  /** The session is planned and has not started: people are gathering for it, so the offer passes the wait. */
+  waiting?: boolean;
+  onPick: (game: Game) => void; onDismiss: () => void;
 }) {
   const shown = people.slice(0, FACES);
   const others = people.length === 1 ? (people[0]?.name ?? "Someone") : `${people.length} people`;
+  const one = people.length === 1;
+  const said = waiting
+    ? <><strong>{`${others} ${one ? "is" : "are"} here early.`}</strong> Warm up while you wait?</>
+    : <><strong>{`${others} ${one ? "is" : "are"} here.`}</strong> Start with a warm-up?</>;
   return (
-    <aside class="warm-offer" aria-label="Start with a warm-up">
+    <aside class={`warm-offer${waiting ? " waiting" : ""}`} aria-label={waiting ? "Warm up while you wait" : "Start with a warm-up"}>
       <span class="warm-offer-faces" aria-hidden="true">
         {shown.map((p, i) => (
           <span key={p.id} class="warm-face" data-peer-hue={p.hue} style={{ "--i": i } as JSX.CSSProperties}><Avatar name={p.name} size={20} /></span>
         ))}
       </span>
-      <p class="warm-offer-text"><strong>{`${others} ${people.length === 1 ? "is" : "are"} here.`}</strong> Start with a warm-up?</p>
+      <p class="warm-offer-text">{said}</p>
       <span class="warm-offer-games">
         {OFFERED.map((g) => (
           <Button key={g} size="sm" kind="ghost" icon={GAME_ICON[g]} title={GAME_HINT[g]} onClick={() => onPick(g)}>{GAME_NAME[g]}</Button>
@@ -475,4 +488,16 @@ export function WarmOffer({ people, onPick, onDismiss }: {
       <IconButton icon="x" label="Not now" onClick={onDismiss} />
     </aside>
   );
+}
+
+/** Whether a planned session has not started yet, followed live: the time people gather before it. */
+export function useLiveWaiting(live: LiveSession | null, planned: boolean): boolean {
+  const read = () => planned && live?.snapshot()?.phase === "idle";
+  const [waiting, setWaiting] = useState(read);
+  useEffect(() => {
+    setWaiting(read());
+    if (!live) return;
+    return live.subscribe(() => setWaiting(read()));
+  }, [live, planned]);
+  return waiting;
 }

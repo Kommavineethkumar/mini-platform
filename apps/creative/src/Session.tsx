@@ -53,8 +53,8 @@ import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
 import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
-import { answerId, answersOf, endOf as warmEndOf, finishedWarm, GAME_HINT, GAME_ICON, GAME_NAME, GAMES, LATE_MS, landedWarm, newWarmup, overText as warmOverText, RESULT_LANE, RESULT_MS, resultCard, resultCardId, startedText, warmKey, warmupOf, WARMUP_ID, type Game, type Warmup } from "./warmup";
-import { useWarmLive, useWarmupLab, WarmDeal, WarmOffer, WarmPanel, type WarmGive } from "./WarmPanel";
+import { answerId, answersOf, endOf as warmEndOf, finishedWarm, GAME_HINT, GAME_ICON, GAME_NAME, GAMES, LATE_MS, landedWarm, newWarmup, nextDeal, overText as warmOverText, RESULT_LANE, RESULT_MS, resultCard, resultCardId, startedText, warmKey, warmupOf, WARMUP_ID, type Game, type Warmup } from "./warmup";
+import { useLiveWaiting, useWarmLive, useWarmupLab, WarmDeal, WarmOffer, WarmPanel, type WarmGive } from "./WarmPanel";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CatchMeUp } from "./CatchMeUpPanel";
@@ -1968,9 +1968,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const warmEnd = warm === null ? 0 : warmEndOf(warm, warmAnswers);
   // The game whoever runs the session is dealing, before anyone else sees it; and the result this person put away.
   const [dealing, setDealing] = useState<Game | null>(null);
+  // Where the dealt prompts start: the first, or after the one just played for Play again.
+  const [dealFrom, setDealFrom] = useState(0);
   const [warmClosed, setWarmClosed] = useState<string | null>(null);
   // An empty board offers a warm-up once someone else is here; Not now puts the offer away for this visit.
   const [warmOfferOff, setWarmOfferOff] = useState(false);
+  // A planned session that has not started: people gather for it, and the offer passes the wait (even with cards up).
+  const warmWaiting = useLiveWaiting(warmLabOn ? live : null, opening.starts !== undefined);
   // An over warm-up's result stays above the board for a while, then goes by itself.
   const [, warmTick] = useState(0);
   const warmShown = warm !== null && warmClosed !== warm.key && (warmLive || Date.now() < warmEnd + RESULT_MS);
@@ -3145,7 +3149,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             // Pass the pen needs someone to pass it to.
             g === "pen" && warmHere.length === 0
               ? <MenuItem key={g} icon={GAME_ICON[g]} sub="Needs someone else here" disabled>{GAME_NAME[g]}</MenuItem>
-              : <MenuItem key={g} icon={GAME_ICON[g]} sub={GAME_HINT[g]} onClick={() => { setMenu(null); setDealing(g); }}>{GAME_NAME[g]}</MenuItem>
+              : <MenuItem key={g} icon={GAME_ICON[g]} sub={GAME_HINT[g]} onClick={() => { setMenu(null); setDealFrom(0); setDealing(g); }}>{GAME_NAME[g]}</MenuItem>
           ))}
         </Popover>
       )}
@@ -3251,14 +3255,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           onPart={aboutOpen ? startAbout : undefined} pointing={aboutOpen ? aboutAsk?.about : undefined} />
       )}
       {room && !loading && warmLabOn && dealing && canRun && !warmLive && (
-        <WarmDeal key={dealing} game={dealing} kind={kind} onStart={(ask, options) => startWarm(dealing, ask, options)} onCancel={() => setDealing(null)} />
+        <WarmDeal key={`${dealing}-${dealFrom}`} game={dealing} kind={kind} from={dealFrom} onStart={(ask, options) => startWarm(dealing, ask, options)} onCancel={() => setDealing(null)} />
       )}
-      {room && !loading && warmLabOn && canRun && !rs.readOnly && warm === null && !dealing && !warmOfferOff && cards.size === 0 && warmHere.length > 0 && (
-        <WarmOffer people={warmOfferPeople} onPick={setDealing} onDismiss={() => setWarmOfferOff(true)} />
+      {room && !loading && warmLabOn && canRun && !rs.readOnly && warm === null && !dealing && !warmOfferOff && (cards.size === 0 || warmWaiting) && warmHere.length > 0 && (
+        <WarmOffer people={warmOfferPeople} waiting={warmWaiting} onPick={(g) => { setDealFrom(0); setDealing(g); }} onDismiss={() => setWarmOfferOff(true)} />
       )}
       {room && !loading && warm && warmShown && (
         <WarmPanel key={warm.key} warm={warm} answers={warmAnswers} me={me.id} kind={kind} canRun={canRun} readonly={rs.readOnly}
-          onAnswer={answerWarm} onIdea={(text) => add(RESULT_LANE[kind], text)} onFinish={finishWarm} onLand={landWarm} onClose={() => setWarmClosed(warm.key)} />
+          onAnswer={answerWarm} onIdea={(text) => add(RESULT_LANE[kind], text)} onFinish={finishWarm} onLand={landWarm} onClose={() => setWarmClosed(warm.key)}
+          onAgain={() => { setDealFrom(nextDeal(warm.game, kind, warm.ask)); setDealing(warm.game); }} />
       )}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />

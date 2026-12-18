@@ -421,6 +421,12 @@ export function deal(game: Game, kind: Kind, n: number): Prompt {
   return { ask: p.ask, options: [...p.options] };
 }
 
+/** Where to deal from for another round of `game`: the prompt after the one just played, so Play again asks something new. */
+export function nextDeal(game: Game, kind: Kind, ask: string): number {
+  const at = promptsFor(game, kind).findIndex((p) => p.ask === ask.trim());
+  return at + 1;
+}
+
 /** Why a dealt warm-up cannot start yet, in words for the person; null when it can. */
 export function dealProblem(game: Game, ask: string, options: readonly string[]): string | null {
   const probe: Record<string, unknown> = { t: "warmup", key: "aaaaaa", game, ask: ask.trim(), starts: 0, ends: 1 };

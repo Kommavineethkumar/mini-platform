@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { validEntry } from "../src/model";
 import {
-  answerId, answerProblem, answersOf, cloudOf, deal, dealProblem, endOf, finishedWarm, landedWarm, leanOf, newWarmup, penOf, penTurns, promptsFor, resultBody, resultCard,
+  answerId, answerProblem, answersOf, cloudOf, deal, dealProblem, endOf, finishedWarm, landedWarm, leanOf, newWarmup, nextDeal, penOf, penTurns, promptsFor, resultBody, resultCard,
   resultCardId, resultText, sprintGoal, sprintOf, tallyOf, TURN_MS, warmKey, warmOn, warmupLab, warmupOf, warmupProblem, WARMUP_ID, withMe, withMeText,
   type WarmAnswer, type Warmup,
 } from "../src/warmup";
@@ -235,5 +235,11 @@ describe("pass the pen", () => {
     expect(answerProblem({ t: "warm", key: KEY, line: "x", n: 12, by: me, at: 1 })).not.toBeNull();
     expect(answerProblem({ t: "warm", key: KEY, line: "x", word: "y", n: 0, by: me, at: 1 })).not.toBeNull();
     expect(answerProblem({ t: "warm", key: KEY, line: "x".repeat(101), n: 0, by: me, at: 1 })).not.toBeNull();
+  });
+
+  it("deals the next prompt for Play again, and the first for an ask of its own", () => {
+    const first = deal("pair", "brainstorm", 0).ask;
+    expect(nextDeal("pair", "brainstorm", first)).toBe(1);
+    expect(nextDeal("pair", "brainstorm", "Something typed")).toBe(0);
   });
 });

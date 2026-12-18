@@ -1115,6 +1115,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .warm-offer { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent) 7%, var(--raised)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 20%, var(--hair)); animation: creative-warm-in var(--dur-slow) var(--ease-pop, var(--ease)) both; }
 .creative-app .warm-offer-faces { display: inline-flex; align-items: center; }
 .creative-app .warm-offer-faces .warm-face { outline-color: var(--peer, var(--raised)); animation-delay: calc(var(--i, 0) * var(--dur-fast)); }
+/* While people gather for a planned session, their faces sway gently in turn: a doorway, not a board. */
+.creative-app .warm-offer.waiting .warm-face { animation: creative-warm-face var(--dur-base) var(--ease-pop, var(--ease)) both, creative-warm-wait var(--dur-loop-slow) var(--ease-in-out, ease-in-out) infinite; animation-delay: calc(var(--i, 0) * var(--dur-fast)), calc(var(--dur-base) + var(--i, 0) * var(--dur-loop-slow) / -5); }
+@keyframes creative-warm-wait { 0%, 100% { translate: 0 0; } 50% { translate: 0 calc(var(--sp-05) * -1); } }
 .creative-app .warm-offer-text { flex: 1 1 14em; margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .creative-app .warm-offer-text strong { color: var(--ink); font-weight: var(--fw-semibold); }
 .creative-app .warm-offer-games { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }

@@ -68,10 +68,10 @@ const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menu
 const said = () => root.querySelector('main > span.sr-only[role="status"]')?.textContent;
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
 
-async function open(settings: Record<string, unknown>, list: Row[]) {
+async function open(settings: Record<string, unknown>, list: Row[], planned?: { starts: number; ends: number }) {
   fx.settings = settings;
   fx.room = fakeRoom(list);
-  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm", ...planned }} onBack={() => {}} />, root); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   return fx.room as ReturnType<typeof fakeRoom>;
 }
@@ -272,5 +272,30 @@ describe("warm-ups", () => {
       expect(root.querySelector(".warm")?.classList.contains("folded")).toBe(true);
       expect(root.querySelector(".warm-fly")).toBeNull();
     } finally { vi.useRealTimers(); }
+  });
+  it("offers a warm-up while people gather for a planned session, even with cards up", async () => {
+    fx.here = [{ id: "ben", name: "Ben", role: "member", hue: 2, session: "ben-1", at: Date.now() }];
+    const at = Date.now() + 10 * 60_000;
+    await open({ labsWarmups: true }, [cardRow("c1", "Hack week", 10)], { starts: at, ends: at + 3_600_000 });
+    const offer = root.querySelector('.warm-offer[aria-label="Warm up while you wait"]');
+    expect(offer?.classList.contains("waiting")).toBe(true);
+    expect(offer?.textContent).toContain("Ben is here early.");
+    expect(offer?.textContent).toContain("Warm up while you wait?");
+  });
+
+  it("deals the same game again with the next prompt from Play again", async () => {
+    const now = Date.now();
+    await open({ labsWarmups: true }, [
+      warmRow({ ask: "Safe bets or wild ideas today?", options: ["Safe bets", "Wild ideas"], starts: now - 40_000, ends: now - 10_000, landed: true }),
+    ]);
+    const again = [...root.querySelectorAll<HTMLButtonElement>(".warm button")].find((b) => b.textContent?.includes("Play again"));
+    expect(again).toBeDefined();
+    await act(() => { again?.click(); });
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="What the warm-up asks"]')?.value).toBe("Many ideas or a few good ones?");
+  });
+
+  it("shows no Play again while the warm-up is still going", async () => {
+    await open({ labsWarmups: true }, [warmRow()]);
+    expect([...root.querySelectorAll(".warm button")].some((b) => b.textContent?.includes("Play again"))).toBe(false);
   });
 });
