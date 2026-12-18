@@ -74,11 +74,11 @@ describe("the made mark as the frame's way in", () => {
   };
   const button = () => must(root.querySelector<HTMLButtonElement>("button.made-mark"), "mark");
   const panel = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Where this frame went"]');
-  const rows = () => [...must(panel(), "panel").querySelectorAll<HTMLElement>(".frame-where-row")].map((r) => ({
-    place: r.dataset.place, name: r.querySelector(".frame-where-name")?.textContent, state: r.querySelector(".frame-where-state")?.textContent,
+  const rows = () => [...must(panel(), "panel").querySelectorAll<HTMLElement>(".mini-trail-where-row")].map((r) => ({
+    place: r.dataset.place, name: r.querySelector(".mini-trail-where-name")?.textContent, state: r.querySelector(".mini-trail-where-state")?.textContent,
     action: r.querySelector("button")?.textContent ?? null,
   }));
-  const actionOf = (place: string) => must(panel()?.querySelector<HTMLButtonElement>(`.frame-where-row[data-place="${place}"] button`), place);
+  const actionOf = (place: string) => must(panel()?.querySelector<HTMLButtonElement>(`.mini-trail-where-row[data-place="${place}"] button`), place);
   const pressEscape = async () => {
     await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await tick(20);
@@ -121,14 +121,14 @@ describe("the made mark as the frame's way in", () => {
     expect(rows()).toEqual([
       { place: "app", name: "Tally", state: "Made from this frame", action: "Open" },
       { place: "review", name: "Sign-up idea", state: "Sketch sent for review", action: "Open" },
-      { place: "talk", name: "Talk about the differences", state: "Creative review not confirmed", action: "Open the talk" },
+      { place: "talk", name: "Talk about the differences", state: "Creative review not confirmed", action: "Open" },
       { place: "kept", name: "The saved sketch", state: "Keeps 1 of 2 sketched parts", action: "Compare" },
     ]);
     // Real buttons, named for what each does; the focus starts on the first, and the keyboard goes in the order they are seen.
     const actions = [...must(panel(), "panel").querySelectorAll<HTMLButtonElement>("button")];
     expect(actions.map((b) => b.getAttribute("type"))).toEqual(["button", "button", "button", "button"]);
     expect(actions.map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Open Tally in Builder", "Open the review in Creative", "Open the talk in Creative", "Compare the saved sketch with this frame",
+      "Open Tally in Builder", "Open the review in Creative", "Open the talk about the differences in Creative", "Compare the saved sketch with this frame",
     ]);
     expect(document.activeElement).toBe(actions[0]);
     // How the talk is going: asked once, by the talk's key alone, and said in its row.
@@ -158,7 +158,7 @@ describe("the made mark as the frame's way in", () => {
     await tick();
     // Opening the panel asks again, and the talk's row says it under how the talk is going.
     expect(s.live).toHaveBeenCalledTimes(2);
-    const talkRow = must(panel()?.querySelector<HTMLElement>('.frame-where-row[data-place="talk"]'), "talk row");
+    const talkRow = must(panel()?.querySelector<HTMLElement>('.mini-trail-where-row[data-place="talk"]'), "talk row");
     expect(talkRow.querySelector(".mini-trail-live")?.textContent).toBe("Live in Creative · 3 here");
     expect(panel()?.querySelectorAll(".mini-trail-live")).toHaveLength(1);
     await pressEscape();
@@ -190,7 +190,7 @@ describe("the made mark as the frame's way in", () => {
     await act(async () => { button().click(); });
     await tick();
     expect(s.reviewLive).toHaveBeenCalledTimes(2);
-    const reviewRow = must(panel()?.querySelector<HTMLElement>('.frame-where-row[data-place="review"]'), "review row");
+    const reviewRow = must(panel()?.querySelector<HTMLElement>('.mini-trail-where-row[data-place="review"]'), "review row");
     expect(reviewRow.querySelector(".mini-trail-live")?.textContent).toBe("Live in Creative · 2 here");
     // The key is asked by, never shown.
     expect(document.body.innerHTML).not.toContain(SKETCH);
@@ -205,7 +205,7 @@ describe("the made mark as the frame's way in", () => {
     expect(button().querySelector(".mini-trail-live")?.textContent).toBe("3 here");
     await act(async () => { button().click(); });
     await tick();
-    const said = (place: string) => panel()?.querySelector(`.frame-where-row[data-place="${place}"] .mini-trail-live`)?.textContent ?? null;
+    const said = (place: string) => panel()?.querySelector(`.mini-trail-where-row[data-place="${place}"] .mini-trail-live`)?.textContent ?? null;
     expect([said("app"), said("review"), said("talk"), said("kept")]).toEqual([null, "Live in Creative · 2 here", "Live in Creative · 3 here", null]);
     await pressEscape();
     // No one in the talk now: the mark falls back to the review's count, never "0 here".
@@ -384,8 +384,8 @@ describe("Where this frame went, on a board (Labs, Trail)", () => {
     expect(markButton().getAttribute("aria-label")).toBe("Made in Builder · Tally, see where this frame went");
     await act(async () => { markButton().click(); });
     await tick();
-    const review = must(document.querySelector<HTMLButtonElement>('.frame-where-row[data-place="review"] button'), "Open");
-    expect(document.querySelector('.frame-where-row[data-place="review"] .frame-where-name')?.textContent).toBe("Sign-up idea");
+    const review = must(document.querySelector<HTMLButtonElement>('.mini-trail-where-row[data-place="review"] button'), "Open");
+    expect(document.querySelector('.mini-trail-where-row[data-place="review"] .mini-trail-where-name')?.textContent).toBe("Sign-up idea");
     await act(async () => { review.click(); });
     await tick(80);
     const sent = mocks.openView.mock.calls.at(-1)?.[0] as { app: string; params: { handoff: Record<string, unknown> } };
@@ -400,7 +400,7 @@ describe("Where this frame went, on a board (Labs, Trail)", () => {
     await mount();
     await act(async () => { markButton().click(); });
     await tick();
-    await act(async () => { must(document.querySelector<HTMLButtonElement>('.frame-where-row[data-place="app"] button'), "Open").click(); });
+    await act(async () => { must(document.querySelector<HTMLButtonElement>('.mini-trail-where-row[data-place="app"] button'), "Open").click(); });
     await tick(60);
     // Leave as one motion: the way back also names the board it came from, in words.
     expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.builder", params: { project: "p1", from: { app: "canvas", place: expect.any(String) } } }));

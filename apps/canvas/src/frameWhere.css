@@ -1,22 +1,6 @@
-/* Where this frame went (Trail, Labs; FrameWhereMark.tsx): the small panel the made mark opens. One row per place: its app mark, its
-   name over its state in the muted meta words, and one quiet action, the kit's link button in the accent, the same look as
-   Builder's "Where Tally is". Kit tokens only, so it reads in light, dark and any theme pack. The panel fades and scales in as
-   every kit popover does (and not with reduced motion); the rows themselves do not move. */
-.frame-where { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding: var(--sp-1); outline: none; }
-.frame-where-head { margin: 0; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
-.frame-where-list { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
-.frame-where-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--hit); padding: var(--sp-1); border-radius: var(--r-sm); }
-.frame-where-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; color: var(--muted); }
-.frame-where-words { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
-.frame-where-name { color: var(--ink); font-size: var(--fs-sm); }
-.frame-where-state { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-.frame-where-act { flex: none; }
-/* Forced colours (Windows High Contrast): the marks and words take the system's colours. A state Creative did not confirm says so in
-   its words, so nothing here depends on colour. */
-@media (forced-colors: active) { .frame-where-mark, .frame-where-state, .frame-where-head { color: CanvasText; } }
-/* Live across apps (FrameWhereMark.tsx, the kit's TrailLive): people are in the frame's talk now. On the mark, after its words and a
-   hairline, the dot in Creative's tint and "3 here", never cut (the words before it give way first); the ring that breathes out of
-   the dot once is not clipped by the pill. In the panel, one more quiet line under the talk's state. */
+/* Where this frame went (Trail, Labs; FrameWhereMark.tsx). The panel the made mark opens is the kit's TrailWhere (trailWhere.css),
+   the one look it shares with Creative's "Where this session is" and Builder's "Where this app is"; only the mark's own part is here.
+   Live across apps (the kit's TrailLive): people are in the frame's talk now. On the mark, after its words and a hairline, the dot in
+   Creative's tint and "3 here", never cut (the words before it give way first); the ring that breathes out of the dot once is not
+   clipped by the pill. */
 .canvas-app .made-mark > .made-mark-live { flex: none; overflow: visible; margin-left: var(--sp-05); padding-left: var(--sp-1); border-left: 1px solid var(--hair); }
-.frame-where-live { color: var(--muted); font-size: var(--fs-meta); }
-@media (forced-colors: active) { .frame-where-live { color: CanvasText; } }

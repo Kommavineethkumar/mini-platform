@@ -58,7 +58,7 @@ function draw(o: Over = {}) {
 }
 const chip = () => root.querySelector<HTMLButtonElement>("li:last-child button.mini-trail-chip");
 const panel = () => document.querySelector<HTMLElement>('[role="dialog"]');
-const rows = () => [...document.querySelectorAll<HTMLElement>(".bd-where-row")];
+const rows = () => [...document.querySelectorAll<HTMLElement>(".mini-trail-where-row")];
 const flush = async () => { await act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); }); };
 const open = async () => { const c = chip(); c?.focus(); await act(async () => { c?.click(); }); await flush(); };
 const key = (k: string, target: EventTarget = document.activeElement ?? document.body) =>
@@ -93,7 +93,7 @@ describe("Where this app is: the panel", () => {
     draw();
     await open();
     expect(panel()?.getAttribute("aria-label")).toBe("Where Tally is");
-    expect(panel()?.querySelector(".bd-where-head")?.textContent).toBe("Where this app is");
+    expect(panel()?.querySelector(".mini-trail-where-head")?.textContent).toBe("Where Tally is");
     expect(panel()?.contains(document.activeElement)).toBe(true);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Update the board");
   });
@@ -102,15 +102,15 @@ describe("Where this app is: the panel", () => {
     draw();
     await open();
     expect(rows().map((r) => r.getAttribute("data-place"))).toEqual(["board", "session", "sketch"]);
-    expect(rows().map((r) => r.querySelector(".bd-where-name")?.textContent)).toEqual(["Launch board", "Spring launch review", "Tally sketch"]);
-    expect(rows().map((r) => r.querySelector(".bd-where-state")?.textContent)).toEqual(["Sent an older version · 3 notes", "Sent this version · 1 question waiting", "Sketched here"]);
+    expect(rows().map((r) => r.querySelector(".mini-trail-where-name")?.textContent)).toEqual(["Launch board", "Spring launch review", "Tally sketch"]);
+    expect(rows().map((r) => r.querySelector(".mini-trail-where-state")?.textContent)).toEqual(["Sent an older version · 3 notes", "Sent this version · 1 question waiting", "Sketched here"]);
     for (const r of rows()) expect(r.querySelectorAll("button")).toHaveLength(1);
     expect(rows().map((r) => r.querySelector("button")?.textContent)).toEqual(["Update", "Open", "Open"]);
     expect(rows().map((r) => r.querySelector("button")?.getAttribute("aria-label"))).toEqual([
       "Update the board", "Open Spring launch review in Creative", "Open Tally sketch in Canvas",
     ]);
     // The app marks are pictures: the words say where.
-    for (const r of rows()) expect(r.querySelector(".bd-where-mark")?.getAttribute("aria-hidden")).toBe("true");
+    for (const r of rows()) expect(r.querySelector(".mini-trail-where-mark")?.getAttribute("aria-hidden")).toBe("true");
     // The panel adds no second primary action anywhere.
     expect(panel()?.querySelectorAll(".btn.primary")).toHaveLength(0);
   });
@@ -193,7 +193,7 @@ describe("Where this app is: motion", () => {
     draw();
     await open();
     expect(document.querySelector(".bd-where")?.hasAttribute("data-still")).toBe(false);
-    expect(rows().map((r) => r.style.getPropertyValue("--where-i"))).toEqual(["0", "1", "2"]);
+    expect(rows().map((r) => r.style.getPropertyValue("--trail-where-i"))).toEqual(["0", "1", "2"]);
   });
 
   it("with reduced motion, nothing moves", async () => {
@@ -234,7 +234,7 @@ describe("Notes from one place: the row's count", () => {
     expect(count?.getAttribute("aria-label")).toBe("3 notes from Launch board");
     expect(count?.className).toContain("mini-linkbtn-muted");
     expect(count?.classList.contains("bd-where-act")).toBe(false);
-    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Sent an older version · 3 notes");
+    expect(rows()[0]?.querySelector(".mini-trail-where-state")?.textContent).toBe("Sent an older version · 3 notes");
     // Still exactly one action per row.
     for (const r of rows()) expect(r.querySelectorAll(".bd-where-act")).toHaveLength(1);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Update the board");
@@ -340,7 +340,7 @@ describe("Notes from one place: the list", () => {
 });
 
 describe("Where this app is: a row's Update says what it did", () => {
-  const said = (i: number) => rows()[i]?.querySelector<HTMLElement>(".bd-where-said");
+  const said = (i: number) => rows()[i]?.querySelector<HTMLElement>(".mini-trail-where-said");
   const pending = () => {
     let done: (r: { state: "updated"; added: number; gone: number } | { state: "absent" }) => void = () => {};
     const promise = new Promise<{ state: "updated"; added: number; gone: number } | { state: "absent" }>((r) => { done = r; });
@@ -385,7 +385,7 @@ describe("Where this app is: a row's Update says what it did", () => {
     // Builder's books now say the board shows this version: the row reads so, its action is Open, the words stay.
     draw({ ...o, places: [{ ...board, state: "Sent this version · 3 notes", action: "open" }] });
     await flush();
-    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Sent this version · 3 notes");
+    expect(rows()[0]?.querySelector(".mini-trail-where-state")?.textContent).toBe("Sent this version · 3 notes");
     expect(rows()[0]?.querySelector(".bd-where-act")?.textContent).toBe("Open");
     expect(said(0)?.textContent).toBe("Updated");
     expect(panel()?.contains(document.activeElement)).toBe(true);
@@ -401,7 +401,7 @@ describe("Where this app is: a row's Update says what it did", () => {
     expect(said(0)?.textContent).toBe("Canvas board not confirmed");
     expect(said(0)?.getAttribute("data-ok")).toBe("false");
     expect(rows()[0]?.querySelector(".bd-where-act")?.textContent).toBe("Update");
-    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Sent an older version · 3 notes");
+    expect(rows()[0]?.querySelector(".mini-trail-where-state")?.textContent).toBe("Sent an older version · 3 notes");
   });
 
   it("with reduced motion, the words simply appear", async () => {
@@ -452,14 +452,14 @@ describe("The talk in Where this app is", () => {
     await open();
     expect(rows().map((r) => r.getAttribute("data-place"))).toEqual(["talk", "sketch"]);
     const talk = rows()[0];
-    expect(talk?.querySelector(".bd-where-name")?.textContent).toBe("Talk about the differences");
-    expect(talk?.querySelector(".bd-where-state")?.textContent).toBe("1 of 4 cards done");
+    expect(talk?.querySelector(".mini-trail-where-name")?.textContent).toBe("Talk about the differences");
+    expect(talk?.querySelector(".mini-trail-where-state")?.textContent).toBe("1 of 4 cards done");
     expect(talk?.querySelectorAll("button")).toHaveLength(1);
     const button = talk?.querySelector<HTMLButtonElement>("button");
     expect(button?.textContent).toBe("Open");
     expect(button?.getAttribute("aria-label")).toBe("Open the talk about the differences in Creative");
     // Creative's mark beside it; the words say where.
-    expect(talk?.querySelector(".bd-where-mark")?.getAttribute("aria-hidden")).toBe("true");
+    expect(talk?.querySelector(".mini-trail-where-mark")?.getAttribute("aria-hidden")).toBe("true");
     // Opening the panel asks again, so what it says is current.
     expect(l.now.asked).toHaveLength(4);
     await act(async () => { button?.click(); });
@@ -479,7 +479,7 @@ describe("The talk in Where this app is", () => {
     await act(async () => { chip()?.click(); });
     await open();
     expect(rows().map((r) => r.getAttribute("data-place"))).toEqual(["talk", "sketch"]);
-    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("All 3 cards done");
+    expect(rows()[0]?.querySelector(".mini-trail-where-state")?.textContent).toBe("All 3 cards done");
     expect(panel()?.contains(document.activeElement)).toBe(true);
     expect(focused).not.toBeNull();
   });
@@ -502,14 +502,14 @@ describe("The talk in Where this app is", () => {
     l.now.k = { state: "absent" };
     await open();
     expect(rows().map((r) => r.getAttribute("data-place"))).toEqual(["talk", "sketch"]);
-    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Creative review not confirmed");
+    expect(rows()[0]?.querySelector(".mini-trail-where-state")?.textContent).toBe("Creative review not confirmed");
     expect(rows()[0]?.querySelector("button")?.textContent).toBe("Open");
     // Creative answers again: its words come back.
     l.now.k = { state: "known", key: KEY };
     l.now.t = { state: "started", cards: 4, done: 2, back: TALK_BACK };
     await act(async () => { chip()?.click(); });
     await open();
-    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("2 of 4 cards done");
+    expect(rows()[0]?.querySelector(".mini-trail-where-state")?.textContent).toBe("2 of 4 cards done");
   });
 
   it("a talk with no way back (an older Creative) is a row of words with no action", async () => {
@@ -518,7 +518,7 @@ describe("The talk in Where this app is", () => {
     await open();
     const talk = rows()[0];
     expect(talk?.getAttribute("data-place")).toBe("talk");
-    expect(talk?.querySelector(".bd-where-state")?.textContent).toBe("Review started in Creative");
+    expect(talk?.querySelector(".mini-trail-where-state")?.textContent).toBe("Review started in Creative");
     expect(talk?.querySelectorAll("button")).toHaveLength(0);
   });
 
@@ -546,7 +546,7 @@ describe("The talk in Where this app is", () => {
     expect(line?.dataset.app).toBe("creative");
     expect(line?.querySelector(".mini-trail-live-dot")?.getAttribute("aria-hidden")).toBe("true");
     // The state stays as it was; the line sits under it, and no live region reads each answer out.
-    expect(talk?.querySelector(".bd-where-state")?.textContent).toBe("1 of 4 cards done");
+    expect(talk?.querySelector(".mini-trail-where-state")?.textContent).toBe("1 of 4 cards done");
     expect(line?.closest("[aria-live], [role=status]")).toBeNull();
     // Only the talk's row carries it.
     expect(document.querySelectorAll(".mini-trail-live")).toHaveLength(1);
@@ -581,7 +581,7 @@ describe("The talk in Where this app is", () => {
     l.now.k = { state: "absent" };
     await open();
     await flush();
-    expect(rows()[0]?.querySelector(".bd-where-state")?.textContent).toBe("Creative review not confirmed");
+    expect(rows()[0]?.querySelector(".mini-trail-where-state")?.textContent).toBe("Creative review not confirmed");
     expect(document.querySelector(".mini-trail-live")).toBeNull();
   });
 
@@ -601,7 +601,7 @@ describe("The talk in Where this app is", () => {
     await flush();
     await act(async () => { chip()?.click(); });
     await flush();
-    expect(rows().map((r) => [r.getAttribute("data-place"), r.querySelector(".bd-where-state")?.textContent])).toEqual([["talk", "0 of 2 cards done"], ["sketch", "Sketched here"]]);
+    expect(rows().map((r) => [r.getAttribute("data-place"), r.querySelector(".mini-trail-where-state")?.textContent])).toEqual([["talk", "0 of 2 cards done"], ["sketch", "Sketched here"]]);
   });
 });
 
@@ -643,7 +643,7 @@ describe("Live in the review too: the review row in Where this app is", () => {
     const line = row?.querySelector<HTMLElement>(".mini-trail-live");
     expect(line?.textContent).toBe("Live in Creative · 2 here");
     expect(line?.closest("[aria-live], [role=status]")).toBeNull();
-    expect(row?.querySelector(".bd-where-state")?.textContent).toBe("Sent this version");
+    expect(row?.querySelector(".mini-trail-where-state")?.textContent).toBe("Sent this version");
     // Only that row; the sketch's key is never shown.
     expect(document.querySelectorAll(".mini-trail-live")).toHaveLength(1);
     expect(document.body.innerHTML).not.toContain(SKETCH_KEY);

@@ -736,8 +736,8 @@ adding to the strip:
   talk's row, added later, asks two small things; see The talk in Where this app is.)
 - **Lab off.** No button and no panel; the working screen shows no strip at all.
 
-Code: `apps/builder/src/core/whereItIs.ts` (which places, their state and their one action), `ui/WhereItIs.tsx` and
-`WhereItIs.css` (the panel and `useWhereItIs`, which gives the kit Trail's `here.open`), `ui/kit/src/trail.tsx` (`TrailHereOpen`:
+Code: `apps/builder/src/core/whereItIs.ts` (which places, their state and their one action), `ui/WhereItIs.tsx` (the panel, drawn
+by the kit's `TrailWhere` since One look, and `useWhereItIs`, which gives the kit Trail's `here.open`), `ui/kit/src/trail.tsx` (`TrailHereOpen`:
 the last chip as a button), with `sentTo` and `update(only)` (which answers each place's result) in `ui/BoardInStep.tsx`, `answers` in `ui/FeedbackHome.tsx`,
 and the `notesFrom` place filter of the notes list in `ui/AroundThisApp.tsx` (with `notesFrom`, `stateParts` and `rowUpdated` in
 `core/whereItIs.ts`). Tests:
@@ -1133,13 +1133,13 @@ its own way. Now the made mark is the frame's one way in, the board's counterpar
   - the review of the sketch: the name it was offered under ("Sign-up idea"; "Review of the sketch" for one sent before names were
     kept) · "Sketch sent for review" · **Open**;
   - the talk: "Talk about the differences" · "3 of 5 cards done" once Creative says so (asked once each time the panel opens,
-    as the kept list asks, How the talk is going), "Review started in Creative" when it confirms a start without counts, else "Creative review not confirmed" · **Open the talk**, which opens it and adds nothing. A talk
+    as the kept list asks, How the talk is going), "Review started in Creative" when it confirms a start without counts, else "Creative review not confirmed" · **Open** (read out "Open the talk about the differences in Creative", as Builder's talk row; it said "Open the talk" before One look), which opens it and adds nothing. A talk
     Creative says was never started is no place, and its row leaves;
   - the saved sketch: "The saved sketch" · the kept line's words ("Keeps 4 of 6 sketched parts") · **Compare**, which closes the
     panel and opens the existing "Saved sketch and current frame" list in its place, so the list is never drawn twice; closing it
     gives the focus back to the mark.
   Rows only for places this device knows. States are words, never colour alone. The panel fades in as every kit pop-up does, and
-  not with reduced motion; the rows do not move.
+  its rows arrive a beat apart (One look), not with reduced motion.
 - **The kept line stays.** "Keeps 4 of 6 sketched parts" beside the mark is the board's own news that the frame no longer shows
   what was drawn, seen by everyone on the board; taking it away would hide that behind a mark whose words do not change. It still
   opens its list as before.
@@ -1155,7 +1155,7 @@ its own way. Now the made mark is the frame's one way in, the board's counterpar
 - **Lab off.** No mark at all, so no panel; Creative with its lab off reads no key and offers a new session.
 
 Code: `apps/canvas/src/frameWhere.ts` (which rows, their order, states and action; `whereOpens`), `FrameWhereMark.tsx` and
-`frameWhere.css` (the mark as the way in and the panel), `MadeMark.tsx` (reads the record, chooses the mark), `KeptLine.tsx`
+`frameWhere.css` (the mark as the way in, and the panel through the kit's `TrailWhere`), `MadeMark.tsx` (reads the record, chooses the mark), `KeptLine.tsx`
 (`openRef`), `sketchReview.ts` (`title`, `reviewTitle`, `sketchReviewEntry`, `readSketchReviewsIn`, `onSketchReviewKept`),
 `talkAgain.ts` (`talkAgainIn` with `open`), `sendSelection` in `App.tsx`; `apps/creative/src/reviewFollows.ts`
 (`reviewSessionIn`) and `App.tsx`. Tests: `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx`;
@@ -1175,7 +1175,7 @@ was in a record nobody saw, and the frame a talk is about was nowhere. Now the s
   opens. Left, Right, Home and End reach it like the other chips.
 - **The panel.** Pressed, it opens a small panel under the chip, the kit's Popover as a dialog named "Where Spring launch is":
   the focus moves to its first Open and goes back to the chip when it closes; Escape or a press outside closes it. It fades in as
-  every kit pop-up does, and not with reduced motion; the rows do not move. One row per place, always in this order, each the
+  every kit pop-up does, and its rows arrive a beat apart (One look), not with reduced motion. One row per place, always in this order, each the
   place's app mark (Canvas or Builder), its name in words, its state in a short phrase and at most one action:
   - the board: the newest Canvas stop of the path, "Launch board" · "This session started here" (or "The sketch came from here"
     for a review of a sketch, "The work was here before" for an earlier stop) · **Open**; then each board the session was put on
@@ -1231,7 +1231,7 @@ was in a record nobody saw, and the frame a talk is about was nowhere. Now the s
   off does not serve the link, so the panel is as before.
 
 Code: `apps/creative/src/sessionWhere.ts` (`sessionWhere`: which rows, their order, state and action, the boards merged with the
-board the session came from; `sessionFacts`: what the room says), `SessionWhereChip.tsx` and `SessionWhereChip.css`
+board the session came from; `sessionFacts`: what the room says), `SessionWhereChip.tsx`
 (`useSessionWhere`, which gives the kit Trail's `here.open`, asks Canvas `boards`, and the panel; `boardsOf`), mounted in
 `Session.tsx` under the title; `apps/canvas/src/sessionBoards.ts` (`sessionBoards`, `readSessionBoards`) served from
 `apps/canvas/src/feedbackLink.ts`; `sdk/js/src/workFeedback.ts` (1.7). Tests: `apps/creative/test/sessionWhere.test.ts`,
@@ -1355,7 +1355,7 @@ talk row said "Started"; it now says "Review started in Creative", the words Can
 | | review · "Sketch sent for review" | This app: this device sent it, or the frame carries the review's key on the board (The review travels with the board) |
 | | talk · "3 of 5 cards done", "All 5 cards done" | Confirmed: Creative's answer for this opening |
 | | talk · "Review started in Creative" | Confirmed: Creative says started, nothing to count |
-| | talk · "Creative review not confirmed" | No answer yet (also while asking) or none; Open the talk stays |
+| | talk · "Creative review not confirmed" | No answer yet (also while asking) or none; its Open stays |
 | | saved sketch · "Keeps 4 of 6 sketched parts" | This app: the board's own comparison |
 | Canvas, Saved sketch and current frame | "Review started in Creative · 3 of 5 cards done" | Confirmed: Creative's answer for this opening |
 | | "Review started in Creative" | Confirmed, nothing to count |
@@ -1689,7 +1689,7 @@ Code: `ui/kit/src/trailLive.tsx` (`useTrailLive`, `TrailLive`) and `trailLive.cs
 as `talk-live`; `readReviewLive`, served as `review-live`); `apps/canvas/src/talkGoing.ts` (`useTalkLive`, `useReviewLive`),
 `frameWhere.ts` (`liveOf`, `talkLiveOf`, `reviewLiveOf`, `whereLabel`), `FrameWhereMark.tsx`, `frameWhere.css`, `MadeMark.tsx` and
 `App.tsx`; `apps/builder/src/core/whereItIs.ts` (`askTalkLive`, `askReviewLive`, `reviewKeyOf`, `reviewLiveAt`, `liveOn`),
-`ui/talkHome.ts`, `ui/reviewHome.ts` (`useReviewLive`), `ui/WhereItIs.tsx`, `WhereItIs.css` and `ui/App.tsx`.
+`ui/talkHome.ts`, `ui/reviewHome.ts` (`useReviewLive`), `ui/WhereItIs.tsx` and `ui/App.tsx`.
 Tests: `ui/kit/src/trailLive.test.tsx`, `trailSaid.test.ts`; `sdk/js/test/workFeedback.test.ts`; `apps/creative/test/talkLive.test.tsx`,
 `reviewLive.test.tsx`;
 `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx`; `apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`; and
@@ -1749,6 +1749,47 @@ Code: `apps/canvas/src/sketchReview.ts` (`frameReviewKey`, `reviewHere`, `sketch
 Open from the board's key, the same session in Creative, the live count there, and an app made on B whose Where this app is lists the
 review and counts it), with the shared fields walked in its privacy check.
 
+## One look
+
+Part of the same lab (each app's `labsTrail`), with no switch of its own and no new Labs entry. Canvas's "Where this frame went",
+Creative's "Where this session is" and Builder's "Where this app is", with Builder's strip, were built over many milestones and
+drifted: three copies of the same CSS, Tab kept in one panel and closing the other two (so a keyboard could not reach their second
+row), rows that arrived a beat apart in one and stood still in two, a tooltip on some actions and not others, a talk's action that
+read "Open the talk" in one app and "Open" in another, Builder's heading "Where this app is" over a panel named "Where Tally is",
+and a waiting Update whose GrayText in forced colours lost to the link button's own LinkText. Now one kit piece draws all three.
+
+- **One row.** `[app mark] Name / state / (Live in Creative · 3 here) / (what its press did)   Action`. The app mark is a picture
+  (`aria-hidden`; the words say where), in the muted ink. The name is one line, cut with "…", the whole name in its `title`. The
+  state is the muted meta words, tabular figures; Builder's notes count sits in it as a quiet link, never a second action. The live
+  line is the kit's `TrailLive`, the same in every row. A row whose press answers (Builder's Update) has a polite live region of its
+  own, in the meta words, a result that did not work in the warning ink and its words saying so. At most one action, the kit's link
+  button in the accent, one word on screen ("Open", "Update", "Compare"), its whole name read out and in its tooltip (or a hint
+  where the tooltip says more, as Creative's Update). Spacing, sizes and colours are kit tokens only, so dark mode and theme packs
+  restyle it.
+- **One panel.** The kit's Popover as a modal dialog under what opened it, at 300, narrower on a narrow window (`trailWhereAt`),
+  named as that button says it ("Where Tally is", "Where Spring launch is", "Where this frame went"), the same words as its quiet
+  heading. The focus moves in to the first row's action, past a quiet link before it (else to the panel); Tab stays in the panel;
+  Up and Down move between rows (each row's action, else its first control; wrapping), Home and End to the first and last; Escape
+  or a press outside closes it and the focus goes back to what opened it. When the control that had the focus goes (a row leaves,
+  an action turns to words), the panel takes the focus. With no row left it closes itself.
+- **Waiting.** An action that cannot be pressed now only looks so (`aria-disabled`, the focus stays on it), the one doing the work
+  says "Updating…" and its cursor waits; in forced colours it reads as GrayText. The same class, `mini-trail-act`
+  (`trailActClass`), is on Builder's strip's Update, so the strip and the panel wait alike.
+- **One motion.** The panel fades and scales in as every kit popover does; the rows arrive a beat apart, like the Trail chips
+  (opacity and a small shift). Reduced motion (Settings, else the system), motion off or a hidden frame: nothing moves.
+- **One vocabulary.** The talk's row is "Talk about the differences" with its Open read out "Open the talk about the differences
+  in Creative" in Canvas and Builder (`TRAIL_TALK_NAME`, `TRAIL_TALK_OPEN` in `trailSaid.ts`). Every state still follows Say only
+  what was confirmed; no line's words changed but the action's.
+- **Kept per app.** What each place is and says (`frameWhere.ts`, `sessionWhere.ts`, `core/whereItIs.ts`), what opens it, Canvas's
+  made mark and its live dot, and each panel's class (`frame-where`, `session-where`, `bd-where`) and action class
+  (`frame-where-act`, `session-where-act`, `bd-where-act`) for its own tests. Nothing new travels or is kept, and no button was added.
+
+Code: `ui/kit/src/trailWhere.tsx` (`TrailWhere`, `TrailWhereRow`, `TrailWhereAction`, `trailWhereAt`, `trailActClass`) and
+`trailWhere.css`, `trailSaid.ts` (`TRAIL_TALK_NAME`, `TRAIL_TALK_OPEN`); used by `apps/canvas/src/FrameWhereMark.tsx`,
+`apps/creative/src/SessionWhereChip.tsx`, `apps/builder/src/ui/WhereItIs.tsx` and the strip's Update in `ui/AroundThisApp.tsx`.
+Tests: `ui/kit/src/trailWhere.test.tsx`, and each panel's own UI tests (`apps/canvas/test/frameWhere.ui.test.tsx`,
+`apps/creative/test/sessionWhere-ui.test.tsx`, `apps/builder/test/whereItIs.ui.test.tsx`).
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -1760,7 +1801,7 @@ review and counts it), with the shared fields walked in its privacy check.
 ## Files
 
 `ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`, `trailArrive.tsx` and `trailArrive.css` (Arrive where you were sent), `trailLeave.ts` and `trailLeave.css` (Leave as one motion), `trailSaid.ts` (the shared
-words for another app's state, Say only what was confirmed), `trailLive.tsx` and `trailLive.css` (Live across apps); `apps/canvas/src/trail.ts`,
+words for another app's state, Say only what was confirmed), `trailLive.tsx` and `trailLive.css` (Live across apps), `trailWhere.tsx` and `trailWhere.css` (One look: the one panel and row of the three "where" panels, and the waiting look of a Trail action); `apps/canvas/src/trail.ts`,
 `apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; `sdk/js/src/workHere.ts` (the `work.here` link);
 `sdk/js/src/workFeedback.ts` (the `work.feedback` link), `apps/canvas/src/feedbackLink.ts`, `apps/creative/src/feedbackLink.ts`,
 `apps/builder/src/ui/AroundThisApp.tsx` (the one strip under the app's name, which draws all of Builder's Trail lines);
@@ -1774,8 +1815,8 @@ come home); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/c
 `apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the board and the session); `apps/canvas/src/sketchToApp.ts`,
 `apps/builder/src/core/arrivedSketch.ts`, `ui/ArrivedSketch.tsx`, `ArrivedSketch.css` and `ui/sketchHome.ts` (Make an app from a
 sketch); `apps/canvas/src/sketchMade.ts`, `madeIn.ts`, `MadeMark.tsx` and `madeMark.css`, with `madeArgs` in `apps/builder/src/core/arrivedSketch.ts`
-and `useTellMade` in `ui/sketchHome.ts` (The sketch knows its app); `apps/builder/src/core/whereItIs.ts`, `ui/WhereItIs.tsx` and
-`WhereItIs.css` (Where this app is); `apps/canvas/src/sketchSince.ts` and `SketchSinceLine.tsx` (The board's sketch since you
+and `useTellMade` in `ui/sketchHome.ts` (The sketch knows its app); `apps/builder/src/core/whereItIs.ts` and `ui/WhereItIs.tsx`
+(Where this app is); `apps/canvas/src/sketchSince.ts` and `SketchSinceLine.tsx` (The board's sketch since you
 looked); `apps/creative/src/sketchSession.ts` with `toCreative` in `apps/canvas/src/handoff.ts` (Review a sketch before it's
 built); `apps/canvas/src/sketchReview.ts`, `apps/creative/src/reviewFollows.ts`, `apps/builder/src/core/reviewFollows.ts` and
 `ui/reviewHome.ts` (The review follows the sketch into the app); `sdk/js/src/workScreenCompare.ts` and
@@ -1784,7 +1825,7 @@ built); `apps/canvas/src/sketchReview.ts`, `apps/creative/src/reviewFollows.ts`,
 differences); `apps/canvas/src/talkAgain.ts` and `apps/creative/src/talkAgain.ts` (Pick the talk up again, and The talk travels with the board);
 `apps/canvas/src/talkGoing.ts` with `readTalkStatus` in `apps/creative/src/feedbackLink.ts` (How the talk is going);
 `apps/canvas/src/frameWhere.ts`, `FrameWhereMark.tsx` and `frameWhere.css` with `reviewSessionIn` in `apps/creative/src/reviewFollows.ts` (Where this
-frame went); `apps/creative/src/sessionWhere.ts`, `SessionWhereChip.tsx` and `SessionWhereChip.css`, with `apps/canvas/src/sessionBoards.ts`
+frame went); `apps/creative/src/sessionWhere.ts`, `SessionWhereChip.tsx`, with `apps/canvas/src/sessionBoards.ts`
 (Where this session is); `apps/creative/src/talkBoard.ts` and `apps/canvas/src/talkBoard.ts` (The talk finds its board everywhere); `apps/canvas/src/sketchReview.ts`
 and `apps/creative/src/reviewFollows.ts` (The review travels with the board);
 `apps/canvas/src/sessionUpdate.ts` (Update from the session); `apps/builder/src/ui/talkHome.ts` with
@@ -1816,7 +1857,7 @@ frame went `apps/canvas/test/frameWhere.test.ts`, `frameWhere.ui.test.tsx` and `
 session is `apps/creative/test/sessionWhere.test.ts`, `sessionWhere-ui.test.tsx`, `apps/canvas/test/sessionBoards.test.tsx` and
 `sdk/js/test/workFeedback.test.ts`; for Update from the session `apps/canvas/test/sessionUpdate.test.tsx` and the two Where this
 session is tests in Creative; for The talk in Where this app is `apps/canvas/test/talkKey.test.ts`, the Where this app is and How
-the talk is going tests and `sdk/js/test/workFeedback.test.ts`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`; for The talk travels with the board `apps/canvas/test/talkTravels.test.tsx` and
+the talk is going tests and `sdk/js/test/workFeedback.test.ts`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`; for One look `ui/kit/src/trailWhere.test.tsx`; for The talk travels with the board `apps/canvas/test/talkTravels.test.tsx` and
 `apps/creative/test/talkTravels.test.tsx`; for The talk finds its board everywhere `apps/canvas/test/talkBoard.test.ts`,
 `apps/creative/test/talkBoard.test.ts`, `sessionWhere-ui.test.tsx` and `sdk/js/test/workFeedback.test.ts`; for Live across apps
 `ui/kit/src/trailLive.test.tsx`, `apps/creative/test/talkLive.test.tsx`, the Where this frame went and Where this app is tests and

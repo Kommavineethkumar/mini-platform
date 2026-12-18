@@ -94,7 +94,7 @@ async function openSession(o: { trail?: unknown[]; entries?: { id: string; value
 const header = () => root.querySelector("header.bar");
 const chip = () => header()?.querySelector<HTMLButtonElement>("nav.mini-trail li:last-child button.mini-trail-chip") ?? null;
 const panel = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Where Spring launch is"]');
-const rows = () => [...document.querySelectorAll<HTMLElement>(".session-where-row")].map((r) => [r.dataset.place, r.querySelector(".session-where-name")?.textContent, r.querySelector(".session-where-state")?.textContent, r.querySelector("button")?.textContent ?? null]);
+const rows = () => [...document.querySelectorAll<HTMLElement>(".mini-trail-where-row")].map((r) => [r.dataset.place, r.querySelector(".mini-trail-where-name")?.textContent, r.querySelector(".mini-trail-where-state")?.textContent, r.querySelector("button")?.textContent ?? null]);
 const press = async (el: HTMLElement | null | undefined) => { await act(async () => { el?.click(); }); await flush(); };
 
 describe("Where this session is", () => {

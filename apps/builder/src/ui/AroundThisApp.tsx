@@ -26,7 +26,7 @@
 // moves: it is just there.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, frameHidden, Icon, linkButtonClass, motionLevel, TRAIL_APP_ICON, TRAIL_APP_NAME } from "@mini/kit";
+import { Button, frameHidden, Icon, linkButtonClass, motionLevel, TRAIL_APP_ICON, TRAIL_APP_NAME, trailActClass } from "@mini/kit";
 import {
   ASK_SESSION_WORDS, askLabel, listRows, NO_NOTES_LINE, questionHeading, rowNotes, WAITING_HEADING, waitingByQuestion, waitingWhere, type AskedQuestion, type AskPlace,
 } from "../core/ask";
@@ -208,7 +208,8 @@ export function AroundThisApp(p: AroundThisAppProps) {
   if (ask === "update") {
     if (!problem) items.push({ key: "behind", node: <span class="bd-around-words" title={behindWords(inStep.to)}>{behindShort(inStep.to)}</span> });
     // While it is on its way it only looks disabled (aria-disabled), so the keyboard's focus stays on it, and says "Updating…".
-    items.push({ key: "update", node: <button type="button" class={linkButtonClass("accent", "inline", "hover", "bd-instep-update bd-around-act")}
+    // The kit's Trail action (`trailActClass`): the same waiting look as an Update in Where this app is.
+    items.push({ key: "update", node: <button type="button" class={trailActClass("bd-instep-update bd-around-act")}
       aria-disabled={inStep.busy ? "true" : undefined} data-busy={inStep.busy ? "" : undefined}
       aria-label={inStep.busy ? updatingLabel(updateLabel(inStep.to)) : updateLabel(inStep.to)} onClick={() => { if (!inStep.busy) inStep.onUpdate(); }}>
       {inStep.busy ? UPDATING_WORDS : UPDATE_WORDS}</button> });

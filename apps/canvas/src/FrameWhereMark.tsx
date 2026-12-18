@@ -21,15 +21,13 @@
 //
 // Live in the review too: the review of the sketch is asked the same way, by the sketch's key (`reviewLive`), and its row says its own
 // count. The mark keeps one dot and one count: the talk's when people are in it, else the review's (frameWhere.ts `liveOf`).
+// One look (docs/design/trail.md "One look"): the panel and its rows are the kit's `TrailWhere`, the same panel as Creative's "Where
+// this session is" and Builder's "Where this app is": Tab stays in it, Up and Down move between rows, the rows arrive a beat apart.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, linkButtonClass, Popover, TRAIL_APP_ICON, TrailLive, useTrailLive } from "@mini/kit";
+import { Icon, TRAIL_APP_ICON, TrailLive, TrailWhere, trailWhereAt, useTrailLive, type TrailWhereRow } from "@mini/kit";
 import type { WorkTalk } from "@mini/sdk";
 import { frameWhere, liveOf, madeWords, WHERE_TITLE, whereLabel, type FrameWhereInput, type WhereAct } from "./frameWhere";
 import "./frameWhere.css";
-
-/** The panel's width: 300, narrower on a narrow window so it never runs off the side. */
-const POP_WIDTH = 300;
-const popWidth = (): number => Math.max(200, Math.min(POP_WIDTH, (typeof window === "undefined" ? POP_WIDTH : window.innerWidth) - 16));
 
 export interface FrameWhereMarkProps {
   /** What this device knows of the frame (no `going`: the panel asks for it). */
@@ -48,10 +46,9 @@ export interface FrameWhereMarkProps {
 
 /** The made mark as the way in, and the panel it opens. */
 export function FrameWhereMark({ where, ask, onAct, arriving, live, reviewLive }: FrameWhereMarkProps) {
-  const [at, setAt] = useState<{ x: number; y: number; w: number } | null>(null);
+  const [at, setAt] = useState<{ x: number; y: number; width: number } | null>(null);
   const [going, setGoing] = useState<WorkTalk | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
-  const box = useRef<HTMLDivElement>(null);
   // Each opening asks once; an answer for a panel closed since is dropped.
   const asked = useRef(0);
   useEffect(() => () => { asked.current++; }, []);
@@ -65,22 +62,17 @@ export function FrameWhereMark({ where, ask, onAct, arriving, live, reviewLive }
     const n = ++asked.current;
     setGoing(null);
     if (at) { setAt(null); return; }
-    const r = btn.current?.getBoundingClientRect();
-    setAt({ x: Math.round(r?.left ?? 0), y: Math.round(r?.bottom ?? 0) + 4, w: popWidth() });
+    setAt(trailWhereAt(btn.current));
     if (where.talked && ask) void ask().then((g) => { if (asked.current === n) setGoing(g); }, () => {});
     now.refresh();
     inReview.refresh();
   };
   const close = () => { asked.current++; setAt(null); };
-  // The focus moves in, to the first action (or the panel when there is none), and stays in the panel when a row leaves it (a
-  // talk Creative says was never started is no place).
-  const shown = rows.map((r) => r.place).join(" ");
-  useEffect(() => {
-    const el = box.current;
-    if (!at || !el || el.contains(document.activeElement)) return;
-    (el.querySelector<HTMLElement>(".frame-where-act") ?? el).focus({ preventScroll: true });
-  }, [at, shown]);
   const press = (act: WhereAct) => { close(); onAct(act); };
+  const shown: TrailWhereRow[] = rows.map((r) => ({
+    key: r.place, place: r.place, app: r.app, name: r.name, state: r.state, ...(r.live === undefined ? {} : { live: r.live }),
+    action: r.action ? { text: r.action.label, label: r.action.title, class: "frame-where-act", onPress: () => { const a = r.action; if (a) press(a.act); } } : null,
+  }));
   return (
     <>
       <button ref={btn} type="button" class="made-mark" aria-label={whereLabel(where.app, here)} aria-haspopup="dialog" aria-expanded={at ? "true" : "false"}
@@ -90,29 +82,7 @@ export function FrameWhereMark({ where, ask, onAct, arriving, live, reviewLive }
         {/* The button's name already says it in whole words; the pill shows the dot and the count. */}
         <TrailLive here={here} short class="made-mark-live" />
       </button>
-      {at && (
-        <Popover x={at.x} y={at.y} width={at.w} role="dialog" label={WHERE_TITLE} modal onClose={close}>
-          <div ref={box} class="frame-where" tabIndex={-1}>
-            <p class="frame-where-head" aria-hidden="true">{WHERE_TITLE}</p>
-            <ul class="frame-where-list" aria-label={WHERE_TITLE}>
-              {rows.map((r) => (
-                <li key={r.place} class="frame-where-row" data-place={r.place}>
-                  <span class="frame-where-mark" aria-hidden="true"><Icon name={TRAIL_APP_ICON[r.app]} size={14} /></span>
-                  <span class="frame-where-words">
-                    <span class="frame-where-name ell" title={r.name}>{r.name}</span>
-                    <span class="frame-where-state">{r.state}</span>
-                    {r.live !== undefined && <TrailLive here={r.live} class="frame-where-live" />}
-                  </span>
-                  {r.action && (
-                    <button type="button" class={linkButtonClass("accent", "inline", "hover", "frame-where-act")} aria-label={r.action.title} title={r.action.title}
-                      onClick={() => { const a = r.action; if (a) press(a.act); }}>{r.action.label}</button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </Popover>
-      )}
+      {at && <TrailWhere title={WHERE_TITLE} rows={shown} x={at.x} y={at.y} width={at.width} class="frame-where" onClose={close} />}
     </>
   );
 }

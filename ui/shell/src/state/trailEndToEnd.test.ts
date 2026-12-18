@@ -899,7 +899,7 @@ describe("Trail, end to end", () => {
     expect(frameRows.map((r) => [r.place, r.state, r.action?.label ?? null])).toEqual([
       ["app", "Made from this frame", "Open"],
       ["review", "Sketch sent for review", "Open"],
-      ["talk", "Creative review not confirmed", "Open the talk"],
+      ["talk", "Creative review not confirmed", "Open"],
       ["kept", "Keeps 3 of 4 sketched parts", "Compare"],
     ]);
     // Live across apps: no answer is not "nobody is there". The mark and the talk's row say nothing more.

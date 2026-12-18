@@ -213,8 +213,8 @@ describe("two devices on one board (Labs, Trail)", () => {
     return v;
   };
   const markButton = () => must(root.querySelector<HTMLButtonElement>("button.made-mark"), "mark");
-  const panelRows = () => [...document.querySelectorAll<HTMLElement>(".frame-where-row")].map((r) => [
-    r.dataset.place, r.querySelector(".frame-where-name")?.textContent ?? null, r.querySelector(".frame-where-state")?.textContent ?? null, r.querySelector("button")?.textContent ?? null,
+  const panelRows = () => [...document.querySelectorAll<HTMLElement>(".mini-trail-where-row")].map((r) => [
+    r.dataset.place, r.querySelector(".mini-trail-where-name")?.textContent ?? null, r.querySelector(".mini-trail-where-state")?.textContent ?? null, r.querySelector("button")?.textContent ?? null,
   ]);
 
   beforeEach(async () => {
@@ -249,7 +249,7 @@ describe("two devices on one board (Labs, Trail)", () => {
     await tick();
     expect(panelRows()).toEqual([["app", "Tally", "Made from this frame", null], ["review", "Review of the sketch", "Sketch sent for review", "Open"]]);
     // Open sends the sketch again with the board's key, so Creative opens that same review.
-    await act(async () => { must(document.querySelector<HTMLButtonElement>('.frame-where-row[data-place="review"] button'), "Open").click(); });
+    await act(async () => { must(document.querySelector<HTMLButtonElement>('.mini-trail-where-row[data-place="review"] button'), "Open").click(); });
     await tick(80);
     const openedB = mocks.openView.mock.calls.at(-1)?.[0] as { app: string; params: { handoff: Record<string, unknown> } };
     expect(openedB.app).toBe("dev.mini.creative");
@@ -270,7 +270,7 @@ describe("two devices on one board (Labs, Trail)", () => {
     expect((await send("Make an app from this")).params.handoff.review).toEqual({ sketchKey: key2 });
     await act(async () => { markButton().click(); });
     await tick();
-    await act(async () => { must(document.querySelector<HTMLButtonElement>('.frame-where-row[data-place="review"] button'), "Open").click(); });
+    await act(async () => { must(document.querySelector<HTMLButtonElement>('.mini-trail-where-row[data-place="review"] button'), "Open").click(); });
     await tick(80);
     expect((must(mocks.openView.mock.calls.at(-1), "an open")[0] as { params: { handoff: Record<string, unknown> } }).params.handoff.sketchKey).toBe(key2);
     // Opening again never moves the board's key.
@@ -289,7 +289,7 @@ describe("two devices on one board (Labs, Trail)", () => {
     await tick();
     // This device sent it, so the review keeps the name it was offered under.
     expect(panelRows()[1]).toEqual(["review", "Sign-up idea", "Sketch sent for review", "Open"]);
-    await act(async () => { must(document.querySelector<HTMLButtonElement>('.frame-where-row[data-place="review"] button'), "Open").click(); });
+    await act(async () => { must(document.querySelector<HTMLButtonElement>('.mini-trail-where-row[data-place="review"] button'), "Open").click(); });
     await tick(80);
     expect((await boardFrame()).review).toEqual({ sketch: A });
   });

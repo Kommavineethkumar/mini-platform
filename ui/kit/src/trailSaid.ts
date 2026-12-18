@@ -34,6 +34,13 @@ export function trailReviewGoing(cards?: number, done?: number): string {
   return counted ? `${TRAIL_REVIEW_STARTED} · ${counted}` : TRAIL_REVIEW_STARTED;
 }
 
+// ------------------------------------------------------------------ one look (docs/design/trail.md "One look")
+
+/** The talk over a frame's differences, as Canvas's and Builder's panels name its row. */
+export const TRAIL_TALK_NAME = "Talk about the differences";
+/** Its action, read out and in its tooltip, in both panels (on screen it says "Open", as every other row's). */
+export const TRAIL_TALK_OPEN = "Open the talk about the differences in Creative";
+
 // ------------------------------------------------------------------ live across apps (docs/design/trail.md "Live across apps")
 
 /** A count another app confirmed: a whole number of 1 or more, else null (no count is never "nobody"). */
