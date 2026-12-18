@@ -191,6 +191,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- dialog: repeat and live rows */
 .event-form .repeat-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .live-row { padding: var(--sp-05) 0; }
+.event-form .shared-agenda-notes {
+  max-block-size: 10rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.event-form .shared-agenda-notes:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--sp-05); }
 /* "More options" in the event dialog: its fields keep the form's rhythm and edge. */
 .event-form .mini-disc-body:not([hidden]) { display: flex; flex-direction: column; gap: var(--sp-3); padding-inline: 0; }
 
