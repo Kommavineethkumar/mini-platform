@@ -1849,6 +1849,90 @@ of sessions, `followSketch` with `list`), `made` on `SessionInfo` in `model.ts`,
 and step 6f of `ui/shell/src/state/trailEndToEnd.test.ts` (device C, with kv of its own: Builder's review row from Creative's answer
 there, Creative's app row and its Open), with `made` walked in its privacy check.
 
+## The story so far
+
+Part of the same lab (each app's `labsTrail`), with no switch of its own and no new Labs entry. One look shows where a piece of work
+is now; it did not say how it got there. Under the rows of each "where" panel, a quiet section "How it got here" now tells that
+story: the cross-app steps this frame, session or app went through, each a short sentence, built only from the records the panel
+already reads.
+
+```
+How it got here                                          (collapsed until opened)
+  ●  Live in Creative · 3 here                        Open
+  │  Talk about the differences
+  ○  Differences sent to Creative to talk over        Open
+  │  Creative review not confirmed · 4 minutes ago
+  ○  App made in Builder · Tally                      Open
+  │  Yesterday
+  ○  Sketch sent to Creative for review               Open
+```
+
+The reference is "Version History with Activity Timeline" by Never Before Seen (Dribbble): an Activity panel listing events top to
+bottom, each a small round tinted icon on a thin vertical line, one sentence and a quiet relative time under it. What we kept: one
+sentence per step, a small node on a thin line, a quiet time under the words, newest first. What we did differently, and why:
+
+- **The line is the hand-off.** In the reference the line only joins rows. Here each node is tinted by the app the step happened in
+  (Canvas `--peer-6`, Creative `--peer-3`, Builder `--peer-1`, as Trail's chips already are), and the line from a step down to the
+  one before it is a gradient between the two apps' tints, so the moment work crossed from Canvas to Creative is something you can
+  see. A line within one app is quieter (the same tint, lower opacity): only a hand-off is drawn at full strength.
+- **Newest first.** The section sits under "where it is now", so the story continues from there: the current step (filled node with
+  a soft ring of its tint, the words in the full ink, `aria-current="step"`) is next to the rows it explains, and the oldest step is
+  at the bottom. The reference reads the same way. A live step ("Live in Creative · 3 here") is on top, and only when Creative
+  counted one or more people (the same count as the rows); none, unknown or a lab off is no step, never "nobody".
+- **Only recorded times.** A step shows "4 minutes ago" only when a record carries when it happened: a Trail stop's `at` (when the
+  work left that place), Canvas's made mark (`madeIn.at`), this device's records of the review and the talk it sent (only for the
+  key the frame carries now), Creative's record of the app made from the reviewed sketch (`made.at`) and Builder's kept sketch
+  (`at`). Builder keeps no time for the board and session it sent to, Creative none for the boards Canvas names, and a live count
+  is "now" by its words; those steps have no time, and the story never invents one. An untimed step is placed by what it follows
+  (`rank`), after the latest timed step before it. Times use `Intl.RelativeTimeFormat` in the document's language ("Yesterday",
+  "Vor 5 Minuten"), "Just now" under a minute, with the whole date in the `<time>`'s `title` and `dateTime`; they are read again at
+  most once a minute while the section is open, and not while the frame is hidden.
+- **Say only what was confirmed.** A step is there only for what the app did or what the other app confirmed: a talk Creative says
+  was never started is no step (as it is no row); a talk or board the latest ask did not confirm keeps its step with the kit's words
+  under it ("Creative review not confirmed", "Canvas board not confirmed"). No person's name, no card's words, no votes: a step's
+  words are an app, a place's name and a count.
+- **A way back.** Each step whose place can be opened has the panel's own action ("Open", its whole name read out and in its
+  tooltip), through the same handler as the row: Canvas's `press`, Creative's `onOpen` with its `from`, Builder's re-checked way back.
+  A step with nothing to open (a Creative stop seen from Creative, the review Builder was only told about) has no action.
+- **Calm by default.** A disclosure at the bottom of the panel, not a second view and not a toolbar button: the panel stays one
+  place with one heading (SIMPLE_FIRST: no new toolbar entry, nothing added to a nav or a menu), and a person who only wants "where"
+  never sees more. Closed by default, and remembered per panel on this device (`mini.trail.story.v1` in local storage: `frame`,
+  `session`, `app`; nothing else is kept, and a frame where storage throws keeps it for the session). With fewer than two steps
+  there is no story to tell and no section.
+- **Keys.** The toggle and every step with an action join the panel's row keys: Up and Down move between rows, the toggle and the
+  steps (wrapping), Home and End to the first and the last; Tab stays in the panel. A step's action is a place to go, as a row's
+  is, so a keyboard reaches it the same way; a step without one is not a stop, so the keys never land on words that do nothing.
+- **Screen readers.** An ordered list named "How it got here, newest first"; each item reads its full sentence, its note and its
+  time; the line and the node are `aria-hidden`.
+- **Motion.** The toggle arrives as the last row does, and the steps a beat apart after it, with the rows' own keyframe (opened
+  by a press, the steps start at once); the line draws down from its node (`scaleY`), and a live node settles in. Reduced motion
+  (Settings, else the system), motion off or a hidden frame: nothing moves (the panel's `data-still`).
+- **Looks.** Kit tokens only (spacing, ink, `--hair`, `--raised`, the peer tints), so dark mode and theme packs restyle it. A long
+  sentence is one line cut with "…", the whole of it in its `title`. Forced colours: nodes in CanvasText, the current node filled
+  CanvasText, the line in GrayText, words in CanvasText.
+
+The steps, per panel:
+
+| Panel | Steps (oldest to newest) | Times from |
+| --- | --- | --- |
+| Where this frame went (Canvas) | Sketch sent to Creative for review; App made in Builder · name; Differences sent to Creative to talk over (with "Creative review not confirmed" until Creative confirms it started); live talk or review | review and talk records on this device (same key), made mark |
+| Where this session is (Creative) | each stop of its path ("Sent from Launch board to Builder", the last "Sketch sent from … for review" or "Differences sent from … to talk over"); the talk's board when Canvas named it; App made in Builder from the reviewed sketch · name; Put on each board Canvas names | path stops, the made record for that same app |
+| Where this app is (Builder) | each stop of the trail it came with ("Sketch sent from … to Builder" for its sketch); Sketch sent to Creative for review; Put on the board; Sent to the review session in Creative; Talk about the differences started in Creative; live talk or review | trail stops, the kept sketch |
+
+Not a step, on purpose: "Drawn on Launch board" (no app records when a frame was drawn), and "Board updated to this version" (Update's
+answer is a passing result on the device that pressed it, with no record or time behind it). Creative's panel has no live step: the
+session is open there, so its own presence says who is here. Nothing new travels between the apps, no SDK or protocol change, and no
+button was added.
+
+Code: `ui/kit/src/trailStory.tsx` (`TrailStory`, `TrailStoryStep`, `trailStoryOrder`, `trailAgo`, `trailStoryOpen`,
+`keepTrailStoryOpen`) and `trailStory.css`, with the `story` prop and the row keys in `trailWhere.tsx`; `apps/canvas/src/frameWhere.ts`
+(`frameStory`), `FrameWhereMark.tsx` and `MadeMark.tsx` (the times); `apps/creative/src/sessionWhere.ts` (`sessionStory`) and
+`SessionWhereChip.tsx`; `apps/builder/src/core/whereItIs.ts` (`appStory`), `ui/WhereItIs.tsx` and the trail and sketch passed in
+`ui/App.tsx`. Tests: `ui/kit/src/trailStory.test.tsx`; `apps/canvas/test/frameStory.test.ts`, `frameStory.ui.test.tsx`;
+`apps/creative/test/sessionStory.test.ts`, `sessionStory-ui.test.tsx`; `apps/builder/test/appStory.test.ts`, `appStory.ui.test.tsx`.
+The end-to-end test is unchanged: the steps are built in each app from the same records it already walks (and checks for names), and
+nothing new crosses between the apps.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -1860,7 +1944,7 @@ there, Creative's app row and its Open), with `made` walked in its privacy check
 ## Files
 
 `ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`, `trailArrive.tsx` and `trailArrive.css` (Arrive where you were sent), `trailLeave.ts` and `trailLeave.css` (Leave as one motion), `trailSaid.ts` (the shared
-words for another app's state, Say only what was confirmed), `trailLive.tsx` and `trailLive.css` (Live across apps), `trailWhere.tsx` and `trailWhere.css` (One look: the one panel and row of the three "where" panels, and the waiting look of a Trail action); `apps/canvas/src/trail.ts`,
+words for another app's state, Say only what was confirmed), `trailLive.tsx` and `trailLive.css` (Live across apps), `trailWhere.tsx` and `trailWhere.css` (One look: the one panel and row of the three "where" panels, and the waiting look of a Trail action), `trailStory.tsx` and `trailStory.css` (The story so far: "How it got here" under those panels, with `frameStory` in `apps/canvas/src/frameWhere.ts`, `sessionStory` in `apps/creative/src/sessionWhere.ts` and `appStory` in `apps/builder/src/core/whereItIs.ts`); `apps/canvas/src/trail.ts`,
 `apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; `sdk/js/src/workHere.ts` (the `work.here` link);
 `sdk/js/src/workFeedback.ts` (the `work.feedback` link), `apps/canvas/src/feedbackLink.ts`, `apps/creative/src/feedbackLink.ts`,
 `apps/builder/src/ui/AroundThisApp.tsx` (the one strip under the app's name, which draws all of Builder's Trail lines);
@@ -1924,7 +2008,9 @@ the talk is going tests and `sdk/js/test/workFeedback.test.ts`; for the one stri
 `ui/kit/src/trailLive.test.tsx`, `apps/creative/test/talkLive.test.tsx`, the Where this frame went and Where this app is tests and
 `sdk/js/test/workFeedback.test.ts`; for The review travels with the board `apps/canvas/test/reviewTravels.test.tsx` and
 `apps/creative/test/reviewTravels.test.tsx`; for Every device knows where the app came from `apps/creative/test/appEverywhere.test.ts`,
-`sessionWhere-ui.test.tsx` and `apps/builder/test/whereItIs.test.ts`; for A place's name in a sentence `ui/kit/src/trailSaid.test.ts`.
+`sessionWhere-ui.test.tsx` and `apps/builder/test/whereItIs.test.ts`; for A place's name in a sentence `ui/kit/src/trailSaid.test.ts`; for The story so far `ui/kit/src/trailStory.test.tsx`,
+`apps/canvas/test/frameStory.test.ts`, `frameStory.ui.test.tsx`, `apps/creative/test/sessionStory.test.ts`, `sessionStory-ui.test.tsx`,
+`apps/builder/test/appStory.test.ts` and `appStory.ui.test.tsx`.
 
 End to end: `ui/shell/src/state/trailEndToEnd.test.ts` walks the whole chain once with the three apps together: a frame drawn as a
 screen to Builder, the sketch reviewed before it's built, the review following it into the app, the board kept in step (and what it

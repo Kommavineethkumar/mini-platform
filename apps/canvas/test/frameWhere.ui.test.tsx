@@ -125,7 +125,7 @@ describe("the made mark as the frame's way in", () => {
       { place: "kept", name: "The saved sketch", state: "Keeps 1 of 2 sketched parts", action: "Compare" },
     ]);
     // Real buttons, named for what each does; the focus starts on the first, and the keyboard goes in the order they are seen.
-    const actions = [...must(panel(), "panel").querySelectorAll<HTMLButtonElement>("button")];
+    const actions = [...must(panel(), "panel").querySelectorAll<HTMLButtonElement>(".mini-trail-where-row button")];
     expect(actions.map((b) => b.getAttribute("type"))).toEqual(["button", "button", "button", "button"]);
     expect(actions.map((b) => b.getAttribute("aria-label"))).toEqual([
       "Open Tally in Builder", "Open the review in Creative", "Open the talk about the differences in Creative", "Compare the saved sketch with this frame",

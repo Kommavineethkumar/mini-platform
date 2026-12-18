@@ -18,6 +18,9 @@
 // Live in the review too: the review session's row says the same for the review the app's sketch had, asked by the sketch's key and
 // the session the row names (`reviewLiveAt`), so a newer session from Get feedback never shows the sketch review's count.
 //
+// The story so far (docs/design/trail.md "The story so far"): under the rows, the kit's collapsible "How it got here" tells how the
+// app got here (core/whereItIs.ts `appStory`): the trail it came with, dated by its stops, the sketch's review, the board, the review
+// session and the talk, and on top who is in the talk or the review now; each step opens its place as its row does.
 // One look (docs/design/trail.md "One look"): the panel and its rows are the kit's `TrailWhere`, the same panel as Canvas's "Where
 // this frame went" and Creative's "Where this session is": its heading is its name ("Where Tally is"), Tab stays in it, Up and Down
 // move between rows, and each action's whole name is read out and in its tooltip. Motion: the panel fades and scales in as every
@@ -26,15 +29,16 @@
 // which the strip's Update shares.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
-import { linkButtonClass, TrailWhere, trailWhereAt, useTrailLive, type TrailHereOpen, type TrailWhereRow } from "@mini/kit";
+import { linkButtonClass, TrailWhere, trailWhereAt, useTrailLive, type TrailHereOpen, type TrailStop, type TrailStoryStep, type TrailWhereRow } from "@mini/kit";
 import type { WorkBoardUpdate } from "@mini/sdk";
 import {
-  actionWords, inStepPlace, liveOn, notesFromLabel, reviewLiveAt, rowUpdated, stateParts, UPDATING_WORDS, updatingLabel, whereLabel, type WhereKind,
+  actionWords, appStory, inStepPlace, liveOn, notesFromLabel, reviewLiveAt, rowUpdated, stateParts, UPDATING_WORDS, updatingLabel, whereLabel, type WhereKind,
   type WherePlace,
 } from "../core/whereItIs";
 import type { TalkLiveAsk } from "./talkHome";
 import type { ReviewLiveAsk } from "./reviewHome";
 import type { Back } from "../core/handoff";
+import type { SketchRecord } from "../core/arrivedSketch";
 import type { InStepTo } from "../core/inStep";
 
 export interface WhereItIsProps {
@@ -61,6 +65,10 @@ export interface WhereItIsProps {
   reviewLive?: ReviewLiveAsk;
   /** The frame's on-screen state (`mini.onActive`), so the live count is asked only while it can be seen. */
   onActive?: (cb: (active: boolean) => void) => () => void;
+  /** The story so far: the trail the app came with, as Builder keeps it here (oldest first). */
+  trail?: readonly TrailStop[] | null;
+  /** The story so far: the sketch the app was made from, kept on this device. */
+  sketch?: SketchRecord | null;
 }
 
 /** The panel itself. */
@@ -116,7 +124,10 @@ export function WhereItIs(p: WhereItIsProps) {
       } : null,
     };
   });
-  return <TrailWhere title={whereLabel(p.name)} rows={rows} x={p.x} y={p.y} {...(p.width ? { width: p.width } : {})} class="bd-where" onClose={p.onClose} />;
+  // The story so far: how the app got here, from the same records and answers, each step opening its place as its row does.
+  const story: TrailStoryStep[] = appStory({ trail: p.trail ?? null, sketch: p.sketch ?? null, places: p.places, live: { talk: now.here, review: inReview.here } })
+    .map(({ open, ...step }) => ({ ...step, action: open ? { text: "Open", label: open.label, onPress: () => { p.onOpen(open.back); p.onClose(); } } : null }));
+  return <TrailWhere title={whereLabel(p.name)} rows={rows} x={p.x} y={p.y} {...(p.width ? { width: p.width } : {})} class="bd-where" story={{ id: "app", steps: story }} onClose={p.onClose} />;
 }
 
 export interface UseWhereItIs {
@@ -135,6 +146,9 @@ export interface UseWhereItIs {
   /** Live in the review too: who is in the sketch's review now, asked while the panel is open (reviewHome.ts). */
   reviewLive?: ReviewLiveAsk;
   onActive?: (cb: (active: boolean) => void) => () => void;
+  /** The story so far: the app's trail and sketch (WhereItIsProps). */
+  trail?: readonly TrailStop[] | null;
+  sketch?: SketchRecord | null;
 }
 
 /**
@@ -162,7 +176,7 @@ export function useWhereItIs(o: UseWhereItIs): { chip: TrailHereOpen | undefined
   } : undefined;
   const sheet = has && at
     ? <WhereItIs name={o.name} places={o.places} x={at.x} y={at.y} width={at.width} busy={!!o.busy} onUpdate={o.onUpdate} onOpen={o.onOpen}
-      {...(o.onNotes ? { onNotes: o.onNotes } : {})} {...(o.live ? { live: o.live } : {})} {...(o.reviewLive ? { reviewLive: o.reviewLive } : {})} {...(o.onActive ? { onActive: o.onActive } : {})} onClose={close} />
+      {...(o.onNotes ? { onNotes: o.onNotes } : {})} {...(o.live ? { live: o.live } : {})} {...(o.reviewLive ? { reviewLive: o.reviewLive } : {})} {...(o.onActive ? { onActive: o.onActive } : {})} trail={o.trail ?? null} sketch={o.sketch ?? null} onClose={close} />
     : null;
   return { chip, sheet };
 }

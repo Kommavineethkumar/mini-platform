@@ -21,17 +21,20 @@
 //
 // Live in the review too: the review of the sketch is asked the same way, by the sketch's key (`reviewLive`), and its row says its own
 // count. The mark keeps one dot and one count: the talk's when people are in it, else the review's (frameWhere.ts `liveOf`).
+// The story so far (docs/design/trail.md "The story so far"): under the rows, the kit's collapsible "How it got here" lists how the
+// frame got here (frameWhere.ts `frameStory`): the review, the app, the talk, and on top who is in it now, each with when it happened
+// where a record says so, and the same Open as its row.
 // One look (docs/design/trail.md "One look"): the panel and its rows are the kit's `TrailWhere`, the same panel as Creative's "Where
 // this session is" and Builder's "Where this app is": Tab stays in it, Up and Down move between rows, the rows arrive a beat apart.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, TRAIL_APP_ICON, TrailLive, TrailWhere, trailWhereAt, useTrailLive, type TrailWhereRow } from "@mini/kit";
+import { Icon, TRAIL_APP_ICON, TrailLive, TrailWhere, trailWhereAt, useTrailLive, type TrailStoryStep, type TrailWhereRow } from "@mini/kit";
 import type { WorkTalk } from "@mini/sdk";
-import { frameWhere, liveOf, madeWords, WHERE_TITLE, whereLabel, type FrameWhereInput, type WhereAct } from "./frameWhere";
+import { frameStory, frameWhere, liveOf, madeWords, WHERE_TITLE, whereLabel, type FrameStoryInput, type WhereAct } from "./frameWhere";
 import "./frameWhere.css";
 
 export interface FrameWhereMarkProps {
   /** What this device knows of the frame (no `going`: the panel asks for it). */
-  where: Omit<FrameWhereInput, "going" | "live" | "reviewLive">;
+  where: Omit<FrameStoryInput, "going" | "live" | "reviewLive">;
   /** Ask Creative how the talk is going, once each time the panel opens; left out with no talk or no link. */
   ask?: () => Promise<WorkTalk>;
   /** A row's action was pressed; the panel has already closed (for Compare, before the kept list opens, so the focus goes on to it). */
@@ -73,6 +76,10 @@ export function FrameWhereMark({ where, ask, onAct, arriving, live, reviewLive }
     key: r.place, place: r.place, app: r.app, name: r.name, state: r.state, ...(r.live === undefined ? {} : { live: r.live }),
     action: r.action ? { text: r.action.label, label: r.action.title, class: "frame-where-act", onPress: () => { const a = r.action; if (a) press(a.act); } } : null,
   }));
+  // The story so far: how the frame got here, from the same records, each step opening its place as its row does.
+  const story: TrailStoryStep[] = !at ? [] : frameStory({ ...where, going, ...counts }).map((s) => ({
+    ...s, action: s.action ? { text: s.action.label, label: s.action.title, onPress: () => { const a = s.action; if (a) press(a.act); } } : null,
+  }));
   return (
     <>
       <button ref={btn} type="button" class="made-mark" aria-label={whereLabel(where.app, here)} aria-haspopup="dialog" aria-expanded={at ? "true" : "false"}
@@ -82,7 +89,7 @@ export function FrameWhereMark({ where, ask, onAct, arriving, live, reviewLive }
         {/* The button's name already says it in whole words; the pill shows the dot and the count. */}
         <TrailLive here={here} short class="made-mark-live" />
       </button>
-      {at && <TrailWhere title={WHERE_TITLE} rows={shown} x={at.x} y={at.y} width={at.width} class="frame-where" onClose={close} />}
+      {at && <TrailWhere title={WHERE_TITLE} rows={shown} x={at.x} y={at.y} width={at.width} class="frame-where" story={{ id: "frame", steps: story }} onClose={close} />}
     </>
   );
 }

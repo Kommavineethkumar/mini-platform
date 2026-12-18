@@ -32,7 +32,10 @@
 // live count, since only the device that made the app knows the sketch's key to ask by.
 //
 // Pure: which places, the words of each row, and which action.
-import { TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, TRAIL_TALK_NAME, TRAIL_TALK_OPEN, trailCardsDone, trailPlaceInSentence } from "@mini/kit";
+import {
+  TRAIL_APP_NAME, TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, TRAIL_TALK_NAME, TRAIL_TALK_OPEN, trailCardsDone, trailLiveHere, trailPlaceInSentence,
+  trailStoryOrder, type TrailApp, type TrailStop,
+} from "@mini/kit";
 import { workTalkLiveHere, type WorkBoardUpdate, type WorkFeedback, type WorkFeedbackApp, type WorkTalk, type WorkTalkKey, type WorkTalkLive } from "@mini/sdk";
 import { askedTo, waitingQuestions, type AskedQuestion } from "./ask";
 import { isSketchNoteId, type SketchRecord } from "./arrivedSketch";
@@ -345,3 +348,97 @@ export function rowUpdated(kind: WhereKind, r: WorkBoardUpdate): { text: string;
 /** The Update's words while it is on its way: "Updating…", read out "Updating the board". */
 export const UPDATING_WORDS = "Updating…";
 export const updatingLabel = (label: string): string => label.replace(/^Update\b/, "Updating");
+
+// ------------------------------------------------------------------ the story so far (docs/design/trail.md "The story so far")
+
+/** One step of how the app got here: the kit's step, with Builder's re-checked way back in place of a press. */
+export interface AppStoryStep {
+  key: string;
+  app: TrailApp;
+  text: string;
+  note?: string;
+  at?: number;
+  rank: number;
+  live?: boolean;
+  open: { label: string; back: Back } | null;
+}
+
+export interface AppStoryInput {
+  /** The trail the app came with, as Builder keeps it on this device (oldest first; the sender is the last stop). */
+  trail?: readonly TrailStop[] | null;
+  /** The sketch the app was made from, kept on this device. */
+  sketch?: SketchRecord | null;
+  /** The rows of Where this app is now (`wherePlaces`): the board, the review session and the talk are steps too. */
+  places: readonly WherePlace[];
+  /** Who is in the talk and in the sketch's review now, as Creative counted them (`liveOn`); nothing for none or no answer. */
+  live?: { talk?: unknown; review?: unknown };
+}
+
+/** The steps' words for what Builder did or was told. */
+export const STORY_TALK = "Talk about the differences started in Creative";
+export const STORY_REVIEW = "Sketch sent to Creative for review";
+
+const openTo = (back: Back | undefined, label: string): AppStoryStep["open"] => (back ? { label, back } : null);
+const storyTime = (n: unknown): number | undefined => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : undefined);
+
+/**
+ * How the app got here, newest first, from what Builder already reads: each stop of the trail it came with (the time the work left
+ * that place is the stop's own), said as the hand-off it was ("Sent from Launch board to Builder"; "Sketch sent from Launch board to
+ * Builder" for the app's sketch), the review the sketch had in Creative before it was built (no time: Builder was only told), and
+ * the places of Where this app is: the board it was put on, the review session it was sent to, the talk about the differences (in
+ * Creative's words only while Creative confirms it: "Creative review not confirmed" otherwise, as the row). On top, who is in the
+ * talk or the review now, only when Creative counted 1 or more. No time is invented: Builder keeps none for what it sent, so those
+ * steps have none and follow the trail in the story's own order. Each step with a way back opens it, re-checked, as the rows do.
+ */
+export function appStory(i: AppStoryInput): AppStoryStep[] {
+  const trail = i.trail ?? [];
+  const steps: AppStoryStep[] = [];
+  const sender = trail.at(-1);
+  const sketchStop = i.sketch && sender?.from === "canvas" ? sender : null;
+  trail.forEach((stop, n) => {
+    const name = trailPlaceInSentence(stop.title);
+    const next = trail[n + 1]?.from ?? "builder";
+    const back = stop.from === "builder" ? undefined : readBack(stop.from, stop.back);
+    steps.push({
+      key: `stop:${n}`, app: stop.from, text: stop === sketchStop ? `Sketch sent from ${name} to Builder` : `Sent from ${name} to ${TRAIL_APP_NAME[next]}`,
+      at: stop.at, rank: n, open: openTo(back, `Open ${name} in ${TRAIL_APP_NAME[stop.from]}`),
+    });
+  });
+  // An app made from a sketch with no trail kept: the sketch's own hand-off, dated as Builder kept it.
+  let sketchRank = trail.length - 1;
+  if (i.sketch && !sketchStop) {
+    const back: Back | undefined = i.sketch.back ? { app: "canvas", params: i.sketch.back } : undefined;
+    const at = storyTime(i.sketch.at);
+    sketchRank = trail.length;
+    steps.push({
+      key: "sketch", app: "canvas", text: `Sketch sent from ${trailPlaceInSentence(i.sketch.title)} to Builder`, rank: sketchRank, ...(at === undefined ? {} : { at }),
+      open: openTo(back, `Open ${trailPlaceInSentence(i.sketch.title)} in Canvas`),
+    });
+  }
+  // The sketch was reviewed before it was built: just before it came here.
+  if (i.sketch?.review) steps.push({ key: "review", app: "creative", text: STORY_REVIEW, rank: sketchRank - 0.5, open: null });
+  const after = Math.max(trail.length, sketchRank + 1);
+  const place = (kind: WhereKind) => i.places.find((p) => p.kind === kind);
+  const board = place("board"), session = place("session"), talk = place("talk");
+  if (board) steps.push({ key: "board", app: "canvas", text: `Put on ${trailPlaceInSentence(board.name)}`, rank: after, open: openTo(board.back, `Open ${trailPlaceInSentence(board.name)} in Canvas`) });
+  if (session) {
+    steps.push({ key: "session", app: "creative", text: `Sent to ${trailPlaceInSentence(session.name)} in Creative`, rank: after + 1, open: openTo(session.back, `Open ${trailPlaceInSentence(session.name)} in Creative`) });
+  }
+  if (talk) {
+    steps.push({
+      key: "talk", app: "creative", text: STORY_TALK, rank: after + 2, ...(talk.state === TALK_NOT_CONFIRMED ? { note: TALK_NOT_CONFIRMED } : {}),
+      open: openTo(talk.back, TALK_OPEN_LABEL),
+    });
+  }
+  const talkLive = talk ? liveOn(talk, i.live?.talk) : null;
+  const reviewLive = talkLive === null && session ? liveOn(session, null, i.live?.review) : null;
+  if (talk && talkLive !== null) {
+    steps.push({ key: "live", app: "creative", text: trailLiveHere(talkLive), note: TALK_NAME, rank: after + 3, live: true, open: openTo(talk.back, TALK_OPEN_LABEL) });
+  } else if (session && reviewLive !== null) {
+    steps.push({
+      key: "live", app: "creative", text: trailLiveHere(reviewLive), note: session.name, rank: after + 3, live: true,
+      open: openTo(session.back, `Open ${trailPlaceInSentence(session.name)} in Creative`),
+    });
+  }
+  return trailStoryOrder(steps);
+}

@@ -27,17 +27,22 @@
 // Leave as one motion (docs/design/trail.md): a row's Open or Update gives the kit's send-off where the row's button was (the panel
 // has closed by then), and its way back carries `from` (Creative and the session's title, as the chip shows it), so the board or
 // the app it opens can say "From Creative · Spring launch".
+// The story so far (docs/design/trail.md "The story so far"): under the rows, the kit's collapsible "How it got here" tells how the
+// session got here (sessionWhere.ts `sessionStory`): the stops of its path with when the work left each, the app its sketch's review
+// followed into, the boards Canvas says show it; each step opens its place as the rows do, with the same send-off.
 // One look (docs/design/trail.md "One look"): the panel and its rows are the kit's `TrailWhere`, the same panel as Canvas's "Where
 // this frame went" and Builder's "Where this app is": Tab stays in it, Up and Down move between rows, the rows arrive a beat apart
 // (not with reduced motion), and each action's whole name is read out and in its tooltip.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
-import { TrailWhere, trailSendOff, trailWhereAt, withTrailFrom, type TrailHereOpen, type TrailStop, type TrailWhereRow } from "@mini/kit";
+import { TrailWhere, trailSendOff, trailWhereAt, withTrailFrom, type TrailHereOpen, type TrailStop, type TrailStoryStep, type TrailWhereRow } from "@mini/kit";
 import { mini, workFeedbackSource, type MiniLink, type WorkBoards } from "@mini/sdk";
 import { readBack } from "./handoff";
 import type { Kind } from "./model";
 import { madeHere, readSketchReviews, SKETCH_REVIEWS_KEY } from "./reviewFollows";
-import { boardsAfter, sessionFacts, sessionWhere, talkStopOf, whereLabel, type KnownBoards, type SessionBoard, type SessionPlace } from "./sessionWhere";
+import {
+  boardsAfter, sessionFacts, sessionStory, sessionWhere, talkStopOf, whereLabel, type KnownBoards, type SessionBoard, type SessionPlace, type SessionStoryStep,
+} from "./sessionWhere";
 import { readTalks, TALKS_KEY } from "./talkAgain";
 import { listedSession, listedTalkKey, talkBoardAfter, talkBoardOf, type KnownTalkBoard, type TalkBoard } from "./talkBoard";
 import { trailLab } from "./trail";
@@ -46,6 +51,8 @@ export interface SessionWhereProps {
   /** The session's title, as its chip shows it. */
   title: string;
   places: readonly SessionPlace[];
+  /** The story so far: how the session got here (sessionWhere.ts `sessionStory`), under the rows as "How it got here". */
+  story?: readonly SessionStoryStep[];
   x: number;
   y: number;
   width: number;
@@ -66,11 +73,17 @@ export function SessionWhere(p: SessionWhereProps) {
       } : null,
     };
   });
-  return <TrailWhere title={whereLabel(p.title)} rows={rows} x={p.x} y={p.y} width={p.width} class="session-where" onClose={p.onClose} />;
+  const story: TrailStoryStep[] = (p.story ?? []).map(({ open: o, ...step }) => ({
+    ...step, action: o ? { text: o.label, label: o.name ?? o.title, onPress: () => { p.onClose(); p.onOpen(o.to, o.params); } } : null,
+  }));
+  return <TrailWhere title={whereLabel(p.title)} rows={rows} x={p.x} y={p.y} width={p.width} class="session-where" story={{ id: "session", steps: story }} onClose={p.onClose} />;
 }
 
-/** What this device knows about a session outside its room: the app its sketch's review followed into, and whether it is a talk. */
-interface Kept { made: { project: string; name: string } | null; talk: boolean }
+/**
+ * What this device knows about a session outside its room: the app its sketch's review followed into, and whether it is a talk; and,
+ * for the story so far, when this device heard that app was made (only for that same app).
+ */
+interface Kept { made: { project: string; name: string } | null; talk: boolean; madeAt?: number }
 
 const kvApi = () => { try { return mini.kv; } catch { return undefined; } };
 const linkApi = (): MiniLink | undefined => { try { return (mini as { link?: MiniLink }).link; } catch { return undefined; } };
@@ -95,7 +108,8 @@ async function keptFor(session: string): Promise<Kept> {
   if (!kv) return { made: madeHere(listed, null), talk: false };
   const [reviews, talks] = await Promise.all([kv.get(SKETCH_REVIEWS_KEY).catch(() => undefined), kv.get(TALKS_KEY).catch(() => undefined)]);
   const made = readSketchReviews(reviews).find((r) => r.session === session)?.made;
-  return { made: madeHere(listed, made), talk: readTalks(talks).some((t) => t.session === session) };
+  const here = madeHere(listed, made);
+  return { made: here, talk: readTalks(talks).some((t) => t.session === session), ...(here && made?.project === here.project ? { madeAt: made.at } : {}) };
 }
 
 export interface UseSessionWhere {
@@ -160,10 +174,11 @@ export function useSessionWhere(o: UseSessionWhere): { chip: TrailHereOpen | und
     void ask((s) => s.talkBoard(key))?.then((a) => heard(talkBoardOf(a)), () => heard(undefined));
   }, [source, o.session, asked, talkKey, covered]);
   const talkHere = talkBoard && talkKey && !covered && talkBoard.session === o.session && talkBoard.key === talkKey ? talkBoard : null;
-  const places = useMemo(() => (on ? sessionWhere({
+  const input = useMemo(() => ({
     session: o.session, trail: o.trail, ...facts, ...kept, talk: kept.talk || !!talkKey,
     boards: known?.list ?? null, boardsConfirmed: known?.confirmed ?? true, talkBoard: talkHere,
-  }) : []), [on, o.session, o.trail, facts, kept, talkKey, known, talkHere]);
+  }), [o.session, o.trail, facts, kept, talkKey, known, talkHere]);
+  const places = useMemo(() => (on ? sessionWhere(input) : []), [on, input]);
   const [at, setAt] = useState<{ x: number; y: number; w: number; chip: HTMLButtonElement } | null>(null);
   const has = places.length > 0;
   useEffect(() => { if (!has) setAt(null); }, [has]);
@@ -185,6 +200,6 @@ export function useSessionWhere(o: UseSessionWhere): { chip: TrailHereOpen | und
   } : undefined;
   // Leave as one motion: the send-off on the row pressed, and the session's title for the arrival there.
   const leave = (to: SessionPlace["app"], params: Record<string, unknown>) => { trailSendOff(to); o.onOpen(to, withTrailFrom(params, "creative", o.title)); };
-  const sheet = has && at ? <SessionWhere title={o.title} places={places} x={at.x} y={at.y} width={at.w} onOpen={leave} onClose={close} /> : null;
+  const sheet = has && at ? <SessionWhere title={o.title} places={places} story={sessionStory(input)} x={at.x} y={at.y} width={at.w} onOpen={leave} onClose={close} /> : null;
   return { chip, sheet };
 }

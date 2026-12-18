@@ -45,7 +45,11 @@ export { madeWords };
 export const madeLabel = (app: string): string => `${madeWords(app)}, open it in Builder`;
 
 /** A mark as shown: with the kept sketch against the frame now, when there is something to say (sketchKept.ts). */
-export type ShownMark = MadeMark & { kept?: KeptCompare; talked?: TalkHere; review?: Partial<ReviewHere> };
+export type ShownMark = MadeMark & {
+  kept?: KeptCompare; talked?: TalkHere; review?: Partial<ReviewHere>;
+  /** The story so far: when this device sent the frame's talk and review, only for the keys the frame carries now. */
+  talkAt?: number; reviewAt?: number;
+};
 
 /**
  * The frames on `board` that apps were made from, read from Trail's book on this device: when the lab is on, when the board
@@ -89,9 +93,16 @@ export function useMadeMarks(on: boolean, kv: Kv | undefined, board: string | nu
     if (!on) return [];
     if (!book) return null;
     return madeMarks(book, board, doc).map((m) => {
-      const kept = keptCompare(doc, m.frame), talked = talkHere(talkFor(talks, board, m.frame), frameTalkKey(doc.get(m.frame)));
-      const review = reviewHere(sketchReviewEntry(reviews, board, m.frame), frameReviewKey(doc.get(m.frame)));
-      return { ...m, ...(kept ? { kept } : {}), ...(talked ? { talked } : {}), ...(review ? { review } : {}) };
+      const mineTalk = talkFor(talks, board, m.frame), mineReview = sketchReviewEntry(reviews, board, m.frame);
+      const kept = keptCompare(doc, m.frame), talked = talkHere(mineTalk, frameTalkKey(doc.get(m.frame)));
+      const review = reviewHere(mineReview, frameReviewKey(doc.get(m.frame)));
+      // The story so far: a time only where this device's record is of the very talk or review the frame carries now.
+      const talkAt = talked && mineTalk?.key === talked.key ? mineTalk.at : undefined;
+      const reviewAt = review && mineReview?.sketchKey === review.key ? mineReview.at : undefined;
+      return {
+        ...m, ...(kept ? { kept } : {}), ...(talked ? { talked } : {}), ...(review ? { review } : {}),
+        ...(talkAt !== undefined ? { talkAt } : {}), ...(reviewAt !== undefined ? { reviewAt } : {}),
+      };
     });
   }, [on, book, board, doc, talks, reviews]);
 }
@@ -157,7 +168,8 @@ export function MadeMarks({ marks: read, layer, place, open, talk, askTalk, askL
         return (
           <div key={m.frame} class="pin-at" data-frame={m.frame}>
             {where
-              ? <FrameWhereMark where={{ app: m.app, project, review: openReview ? m.review : null, talked: !!(openTalk && m.talked), kept: m.kept?.line ?? null }}
+              ? <FrameWhereMark where={{ app: m.app, project, review: openReview ? m.review : null, talked: !!(openTalk && m.talked), kept: m.kept?.line ?? null,
+                madeAt: m.at, ...(m.reviewAt !== undefined ? { reviewAt: m.reviewAt } : {}), ...(m.talkAt !== undefined ? { talkAt: m.talkAt } : {}) }}
                 ask={askTalk && talkKey ? () => askTalk(talkKey) : undefined} onAct={act} arriving={arriving.has(m.frame)}
                 live={askLive && talkKey ? { key: talkKey, ask: askLive } : undefined} reviewLive={askReviewLive} />
               : project

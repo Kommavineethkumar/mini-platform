@@ -28,7 +28,7 @@
 //
 // Words only: the app's name, the review's name as it was offered, counts. No people, ids or votes.
 import type { WorkTalk } from "@mini/sdk";
-import { TRAIL_TALK_NAME, TRAIL_TALK_OPEN, trailCardsDone, trailLiveHere, trailPlaceInSentence, type TrailApp } from "@mini/kit";
+import { TRAIL_TALK_NAME, TRAIL_TALK_OPEN, trailCardsDone, trailLiveHere, trailPlaceInSentence, trailStoryOrder, type TrailApp } from "@mini/kit";
 import { TALKED_LINE } from "./talkAgain";
 import { TALK_UNCONFIRMED } from "./talkGoing";
 
@@ -144,3 +144,63 @@ export const whereLabel = (app: string, live?: number | null): string => {
   const now = trailLiveHere(live);
   return `${madeWords(app)}${now ? `, ${now}` : ""}, see where this frame went`;
 };
+
+// ------------------------------------------------------------------ the story so far (docs/design/trail.md "The story so far")
+
+/** The steps' words: what this board did or was told, never a word from Creative it did not give. */
+export const STORY_REVIEW = "Sketch sent to Creative for review";
+export const STORY_TALK = "Differences sent to Creative to talk over";
+export const storyMade = (app: string): string => `App made in Builder · ${app}`;
+
+/**
+ * When each step happened, where a record says so: the made mark's own time (the board's, written when Builder told it), and this
+ * device's records of the review and the talk it sent (only when the key the frame carries now is the one this device sent).
+ */
+export interface FrameStoryInput extends FrameWhereInput {
+  madeAt?: number;
+  reviewAt?: number;
+  talkAt?: number;
+}
+
+/** One step of how the frame got here: the kit's step with this panel's action in place of a press. */
+export interface FrameStoryStep {
+  key: string;
+  app: TrailApp;
+  text: string;
+  note?: string;
+  at?: number;
+  rank: number;
+  live?: boolean;
+  action: WhereRow["action"];
+}
+
+const time = (n: unknown): number | undefined => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : undefined);
+
+/**
+ * How the frame got here, newest first, from the same records the rows read: the sketch sent for review (before it was built, so
+ * earlier in the story when no time says otherwise), the app made from it, the differences sent to talk over, and, on top, the
+ * talk or the review when Creative confirms people are in it now (the one count the mark shows, `liveOf`). Each step opens its
+ * place as its row does. A talk Creative says was never started is no step, as it is no row; while Creative has not confirmed the
+ * talk, its step says so in the kit's words. The saved sketch is the board's own comparison, not a step the frame took.
+ */
+export function frameStory(i: FrameStoryInput): FrameStoryStep[] {
+  const rows = frameWhere(i);
+  const actOf = (p: WherePlace) => rows.find((r) => r.place === p)?.action ?? null;
+  const steps: FrameStoryStep[] = [];
+  const at = (n: unknown) => { const t = time(n); return t === undefined ? {} : { at: t }; };
+  if (i.review) steps.push({ key: "review", app: "creative", text: STORY_REVIEW, rank: 0, ...at(i.reviewAt), action: actOf("review") });
+  steps.push({ key: "made", app: "builder", text: storyMade(i.app), rank: 1, ...at(i.madeAt), action: actOf("app") });
+  if (i.talked && i.going?.state !== "none") {
+    steps.push({
+      key: "talk", app: "creative", text: STORY_TALK, rank: 2, ...at(i.talkAt), action: actOf("talk"),
+      ...(i.going?.state === "started" ? {} : { note: TALK_STATE }),
+    });
+  }
+  const talkLive = talkLiveOf(i), reviewLive = talkLive === null ? reviewLiveOf(i) : null;
+  if (talkLive !== null) steps.push({ key: "live", app: "creative", text: trailLiveHere(talkLive), note: TALK_NAME, rank: 3, live: true, action: actOf("talk") });
+  else if (reviewLive !== null) {
+    const name = i.review?.title?.trim() || REVIEW_NAME;
+    steps.push({ key: "live", app: "creative", text: trailLiveHere(reviewLive), note: name, rank: 3, live: true, action: actOf("review") });
+  }
+  return trailStoryOrder(steps);
+}
