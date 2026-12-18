@@ -1033,6 +1033,15 @@ type Recipients = ReturnType<typeof useRecipients>;
 function RecipientPicker({ r, label, id, hint, locked, inputRef }: { r: Recipients; label: string; id: string; hint?: ComponentChildren; locked?: () => boolean; inputRef?: RefObject<HTMLInputElement> }) {
   const canEdit = () => !locked?.();
   const disabled = !canEdit();
+  const remove = (event: MouseEvent, address: Address) => {
+    if (!canEdit()) return;
+    const to = inputRef?.current;
+    const doc = to?.ownerDocument;
+    // The Mail To field survives when a focused removal button disappears.
+    if (event.detail === 0 && to?.isConnected && !to.disabled && doc?.hasFocus() && doc.activeElement === event.currentTarget)
+      to.focus({ preventScroll: true });
+    r.remove(address);
+  };
   const [active, setActive] = useState(0);
   const [focused, setFocused] = useState(false);
   const options = !disabled && focused && r.text.trim() ? suggest(r.people.filter((p) => !r.chips.some((c) => c.address === p.address)), r.text) : [];
@@ -1072,7 +1081,7 @@ function RecipientPicker({ r, label, id, hint, locked, inputRef }: { r: Recipien
             <span key={c.address} class="tb-in-chip" title={c.address}>
               {c.label}{identity ? <span class="muted ell">· {identity}</span> : host ? <span class="muted">@{host}</span> : null}
               <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`}
-                disabled={disabled} onClick={() => { if (canEdit()) r.remove(c.address); }}><Icon name="x" size={11} /></button>
+                disabled={disabled} onClick={event => remove(event, c.address)}><Icon name="x" size={11} /></button>
             </span>
           );
         })}

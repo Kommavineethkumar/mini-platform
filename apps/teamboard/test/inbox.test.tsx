@@ -373,6 +373,45 @@ it("distinguishes removable same-name Mail recipients by their existing exact ch
   expect(fake.created).toEqual([]);
 });
 
+it.each(["keyboard", "pointer", "unfocused"] as const)(
+  "keeps focus in the exact unsent Mail draft when removing a recipient (%s)", async trigger => {
+    seedTeam();
+    await mount(TEAM);
+    await click(btn("New"));
+    const dialog = need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
+    await click([...dialog.querySelectorAll('[role="tab"]')].find(tab => tab.textContent?.trim() === "Mail"));
+    const to = need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to"));
+    const subject = need(dialog.querySelector<HTMLInputElement>('input:not([role="combobox"])'));
+    const body = need(dialog.querySelector("textarea"));
+    await focus(to);
+    await type(to, "Priya");
+    await key(to, "Enter");
+    await type(subject, "Release draft");
+    await type(body, "Keep this unsent text.");
+    const remove = need(dialog.querySelector<HTMLButtonElement>('button[aria-label="Remove Priya Raman"]'));
+    const readCalls = sdk.mini.portal.request.mock.calls.length;
+    const mailCalls = sdk.mini.messages.mail.send.mock.calls.length;
+    const docFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await focus(trigger === "unfocused" ? subject : remove);
+      if (trigger === "pointer") {
+        await act(() => { remove.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
+      } else await click(remove);
+      expect(remove.isConnected).toBe(false);
+      expect(dialog.querySelector(".tb-in-chip")).toBeNull();
+      expect(document.activeElement).toBe(trigger === "keyboard" ? to : trigger === "unfocused" ? subject : document.body);
+      expect(subject.value).toBe("Release draft");
+      expect(body.value).toBe("Keep this unsent text.");
+      expect(sdk.mini.portal.request.mock.calls).toHaveLength(readCalls);
+      expect(sdk.mini.messages.mail.send.mock.calls).toHaveLength(mailCalls);
+      expect(fake.sent).toEqual([]);
+      expect(fake.created).toEqual([]);
+    } finally {
+      docFocus.mockRestore();
+    }
+  },
+);
+
 describe("the list", () => {
   it.each(["search", "Unread", "Drafts"] as const)("clears local Inbox filters from an empty %s view without opening or writing", async attention => {
     seedTeam();
