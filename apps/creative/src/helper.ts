@@ -41,6 +41,16 @@ export function notesOf(entries: Iterable<Entry<Item>>): Entry<HelperNote>[] {
   return out.sort((a, b) => b.value.at - a.value.at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 }
 
+/** The notes under the one on show, newest first: what "Earlier" opens. With nothing on show, every note is earlier. */
+export function earlierOf<T extends { id: string }>(notes: readonly T[], shownId: string | null): T[] {
+  return notes.filter((n) => n.id !== shownId);
+}
+
+/** The words on the "Earlier" button. */
+export function earlierLabel(n: number): string {
+  return n === 1 ? "1 earlier note" : `${n} earlier notes`;
+}
+
 /** The notes past the newest `keep`: the ones to clear away when a new one is written, so a session never fills up. */
 export function oldNotes(notes: readonly Entry<HelperNote>[], keep = NOTE_LIMITS.notes - 1): string[] {
   return notes.slice(keep).map((n) => n.id);

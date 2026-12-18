@@ -1,7 +1,7 @@
 // Session helper (Labs): what it works out from the cards. Pure, and the same on every screen.
 import { describe, expect, it } from "vitest";
 import {
-  askedNoteId, eventNoteId, groupsOf, groupsText, helperInvite, helperLab, lastActivity, laneNames, likeness, notesOf, oldNotes,
+  askedNoteId, earlierLabel, earlierOf, eventNoteId, groupsOf, groupsText, helperInvite, helperLab, lastActivity, laneNames, likeness, notesOf, oldNotes,
   otherSide, promptText, quietDue, QUIET_AFTER_ACTIVITY_MS, QUIET_MS, stem, sumText, themeName, whyText, wordsOf, writerOf,
   type HelperNote,
 } from "../src/helper";
@@ -148,5 +148,15 @@ describe("the switch", () => {
     expect(helperLab({ labsHelper: true })).toBe(true);
     expect(helperLab({ labsHelper: "yes" })).toBe(false);
     expect(helperLab(undefined)).toBe(false);
+  });
+});
+
+describe("earlier notes", () => {
+  it("are every note but the one on show, newest first", () => {
+    const ns = [{ id: "c" }, { id: "b" }, { id: "a" }];
+    expect(earlierOf(ns, "c").map((n) => n.id)).toEqual(["b", "a"]);
+    expect(earlierOf(ns, null).map((n) => n.id)).toEqual(["c", "b", "a"]);
+    expect(earlierLabel(1)).toBe("1 earlier note");
+    expect(earlierLabel(3)).toBe("3 earlier notes");
   });
 });

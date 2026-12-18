@@ -3,11 +3,11 @@
 // cards lights those cards on the board; a theme can be stacked with one press. Everything it writes is a note in the
 // session, so everyone reads the same words, and every note says who asked.
 import type { JSX } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { BotAvatar, Button, IconButton, MenuItem, MenuSep, Popover, motionLevel, type BotAvatarState } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import {
-  agoText, askedNoteId, eventNoteId, groupsOf, groupsText, helperLab, HELPER_ID, lastActivity, laneNames, notesOf, oldNotes,
+  agoText, askedNoteId, earlierLabel, earlierOf, eventNoteId, groupsOf, groupsText, helperLab, HELPER_ID, lastActivity, laneNames, notesOf, oldNotes,
   otherSide, PHASE_SAID, promptText, quietDue, quietKey, sumText, whyText, writerOf,
   type HelperIn, type HelperMode, type HelperNote, type NoteGroup, type NoteKind, type NoteWhy, type PhaseEnd,
 } from "./helper";
@@ -107,6 +107,11 @@ export function SessionHelper(p: SessionHelperProps) {
   if (seen.current === null) seen.current = new Set(notes.map((n) => n.id));
   const fresh = shown !== null && !seen.current.has(shown.id);
   useEffect(() => { if (shown) seen.current?.add(shown.id); }, [shown]);
+  // The notes under the one on show lie as a small stack behind the line; "Earlier" fans them out.
+  const earlier = useMemo(() => earlierOf(notes, shown?.id ?? null), [notes, shown]);
+  const [open, setOpen] = useState(false);
+  const earlierId = useId();
+  useEffect(() => { if (earlier.length === 0) setOpen(false); }, [earlier.length]);
 
   // "Ago" moves on by itself.
   const [now, setNow] = useState(() => Date.now());
@@ -221,7 +226,8 @@ export function SessionHelper(p: SessionHelperProps) {
   const canRead = !roundOn && board.cards > 0;
 
   return (
-    <section class={`helper-strip${thinking ? " thinking" : ""}`} aria-label="Session helper">
+    <section class={`helper-strip${thinking ? " thinking" : ""}${open ? " open" : ""}`} aria-label="Session helper"
+      data-under={open ? undefined : String(Math.min(earlier.length, 2))}>
       <span class="helper-face"><BotAvatar seed={`creative-helper:${kind}`} state={state} size="md" /></span>
       <div class="helper-body">
         <p class="helper-head">
@@ -239,8 +245,24 @@ export function SessionHelper(p: SessionHelperProps) {
             Ask
           </Button>
         )}
+        {earlier.length > 0 && (
+          <button type="button" class="helper-earlier-toggle" aria-expanded={open} aria-controls={earlierId} onClick={() => setOpen(!open)}>
+            {open ? "Hide earlier" : earlierLabel(earlier.length)}
+          </button>
+        )}
         {shown && <IconButton icon="x" label="Put this note away" onClick={() => setPutAway(shown.id)} />}
       </span>
+      {open && (
+        <ol id={earlierId} class="helper-earlier" aria-label="Earlier notes">
+          {earlier.map((n, i) => (
+            <li key={n.id} style={{ "--ei": String(i) } as JSX.CSSProperties}>
+              <span class="helper-earlier-why muted">{whyText(n.value)} · {agoText(n.value.at, now)}</span>
+              <span class="helper-earlier-text">{n.value.text}</span>
+              {n.value.asks && n.value.asks.length > 0 && <span class="helper-earlier-asks muted">{n.value.asks.join(" ")}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Ask the helper" onClose={() => setMenu(null)}>
           {canRead && <MenuItem icon="layers" agent onClick={() => ask("groups")}>Find cards that say the same</MenuItem>}
