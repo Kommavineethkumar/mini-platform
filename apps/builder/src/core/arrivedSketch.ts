@@ -87,8 +87,8 @@ export const partWordsKey = (s: string): string => workWordsKey(s);
  * The sketched parts the app does not have yet, in the sketch's order: the same answer as the Sketch panel beside the preview
  * (core/sketchDiff.ts, its rows "not in the app yet"; the matching is the SDK's `compareWorkScreens`). A part is in the app when
  * the app has it with the same kind and words (`partWordsKey`, repeats counted) or, renamed, with the same kind in its place
- * between the parts both have; so a part the app gave other words is not missing. A part whose words read as nothing is never
- * missing. Both lists are read strictly: a sketch or an app that does not read has nothing missing.
+ * between the parts both have; so a part the app gave other words is not missing. A part whose words read as nothing ("", "+")
+ * is never missing: the SDK leaves it out of the comparison, so the note and the Sketch panel agree. Both lists are read strictly: a sketch or an app that does not read has nothing missing.
  */
 export function missingParts(screen: readonly WorkScreenPart[], parts: readonly Part[]): WorkScreenPart[] {
   const d = compareWorkScreens(screen, parts.map((p) => ({ k: p.kind, t: p.text })));

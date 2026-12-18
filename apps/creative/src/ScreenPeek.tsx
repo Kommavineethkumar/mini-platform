@@ -33,7 +33,7 @@ import { trailLab } from "./trail";
 import { sinceText } from "./peekSince";
 import { usePeekSince } from "./usePeekSince";
 import { keptSketch } from "./sketchSession";
-import { markNote, markText, peekCompare } from "./peekCompare";
+import { COMPARE_EMPTY, markNote, markState, markText, peekCompare } from "./peekCompare";
 import "./ScreenPeek.css";
 
 /** The one line, and the button's name. */
@@ -170,6 +170,7 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
             <span class="screen-peek-compare-source" id={compareSourceId}>Compares the last screen Builder shared with the board sketch saved in this session.</span>{" "}
             <span class="screen-peek-compare-summary">{compare.summary}</span>
           </p>}
+          {both && !compare && <p class="screen-peek-compare screen-peek-compare-empty">{COMPARE_EMPTY}</p>}
           <figcaption class="screen-peek-app" title={showSketch ? "As drawn on the board" : undefined}>{shownName}</figcaption>
           <ol class="screen-peek-parts">
             {shown.screen.map((p, i) => {
@@ -180,10 +181,10 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
               const vs = ch ? null : (showSketch ? compare?.sketch[i] : compare?.app[i]) ?? null;
               const look = <>
                 <span class="sr-only">{`${PART_WORD[p.k]}: `}</span>
-                <span class="screen-peek-words">{p.t}</span>
+                <span class="screen-peek-words" title={p.t}>{p.t}</span>
                 {was !== null && <><s class="screen-peek-was" aria-hidden="true">{was}</s><span class="sr-only">{`, renamed from ${was}`}</span></>}
                 {ch?.added && <span class="screen-peek-new">New</span>}
-                {vs && <><span class="screen-peek-vs" aria-hidden="true">{markText(vs)}</span><span class="sr-only">{markNote(vs)}</span></>}
+                {vs && <><span class="screen-peek-vs" data-state={markState(vs)} title={markText(vs)} aria-hidden="true">{markText(vs)}</span><span class="sr-only">{markNote(vs)}</span></>}
               </>;
               const note = ch?.added ? ", new" : was !== null ? `, renamed from ${was}` : vs ? markNote(vs) : "";
               return (

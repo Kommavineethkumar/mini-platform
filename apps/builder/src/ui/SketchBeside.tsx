@@ -27,6 +27,8 @@ import "./SketchBeside.css";
 
 export const SKETCH_TOGGLE_WORDS = "Sketch";
 export const SKETCH_PANEL_TITLE = "The sketch";
+/** What the panel says when there is nothing to list: no part with words in the sketch or in the app. */
+export const SKETCH_EMPTY_WORDS = "There are no parts with words to compare in the sketch or the app.";
 const PANEL_ID = "bd-sb-panel";
 const TITLE_ID = "bd-sb-title";
 
@@ -121,8 +123,10 @@ export function useSketchBeside(o: UseSketchBeside): { toggle: ComponentChildren
         <h3 id={TITLE_ID} class="bd-sb-title"><Icon name={TRAIL_APP_ICON.canvas} size={12} /><span>{SKETCH_PANEL_TITLE}</span></h3>
         <IconButton icon="x" size={12} label="Close the sketch" onClick={close} />
       </div>
-      <p class="bd-sb-sum">{sketchSummary(diff)}</p>
-      <ol class="bd-sb-list" aria-label="Sketched parts">{sketched.map(row)}</ol>
+      {sketched.length + added.length === 0
+        ? <p class="bd-sb-empty">{SKETCH_EMPTY_WORDS}</p>
+        : <p class="bd-sb-sum">{sketchSummary(diff)}</p>}
+      {sketched.length > 0 && <ol class="bd-sb-list" aria-label="Sketched parts">{sketched.map(row)}</ol>}
       {added.length > 0 && <ol class="bd-sb-list" aria-label="Added in the app">{added.map(row)}</ol>}
     </aside>
   );

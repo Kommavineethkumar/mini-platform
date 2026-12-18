@@ -61,6 +61,14 @@ export function peekCompare(sketch: ScreenWords, app: ScreenWords): PeekCompare 
   return { summary: compareSummary(d.counts), app: onApp, sketch: onSketch };
 }
 
+/** The comparison's state a mark stands for, as Canvas and Builder name their rows: it picks the mark's shape (Polish, trail.md). */
+export function markState(m: PeekMark): "renamed" | "added" | "missing" {
+  return m.kind === "sketch" || m.kind === "app" ? "renamed" : m.kind;
+}
+
+/** What the open card says, where the line would be, when the sketch and the app have no parts with words to compare. */
+export const COMPARE_EMPTY = "There are no parts with words to compare in the sketch or the app.";
+
 /** What the mark shows, after the part's words. */
 export function markText(m: PeekMark): string {
   switch (m.kind) {

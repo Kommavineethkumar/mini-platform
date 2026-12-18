@@ -4,7 +4,7 @@
 // the app or added in it. Both lists are read strictly. Builder's panel and Creative's peek read this one answer.
 import { describe, expect, it } from "vitest";
 import type { WorkScreenPart } from "../src/workFeedback";
-import { compareWorkScreens, readWorkParts, WORK_COMPARE_LIMITS, workWordsKey, type WorkCompareRow } from "../src/workScreenCompare";
+import { compareWorkScreens, hasWorkWords, readWorkParts, WORK_COMPARE_LIMITS, workWordsKey, type WorkCompareRow } from "../src/workScreenCompare";
 import * as sdk from "../src/index";
 
 const H = (t: string): WorkScreenPart => ({ k: "heading", t });
@@ -68,9 +68,21 @@ describe("compareWorkScreens: matching", () => {
     expect(compareWorkScreens([H("Tally"), B("Add")], [])?.rows.map((r) => r.state)).toEqual(["missing", "missing"]);
   });
 
-  it("matches words of punctuation only by the words themselves", () => {
-    expect(compareWorkScreens([B("+")], [B("+")])?.rows[0]?.state).toBe("same");
-    expect(compareWorkScreens([B("+")], [B("-")])?.rows[0]?.state).toBe("renamed");
+  it("leaves parts with no words (empty, spaces, punctuation only) out of the comparison on both sides", () => {
+    const d = compareWorkScreens([H("Tally"), B("+"), B("Add"), B("…")], [B(""), H("Tally"), B("-"), B("  "), B("Add"), B("×")]);
+    expect(states(d?.rows)).toEqual(["same:Tally", "same:Add"]);
+    expect(d?.counts).toEqual({ sketched: 2, same: 2, renamed: 0, missing: 0, added: 0 });
+    // Places still point into the lists as read, so a surface can mark the right part.
+    expect(d?.rows.map((r) => (r.state === "same" ? `${r.at}>${r.appAt}` : ""))).toEqual(["0>1", "2>4"]);
+    expect(d?.sketch).toHaveLength(4);
+    expect(d?.app).toHaveLength(6);
+    // A wordless part never pairs as renamed with a worded one, nor shows as missing or added.
+    expect(states(compareWorkScreens([B("Log in")], [B("+")])?.rows)).toEqual(["missing:Log in"]);
+    expect(states(compareWorkScreens([B("+"), B("Log in")], [B("Sign in")])?.rows)).toEqual(["renamed:Log in > Sign in"]);
+  });
+
+  it("has nothing to compare when no sketched part has words", () => {
+    expect(compareWorkScreens([B("+"), B("  ")], [B("Add")])).toBeNull();
   });
 
   it("is deterministic: the same lists give the same answer, and the inputs are left as they were", () => {
@@ -94,9 +106,13 @@ describe("compareWorkScreens: reading", () => {
     expect(readWorkParts([{ k: "heading", t: "  Two\nlines\t" }])).toEqual([{ k: "heading", t: "Two lines" }]);
   });
 
-  it("refuses a malformed part outright: another key, a missing key, an unknown kind, no words, not an object", () => {
+  it("reads a part whose words are empty once trimmed as a part with no words, in its place", () => {
+    expect(readWorkParts([B("Fine"), { k: "button", t: " \n\t " }, B("+")])).toEqual([B("Fine"), B(""), B("+")]);
+  });
+
+  it("refuses a malformed part outright: another key, a missing key, an unknown kind, words that aren't text, not an object", () => {
     for (const bad of [
-      { k: "button", t: "Add", id: "x" }, { k: "button" }, { t: "Add" }, { k: "image", t: "Logo" }, { k: "button", t: "   " },
+      { k: "button", t: "Add", id: "x" }, { k: "button" }, { t: "Add" }, { k: "image", t: "Logo" },
       { k: "button", t: 3 }, null, "Add", ["button", "Add"],
     ]) {
       expect(readWorkParts([B("Fine"), bad])).toBeNull();
@@ -127,6 +143,11 @@ describe("workWordsKey", () => {
     expect(workWordsKey("  “Due  Date:” ")).toBe("due date");
     expect(workWordsKey("Add…")).toBe("add");
     expect(workWordsKey("+")).toBe("");
+  });
+
+  it("says whether words carry anything to compare", () => {
+    expect([" Add ", "3", "+", "", "  ", "…", "“ ”"].map(hasWorkWords)).toEqual([true, true, false, false, false, false, false]);
+    expect(sdk.hasWorkWords).toBe(hasWorkWords);
   });
 
   it("is exported from the SDK's index", () => {

@@ -18,11 +18,29 @@
 .sketch-kept-pop { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 22rem; overflow: auto; padding: var(--sp-2); }
 .sketch-kept-pop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .sketch-kept-sum { margin: 0; color: var(--ink); font-size: var(--fs-sm); }
-.sketch-kept-list { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
-.sketch-kept-list + .sketch-kept-list { padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
-.sketch-kept-row { display: flex; flex-direction: column; min-width: 0; }
-.sketch-kept-words { color: var(--ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.sketch-kept-meta { color: var(--muted); font-size: var(--fs-meta); }
+.sketch-kept-list { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+.sketch-kept-list + .sketch-kept-list { padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
+.sketch-kept-empty { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+/* Polish (trail.md): the same row as Builder's Sketch panel and the same marks as Creative's peek. Words first, at most two lines
+   (the whole words in the title and for screen readers), then the kind and state in one quiet line led by a small mark whose
+   shape says the state, so it never rests on colour: a dot (same), a ring (other words), a dashed ring (not there), a diamond
+   (only on one side). Borders only, so the marks keep their shapes in forced colours. */
+.sketch-kept-row { display: flex; flex-direction: column; min-width: 0; padding: var(--sp-1); border-radius: var(--r-sm); }
+.sketch-kept-words {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+  color: var(--ink); font-size: var(--fs-sm);
+}
+.sketch-kept-row[data-state="missing"] .sketch-kept-words { color: var(--muted); }
+.sketch-kept-meta { min-width: 0; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.sketch-kept-meta::before {
+  content: ""; display: inline-block; box-sizing: border-box; width: 0.5rem; height: 0.5rem; margin-inline-end: var(--sp-1);
+  vertical-align: middle; border: 1px solid currentColor; border-radius: var(--r-pill);
+}
+.sketch-kept-row[data-state="same"] .sketch-kept-meta::before { border-width: 0.25rem; }
+.sketch-kept-row[data-state="renamed"] .sketch-kept-meta::before { border-width: 2px; border-color: var(--accent-text); }
+.sketch-kept-row[data-state="missing"] .sketch-kept-meta::before { border-style: dashed; border-color: var(--warn-ink); }
+.sketch-kept-row[data-state="added"] .sketch-kept-meta::before { border-width: 0.25rem; border-color: var(--accent-text); border-radius: 0; transform: rotate(45deg) scale(0.8); }
+@media (forced-colors: active) { .sketch-kept-row[data-state] .sketch-kept-meta::before { border-color: CanvasText; } }
 @media print { .canvas-app .sketch-kept { display: none; } }
 /* Talk over the differences (talkOver.ts): the panel's one quiet action, under a hairline. */
 .sketch-kept-act { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }

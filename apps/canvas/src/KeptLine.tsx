@@ -24,13 +24,20 @@ import "./sketchKept.css";
 export const keptLabel = (k: Pick<KeptCompare, "line">): string => `${k.line}, compare the saved sketch with this frame`;
 /** The panel's name. */
 export const KEPT_TITLE = "Saved sketch and current frame";
+/** What the panel says when there is nothing to list: no part with words in the saved sketch or in this frame. */
+export const KEPT_EMPTY = "There are no parts with words to compare in the saved sketch or this frame.";
+/** The panel's width: 300, narrower on a narrow window so it never runs off the side. */
+const POP_WIDTH = 300;
+const popWidth = (): number => Math.max(200, Math.min(POP_WIDTH, (typeof window === "undefined" ? POP_WIDTH : window.innerWidth) - 16));
 
+// Each row is its words (at most two lines; the whole words in its title and for screen readers), then its kind and state in one
+// quiet line led by a small mark whose shape says the state (Polish, trail.md): the same look as Builder's panel and Creative's peek.
 function Rows({ rows, label }: { rows: readonly KeptRow[]; label: string }) {
   return (
     <ul class="sketch-kept-list" aria-label={label}>
       {rows.map((r, i) => (
         <li key={i} class="sketch-kept-row" data-state={r.state}>
-          <span class="sketch-kept-words">{r.words}</span>
+          <span class="sketch-kept-words" title={r.words}>{r.words}</span>
           <span class="sketch-kept-meta">{r.meta}</span>
         </li>
       ))}
@@ -40,13 +47,14 @@ function Rows({ rows, label }: { rows: readonly KeptRow[]; label: string }) {
 
 /** The line beside a made mark, and the panel it opens. */
 export function KeptLine({ kept, onTalk, talked, ask }: { kept: KeptCompare; onTalk?: () => void; talked?: TalkRecord | null; ask?: () => Promise<WorkTalk> }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [at, setAt] = useState<{ x: number; y: number; w: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const talkLimitId = useId();
   // How the talk is going: Creative's answer for the list open now; null while waiting or with no answer to ask for.
   const [going, setGoing] = useState<WorkTalk | null>(null);
   const asked = useRef(0);
   useEffect(() => () => { asked.current++; }, []);
+  const empty = kept.sketch.length === 0 && kept.added.length === 0;
   const differences = kept.counts.renamed + kept.counts.missing + kept.counts.added;
   const other = differences - kept.talk.length;
   const open = () => {
@@ -54,7 +62,7 @@ export function KeptLine({ kept, onTalk, talked, ask }: { kept: KeptCompare; onT
     setGoing(null);
     if (at) { setAt(null); return; }
     const r = btn.current?.getBoundingClientRect();
-    setAt({ x: Math.round(r?.left ?? 0), y: Math.round(r?.bottom ?? 0) + 4 });
+    setAt({ x: Math.round(r?.left ?? 0), y: Math.round(r?.bottom ?? 0) + 4, w: popWidth() });
     // Once each time the list opens; an answer for a list closed since is dropped.
     if (talked && onTalk && ask) void ask().then((g) => { if (asked.current === n) setGoing(g); }, () => {});
   };
@@ -68,12 +76,12 @@ export function KeptLine({ kept, onTalk, talked, ask }: { kept: KeptCompare; onT
         {kept.line}
       </button>
       {at && (
-        <Popover x={at.x} y={at.y} width={300} role="dialog" label={KEPT_TITLE} onClose={close}>
+        <Popover x={at.x} y={at.y} width={at.w} role="dialog" label={KEPT_TITLE} onClose={close}>
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the panel's body is a scrolling region the keyboard reaches and starts on */}
           <div class="sketch-kept-pop" tabIndex={0} autofocus>
             <small class="sketch-kept-source muted">Compares the saved sketch with this frame, excluding dimmed parts. It doesn’t check the live Builder app.</small>
-            <p class="sketch-kept-sum">{kept.summary}</p>
-            <Rows rows={kept.sketch} label="Sketched parts" />
+            {empty ? <p class="sketch-kept-empty">{KEPT_EMPTY}</p> : <p class="sketch-kept-sum">{kept.summary}</p>}
+            {kept.sketch.length > 0 && <Rows rows={kept.sketch} label="Sketched parts" />}
             {kept.added.length > 0 && <Rows rows={kept.added} label="Only in this frame" />}
             {onTalk && action && (
               <>
