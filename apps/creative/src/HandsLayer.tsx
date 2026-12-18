@@ -5,18 +5,24 @@
 // by the keyboard: it shows what other people do. A screen reader hears one line when someone picks a card up.
 //
 // `useMyHold` is the other half: while this person drags a card, it tells the room where (through the live session's
-// own `setLive`, so the session's hands and reactions are kept).
+// own `setLive`, through liveExtra.ts, so what the rest of Creative shares is kept).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
+import type { LiveSession } from "@mini/sdk";
 import { Icon, motionLevel, peerHue, peerShape } from "@mini/kit";
 import {
-  handsOf, holdLive, holdingText, landedIn, landedText, LAND_WAIT_MS, released, sameHold, SETTLE_MS, unitOf,
+  handsOf, HOLD_KEY, holdLive, holdingText, landedIn, landedText, LAND_WAIT_MS, released, sameHold, SETTLE_MS, unitOf,
   type Hand, type HandPeer, type Hold,
 } from "./hands";
+import { setLiveExtra } from "./liveExtra";
 import "./HandsLayer.css";
 
-/** The few calls `useMyHold` makes on the live session. */
-interface LiveExtra { setLive?(extra: Record<string, unknown> | null): void }
+/** The live session `useMyHold` shares through (a light test session may have no `setLive`). */
+type LiveExtra = Pick<LiveSession, "setLive"> | Partial<Pick<LiveSession, "setLive">>;
+/** Share under one key, keeping what the rest of Creative shares (liveExtra.ts). */
+const share = (live: LiveExtra, key: string, value: unknown) => {
+  if (typeof live.setLive === "function") setLiveExtra(live as LiveSession, key, value);
+};
 
 /**
  * While `dragging` names a card, follow the pointer over the board and share where it is: the lane under it, the point
@@ -30,7 +36,7 @@ export function useMyHold(on: boolean, live: LiveExtra | null, lanes: { current:
     const send = (h: Hold) => {
       if (sameHold(last.current, h)) return;
       last.current = h;
-      live.setLive?.(holdLive(h));
+      share(live, HOLD_KEY, holdLive(h)[HOLD_KEY]);
     };
     send({ card: dragging });
     const doc = lanes.current?.ownerDocument ?? document;
@@ -49,7 +55,7 @@ export function useMyHold(on: boolean, live: LiveExtra | null, lanes: { current:
     return () => {
       doc.removeEventListener("dragover", onOver, true);
       last.current = null;
-      live.setLive?.(null);
+      share(live, HOLD_KEY, null);
     };
   }, [on, live, lanes, dragging]);
 }
