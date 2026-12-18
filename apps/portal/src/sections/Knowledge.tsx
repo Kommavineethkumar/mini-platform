@@ -37,6 +37,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
   const navEntry = () => (s.nav?.section === "knowledge" ? safeEntryPath(s.nav.params?.entry) : null);
   const [entryPath, setEntryPath] = useState<string | null>(navEntry);
   const [q, setQ] = useState("");
+  const searchBar = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
   const [labels, setLabels] = useState<Record<string, string>>({});
   const typed = useDebounced(q);
@@ -124,8 +125,18 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
     try { await tree.reload(); } finally { checkingConnection.current = false; }
   };
 
+  const backFromEntry = (event: MouseEvent) => {
+    const trigger = event.currentTarget;
+    if (term !== null && event.detail === 0 && trigger instanceof HTMLButtonElement && trigger.isConnected &&
+        document.hasFocus() && document.activeElement === trigger) {
+      // The retained search field still exists, even while the results remount.
+      searchBar.current?.querySelector<HTMLInputElement>("input[type=search]")?.focus();
+    }
+    setEntryPath(null);
+  };
+
   const body = () => {
-    if (entryPath !== null) return <EntryView key={entryPath} org={org} path={entryPath} tick={tick} now={now} onBack={() => setEntryPath(null)} onFolder={() => openFolder(parentPath(entryPath))} />;
+    if (entryPath !== null) return <EntryView key={entryPath} org={org} path={entryPath} tick={tick} now={now} onBack={backFromEntry} onFolder={() => openFolder(parentPath(entryPath))} />;
     if (term !== null) return <Results key={term} account={s.account} org={org} term={term} settling={searchTerm(q) !== term} tick={tick} now={now} labels={labels} onOpen={setEntryPath} />;
     return (
       <Async res={currentRead(tree)}>
@@ -180,7 +191,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
     <Page>
       <PageHead title="Knowledge" sub={s.org.name} />
       {connected && (
-        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
+        <div ref={searchBar} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
           <SearchBox value={q} onInput={(v) => { setEntryPath(null); setQ(v.slice(0, SEARCH_MAX)); }} placeholder="Search knowledge" />
           <Button icon="refresh" onClick={refreshNow}>Refresh</Button>
         </div>
@@ -230,7 +241,7 @@ function Results({ account, org, term, settling, tick, now, labels, onOpen }: { 
   );
 }
 
-function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; path: string; tick: number; now: number; onBack: () => void; onFolder: () => void }) {
+function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; path: string; tick: number; now: number; onBack: (event: MouseEvent) => void; onFolder: () => void }) {
   const res = useResource(async () => {
     const result = await api.withFreshPortalReads(() => api.knowledgeEntry(org, path));
     if (result.entry && result.entry.path !== path) throw new Error("Portal did not return the selected Knowledge entry.");
