@@ -2022,3 +2022,70 @@ it.each(["exact", "conflicting reference", "missing link", "missing row", "older
     } finally { foreground.mockRestore(); }
   },
 );
+
+it.each(["workspace", "project"] as const)(
+  "distinguishes duplicate Portal conversation titles with only verified visible %s names", async kind => {
+    const s = session();
+    const studio = { id: "acct/studio", name: "General", slug: "studio-team", role: "member",
+      projects: [{ id: "acct/s-pilot", name: "Pilot", role: "member" }] };
+    const field = { id: "acct/field", name: "General", slug: "field-team", role: "member",
+      projects: [{ id: "acct/f-pilot", name: "Pilot", role: "member" }] };
+    s.org.workspaces = [studio, field] as typeof s.org.workspaces;
+    const scope = (id: string) => kind === "workspace" ? { kind, id } :
+      { kind, id: `${id[0]}-pilot`, workspaceId: id };
+    const sample = { ...world.convs[0], kind: "channel", head: 0, mine: [{ address: me, readSeq: 0, unread: 0 }], unread: 0 };
+    world.convs = [
+      { ...sample, id: "studio-item", title: "Planning", scope: scope("studio"), head: 1, mine: [{ address: me, readSeq: 0, unread: 1 }], unread: 1 },
+      { ...sample, id: "field-item", title: "Planning", scope: scope("field") },
+      { ...sample, id: "missing-tree", title: "Planning", scope: scope("missing") },
+      { ...sample, id: "unique", title: "On call", scope: scope("studio") },
+      { ...sample, id: "duplicate-place-one", title: "Audit", scope: scope("field") },
+      { ...sample, id: "duplicate-place-two", title: "Audit", scope: scope("field") },
+    ];
+    world.messages["studio-item"] = [stored("studio-item", 1, { body: "One authorised line" })];
+    await mount(s);
+    await vi.waitFor(() => expect(rowFor(/^Channel: Planning/).querySelector(".msg-row-line")?.textContent).toContain("One authorised line"));
+    const row = (id: string) => must(root.querySelector<HTMLButtonElement>(`button[data-conversation="${id}"]`));
+    const context = (id: string) => row(id).querySelector(".msg-row-place");
+    const suffix = kind === "workspace" ? "" : " › Pilot";
+    expect.soft(context("studio-item")?.textContent).toBe(`General (studio-team)${suffix}`);
+    expect.soft(context("field-item")?.textContent).toBe(`General (field-team)${suffix}`);
+    expect.soft(row("studio-item").getAttribute("aria-label")).toContain(`Planning, General (studio-team)${suffix}, 1 unread`);
+    expect.soft(row("field-item").getAttribute("aria-label")).toContain(`Planning, General (field-team)${suffix}`);
+    for (const id of ["missing-tree", "unique", "duplicate-place-one", "duplicate-place-two"]) {
+      expect(context(id)).toBeNull();
+      expect(row(id).getAttribute("aria-label")).not.toContain("General");
+    }
+    const before = [...world.calls];
+    await act(() => button(/^Unread$/).click());
+    expect(rows().map(r => r.dataset.conversation)).toEqual(["studio-item"]);
+    expect(context("studio-item")).toBeNull();
+    expect(world.calls).toEqual(before);
+    await act(() => button(/^Unread$/).click());
+    expect.soft(context("field-item")?.textContent).toBe(`General (field-team)${suffix}`);
+    await act(() => row("field-item").click());
+    await settle();
+    expect(world.calls.slice(before.length)).toEqual([["get", "field-item"], ["history", "field-item", undefined, 50]]);
+  },
+);
+
+it("keeps the scope name off non-unique visible Portal row IDs", async () => {
+  const s = session();
+  s.org.workspaces = [
+    { id: "acct/studio", name: "Studio", role: "member", projects: [] },
+    { id: "acct/field", name: "Field", role: "member", projects: [] },
+    { id: "acct/library", name: "Library", role: "member", projects: [] },
+  ] as typeof s.org.workspaces;
+  const sample = { ...world.convs[0], kind: "channel", title: "Review", head: 0, unread: 0, mine: [{ address: me, readSeq: 0, unread: 0 }] };
+  world.convs = [
+    { ...sample, id: "repeated", scope: { kind: "workspace", id: "studio" } },
+    { ...sample, id: "repeated", scope: { kind: "workspace", id: "field" } },
+    { ...sample, id: "distinct", scope: { kind: "workspace", id: "library" } },
+  ];
+  await mount(s);
+  const repeated = rows().filter(row => row.dataset.conversation === "repeated");
+  expect(repeated).toHaveLength(2);
+  expect(repeated.every(row => !row.querySelector(".msg-row-place"))).toBe(true);
+  expect(must(rows().find(row => row.dataset.conversation === "distinct")).querySelector(".msg-row-place")?.textContent).toBe("Library");
+  expect(world.calls).toEqual([["conversations"], ["inbox"]]);
+});

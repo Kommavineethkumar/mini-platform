@@ -305,6 +305,33 @@ export function Messages() {
     return { c, count: undefined };
   }) : [];
   const displayed = unreadOnly ? unreadMatches.flatMap(({ c, count }) => count && count > 0 ? [c] : []) : shown;
+  const distinctPlaces = useMemo(() => {
+    const groups = new Map<string, MailItem[]>();
+    const rowCounts = new Map<string, number>();
+    for (const c of displayed) {
+      rowCounts.set(c.id, (rowCounts.get(c.id) ?? 0) + 1);
+      const key = JSON.stringify([c.kind, conversationTitle(c, names, me)]);
+      const group = groups.get(key) ?? [];
+      group.push(c);
+      groups.set(key, group);
+    }
+    const places = new Map<string, string>();
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      const resolved = new Map<string, string[]>();
+      for (const c of group) {
+        const place = conversationPlace(c, { account: s.account, org: s.org });
+        if (!place) continue;
+        const ids = resolved.get(place) ?? [];
+        ids.push(c.id);
+        resolved.set(place, ids);
+      }
+      for (const [place, ids] of resolved) {
+        if (ids.length === 1 && ids[0] && rowCounts.get(ids[0]) === 1) places.set(ids[0], place);
+      }
+    }
+    return places;
+  }, [displayed, me, names, s.account, s.org]);
   const unreadEmpty = !convs.length
     ? "No conversations loaded to check for unread messages."
     : unreadMatches.some(({ count }) => count === undefined) ? "Unread counts are unavailable for some matching conversations."
@@ -462,10 +489,11 @@ export function Messages() {
             const message = cached && !cached.pending && cached.seq === c.head && cached.conversation === c.id ? cached : undefined;
             const line = c.head !== head ? "" : mail ? `${whoText(mail.from, names, me)}: ${mail.preview}` : lastLine(message, names, me);
             const remote = c.members.some((a) => addressParts(a)?.host);
+            const place = distinctPlaces.get(c.id);
             return (
               <li key={c.id}>
                 <button type="button" class="msg-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={e => pick(c.id, c, e)}
-                  aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
+                  aria-label={`${KIND_LABEL[c.kind]}: ${title}${place ? `, ${place}` : ""}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
                   <span class="msg-row-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
                   <span class="msg-row-main">
                     <span class="msg-row-top">
@@ -473,6 +501,7 @@ export function Messages() {
                       {remote && <Icon name="globe" size={11} color="var(--muted)" />}
                       <span class="msg-row-time num">{c.head > 0 ? when(c.lastAt) : ""}</span>
                     </span>
+                    {place && <small class="msg-row-place muted ell" title={place}>{place}</small>}
                     <span class="msg-row-line ell">{line || (head > 0 ? " " : "No messages yet")}</span>
                   </span>
                   {unread > 0 && <Badge kind="progress">{unread}</Badge>}
