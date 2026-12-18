@@ -37,6 +37,7 @@ import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneSwitch";
 import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
+import { ThumbDock, useThumbReachLab } from "./ThumbDock";
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
@@ -2704,6 +2705,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // there and how many cards others added there since you last had it open.
   const lifeLab = useLaneLifeLab();
   const life = useLaneLife({ on: lifeLab && narrow && !loading, board, shown: board.lanes[at]?.lane.id, title: holdTitle, live, me: me.id });
+  // Within thumb reach (Labs, thumbReach.ts): a dock at the foot of a narrow session with the lane before and after,
+  // "Add a card" for the lane shown, and Raise hand once live.
+  const thumbLab = useThumbReachLab();
+  const toAddField = () => {
+    const input = lanesRef.current?.querySelector<HTMLTextAreaElement>("section.lane:not([hidden]) .lane-add textarea");
+    input?.focus();
+  };
 
   // Card reactions (Labs): each card's reactions, kept card by card so a reaction re-renders only its own card. While
   // the votes are hidden, each person sees only their own reactions: other people's would give a favourite away.
@@ -3202,6 +3210,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           </div>
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
           {lifeLab && narrow && <span class="sr-only lane-life-said" role="status" aria-live="polite">{life.said}</span>}
+          {thumbLab && narrow && !loading && room && (
+            <ThumbDock lanes={board.lanes.map((l) => l.lane)} at={at} onStep={showLane} onAdd={toAddField} readonly={rs.readOnly} live={live ?? null}
+              fresh={(id) => (life.lives.get(id)?.fresh ?? 0) > 0} />
+          )}
           {showPeople && live && (
             <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
               onKeyDown={e => {
