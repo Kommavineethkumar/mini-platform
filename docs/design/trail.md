@@ -1327,4 +1327,12 @@ session is `apps/creative/test/sessionWhere.test.ts`, `sessionWhere-ui.test.tsx`
 `sdk/js/test/workFeedback.test.ts`; for Update from the session `apps/canvas/test/sessionUpdate.test.tsx` and the two Where this
 session is tests in Creative; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
 
+End to end: `ui/shell/src/state/trailEndToEnd.test.ts` walks the whole chain once with the three apps together: a frame drawn as a
+screen to Builder, the sketch reviewed before it's built, the review following it into the app, the board kept in step (and what it
+kept), Talk it over twice, how the talk is going, where the session is, and Update from the session. Each app's real link and pure code
+runs in its own frame on the real SDK link client, with the shell's real broker between them and the apps' own manifests; only the host
+(kv, rooms, opening views, time) is faked, and the few lines of glue that live in an app's component are repeated around the same
+functions. It also checks that nothing which crossed between the apps (link messages, calls, answers, hand-offs) carries a person's
+name, id, presence or votes.
+
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.
