@@ -156,6 +156,8 @@ describe("adopting a frame while its board is not open here", () => {
     // Told again with the app's new name, the mark follows it.
     expect(await markMadeOnce(collab, scope.key, "f:1" as ShapeId, "Tally 2", 6000)).toBe(true);
     expect((await read(collab)).get("f:1" as ShapeId)?.madeIn).toEqual({ app: "builder", name: "Tally 2", at: 6000 });
+    // With the first mark the frame kept its parts as drawn (The board remembers the sketch); a new name does not rewrite them.
+    expect((await read(collab)).get("f:1" as ShapeId)?.sketched).toEqual([{ k: "button", t: "Add" }]);
   });
 
   it("writes nothing for a shape that is not a frame, or one that is not there", async () => {

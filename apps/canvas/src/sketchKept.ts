@@ -1,0 +1,100 @@
+// The board remembers the sketch (Trail, Labs: Canvas `labsTrail`, no switch of its own; docs/design/trail.md "The board remembers
+// the sketch"). A frame a Builder app was made from says so ("Made in Builder · Tally", MadeMark.tsx), and Builder's Update and Put
+// on a board then keep that frame in step with the app (screenSketch.ts): new parts go in, gone ones are dimmed. So the board
+// slowly stops showing what was first drawn. Now the frame keeps it: when it is first marked as made, the same op writes its parts
+// as drawn beside the mark (`sketched`: kinds and words only, page order, 1 to 40, never rewritten; madeIn.ts `madeInOps`).
+//
+// Here the kept parts are read against the parts the frame shows now (the parts not dimmed as "Not in the app now", top to
+// bottom), with the SDK's `compareWorkScreens`, the same answer Builder's Sketch panel and Creative's review session give, and in
+// their words:
+//
+// - one quiet line beside the mark, "Keeps 4 of 6 sketched parts" (nothing when the frame still shows exactly the sketch);
+// - a short list for the small popover the line opens: the sketch's parts in order with their state ("In the app", "Other words in
+//   the app" as "Sketch: Log in · App: Sign in", "Not in the app yet"), then what only the app has ("Added in the app").
+//
+// Pure, no DOM. Only kinds and words; no person, no id leaves here but the frame's own.
+import { compareWorkScreens, type WorkCompareRow, type WorkScreenCompare } from "@mini/sdk";
+import { isBox, readSketched, type Doc, type Shape, type ShapeId, type SketchedKind, type SketchedPart } from "./model";
+import { framedParts } from "./sketchMade";
+
+/** The parts a frame keeps as its sketch: only a frame's, and only when they read (a malformed field is read as none). */
+export function sketchedOf(s: Shape | undefined): SketchedPart[] | undefined {
+  return isBox(s) && s.kind === "frame" ? readSketched(s.sketched) : undefined;
+}
+
+/** The parts the frame shows now, by kind and words, top to bottom; those dimmed as not in the app now are left out. */
+export const shownParts = (doc: Doc, frame: ShapeId): SketchedPart[] => framedParts(doc, frame).map(([, k, t]) => ({ k, t }));
+
+/** A part's kind in a plain word. */
+export const KIND_WORD: Readonly<Record<SketchedKind, string>> = { heading: "Heading", button: "Button", field: "Field" };
+
+/** A row's state in a short phrase, as Builder's Sketch panel says it. */
+export const STATE_WORDS: Readonly<Record<WorkCompareRow["state"], string>> = {
+  same: "In the app", renamed: "Other words in the app", missing: "Not in the app yet", added: "Added in the app",
+};
+
+/** One row of the list: its words, and its kind and state in one quiet line ("Button · Not in the app yet"). */
+export interface KeptRow { state: WorkCompareRow["state"]; words: string; meta: string }
+
+/** The kept sketch against the frame now, in words. */
+export interface KeptCompare {
+  /** The quiet line beside the mark: "Keeps 4 of 6 sketched parts". */
+  line: string;
+  /** The list's one sentence: "The app keeps 4 of 6 sketched parts, 1 with other words, and adds 1 part that isn't in the sketch." */
+  summary: string;
+  /** The sketch's parts, in its order. */
+  sketch: KeptRow[];
+  /** The parts only the app has, in the frame's order. */
+  added: KeptRow[];
+  counts: WorkScreenCompare["counts"];
+}
+
+const parts = (n: number) => (n === 1 ? "1 part" : `${n} parts`);
+
+/** "Keeps 4 of 6 sketched parts", ", adds 1" when the app has parts the sketch did not. Short: it sits beside the made mark. */
+export function keptLine(c: WorkScreenCompare["counts"]): string {
+  const n = c.sketched, kept = c.same + c.renamed;
+  const head = kept === n
+    ? n === 1 ? "Keeps the sketched part" : `Keeps all ${n} sketched parts`
+    : kept === 0
+      ? n === 1 ? "Doesn't keep the sketched part" : `Keeps none of the ${n} sketched parts`
+      : `Keeps ${kept} of ${n} sketched parts`;
+  return c.added ? `${head}, adds ${c.added}` : head;
+}
+
+/** "The app keeps 4 of 6 sketched parts, 1 with other words, and adds 1 part that isn't in the sketch." One plain sentence. */
+export function keptSummary(c: WorkScreenCompare["counts"]): string {
+  const n = c.sketched, kept = c.same + c.renamed;
+  const head = kept === n
+    ? n === 1 ? "The app keeps the sketched part" : `The app keeps all ${n} sketched parts`
+    : kept === 0
+      ? n === 1 ? "The app doesn't have the sketched part yet" : `The app doesn't have any of the ${n} sketched parts yet`
+      : `The app keeps ${kept} of ${n} sketched parts`;
+  const other = c.renamed === 0 ? "" : n === 1 ? ", with other words" : `, ${c.renamed} with other words`;
+  const added = c.added === 0 ? "" : `, and adds ${parts(c.added)} that ${c.added === 1 ? "isn't" : "aren't"} in the sketch`;
+  return `${head}${other}${added}.`;
+}
+
+/** A row in words: the part's words, or "Sketch: Log in · App: Sign in" for one the app has with other words. */
+export function keptRow(r: WorkCompareRow): KeptRow {
+  const words = r.state === "renamed" ? `Sketch: ${r.sketch} · App: ${r.app}` : r.state === "added" ? r.app : r.sketch;
+  return { state: r.state, words, meta: `${KIND_WORD[r.k]} · ${STATE_WORDS[r.state]}` };
+}
+
+/**
+ * What the frame keeps as its sketch against what it shows now. Null when the frame keeps no sketch (made before this, or the field
+ * does not read), when what it shows does not read, or when it still shows exactly the sketch: then there is nothing to say.
+ */
+export function keptCompare(doc: Doc, frame: ShapeId): KeptCompare | null {
+  const sketched = sketchedOf(doc.get(frame));
+  if (!sketched) return null;
+  const d = compareWorkScreens(sketched, shownParts(doc, frame));
+  if (!d) return null;
+  const c = d.counts;
+  if (c.same === c.sketched && c.added === 0) return null;
+  return {
+    line: keptLine(c), summary: keptSummary(c), counts: c,
+    sketch: d.rows.filter((r) => r.state !== "added").map(keptRow),
+    added: d.rows.filter((r) => r.state === "added").map(keptRow),
+  };
+}

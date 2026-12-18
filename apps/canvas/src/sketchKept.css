@@ -1,0 +1,26 @@
+/* The board remembers the sketch (Trail, Labs; KeptLine.tsx): one quiet line beside "Made in Builder · <app>", the same pill as
+   the mark (muted, the meta size, a thin surface), and the small panel it opens. Kit tokens only; the panel's motion is the kit
+   pop-up's, and the line itself only changes colour on hover, which reduced motion turns off. */
+.canvas-app .sketch-kept {
+  display: inline-flex; align-items: center; max-width: 16rem; margin-top: var(--sp-1); margin-left: var(--sp-1);
+  padding: var(--sp-05) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-xl); background: var(--mat-thin, var(--pop));
+  -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter);
+  color: var(--muted); font: inherit; font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: pointer; pointer-events: auto;
+  transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+.canvas-app .sketch-kept:hover, .canvas-app .sketch-kept[aria-expanded="true"] { color: var(--ink); background: var(--hover); }
+.canvas-app .sketch-kept:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; color: var(--ink); }
+:root[data-motion="reduced"] .canvas-app .sketch-kept, :root[data-frame-hidden] .canvas-app .sketch-kept { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .canvas-app .sketch-kept { transition: none; } }
+
+/* The panel lives in the kit's pop-up layer, outside .canvas-app. */
+.sketch-kept-pop { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 22rem; overflow: auto; padding: var(--sp-2); }
+.sketch-kept-pop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sketch-kept-sum { margin: 0; color: var(--ink); font-size: var(--fs-sm); }
+.sketch-kept-list { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.sketch-kept-list + .sketch-kept-list { padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
+.sketch-kept-row { display: flex; flex-direction: column; min-width: 0; }
+.sketch-kept-words { color: var(--ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.sketch-kept-meta { color: var(--muted); font-size: var(--fs-meta); }
+@media print { .canvas-app .sketch-kept { display: none; } }

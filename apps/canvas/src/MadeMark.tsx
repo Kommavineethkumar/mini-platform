@@ -11,12 +11,17 @@
 // The mark is the board's (the frame's `madeIn`, madeIn.ts), so everyone on the board sees it. Where this device keeps the frame as
 // the app's sketch (Trail's book knows its project) it is the button; anywhere else it is the same pill as plain words, with no
 // pointer, hover or press, since only the device Builder told knows the way to the app.
+//
+// The board remembers the sketch (sketchKept.ts, KeptLine.tsx): a frame that keeps its parts as drawn, and no longer shows exactly
+// them, has one quiet line beside the mark, "Keeps 4 of 6 sketched parts", which opens the sketch and the app part for part.
 import type { RefObject } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { frameHidden, Icon, motionLevel, TRAIL_APP_ICON } from "@mini/kit";
 import type { Kv } from "@mini/sdk";
 import type { Doc } from "./model";
+import { KeptLine } from "./KeptLine";
 import { madeMarks, onMade, type MadeMark } from "./sketchMade";
+import { keptCompare, type KeptCompare } from "./sketchKept";
 import { readBook, TRAIL_BOOK_KEY } from "./trail";
 import "./madeMark.css";
 
@@ -25,11 +30,14 @@ export const madeWords = (app: string): string => `Made in Builder · ${app}`;
 /** What the mark's button is called: its words, then what pressing it does. */
 export const madeLabel = (app: string): string => `${madeWords(app)}, open it in Builder`;
 
+/** A mark as shown: with the kept sketch against the frame now, when there is something to say (sketchKept.ts). */
+export type ShownMark = MadeMark & { kept?: KeptCompare };
+
 /**
  * The frames on `board` that apps were made from, read from Trail's book on this device: when the lab is on, when the board
  * changes, and again whenever a frame is kept here (`onMade`). `doc` is the board's shapes now, so a mark goes with its frame.
  */
-export function useMadeMarks(on: boolean, kv: Kv | undefined, board: string | null, doc: Doc): MadeMark[] | null {
+export function useMadeMarks(on: boolean, kv: Kv | undefined, board: string | null, doc: Doc): ShownMark[] | null {
   // Null until the book was read for this board, so marks already there when the board opens do not arrive.
   const [book, setBook] = useState<ReturnType<typeof readBook> | null>(null);
   useEffect(() => {
@@ -43,12 +51,16 @@ export function useMadeMarks(on: boolean, kv: Kv | undefined, board: string | nu
     const off = onMade(read);
     return () => { live = false; off(); };
   }, [on, kv, board]);
-  return on && book ? madeMarks(book, board, doc) : on ? null : [];
+  return useMemo(() => {
+    if (!on) return [];
+    if (!book) return null;
+    return madeMarks(book, board, doc).map((m) => { const kept = keptCompare(doc, m.frame); return kept ? { ...m, kept } : m; });
+  }, [on, book, board, doc]);
 }
 
 export interface MadeMarksProps {
   /** Null while the book is still being read. */
-  marks: readonly MadeMark[] | null;
+  marks: readonly ShownMark[] | null;
   /** The layer the draw loop places (useDrawLoop.ts `placePins`). */
   layer: RefObject<HTMLDivElement>;
   /** Place the marks now: after they change, before the frame paints. */
@@ -64,7 +76,7 @@ export function MadeMarks({ marks: read, layer, place, open }: MadeMarksProps) {
   const first = had.current === null;
   const arriving = new Set(first || motionLevel() !== "full" || frameHidden() ? [] : marks.filter((m) => !had.current?.has(m.frame)).map((m) => m.frame));
   if (read) had.current = new Set(marks.map((m) => m.frame));
-  const shown = marks.map((m) => `${m.frame}:${m.project ?? ""}:${m.app}`).join("|");
+  const shown = marks.map((m) => `${m.frame}:${m.project ?? ""}:${m.app}:${m.kept?.line ?? ""}`).join("|");
   // Placed again whenever which marks show changes.
   useLayoutEffect(() => { place(); }, [shown]);
   if (!marks.length) return <div ref={layer} class="fb-pins made-pins" hidden />;
@@ -83,6 +95,7 @@ export function MadeMarks({ marks: read, layer, place, open }: MadeMarksProps) {
               ? <button type="button" class="made-mark" aria-label={madeLabel(m.app)} title="Open it in Builder" {...arrive} onClick={() => open(project)}>{inside}</button>
               // Made where this device was not told: the same pill, as words only.
               : <span class="made-mark made-mark-words" {...arrive}>{inside}</span>}
+            {m.kept && <KeptLine kept={m.kept} />}
           </div>
         );
       })}

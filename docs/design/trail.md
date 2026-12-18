@@ -927,6 +927,39 @@ Code: `sdk/js/src/workScreenCompare.ts`; `apps/creative/src/peekCompare.ts` (`pe
 `markNote`), `ScreenPeek.tsx` and `ScreenPeek.css`; `apps/builder/src/core/sketchDiff.ts`. Tests: `sdk/js/test/workScreenCompare.test.ts`,
 `apps/creative/test/peekCompare.test.tsx`, `apps/builder/test/sketchDiff.test.ts`.
 
+## The board remembers the sketch
+
+Part of the same lab (Canvas `labsTrail`), with no switch of its own and no new Labs entry. A frame a Builder app was made from
+says so ("Made in Builder · Tally", The sketch knows its app), and Update and Put on a board then keep that frame in step with the
+app: new parts go in, gone ones are dimmed. Little by little the board stops showing what was first drawn. Now the frame keeps it:
+
+- **Kept once, on the board.** When Canvas first marks a frame as made, the same update op also writes one optional field on the
+  frame, `sketched`: its parts as drawn then, `[{ k, t }]` in page order (the texts and boxes with words directly in it, top to
+  bottom, a part dimmed as not in an app left out; `k` heading, button or field, as Make an app from this reads them), 1 to 40
+  parts, each cut to 60 characters (`sketchedFrom` in `sketchMade.ts`, `madeInOps` in `madeIn.ts`). Kinds and words only, no
+  ids, no person. It is never rewritten: not by a new name for the app, not by Update or Put on a board, and a frame marked before
+  this milestone simply has none (no line, nothing invented). Undo of the mark takes both away; Undo of an Update leaves it.
+- **Read strictly.** `readSketched` (`model.ts`) reads exactly a list of 1 to 40 `{ k, t }`, a known kind and words of one line,
+  1 to 60 characters with no space at either end. Anything else is read as none, and the rest of the frame stands: the board's
+  validator does not refuse a frame for it (a connector carrying it is refused, as with the other box fields). A copy of the
+  frame (Duplicate, Pour, from the board's history, a copy board) leaves it off with `madeIn` (`withoutMadeIn`).
+- **The line.** Beside the made mark, one quiet pill in the same look, "Keeps 4 of 6 sketched parts" (", adds 1" when the app has
+  parts the sketch did not): the kept parts against the parts the frame shows now (dimmed ones left out), with the SDK's
+  `compareWorkScreens`, so it gives the answer Builder's Sketch panel and Creative's peek give. While the frame still shows exactly
+  the sketch, there is no line. It is a real button ("Keeps 4 of 6 sketched parts, compare the sketch with the app").
+- **The list.** Pressed, it opens the kit's Popover as a dialog, "The sketch and the app": one sentence ("The app keeps 4 of 6
+  sketched parts, 1 with other words, and adds 1 part that isn't in the sketch."), the sketch's parts in order, each its words over
+  its kind and state ("Field · Not in the app yet", "Sketch: Log in · App: Sign in" over "Button · Other words in the app"),
+  then, under a hairline, what only the app has ("Added in the app"). States are words, never colour alone. It only reads, with no
+  action, so a board this person can only view, or a device Builder never told (where the mark is words only), shows it too. The
+  focus moves into the panel; Escape or a press outside closes it and gives the focus back to the line. Kit tokens only; the panel
+  moves as every kit pop-up does, and with reduced motion it simply appears. Print leaves the line out.
+- **Lab off.** No line and no list; nothing new is read. `made` is not served, so nothing new is written either.
+
+Code: `apps/canvas/src/sketchKept.ts` (`keptCompare`, `keptLine`, `keptSummary`), `KeptLine.tsx` and `sketchKept.css`, with
+`readSketched` in `model.ts`, `madeInOps`/`withoutMadeIn` in `madeIn.ts` and `sketchedFrom` in `sketchMade.ts`. Tests:
+`apps/canvas/test/sketchKept.test.ts` and `sketchMade.test.tsx`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -956,7 +989,8 @@ and `useTellMade` in `ui/sketchHome.ts` (The sketch knows its app); `apps/builde
 looked); `apps/creative/src/sketchSession.ts` with `toCreative` in `apps/canvas/src/handoff.ts` (Review a sketch before it's
 built); `apps/canvas/src/sketchReview.ts`, `apps/creative/src/reviewFollows.ts`, `apps/builder/src/core/reviewFollows.ts` and
 `ui/reviewHome.ts` (The review follows the sketch into the app); `sdk/js/src/workScreenCompare.ts` and
-`apps/creative/src/peekCompare.ts` (What the app changed from the sketch); the Labs
+`apps/creative/src/peekCompare.ts` (What the app changed from the sketch); `apps/canvas/src/sketchKept.ts`, `KeptLine.tsx` and
+`sketchKept.css` (The board remembers the sketch); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);

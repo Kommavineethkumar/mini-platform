@@ -58,6 +58,13 @@ export interface BoxShape {
    * project id, no person. A copy of the frame does not carry it. A build that does not know the field keeps it and draws nothing.
    */
   madeIn?: MadeIn;
+  /**
+   * Set beside `madeIn` when the frame is first marked as made (Trail, Labs: "The board remembers the sketch", sketchKept.ts): the
+   * parts as the sketch had them then, by kind and words only, in page order, so the board still knows what was first drawn after
+   * Update has brought the frame in step with the app. Never rewritten; a copy of the frame does not carry it. Read strictly
+   * (`readSketched`): a malformed one is read as none and the rest of the frame stands. A build that does not know it keeps it.
+   */
+  sketched?: SketchedPart[];
 }
 
 /** The "Not in the app now" mark on a sticky: only when it was set. */
@@ -79,6 +86,28 @@ export const validMadeIn = (m: unknown): m is MadeIn => {
   return app === "builder" && typeof name === "string" && name.length > 0 && name.length <= MADE_IN_NAME_MAX && name === name.trim()
     && !NOT_ONE_LINE.test(name) && finite(at) && at >= 0;
 };
+
+/** One part of a sketch as a made frame keeps it: its kind (a text a heading, an accent box a button, any other box a field) and words. */
+export interface SketchedPart { k: SketchedKind; t: string }
+export type SketchedKind = "heading" | "button" | "field";
+const SKETCHED_KINDS: ReadonlySet<string> = new Set<SketchedKind>(["heading", "button", "field"]);
+/** At most 40 parts, each at most 60 characters: what Make an app from this sends Builder (`WORK_SCREEN_LIMITS`). */
+export const SKETCHED_LIMITS = { parts: 40, text: 60 } as const;
+/**
+ * The parts a made frame keeps, read strictly: a list of 1 to 40, each exactly `{ k, t }`, a known kind and words of one line, 1 to
+ * 60 characters with no space at either end. Anything else is read as none (undefined), never half a sketch, and never throws.
+ */
+export function readSketched(v: unknown): SketchedPart[] | undefined {
+  if (!Array.isArray(v) || v.length < 1 || v.length > SKETCHED_LIMITS.parts) return undefined;
+  const out: SketchedPart[] = [];
+  for (const p of v) {
+    if (!p || typeof p !== "object" || Array.isArray(p) || own(p) !== "k,t") return undefined;
+    const { k, t } = p as SketchedPart;
+    if (!SKETCHED_KINDS.has(k) || typeof t !== "string" || !t || t.length > SKETCHED_LIMITS.text || t !== t.trim() || NOT_ONE_LINE.test(t)) return undefined;
+    out.push({ k, t });
+  }
+  return out;
+}
 
 export const MIND_DIRS = ["both", "right", "left", "down", "up"] as const;
 export type MindDir = (typeof MIND_DIRS)[number];
@@ -176,7 +205,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -217,6 +246,7 @@ export function validShape(id: string, value: unknown): string | null {
   if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
   if (s.notInApp !== undefined && !validNotInApp(s.notInApp)) return "the not-in-the-app mark is {at}";
   if (s.madeIn !== undefined && (s.kind !== "frame" || !validMadeIn(s.madeIn))) return "the made mark is {app, name, at}, on a frame";
+  // `sketched` is not refused here: one that does not read (`readSketched`) is read as none, and the rest of the frame stands.
   return null;
 }
 
