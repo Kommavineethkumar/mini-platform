@@ -68,6 +68,33 @@ describe("the band's arrange picker", () => {
     expect(panes?.querySelector(`[aria-checked="true"]`)?.getAttribute("aria-label")).toBe(layout.value.mode === 1 ? "1 pane" : `${layout.value.mode} panes`);
   });
 
+  it("marks the retained arrangement rather than an action that would close hidden panes", () => {
+    const third: ViewItem = { id: "r1", appId: notes.appId, viewId: "main", slot: "pane" };
+    const retained: ShellLayout = { mode: 3, items: [term, notes, third] };
+    show(retained);
+    const choices = () => picker()?.querySelector(".lp-panes");
+    const currentChoice = (attr: string) => choices()?.querySelector(attr)?.getAttribute("aria-label");
+    const widthNote = () => picker()?.querySelector(".lp-panes + .lp-note");
+    for (const [width, fits] of [[390, "1 pane"], [1150, "2 panes"]] as const) {
+      act(() => { winW.value = width; });
+      openPicker();
+      expect(currentChoice('[data-on="1"]')).toBe("3 panes");
+      expect(currentChoice('[aria-checked="true"]')).toBe("3 panes");
+      expect(choices()?.querySelector<HTMLButtonElement>('[aria-label="3 panes"]')?.disabled).toBe(true);
+      expect(choices()?.querySelector<HTMLButtonElement>(`[aria-label="${fits}"]`)?.disabled).toBe(false);
+      expect(widthNote()?.textContent).toContain(`This window fits ${fits}.`);
+      expect(layout.value).toEqual(retained);
+      openPicker(); // toggle closed before another width
+    }
+    act(() => { winW.value = 1400; });
+    openPicker();
+    expect(currentChoice('[data-on="1"]')).toBe("3 panes");
+    expect(currentChoice('[aria-checked="true"]')).toBe("3 panes");
+    expect(choices()?.querySelector<HTMLButtonElement>('[aria-label="3 panes"]')?.disabled).toBe(false);
+    expect(widthNote()).toBeNull();
+    expect(layout.value).toEqual(retained);
+  });
+
   it("changes how many panes show from the menu, and the band's split button follows", () => {
     show({ mode: 1, items: [term, notes] });
     openPicker();
