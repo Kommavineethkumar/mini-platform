@@ -31,7 +31,8 @@
   flex: none; margin-left: auto; min-width: 1.25em; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted);
   font-size: var(--fs-micro); font-weight: var(--fw-medium); text-align: center; font-variant-numeric: tabular-nums;
 }
-.creative-app .screen-peek-new + .screen-peek-count, .creative-app .screen-peek-press:has(.screen-peek-new) + .screen-peek-count { margin-left: 0; }
+.creative-app :is(.screen-peek-new, .screen-peek-vs) + .screen-peek-count,
+.creative-app .screen-peek-press:has(.screen-peek-new, .screen-peek-vs) + .screen-peek-count { margin-left: 0; }
 /* Since you last looked (usePeekSince.ts): the closed line's count, a quiet "Seen", a renamed part's old words struck small
    beside the new, and parts taken off listed at the end, struck and muted. Nothing moves. */
 .creative-app .screen-peek-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; flex-wrap: wrap; }
@@ -43,3 +44,11 @@
 /* The review follows the sketch into the app (reviewFollows.ts): a session with both the app and the sketch it was made from shows
    one small control at the top of the open card, "The app" / "The sketch". The kit's segmented control, kept small and centred. */
 .creative-app .screen-peek-side { display: flex; justify-content: center; margin: 0 0 var(--sp-2); font-size: var(--fs-micro); }
+/* What the app changed from the sketch (peekCompare.ts): one quiet line under "The app" / "The sketch", and a mark in words on each
+   part that differs, small and muted after the part's words ("Sketch: Log in", "Not in the app yet"). Nothing moves. */
+.creative-app .screen-peek-compare { margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-micro); text-align: center; }
+.creative-app .screen-peek-vs {
+  flex: none; margin-left: auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font-size: var(--fs-micro); font-weight: var(--fw-regular);
+}
+.creative-app .screen-peek-part.button .screen-peek-vs { color: inherit; }

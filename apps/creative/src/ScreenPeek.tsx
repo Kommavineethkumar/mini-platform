@@ -21,6 +21,8 @@
 // - The review follows the sketch into the app (reviewFollows.ts): once the sketch is made into an app, its session keeps the app
 //   too (in any kind, since the sketch was), and the line becomes "The app's screen", open as the sketch was. Inside the open
 //   card one small control, "The app" / "The sketch", shows the sketch as drawn on the board again (view state, never kept).
+// - What the app changed from the sketch (peekCompare.ts): with both, one line under that control says how the two differ, and
+//   each part that differs carries a quiet mark in words. A mark of since you last looked comes first on a part that has both.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Icon, LinkButton, Segmented, TRAIL_APP_ICON } from "@mini/kit";
 import { mini } from "@mini/sdk";
@@ -31,6 +33,7 @@ import { trailLab } from "./trail";
 import { sinceText } from "./peekSince";
 import { usePeekSince } from "./usePeekSince";
 import { keptSketch } from "./sketchSession";
+import { markNote, markText, peekCompare } from "./peekCompare";
 import "./ScreenPeek.css";
 
 /** The one line, and the button's name. */
@@ -115,6 +118,8 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
   const keys = useMemo(() => (shown ? partKeys(shown.screen) : []), [shown]);
   // How many cards are about each part; shown once, on the first part with those words.
   const counts = useMemo(() => (kept ? aboutCounts(entries) : null), [kept, entries]);
+  // What the app changed from the sketch: only with both.
+  const compare = useMemo(() => (kept?.sketch ? peekCompare(kept.sketch.screen, kept.screen) : null), [kept]);
   if (!kept || !shown) return null;
   const app = kept.name;
   const sketch = kept.from === "canvas";
@@ -140,6 +145,7 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
               <Segmented<PeekSide> label="Show" items={(Object.keys(PEEK_SIDES) as PeekSide[]).map((v) => ({ value: v, label: PEEK_SIDES[v] }))} value={side} onChange={setSide} />
             </div>
           )}
+          {both && compare && <p class="screen-peek-compare">{compare.summary}</p>}
           <figcaption class="screen-peek-app" title={showSketch ? "As drawn on the board" : undefined}>{shownName}</figcaption>
           <ol class="screen-peek-parts">
             {shown.screen.map((p, i) => {
@@ -147,13 +153,15 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
               const n = keys[i]?.endsWith(":0") ? counts?.get(aboutKey(p)) ?? 0 : 0;
               const ch = marks.parts[i] ?? null;
               const was = ch && !ch.added ? ch.was : null;
+              const vs = ch ? null : (showSketch ? compare?.sketch[i] : compare?.app[i]) ?? null;
               const look = <>
                 <span class="sr-only">{`${PART_WORD[p.k]}: `}</span>
                 <span class="screen-peek-words">{p.t}</span>
                 {was !== null && <><s class="screen-peek-was" aria-hidden="true">{was}</s><span class="sr-only">{`, renamed from ${was}`}</span></>}
                 {ch?.added && <span class="screen-peek-new">New</span>}
+                {vs && <><span class="screen-peek-vs" aria-hidden="true">{markText(vs)}</span><span class="sr-only">{markNote(vs)}</span></>}
               </>;
-              const note = ch?.added ? ", new" : was !== null ? `, renamed from ${was}` : "";
+              const note = ch?.added ? ", new" : was !== null ? `, renamed from ${was}` : vs ? markNote(vs) : "";
               return (
                 <li key={keys[i]} class={`screen-peek-part ${p.k}`}>
                   {about ? <button type="button" class="screen-peek-press" aria-label={`${writeAboutLabel(about)}${note}`} title={writeAboutLabel(about)} onClick={() => onPart?.(about)}>{look}</button> : look}

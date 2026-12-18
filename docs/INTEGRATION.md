@@ -193,7 +193,8 @@ not offered; the consumer still keeps `^1.0.0`.
 1.4 (feature `screen`, Canvas and Creative) lets `update` carry `screen` beside the outline: exactly `{ project, outline, screen }`, the
 screen being the app's parts in page order, at most 40, each exactly `{ k, t }` with `k` one of `heading`, `button`, `field` and
 `t` cut to 60 characters (`parseWorkScreenStrict`; any other key, kind or empty list refuses the call; `readWorkScreen` reads the
-same shape gently from a hand-off). Canvas keeps a board drawn as a sketch of the screen in step part by part ("A sketch of the
+same shape gently from a hand-off; `compareWorkScreens` compares two screens part for part, as Builder's Sketch panel and Creative's
+peek do). Canvas keeps a board drawn as a sketch of the screen in step part by part ("A sketch of the
 screen" in [design/trail.md](design/trail.md)). `fitWorkUpdate` cuts the words of both to fit the link, and leaves the screen out
 rather than send half of one. Builder sends it only to a place that says `screen`; a provider that does not serve it refuses
 an update that carries it. Creative serves 1.4 too (its manifest and the catalog say `1.4.0` with `answered`, `update`, `ask`,
