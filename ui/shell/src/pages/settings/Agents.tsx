@@ -1,6 +1,6 @@
 // Connected agents: external agents (MCP, CLI) with a detail panel and revoke, and how to connect one, per client.
 import { useEffect, useState } from "preact/hooks";
-import type { ActionInfo, ActivityEvent, Rule } from "@mini/types";
+import type { ActionInfo, ActivityEvent } from "@mini/types";
 import { Button, Empty, KV, Pill, Sheet, Table, Tabs, ago } from "@mini/kit";
 import { api, hostUrl, type ExternalAgent } from "../../api/client";
 import { useAction, useLoad } from "../common/hooks";
@@ -116,7 +116,8 @@ export function Agents(props: PageProps) {
 
 /** AGT-55's panel: what it may use, its calls this week from the local log and its token, never the token itself. */
 function AgentDetail({ agent, catalog, onClose, onRevoke, onActivity }: { agent: ExternalAgent; catalog: ActionInfo[]; onClose: () => void; onRevoke: () => void; onActivity: () => void }) {
-  const rules = useLoad(() => api.rules().catch(() => [] as Rule[]), [agent.id]);
+  // A failed read is not an empty list; keep the existing no-retry behavior of this detail read.
+  const rules = useLoad(() => api.rules().catch(() => null), [agent.id]);
   const week = useLoad(() => api.activity({ actor: "external", since: Date.now() - WEEK_MS, limit: WEEK_READ_LIMIT }), [agent.id]);
   const active = isActive(agent);
   const scopes = paneScopes(rules.data ?? [], agent.id, catalog);
@@ -142,7 +143,9 @@ function AgentDetail({ agent, catalog, onClose, onRevoke, onActivity }: { agent:
           ["Can use", canUse],
           ["Allowed without asking", scopes.length
             ? <ul data-testid="agent-scopes" style={{ margin: 0, paddingLeft: "var(--sp-35)" }}>{scopes.map((s) => <li>{s.app} <span class="muted">({s.pattern}{s.where && s.where !== "*" ? ` · ${s.where}` : ""}{s.endsAt ? ` · until ${fullTime(s.endsAt)}` : ""})</span></li>)}</ul>
-            : rules.loading && !rules.data ? "Reading…" : "No pane yet. Every call asks or follows your rules."],
+            : rules.loading && !rules.data ? "Reading…"
+            : rules.data === null ? "Mini couldn’t check which panes this agent can use without asking."
+            : "No pane yet. Every call asks or follows your rules."],
         ]} />
         <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-2)" }}>
           From this computer's own records. Mini does not record whether the token is used over HTTP or by <span class="mono">mini mcp</span>.

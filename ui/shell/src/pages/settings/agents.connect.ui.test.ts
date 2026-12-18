@@ -114,3 +114,36 @@ describe("A connected agent's detail (AGT-55)", () => {
     expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Disconnect…")).toBe(false);
   });
 });
+
+const allowedWithoutAsking = () => {
+  const panel = document.querySelector('[data-testid="agent-detail"]');
+  const key = [...(panel?.querySelectorAll("span.muted") ?? [])].find(el => el.textContent === "Allowed without asking");
+  return key?.nextElementSibling?.textContent;
+};
+const openCursor = () => click([...root.querySelectorAll<HTMLElement>("tbody tr")].find(r => r.textContent?.includes("Cursor")));
+
+it("keeps an unavailable pane-approval read distinct from a confirmed empty rule list", async () => {
+  const { rules, actions, activity, revoke } = await mount();
+  let refuse: (error: Error) => void = () => {};
+  const load = new Promise<Rule[]>((_ok, reject) => { refuse = reject; });
+  rules.mockReturnValueOnce(load).mockResolvedValueOnce([]);
+  await openCursor();
+  expect(allowedWithoutAsking()).toBe("Reading…");
+  expect(rules).toHaveBeenCalledTimes(1);
+  await act(async () => { refuse(new Error("fixture rules failure detail")); await load.catch(() => {}); });
+  await settle();
+  expect(allowedWithoutAsking()).toBe("Mini couldn’t check which panes this agent can use without asking.");
+  expect(document.querySelector('[data-testid="agent-scopes"]')).toBeNull();
+  expect(document.body.textContent).not.toContain("fixture rules failure detail");
+  expect(document.querySelector('[data-testid="agent-calls"]')?.textContent).toBe("2");
+  await act(async () => { window.dispatchEvent(new Event("online")); window.dispatchEvent(new Event("focus")); });
+  expect(rules).toHaveBeenCalledTimes(1);
+  await click(document.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]'));
+  expect(document.querySelector('[data-testid="agent-detail"]')).toBeNull();
+  await openCursor();
+  expect(allowedWithoutAsking()).toBe("No pane yet. Every call asks or follows your rules.");
+  expect(rules).toHaveBeenCalledTimes(2); // one read for each explicit visit
+  expect(actions).toHaveBeenCalledTimes(1);
+  expect(activity).toHaveBeenCalledTimes(2);
+  expect(revoke).not.toHaveBeenCalled();
+});
