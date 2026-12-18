@@ -56,3 +56,11 @@ describe("snooze picker", () => {
     expect(pickAhead(NOW + 86_400_000 * 1.6, NOW)).toBe("in 2 days"); // 38 hours
   });
 });
+
+it("distinguishes an imminent snooze from the past and accepts a full minute", () => {
+  const soon = { ok: false, why: "soon", line: "Choose a time at least a minute from now." };
+  expect(checkPick("2026-12-10", "15:43", NOW + 31_000)).toEqual(soon);
+  expect(checkPick("2026-12-11", "00:00", new Date(2026, 11, 10, 23, 59, 31).getTime())).toEqual(soon);
+  expect(checkPick("2026-12-10", "15:42", NOW)).toMatchObject({ why: "past" });
+  expect(checkPick("2026-12-10", "15:43", NOW)).toEqual({ ok: true, until: NOW + 60_000 });
+});

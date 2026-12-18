@@ -108,6 +108,23 @@ describe("Pick a time…", () => {
     expect(sidebarCommand).toHaveBeenCalledWith(e, "snooze", { until: new Date(2026, 11, 10, 18, 5).getTime() });
   });
 
+  it("explains an imminent snooze and sends only the new valid choice", () => {
+    vi.setSystemTime(NOW + 31_000);
+    const e = entry("Pricing");
+    const onClose = vi.fn();
+    act(() => render(h(SnoozePicker, { e, x: 10, y: 10, onClose }), root));
+    type(field("Date"), "2026-12-10");
+    type(field("Time"), "15:43");
+    submit();
+    expect(must(dialog()?.querySelector('[role="alert"]'), "minimum wait").textContent).toBe("Choose a time at least a minute from now.");
+    expect(sidebarCommand).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    type(field("Time"), "15:44");
+    submit();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(sidebarCommand).toHaveBeenCalledExactlyOnceWith(e, "snooze", { until: NOW + 120_000 });
+  });
+
   it("refuses an empty field and a time more than a year away", () => {
     act(() => render(h(SnoozePicker, { e: entry("Q4"), x: 10, y: 10, onClose: () => {} }), root));
     type(field("Time"), "");

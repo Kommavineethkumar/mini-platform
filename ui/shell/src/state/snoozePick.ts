@@ -46,13 +46,14 @@ export function parsePick(date: string, time: string): number | null {
   return d.getTime();
 }
 
-export type PickCheck = { ok: true; until: number } | { ok: false; why: "empty" | "past" | "far"; line: string };
+export type PickCheck = { ok: true; until: number } | { ok: false; why: "empty" | "past" | "soon" | "far"; line: string };
 
 /** Whether a picked moment can be a snooze, and if not, the plain line that says why. */
 export function checkPick(date: string, time: string, now: number): PickCheck {
   const until = parsePick(date, time);
   if (until === null) return { ok: false, why: "empty", line: "Choose a date and a time." };
-  if (until < now + PICK_MIN_AHEAD_MS) return { ok: false, why: "past", line: "That time has already passed. Pick a later one." };
+  if (until <= now) return { ok: false, why: "past", line: "That time has already passed. Pick a later one." };
+  if (until < now + PICK_MIN_AHEAD_MS) return { ok: false, why: "soon", line: "Choose a time at least a minute from now." };
   if (until > now + PICK_MAX_AHEAD_MS) return { ok: false, why: "far", line: "Pick a time within a year." };
   return { ok: true, until };
 }
