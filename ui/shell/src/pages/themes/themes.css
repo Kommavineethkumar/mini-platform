@@ -6,7 +6,7 @@
   border-radius: var(--r-3xl);
   background: var(--raised, #fff);
   box-shadow: 0 28px 70px rgba(0, 0, 0, 0.28);
-  transition: transform 0.55s var(--ease, ease), opacity 0.35s var(--ease, ease);
+  transition: transform var(--dur-slow) var(--ease, ease), opacity var(--dur-enter) var(--ease, ease);
 }
 /* A neighbour stands back; it comes forward under the pointer, which says it can be picked. */
 .th-win:not([data-offset="0"]) { opacity: 0.4; }

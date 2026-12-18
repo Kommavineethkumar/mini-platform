@@ -57,7 +57,7 @@
   color: var(--muted); font-size: var(--fs-micro); }
 
 /* A quiet seam (nothing new for a while) fades toward the plain hairline; hover, focus or a new crossing brings it back. */
-.seam-line, .seam-badge { transition: opacity 0.6s var(--ease); }
+.seam-line, .seam-badge { transition: opacity var(--dur-slow) var(--ease); }
 .seam-mark[data-quiet] .seam-line { opacity: 0.35; }
 .seam-mark[data-quiet] .seam-badge { opacity: 0.55; }
 .seam-mark[data-quiet] .seam-badge:hover, .seam-mark[data-quiet] .seam-badge:focus-visible { opacity: 1; }

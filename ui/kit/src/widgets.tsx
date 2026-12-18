@@ -210,7 +210,7 @@ function Row({ it, act, now, timeline, isNow }: { it: WgItem; act?: WgActions; n
           ? <span class={`wv-when num${isNow ? " wv-accent" : ""}`}><Icon name="clock" size={11} />{wgWhen(it.time, now)}{it.subtitle ? ` · ${it.subtitle}` : ""}</span>
           : it.subtitle && <span class="wv-sub">{it.subtitle}</span>}
       </span>
-      {it.badge && <span class="wv-badge num" data-tint={it.tint} style={it.tint ? { color: tintVar(it.tint) } : undefined}>{it.badge}</span>}
+      {it.badge && <span class="wv-badge num" title={it.badge} data-tint={it.tint} style={it.tint ? { color: tintVar(it.tint) } : undefined}>{it.badge}</span>}
       {!timeline && typeof it.time === "number" && <span class="wv-time num">{wgAgo(it.time, now)}</span>}
     </>
   );

@@ -120,15 +120,17 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
           <Segmented<PreviewLook> label={`Preview ${w.title} as`} value={look} onChange={setLook} items={PREVIEW_LOOKS} />
         </span>
       </div>
-      <div class="wg-actions">
-        {targets.map((t) => (
-          <Button key={t.target} size="sm" kind={t.target === "dashboard" && t.enabled ? "primary" : ""} disabled={!t.enabled || busy} describedBy={whyId(t)}
-            onClick={() => onAdd(w, t.target, size)}>{t.label}</Button>
-        ))}
-        {inTopbar && <Button size="sm" kind="ghost" onClick={() => removeFromTopbar(inTopbar.id)}>Remove from top bar</Button>}
+      <div class="wg-foot">
+        {pre.kind !== "none" && <div class="wg-note"><Icon name="info" size={12} /> {pre.label}. Adding it does that first.</div>}
+        {targets.map((t) => { const id = whyId(t); return id && <div key={t.target} id={id} class="wg-note">{t.why}</div>; })}
+        <div class="wg-actions">
+          {targets.map((t) => (
+            <Button key={t.target} size="sm" kind={t.target === "dashboard" && t.enabled ? "primary" : ""} disabled={!t.enabled || busy} describedBy={whyId(t)}
+              onClick={() => onAdd(w, t.target, size)}>{t.label}</Button>
+          ))}
+          {inTopbar && <Button size="sm" kind="ghost" onClick={() => removeFromTopbar(inTopbar.id)}>Remove from top bar</Button>}
+        </div>
       </div>
-      {pre.kind !== "none" && <div class="wg-note"><Icon name="info" size={12} /> {pre.label}. Adding it does that first.</div>}
-      {targets.map((t) => { const id = whyId(t); return id && <div key={t.target} id={id} class="wg-note">{t.why}</div>; })}
     </article>
   );
 }

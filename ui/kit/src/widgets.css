@@ -63,7 +63,7 @@
 .wg-solid ~ .wg-tools, .wg[data-split] .wg-hd { padding-right: 0; }
 .wg-chip { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-width: 0; height: 24px; padding: 0 var(--sp-25) 0 3px; border-radius: var(--r-pill); background: var(--wg-chip); box-shadow: var(--wg-pane-rim); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-semibold); letter-spacing: -.005em; color: var(--wg-ink); }
 .wg-chip-ic { width: 18px; height: 18px; flex: none; border-radius: var(--r-round); display: grid; place-items: center; overflow: hidden; color: var(--wg-ink-2); }
-.wg-chip-ic img { border-radius: 5px; }
+.wg-chip-ic img { border-radius: var(--r-sm); }
 .wg-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wg-chip .wg-count { margin-left: var(--sp-05); min-width: 16px; height: 16px; padding: 0 5px; border-radius: var(--r-pill); background: var(--wg-accent); color: var(--wg-on-accent); font-size: var(--fs-micro); font-weight: var(--fw-bold); display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
 .wg-tools { position: absolute; top: 7px; right: 7px; z-index: 5; display: flex; align-items: center; gap: 1px; color: var(--wg-ink-3); }
@@ -107,7 +107,7 @@ button.wv-row:active:not(:disabled) { background-color: var(--press); }
 .wv-sub { font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wv-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wv-when { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wv-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wv-when.wv-accent, .wv-li[data-now] .wv-when { color: var(--wg-accent, var(--accent)); font-weight: var(--fw-semibold); }
-.wv-badge { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--wv-ink-2); padding: 1px 7px; border-radius: var(--r-pill); background: var(--fill2); }
+.wv-badge { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--wv-ink-2); padding: 1px 7px; border-radius: var(--r-pill); background: var(--fill2); }
 .wv-time { flex: none; font-size: var(--fs-meta); color: var(--wv-ink-2); }
 .wv-act { flex: none; min-height: var(--hit-sm, 26px); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--wv-ink); font: inherit; font-size: calc(11.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); padding: var(--sp-05) var(--sp-25); transition: background-color var(--dur-fast) var(--ease); }
 .wv-act:hover:not(:disabled) { background: var(--sel); }
@@ -179,7 +179,7 @@ button.wv-foot:hover { color: var(--wv-ink); }
 /* privacy and states */
 .wv-rd { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-05) 0; }
 .wv-rd-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--wv-ink); }
-.wv-rd-bar { display: block; height: 9px; border-radius: 5px; background: color-mix(in srgb, var(--wv-ink, var(--ink)) 12%, transparent); width: 82%; }
+.wv-rd-bar { display: block; height: 9px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--wv-ink, var(--ink)) 12%, transparent); width: 82%; }
 .wv-rd-bar:nth-child(2n) { width: 62%; }
 .wv-glance { flex-direction: row; align-items: center; gap: var(--sp-2); font-size: calc(20px * var(--text-scale, 1)); font-weight: var(--fw-bold); letter-spacing: -.02em; }
 .wv-glance[data-tint="ok"] { color: var(--ok-ink); } .wv-glance[data-tint="warn"] { color: var(--warn-ink); } .wv-glance[data-tint="danger"] { color: var(--danger-ink); }
@@ -192,7 +192,7 @@ button.wv-foot:hover { color: var(--wv-ink); }
 .wv-state button { flex: none; min-height: 22px; border: 0; border-radius: var(--r-pill); background: transparent; color: inherit; font: inherit; font-weight: var(--fw-bold); padding: 0 var(--sp-15); transition: background-color var(--dur-fast) var(--ease); }
 .wv-state button:hover { background: var(--fill2); }
 .wv-skel { display: flex; flex-direction: column; gap: 9px; padding-top: var(--sp-1); }
-.wv-skel span { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, var(--fill2) 0%, var(--fill) 45%, var(--fill2) 90%); background-size: 220% 100%; animation: wv-shimmer 1.4s linear infinite; }
+.wv-skel span { display: block; height: 9px; border-radius: var(--r-pill); background: linear-gradient(90deg, var(--fill2) 0%, var(--fill) 45%, var(--fill2) 90%); background-size: 220% 100%; animation: wv-shimmer 1.4s linear infinite; }
 @keyframes wv-shimmer { from { background-position: 120% 0 } to { background-position: -100% 0 } }
 
 /* ---------------------------------------------------------------- opaque: reduced transparency, more contrast, no blur
