@@ -158,6 +158,47 @@ describe("Line up: the note and the Arrange row", () => {
     expect(host.textContent).toContain("Put 3 notes back");
   });
 
+  it.each([{ remaining: ["grid"] }, { remaining: ["grid", "colour"] }] as const)("keeps the keyboard in the same note when a focused way retires ($remaining)", ({ remaining }) => {
+    const props = { words: "Lined up 5 notes in a grid", way: "grid", onWay: vi.fn(), onBack: vi.fn(), onDismiss: vi.fn() } as const;
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      mount(h(LineUpNote, { ...props, ways: new Set(["grid", "colour", "votes"] as const) }));
+      const vote = [...host.querySelectorAll<HTMLButtonElement>(".lineup-way")].find((el) => el.textContent === "By votes");
+      vote?.focus();
+      expect(document.activeElement).toBe(vote);
+      act(() => { render(h(LineUpNote, { ...props, ways: new Set<"grid" | "colour">(remaining) }), host); });
+      expect(vote?.isConnected).toBe(false);
+      expect(document.activeElement).toBe(host.querySelector("[aria-label=Dismiss]"));
+      expect(props.onWay).not.toHaveBeenCalled();
+      expect(props.onBack).not.toHaveBeenCalled();
+      expect(props.onDismiss).not.toHaveBeenCalled();
+    } finally {
+      hasFocus.mockRestore();
+    }
+  });
+
+  it("does not move focus from another control when the vote ends", () => {
+    const props = { words: "Lined up 5 notes in a grid", way: "grid", onWay: vi.fn(), onBack: vi.fn(), onDismiss: vi.fn() } as const;
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      mount(h(LineUpNote, { ...props, ways: new Set(["grid", "colour", "votes"] as const) }));
+      const grid = host.querySelector<HTMLButtonElement>(".lineup-way");
+      grid?.focus();
+      expect(document.activeElement).toBe(grid);
+      act(() => { render(h(LineUpNote, { ...props, ways: new Set(["grid", "colour"] as const) }), host); });
+      expect(document.activeElement).toBe(grid);
+      const colour = [...host.querySelectorAll<HTMLButtonElement>(".lineup-way")].find((el) => el.textContent === "By colour");
+      colour?.focus();
+      expect(document.activeElement).toBe(colour);
+      hasFocus.mockReturnValue(false);
+      act(() => { render(h(LineUpNote, { ...props, ways: new Set(["grid"] as const) }), host); });
+      expect(colour?.isConnected).toBe(false);
+      expect(document.activeElement).not.toBe(host.querySelector("[aria-label=Dismiss]"));
+    } finally {
+      hasFocus.mockRestore();
+    }
+  });
+
   it("adds Line up in a grid to Arrange only when it is offered", () => {
     const onLineUp = vi.fn();
     mount(h(ArrangeMenu, { count: 3, onOrder: () => {}, onTidy: () => {}, onLineUp }));
