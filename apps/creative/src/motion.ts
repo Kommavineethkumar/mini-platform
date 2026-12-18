@@ -21,6 +21,7 @@
 // With the lab off, every token equals the kit value Creative used before, so a stream that adopts the tokens changes
 // nothing until the lab is turned on. Reduced motion is handled once, in motion.css: travel and scale tokens become
 // 0 and 1, so a keyframe written with them turns into a plain fade by itself, and loops pause.
+import { useEffect } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { type MotionLevel, motionLevel, SPRINGS, type SpringConfig, stepSpring } from "@mini/kit";
 
@@ -154,8 +155,43 @@ export function motionLabOn(doc: Document | undefined = typeof document === "und
 
 /** How fast the room moves now: 1 normally, less when the room is busy (see tempo in motion.css). */
 export function roomTempo(doc: Document | undefined = typeof document === "undefined" ? undefined : document): number {
-  const v = Number.parseFloat(rootOf(doc)?.getAttribute?.("data-cr-tempo") ?? "");
+  const v = Number.parseFloat(rootOf(doc)?.getAttribute?.(TEMPO_ATTR) ?? "");
   return Number.isFinite(v) && v > 0 && v <= 1 ? v : 1;
+}
+
+/**
+ * Room tempo: the busier the room, the quicker each moment settles, so a full room
+ * of cards, votes and reactions does not leave the board in constant wobble.
+ * Up to 4 people the room moves at full tempo; 5 to 8, a little quicker; 9 or more, quicker still.
+ * Only the springs' timings change, never their shape, so the feel stays the same.
+ */
+export const TEMPO_ATTR = "data-cr-tempo";
+export function tempoFor(people: number): number {
+  if (!Number.isFinite(people) || people <= 4) return 1;
+  return people <= 8 ? 0.85 : 0.72;
+}
+
+/** Marks the room's tempo on the page (motion.css reads --cr-tempo); 1 clears it. */
+export function applyRoomTempo(people: number, doc: Document | undefined = typeof document === "undefined" ? undefined : document): number {
+  const root = rootOf(doc);
+  const t = tempoFor(people);
+  if (!root) return t;
+  if (t === 1) {
+    root.removeAttribute(TEMPO_ATTR);
+    root.style?.removeProperty("--cr-tempo");
+  } else {
+    root.setAttribute(TEMPO_ATTR, String(t));
+    root.style?.setProperty("--cr-tempo", String(t));
+  }
+  return t;
+}
+
+/** Keeps the room tempo in step with how many people are in the session; back to 1 on leaving it. */
+export function useRoomTempo(people: number): void {
+  useEffect(() => {
+    applyRoomTempo(people);
+  }, [people]);
+  useEffect(() => () => void applyRoomTempo(0), []);
 }
 
 export interface MomentTiming { duration: number; easing: string; level: MotionLevel }

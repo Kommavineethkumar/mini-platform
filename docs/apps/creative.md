@@ -258,6 +258,8 @@ Creative has grown many small animations, each tuned on its own. This switch giv
 - **Cheer:** a vote, a reaction or being caught up pops a little more than anything else.
 - **Glide and follow:** things that travel or track a pointer, with no bounce.
 
+A busy room moves quicker: with five to eight people in a session each moment takes a little less time, and with nine or more less still, so a full room is never left in constant wobble. The shapes stay the same, only the timing tightens.
+
 Lists that arrive together come in one after another, on one shared step, and never take longer than the cap however long the list is. Floating reactions in Playful sessions now last exactly as long as the reaction does, so a love mark is no longer cut short.
 
 Under reduced motion nothing travels, grows or turns: the moments become short fades and loops stop. With Mini's motion turned off, nothing animates. A hidden window stops its loops.

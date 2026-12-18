@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stepSpring } from "@mini/kit";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyMotionLab, CR_SPRINGS, crAnimate, crMotion, MOMENTS, MOTION_ATTR, motionCss, motionLab, motionLabOn, roomTempo, springCurve, stillFrames } from "../src/motion";
+import { applyMotionLab, CR_SPRINGS, crAnimate, crMotion, MOMENTS, MOTION_ATTR, motionCss, motionLab, motionLabOn, roomTempo, applyRoomTempo, tempoFor, springCurve, stillFrames } from "../src/motion";
 
 const css = readFileSync(join(__dirname, "../src/motion.css"), "utf8");
 const block = (s: string, start: string, end: string) => {
@@ -123,5 +123,35 @@ describe("crMotion and crAnimate", () => {
   it("does nothing with no element or no animate", () => {
     expect(crAnimate(null, [], "arrive")).toBeNull();
     expect(crAnimate({} as Element, [], "arrive")).toBeNull();
+  });
+});
+
+describe("room tempo", () => {
+  afterEach(() => applyRoomTempo(0));
+
+  it("stays at full tempo for a small room and quickens as it fills", () => {
+    expect(tempoFor(1)).toBe(1);
+    expect(tempoFor(4)).toBe(1);
+    expect(tempoFor(5)).toBe(0.85);
+    expect(tempoFor(8)).toBe(0.85);
+    expect(tempoFor(20)).toBe(0.72);
+    expect(tempoFor(Number.NaN)).toBe(1);
+  });
+
+  it("marks the page, and clears the mark when the room empties", () => {
+    applyRoomTempo(10);
+    expect(document.documentElement.getAttribute("data-cr-tempo")).toBe("0.72");
+    expect(document.documentElement.style.getPropertyValue("--cr-tempo")).toBe("0.72");
+    expect(roomTempo()).toBe(0.72);
+    applyRoomTempo(2);
+    expect(document.documentElement.hasAttribute("data-cr-tempo")).toBe(false);
+    expect(roomTempo()).toBe(1);
+  });
+
+  it("shortens a busy room's moments only with the lab on", () => {
+    const calm = crMotion("drop", { level: "full", lab: true, tempo: 1 }).duration;
+    expect(crMotion("drop", { level: "full", lab: true, tempo: 0.72 }).duration).toBe(Math.round(calm * 0.72));
+    applyRoomTempo(12);
+    expect(crMotion("drop", { level: "full", lab: false }).duration).toBe(140);
   });
 });
