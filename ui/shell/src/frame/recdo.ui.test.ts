@@ -376,6 +376,76 @@ describe("with the lab on", () => {
     }
   });
 
+  it.each(["refused", "saved"] as const)("lets a new recording save while an earlier save is still pending (%s)", async (earlier) => {
+    type Release = (response: InvokeResponse) => void;
+    const releases: Release[] = [];
+    const openRecipe = vi.fn();
+    const invoke = vi.fn((_request: InvokeRequest) => new Promise<InvokeResponse>((resolve) => { releases.push(resolve); }));
+    setRecdoDeps({ invoke, openRecipe, announce: vi.fn(), toast: (t) => { toasts.push(t); return 1; }, now: () => clock });
+    const button = (label: string) => {
+      const found = byText(label);
+      if (!(found instanceof HTMLButtonElement)) throw new Error(`Missing button: ${label}`);
+      return found;
+    };
+    const field = () => {
+      const input = root.querySelector<HTMLInputElement>("input");
+      if (!input) throw new Error("Missing recipe name");
+      return input;
+    };
+    const fill = (input: HTMLInputElement, title: string) => {
+      input.focus();
+      input.value = title;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const refused: InvokeResponse = { status: "denied", invocation: "earlier", error: { code: "denied_by_rule", message: "Only the earlier save was refused." } };
+    const saved = (id: string): InvokeResponse => ({ status: "ok", invocation: id, output: { recipe: { id } } });
+    const overlays = () => h("div", {}, h(RecdoPill, {}), h(RecdoMount, {}));
+    try {
+      await act(() => { render(h(overlays, {}), root); expect(runCommand(RECDO_START)).toBe(true); });
+      await act(async () => { await noteRecdoAction(NOTE_ACTION, { title: "First note" }, "ok"); });
+      await act(() => { button("Stop").click(); });
+      await act(() => { fill(field(), "Earlier recipe"); button("Save as recipe").click(); });
+      expect(button("Saving…").disabled).toBe(true);
+      expect(invoke).toHaveBeenCalledTimes(1);
+
+      await act(() => { button("Record again").click(); });
+      expect(root.querySelector("[aria-label='Recorded recipe']")).toBeNull();
+      clock += 1000;
+      await act(async () => { await noteRecdoAction(NOTE_ACTION, { title: "Second note" }, "ok"); });
+      await act(() => { button("Stop").click(); });
+      const newer = field();
+      await act(() => { fill(newer, "Newer recipe"); });
+      expect(invoke).toHaveBeenCalledTimes(1);
+      expect(byText("Saving…")).toBeUndefined();
+      expect(button("Save as recipe").disabled).toBe(false);
+      await act(() => { button("Save as recipe").click(); });
+      expect(invoke).toHaveBeenCalledTimes(2);
+      const submitted = invoke.mock.calls.map(([r]) => validateRecipe((r.input as { recipe?: unknown }).recipe));
+      expect(invoke.mock.calls.map(([r]) => r.action)).toEqual(["recipes.save.v1", "recipes.save.v1"]);
+      expect(submitted.map((r) => [r.title, r.inputs[0]?.default])).toEqual([["Earlier recipe", "First note"], ["Newer recipe", "Second note"]]);
+      expect(submitted[0]?.id).not.toBe(submitted[1]?.id);
+      expect(button("Saving…").disabled).toBe(true);
+      await act(() => { button("Saving…").click(); });
+      expect(invoke).toHaveBeenCalledTimes(2);
+
+      await act(async () => { releases[0]?.(earlier === "refused" ? refused : saved(submitted[0]?.id ?? "earlier")); });
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(newer.value).toBe("Newer recipe");
+      expect(document.activeElement).toBe(newer);
+      expect(button("Saving…").disabled).toBe(true);
+      expect(toasts).toHaveLength(earlier === "refused" ? 0 : 1);
+      expect(openRecipe).not.toHaveBeenCalled();
+
+      await act(async () => { releases[1]?.(saved(submitted[1]?.id ?? "newer")); });
+      expect(root.querySelector("[aria-label='Recorded recipe']")).toBeNull();
+      expect(toasts.at(-1)).toContain("Saved “Newer recipe”");
+      expect(openRecipe).not.toHaveBeenCalled();
+      expect(invoke).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => { for (const release of releases) release(refused); });
+    }
+  });
+
   it("a late save keeps a renamed draft open", async () => {
     const invoke = vi.fn(async () => ({ status: "ok", output: {}, invocation: "i" }) as InvokeResponse);
     setRecdoDeps({ invoke, announce: vi.fn(), toast: () => 1, now: () => clock });

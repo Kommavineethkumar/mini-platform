@@ -5,7 +5,7 @@
 // anything from a private tab or view, Mini's own pages, or a password, card or code field; send, run or replay anything. A recording
 // lives in memory only and is gone with the window. The one write is the save the person presses, and it goes through the host's
 // ordinary action path, so its rules and approvals apply. A saved recipe runs only when the person runs it from Recipes.
-import { effect, signal } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
 import { checkActionInput } from "@mini/types/actionDid";
 import { api } from "../api/client";
@@ -35,7 +35,9 @@ export const recdoDraft = signal<Draft | null>(null);
 export const recdoShown = signal(false);
 /** The name the person gives the recipe (starts as the draft's own). */
 export const recdoTitle = signal("");
-export const recdoSaving = signal(false);
+/** Pending Save for this draft, not an earlier one the person has replaced or discarded. */
+const draftSave = signal<symbol | undefined>(undefined);
+export const recdoSaving = computed(() => draftSave.value !== undefined);
 /** Why the last save did not happen, in plain words. */
 export const recdoError = signal<string | null>(null);
 
@@ -152,6 +154,7 @@ export function observeDesk(l: ShellLayout, rows: readonly SbEntry[], now = deps
 export function startRecording(): boolean {
   if (!recdoAvailable() || recdoRecording.peek()) return false;
   if (lockedNow.peek()) return false;
+  draftSave.value = undefined;
   recdoDraft.value = null;
   recdoError.value = null;
   baseline(layout.peek(), entries.peek());
@@ -184,6 +187,7 @@ export function cancelRecording(): void {
 }
 
 export function discardDraft(): void {
+  draftSave.value = undefined;
   recdoDraft.value = null;
   recdoShown.value = false;
   recdoError.value = null;
@@ -324,14 +328,15 @@ export function noteAppDid(appId: string, actionId: string, input: Record<string
 /** The person's Save: an ordinary recipe through Recipes' own save action. Returns whether it was saved (or waits for a yes). */
 export async function saveDraft(): Promise<boolean> {
   const d = recdoDraft.peek();
-  if (!d || recdoSaving.peek()) return false;
+  if (!d || draftSave.peek()) return false;
   const title = recdoTitle.peek().trim();
   const problem = saveProblem(d, title);
   if (problem) { recdoError.value = problem; return false; }
   const recipe = toRecipe(d, title, deps.now());
   // Recording again or editing the review while Save waits must not let its reply clear the newer work.
-  const stillCurrent = () => recdoDraft.peek() === d && recdoTitle.peek().trim() === title;
-  recdoSaving.value = true;
+  const save = Symbol();
+  const stillCurrent = () => draftSave.peek() === save && recdoDraft.peek() === d && recdoTitle.peek().trim() === title;
+  draftSave.value = save;
   recdoError.value = null;
   try {
     const r = await deps.invoke({ action: "recipes.save.v1", input: { recipe } });
@@ -353,7 +358,7 @@ export async function saveDraft(): Promise<boolean> {
     if (stillCurrent()) recdoError.value = (e as { message?: string })?.message ?? "Recipes did not save it.";
     return false;
   } finally {
-    recdoSaving.value = false;
+    if (draftSave.peek() === save) draftSave.value = undefined;
   }
 }
 
@@ -389,7 +394,7 @@ export function resetRecdoForTests(): void {
   recdoDraft.value = null;
   recdoShown.value = false;
   recdoTitle.value = "";
-  recdoSaving.value = false;
+  draftSave.value = undefined;
   recdoError.value = null;
   recWatch.clear();
   deps = defaults;
