@@ -121,6 +121,13 @@
       "default": false
     },
     {
+      "key": "labsFollowHost",
+      "type": "boolean",
+      "title": "Labs: Follow the host",
+      "description": "Follow the host in a live Creative session: whoever runs it can have everyone's board follow the card they are on, shown as a soft ring in the host's colour with their name that glides from card to card, and can bring everyone to one card with a single press, even people looking around. Following is never a lock: anyone who reaches for the board is left to look around on their own, with one button to follow again. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",
