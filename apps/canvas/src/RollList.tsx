@@ -6,6 +6,34 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, frameHidden, peerHue, peerInitials, peerShape } from "@mini/kit";
 import { lineOf, type RollRow } from "./rollcall";
 
+// Distinguish reachable names using the place already printed on the row. People in the same place
+// keep the list's order for their spoken ordinal; rows with no actions do not take an ordinal.
+function actionNames(rows: readonly RollRow[]): Map<string, string> {
+  const byName = new Map<string, RollRow[]>();
+  const labels = new Map<string, string>();
+  for (const row of rows) {
+    if (!row.at) continue;
+    const named = byName.get(row.name);
+    if (named) named.push(row); else byName.set(row.name, [row]);
+  }
+  for (const named of byName.values()) {
+    if (named.length < 2) continue;
+    const byPlace = new Map<string | null, RollRow[]>();
+    for (const row of named) {
+      const group = byPlace.get(row.where);
+      if (group) group.push(row); else byPlace.set(row.where, [row]);
+    }
+    for (const [where, group] of byPlace) {
+      const place = where === "the board" ? "on the board" : where ? `in ${where}` : undefined;
+      for (const [i, row] of group.entries()) {
+        const ordinal = group.length > 1 ? `${i + 1} of ${group.length}` : undefined;
+        labels.set(row.key, [row.name, place, ordinal].filter(Boolean).join(", "));
+      }
+    }
+  }
+  return labels;
+}
+
 export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: ((row: RollRow) => void) | null }): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -32,6 +60,7 @@ export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: 
   }, [open]);
   if (!p.rows.length) return null;
   const n = p.rows.length;
+  const names = open ? actionNames(p.rows) : undefined;
   const act = (fn: (row: RollRow) => void, row: RollRow) => () => { setOpen(false); fn(row); };
   return (
     <div class="rollcall" ref={wrap}>
@@ -56,8 +85,8 @@ export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: 
                   <strong>{r.name}</strong>
                   <span class="rollcall-line">{lineOf(r)}</span>
                 </span>
-                {r.at && <Button size="sm" kind="ghost" onClick={act(p.go, r)} label={`Go to ${r.name}`}>Go</Button>}
-                {r.at && p.follow && <Button size="sm" kind="ghost" onClick={act(p.follow, r)} label={`Follow ${r.name}`}>Follow</Button>}
+                {r.at && <Button size="sm" kind="ghost" onClick={act(p.go, r)} label={`Go to ${names?.get(r.key) ?? r.name}`}>Go</Button>}
+                {r.at && p.follow && <Button size="sm" kind="ghost" onClick={act(p.follow, r)} label={`Follow ${names?.get(r.key) ?? r.name}`}>Follow</Button>}
               </li>
             ))}
           </ul>

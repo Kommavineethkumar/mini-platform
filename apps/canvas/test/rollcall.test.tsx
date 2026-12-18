@@ -96,6 +96,36 @@ describe("the Roll call list", () => {
     expect(follow).toHaveBeenCalledTimes(1);
   });
 
+  it("distinguishes Roll Call actions for the same name by place, then visible order", () => {
+    const go = vi.fn(), follow = vi.fn();
+    const together = rollOf([
+      { session: "a", name: "Alex", cursor: { x: 10, y: 10 } },
+      { session: "b", name: "Alex", cursor: { x: 20, y: 20 } },
+      { session: "c", name: "Alex", cursor: { x: 110, y: 10 } },
+      { session: "d", name: "Alex" },
+      { session: "lee", name: "Lee", cursor: { x: 310, y: 10 } },
+    ], p => p.x < 100 ? "Roadmap" : p.x < 200 ? "Planning" : null, NOW);
+    const button = (selector: string) => {
+      const el = host.querySelector<HTMLButtonElement>(selector);
+      if (!el) throw new Error("Missing Roll Call button");
+      return el;
+    };
+    act(() => { render(<RollCall rows={together} go={go} follow={follow} />, host); });
+    const opener = button(".rollcall-open");
+    act(() => { opener.click(); });
+    const labels = [...host.querySelectorAll(".rollcall-list button")].map(el => el.getAttribute("aria-label"));
+    expect(labels).toEqual([
+      "Go to Alex, in Roadmap, 1 of 2", "Follow Alex, in Roadmap, 1 of 2",
+      "Go to Alex, in Roadmap, 2 of 2", "Follow Alex, in Roadmap, 2 of 2",
+      "Go to Alex, in Planning", "Follow Alex, in Planning", "Go to Lee", "Follow Lee",
+    ]);
+    act(() => { button('[aria-label="Go to Alex, in Roadmap, 2 of 2"]').click(); });
+    expect(go).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: "b", at: { x: 20, y: 20 } }));
+    act(() => { opener.click(); });
+    act(() => { button('[aria-label="Follow Alex, in Planning"]').click(); });
+    expect(follow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: "c", at: { x: 110, y: 10 } }));
+  });
+
   it("closes on Escape and gives focus back", () => {
     act(() => { render(<RollCall rows={rows} go={() => {}} />, host); });
     const open = host.querySelector(".rollcall-open") as HTMLButtonElement;
