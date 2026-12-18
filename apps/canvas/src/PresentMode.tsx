@@ -5,6 +5,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton } from "@mini/kit";
 import type { ShapeId } from "./model";
+import { PresenterNotes } from "./PresenterNotes";
+import { NOTES_SHOWN_KEY } from "./speakerNotes";
 import { followSlide, slideAt, slideCount, slidesShown, stepSlide, type PresentState } from "./slides";
 
 export interface PresentModeProps {
@@ -28,7 +30,23 @@ export interface PresentModeProps {
   /** The slide to show changed (or the deck has none): the owner fits the viewport to it. */
   onSlide: (state: PresentState) => void;
   onExit: () => void;
+  /**
+   * A frame's speaker notes (Labs, speakerNotes.ts): given only to the person presenting, never when following. With it
+   * the bar has a Notes button and N opens the notes strip. Absent: no notes, as before.
+   */
+  notes?: ((id: ShapeId) => string) | undefined;
+  /** Where this device keeps whether the notes strip is open: this device's local storage unless a test gives one. */
+  store?: Pick<Storage, "getItem" | "setItem"> | undefined;
 }
+
+type NotesStore = Pick<Storage, "getItem" | "setItem">;
+const deviceStore = (store: NotesStore | undefined): NotesStore | undefined => {
+  try { return store ?? globalThis.localStorage ?? undefined; } catch { return undefined; }
+};
+/** Whether the notes strip is open on this device: open unless this person closed it. */
+const notesShown = (store: NotesStore | undefined): boolean => {
+  try { return deviceStore(store)?.getItem(NOTES_SHOWN_KEY) !== "0"; } catch { return true; }
+};
 
 /** How long the slide counter in the corner stays after the last mouse move or key press. */
 export const COUNTER_IDLE_MS = 2500;
@@ -42,11 +60,16 @@ const canFullscreen = (el: HTMLElement | null): el is HTMLElement => {
   return !!el && !!doc && doc.fullscreenEnabled === true && typeof el.requestFullscreen === "function";
 };
 
-export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFrameName, from = null, follow, onSlide, onExit }: PresentModeProps) {
+export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFrameName, from = null, follow, onSlide, onExit, notes, store }: PresentModeProps) {
   // The presenter's own, and written nowhere: where the show stands.
   const [state, setState] = useState<PresentState>(() => ({ slide: from, index: 0 }));
   const [deckOpen, setDeckOpen] = useState(false);
   const [full, setFull] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(() => notesShown(store));
+  const toggleNotes = () => setNotesOpen((open) => {
+    try { deviceStore(store)?.setItem(NOTES_SHOWN_KEY, open ? "0" : "1"); } catch { /* this device keeps nothing: the strip still turns */ }
+    return !open;
+  });
   const root = useRef<HTMLElement>(null);
   // The quiet "Slide 3 of 8" in the corner: shown on a mouse move or a key press, gone after a short rest.
   const [awake, setAwake] = useState(true);
@@ -94,8 +117,10 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
       deckTitleCounts.set(title, (deckTitleCounts.get(title) ?? 0) + 1);
     }
   }
-  const live = useRef({ slides, onExit, led });
-  live.current = { slides, onExit, led };
+  // Notes are the presenter's alone: a follower never has them, whatever the owner passed.
+  const hasNotes = !led && !!notes;
+  const live = useRef({ slides, onExit, led, hasNotes, toggleNotes });
+  live.current = { slides, onExit, led, hasNotes, toggleNotes };
 
   // The deck changed under the show (a teammate deleted or moved a frame, or one was skipped): stand where it says.
   useEffect(() => { if (here.slide !== state.slide || here.index !== state.index) setState(here); }, [here.slide, here.index, state.slide, state.index]);
@@ -135,6 +160,7 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
       else if (BACK.has(e.key)) { e.preventDefault(); go(-1); }
       else if (e.key === "Home") { e.preventDefault(); jump(0); }
       else if (e.key === "End") { e.preventDefault(); jump(live.current.slides.length - 1); }
+      else if ((e.key === "n" || e.key === "N") && live.current.hasNotes && !e.repeat) { e.preventDefault(); live.current.toggleNotes(); }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -213,11 +239,15 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
           {!onSkip && <li id="canvas-present-fixed" class="canvas-present-skipped">Which frames are shown is set on the board. You can view it but not change it.</li>}
         </ul>
       )}
+      {hasNotes && notesOpen && here.slide !== null && notes && (
+        <PresenterNotes slide={here.slide} after={slides.slice(here.index + 1)} notes={notes} name={name} />
+      )}
       <div class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">
         <IconButton icon="left" label="Previous slide" shortcut="Left" disabled={here.slide === null || here.index === 0} onClick={() => go(-1)} />
         <span class="canvas-present-count num" aria-hidden="true">{count}</span>
         <IconButton icon="right" label="Next slide" shortcut="Right" disabled={here.slide === null || here.index >= slides.length - 1} onClick={() => go(1)} />
         <span class="canvas-present-title">{title}</span>
+        {hasNotes && <IconButton icon="note" label="Speaker notes" shortcut="N" title="Show what to say over each slide" pressed={notesOpen} onClick={toggleNotes} />}
         <IconButton icon="list" label="Slides" title="Choose which frames to show" pressed={deckOpen} expanded={deckOpen} onClick={() => setDeckOpen(!deckOpen)} />
         {fullscreenOffered && <IconButton icon="window" label={full ? "Leave full screen" : "Full screen"} pressed={full} onClick={toggleFull} />}
         <Button size="sm" kind="ghost" onClick={onExit}>Exit</Button>

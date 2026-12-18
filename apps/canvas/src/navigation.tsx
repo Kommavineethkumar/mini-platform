@@ -101,6 +101,8 @@ export interface NavigationHost {
   peers?: readonly Pick<CollabPeer, "session" | "name" | "live">[] | undefined;
   /** Tell teammates where this person's presentation stands, or (null) that it is over. Presence only. */
   present?: ((state: PresentState | null) => void) | undefined;
+  /** A frame's speaker notes (Labs, speakerNotes.ts), shown to the person presenting. Absent while the switch is off. */
+  speakerNotes?: ((id: ShapeId) => string) | undefined;
 }
 
 export interface Navigation {
@@ -544,7 +546,7 @@ export function useNavigation(host: NavigationHost): Navigation {
         }}>Cancel opening link</Button>
       </div>}
       {show && (
-        <PresentMode order={order} skipped={presenterSkipped} name={name} deckFrameName={host.frameName} from={show.from} onExit={leave}
+        <PresentMode order={order} skipped={presenterSkipped} name={name} deckFrameName={host.frameName} from={show.from} onExit={leave} notes={host.speakerNotes}
           skipPending={presenterPending} onSkip={host.readOnly ? undefined : setSlideSkipped}
           onSlide={(s) => { if (before.current) { slide.current = s; setSlideTick((n) => n + 1); live.current.present?.(s); } }} />
       )}
