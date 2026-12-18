@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { api, HostError } from "../../api/client";
 import { UpdateReview } from "../../frame/UpdateReview";
 import { LABS, BUILDER_APP, CANVAS_APP, CREATIVE_APP, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
-import { apps, boot } from "../../state/store";
+import { activeContext, apps, boot, contexts } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers } from "../../state/updates";
 import { Labs, labGroups, labRowId } from "./Labs";
 
@@ -404,6 +404,61 @@ describe("Settings › Labs", () => {
       expect(save).toHaveBeenCalledTimes(enableSwitch ? 2 : 1);
       expect(toggle("copilot").getAttribute("aria-checked")).toBe(String(enableSwitch));
     } finally {
+      real.updateReview.value = null;
+      updateOffers.value = {};
+      recentUpdates.value = {};
+    }
+  });
+
+  it.each(["stay", "switch", "round trip"])("only enables an approved, queued Lab in the original visit (%s)", async (path) => {
+    const real = await vi.importActual<typeof import("../../state/updates")>("../../state/updates");
+    const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
+    const save = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(tooOld);
+    const before = contexts.peek();
+    const enter = (workspace: string) => act(() => { contexts.value = { local: [], accounts: [], active: { workspace } }; });
+    const added = [{ id: "vault", change: "new" as const }];
+    const offer = { appId: TERMINAL_APP, name: "Terminal", from: "1.0.0", to: "1.2.0", added, policy: "click" as const, locked: false };
+    const review = { reviewId: "queued-lab-review", app: { id: TERMINAL_APP, name: "Terminal", version: offer.to, publisher: "Example" },
+      scope: { kind: "user" }, capabilities: [{ id: "vault", autoGranted: false }], update: { from: offer.from, added } };
+    vi.mocked(startUpdate).mockImplementationOnce(real.startUpdate);
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
+    vi.spyOn(api, "updateApp").mockResolvedValueOnce({ status: "review", review });
+    const confirm = vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { version: offer.to } as never });
+    let release = () => {};
+    vi.mocked(api.saveCoreSettings).mockImplementationOnce((patch) => new Promise((resolve) => {
+      release = () => { Object.assign(core, patch); resolve({}); };
+    }));
+    updateOffers.value = { [TERMINAL_APP]: offer };
+    try {
+      enter("ws-a");
+      expect(activeContext.peek()?.workspace).toBe("ws-a");
+      act(() => render(h(Fragment, null, h(Labs, props), h(UpdateReview, {})), root));
+      await settle();
+      await press("copilot");
+      await press("paper"); // Holds the write queue before the review settles.
+      expect(api.saveCoreSettings).toHaveBeenCalledOnce();
+      const update = must(row("copilot").querySelector<HTMLButtonElement>(".lab-update button"), "update button");
+      act(() => update.click());
+      await settle();
+      act(() => must([...document.querySelectorAll("button")].find((b) => b.textContent === "Accept and update"), "accept button").click());
+      await settle();
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(review.reviewId, ["vault"]);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("false");
+
+      if (path !== "stay") enter("ws-b");
+      if (path === "round trip") enter("ws-a");
+      release();
+      await settle();
+      expect(save).toHaveBeenCalledTimes(path === "stay" ? 2 : 1);
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe(String(path === "stay"));
+      if (path !== "stay") {
+        await press("copilot");
+        expect(save).toHaveBeenLastCalledWith(TERMINAL_APP, { labsCopilot: true });
+        expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
+      }
+    } finally {
+      contexts.value = before;
       real.updateReview.value = null;
       updateOffers.value = {};
       recentUpdates.value = {};

@@ -72,32 +72,35 @@ export function Labs(props: PageProps) {
   const load = useLoad(() => readSwitches(installed), [needsKey]);
   // Keep focus on a pressed switch. Coalesce repeat presses while its value is pending, but keep other rows in order:
   // core switches can share one nested settings object, so each read-modify-write must see the previous save.
-  const pending = useRef(new Map<Lab, boolean>());
+  const pending = useRef(new Map<Lab, { on: boolean; mayStart: () => boolean }>());
   const [failed, setFailed] = useState<Partial<Record<LabId, string>>>({});
   // Remember which installed copy did not know the switch, not the newer copy that might replace it.
   const [stale, setStale] = useState<Partial<Record<LabId, string | null>>>({});
   // A Labs row may only finish the app update it requested in this visit, not another update of the same version.
   const afterUpdate = useRef(new Map<string, symbol>());
+  const visit = useRef(Symbol());
   useLayoutEffect(() => {
     const waiting = afterUpdate.current;
     let scope = contextKey(activeContext.peek());
+    const leave = () => { waiting.clear(); visit.current = Symbol(); };
     const off = activeContext.subscribe((c) => {
       const next = contextKey(c);
-      if (next !== scope) waiting.clear();
+      if (next !== scope) leave();
       scope = next;
     });
-    return () => { off(); waiting.clear(); };
+    return () => { off(); leave(); };
   }, []);
 
-  const flip = async (lab: Lab, on: boolean) => {
+  const flip = async (lab: Lab, on: boolean, mayStart = () => true) => {
     const queue = pending.current;
     if (queue.has(lab)) return;
-    queue.set(lab, on);
+    queue.set(lab, { on, mayStart });
     if (queue.size > 1) return; // the running loop will pick up this row
-    for (const [item, next] of queue) {
-      setFailed((prev) => ({ ...prev, [item.id]: undefined }));
+    for (const [item, { on: next, mayStart: canStart }] of queue) {
       const version = item.switch.kind === "app" ? appById.peek().get(item.switch.app)?.version ?? null : null;
       try {
+        if (!canStart()) continue;
+        setFailed((prev) => ({ ...prev, [item.id]: undefined }));
         // A different save may have held the queue while this app was removed or disabled.
         if (item.switch.kind === "app" && labNeeds(item, availableApps())) continue;
         await setLab(item, next, saveSetting);
@@ -123,12 +126,13 @@ export function Labs(props: PageProps) {
     const offer = updateOffers.value[appId];
     const waiting = afterUpdate.current;
     if (!offer || waiting.has(appId)) return;
-    const attempt = Symbol();
+    const attempt = Symbol(), openedIn = visit.current;
     waiting.set(appId, attempt);
     const settled = (version?: string) => {
       if (waiting.get(appId) !== attempt) return;
       waiting.delete(appId);
-      if (version === offer.to) void flip(lab, true);
+      // An accepted update can still be waiting behind a different Labs write.
+      if (version === offer.to) void flip(lab, true, () => visit.current === openedIn);
     };
     const r = await startUpdate(appId, offer, settled);
     // The pending review's own response will settle it; failed or externally owned attempts leave no intent.

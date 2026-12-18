@@ -9,6 +9,7 @@ import { AUDIENCES, AUDIENCE_LABEL, awayLine, type Audience } from "../state/gla
 import { glanceAudience, glanceManual, glanceState, setGlanceAudience, tapGlance } from "../state/glanceSafeStore";
 import { labGlance } from "../state/labSignals";
 import { livePending, navigate, toasts } from "../state/store";
+import { focusOrigin, returnFocus } from "./focusReturn";
 import "./glanceSafe.css";
 
 /** What the chip's tap does, in words. */
@@ -68,7 +69,7 @@ function AwayCard() {
   const back = useRef<HTMLButtonElement>(null);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const previous = document.activeElement;
+    const previous = focusOrigin();
     const button = back.current;
     button?.focus();
     const timer = setInterval(() => setNow(new Date()), 20_000);
@@ -76,8 +77,10 @@ function AwayCard() {
       clearInterval(timer);
       const current = document.activeElement;
       // The card should return the keyboard only if it still owns it, not override a newer focus move.
-      if (previous instanceof HTMLElement && previous !== document.body && previous.isConnected &&
-          (current === button || current === document.body || !current?.isConnected)) previous.focus({ preventScroll: true });
+      if (current !== button && current !== document.body && current?.isConnected) return;
+      if (returnFocus(previous) || !labGlance.peek()) return;
+      // The previous tab may have been closed or parked while the card was up.
+      returnFocus(document.querySelector<HTMLButtonElement>(".gl-chip-main"));
     };
   }, []);
   const line = awayLine({ requests: livePending.value.length, notices: toasts.value.length });

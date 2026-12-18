@@ -208,6 +208,33 @@ describe("with the switch on", () => {
     expect(document.activeElement).toBe(next);
   });
 
+  it.each(["parked", "closed"] as const)("returns focus to the audience chip when the previous tab was %s during Away", (state) => {
+    let surface: "active" | "parked" | "closed" = "active";
+    const Frame = () => [
+      h(GlanceChip, {}),
+      h(GlanceAwayMount, {}),
+      surface === "closed" ? null : h("div", { hidden: surface === "parked" }, h("button", {}, "Tab control")),
+      h("button", {}, "Other tab"),
+    ];
+    draw(Frame);
+    const origin = must(button("Tab control"), "active tab control");
+    origin.focus();
+    expect(document.activeElement).toBe(origin);
+    act(() => { setGlanceAudience("away"); });
+    expect(document.activeElement).toBe(button("I'm back"));
+
+    surface = state;
+    draw(Frame);
+    expect(origin.isConnected).toBe(state === "parked");
+    expect(!!origin.closest("[hidden]")).toBe(state === "parked");
+    const back = must(button("I'm back"), "Away return control");
+    expect(document.activeElement).toBe(back);
+    act(() => { back.click(); });
+    expect(glanceAudience.value).toBe("you");
+    expect(root.querySelector("[data-testid=glance-away]")).toBeNull();
+    expect(document.activeElement).toBe(root.querySelector(".gl-chip-main"));
+  });
+
   it("does not reopen the audience menu or move focus when Glance is turned back on", () => {
     draw(GlanceChip);
     const more = () => root.querySelector<HTMLButtonElement>(".gl-chip-more");
