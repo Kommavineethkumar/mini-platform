@@ -15,11 +15,11 @@
 // The board remembers the sketch (sketchKept.ts, KeptLine.tsx): a frame that keeps its parts as drawn, and no longer shows exactly
 // them, has one quiet line beside the mark, "Keeps 4 of 6 sketched parts", which opens the sketch and the app part for part.
 // Pick the talk up again (talkAgain.ts): the frames talked over in Creative on this device are read with the book, so that list
-// can open the same talk.
+// can open the same talk, and ask Creative how it is going when the list opens (talkGoing.ts).
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { frameHidden, Icon, motionLevel, TRAIL_APP_ICON } from "@mini/kit";
-import type { Kv } from "@mini/sdk";
+import type { Kv, WorkTalk } from "@mini/sdk";
 import type { Doc } from "./model";
 import { KeptLine } from "./KeptLine";
 import { madeMarks, onMade, type MadeMark } from "./sketchMade";
@@ -84,10 +84,12 @@ export interface MadeMarksProps {
   open: (project: string) => void;
   /** Talk over the differences (talkOver.ts): start a review session about this frame, its differences as the first cards. */
   talk?: (frame: string) => void;
+  /** How the talk is going (talkGoing.ts): ask Creative by the talk's key; left out with the lab off or no link. */
+  askTalk?: (key: string) => Promise<WorkTalk>;
 }
 
 /** The layer of marks over the board. Nothing at all when no frame here was made into an app. */
-export function MadeMarks({ marks: read, layer, place, open, talk }: MadeMarksProps) {
+export function MadeMarks({ marks: read, layer, place, open, talk, askTalk }: MadeMarksProps) {
   // The frames whose mark was drawn before: a mark is arriving only when its frame had none at the last draw, after the first read.
   const had = useRef<Set<string> | null>(null);
   const marks = read ?? [];
@@ -101,7 +103,7 @@ export function MadeMarks({ marks: read, layer, place, open, talk }: MadeMarksPr
   return (
     <div ref={layer} class="fb-pins made-pins">
       {marks.map((m) => {
-        const project = m.project;
+        const project = m.project, talkKey = m.talked?.key;
         const arrive = {
           "data-arriving": arriving.has(m.frame) ? "" : undefined,
           onAnimationEnd: (e: AnimationEvent) => { if (e.target === e.currentTarget) (e.currentTarget as HTMLElement).removeAttribute("data-arriving"); },
@@ -113,7 +115,7 @@ export function MadeMarks({ marks: read, layer, place, open, talk }: MadeMarksPr
               ? <button type="button" class="made-mark" aria-label={madeLabel(m.app)} title="Open it in Builder" {...arrive} onClick={() => open(project)}>{inside}</button>
               // Made where this device was not told: the same pill, as words only.
               : <span class="made-mark made-mark-words" {...arrive}>{inside}</span>}
-            {m.kept && <KeptLine kept={m.kept} talked={m.talked} onTalk={talk && (() => talk(m.frame))} />}
+            {m.kept && <KeptLine kept={m.kept} talked={m.talked} onTalk={talk && (() => talk(m.frame))} ask={askTalk && talkKey ? () => askTalk(talkKey) : undefined} />}
           </div>
         );
       })}
