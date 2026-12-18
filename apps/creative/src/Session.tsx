@@ -40,6 +40,8 @@ import { markWhen, onNow, rememberCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
 import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
+import { PLAN_ID, planOf, type Plan } from "./hostPlan";
+import { calledLane, HostPlan, useHostPlanLab } from "./SessionPlan";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
@@ -67,6 +69,7 @@ const DELETE_FAILED = "The card was not deleted";
 const LABEL_FAILED = "The label was not changed";
 const RULES_FAILED = "The voting rules were not changed";
 const ROUND_FAILED = "The writing round was not changed";
+const PLAN_FAILED = "The session plan was not changed";
 /** Writing round (Labs): no card turning over. */
 const NO_TURN: ReadonlyMap<string, number> = new Map();
 /** The line near the cards while the votes are hidden; whoever runs the session also gets Show votes beside it. */
@@ -747,6 +750,8 @@ interface LaneProps {
   /** Writing round (Labs): the lane's face-down pile while a round is on, and the cards turning over once it ends. */
   pile?: Pile;
   turning?: ReadonlyMap<string, number>;
+  /** The session plan's step calls this lane now (Labs, hostPlan.ts): its floor is lit. */
+  called?: boolean;
   view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions;
   onAdd: (lane: string, text: string, about?: CardAbout) => void;
   /** A card about a part (Trail, Labs): the part the next card written here is about; `n` changes on each press of a part. */
@@ -811,7 +816,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, called = false }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   // A card about a part: a press on a part in the sketch brings the person here, to write the card.
@@ -990,7 +995,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   }, [folding]);
   return (
     <section
-      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} hidden={hidden}
+      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}${called ? " called" : ""}`} aria-label={lane.title} id={panel} hidden={hidden}
       role={panel ? "tabpanel" : undefined}
       onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onLaneDrop}
     >
@@ -1911,6 +1916,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const entries = useMemo(() => withoutDown(rs.entries, down), [rs.entries, down]);
   const piles = useMemo(() => pilesOf(down), [down]);
   const roundTally = useMemo(() => roundCount(rs.entries, round), [rs.entries, round]);
+  // Session plan (Labs, hostPlan.ts): Creative's own `labsHostPlan` setting. The plan is one entry of the room; its path
+  // shows under the live bar while the session runs, and the lane its step calls is lit.
+  const planLabOn = useHostPlanLab();
+  const plan = useMemo(() => (planLabOn ? planOf(rs.entries) : null), [planLabOn, rs.entries]);
+  const calledId = calledLane(plan);
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
@@ -2796,6 +2806,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!r) return;
     track(r.update(ROUND_ID, next)).then(() => retried(ROUND_ID, ROUND_FAILED), failed(ROUND_FAILED, ROUND_ID));
   }, [failed, retried, track]);
+  const setPlan = useCallback((next: Plan) => {
+    const { room: r } = ctxRef.current;
+    if (!r) return;
+    track(r.update(PLAN_ID, next)).then(() => retried(PLAN_ID, PLAN_FAILED), failed(PLAN_FAILED, PLAN_ID));
+  }, [failed, retried, track]);
   const startRound = (minutes: number) => setRound(newRound(minutes, ctxRef.current.me, Date.now()));
   const finishRound = useCallback(() => { if (round) setRound(finished(round, ctxRef.current.me, Date.now())); }, [round, setRound]);
   // A round starting or ending is said once to everyone. When it ends, the cards that were face down turn over into their
@@ -3000,6 +3015,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {live && (
         <>
           <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} readonly={rs.readOnly} />
+          {planLabOn && room && !loading && !rs.readOnly && <HostPlan live={live} plan={plan} kind={kind} me={me} write={setPlan} />}
           {/* One stage for as long as a card is on screen: another card cross-fades into it (see Stage). */}
           {/* The slot opens to the stage's height as it arrives, and closes under the picture of it as it leaves, so the
               board below glides rather than jumps. */}
@@ -3059,7 +3075,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 marks={marks} pulse={pulse} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
                 stacks={stacks} stackNames={stackNames} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} revealing={revealing}
-                pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined}
+                pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined} called={running && l.lane.id === calledId}
                 about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}
               />
             ))}

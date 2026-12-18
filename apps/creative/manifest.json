@@ -100,6 +100,13 @@
       "default": false
     },
     {
+      "key": "labsHostPlan",
+      "type": "boolean",
+      "title": "Labs: Session plan",
+      "description": "A session plan in a live Creative session: whoever runs it lays the session out in a few steps (the usual ones for its kind, or their own), each with a length and, if they like, a lane of the board to call. Everyone sees the steps as a path under the live bar, each as long as its minutes, filling as the step's time goes; the lane the step calls is lit, and the live bar's timer counts the step down. Past its time the step turns warm instead of red, and the host moves everyone on with one button that names the next step. Moving on is a courtesy, not a lock. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",
