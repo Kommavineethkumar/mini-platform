@@ -1,0 +1,58 @@
+/* Sort together (Labs, HandsLayer.tsx): other people's hands over the lanes. Each hand is one person's colour (--peer from
+   the kit's data-peer-hue), told apart without colour by their shape glyph and name. Nothing here takes a press. */
+.creative-app .hands-layer { position: absolute; inset: 0; z-index: 2; /* style-ok: local stacking, hands pass over the cards they carry */ pointer-events: none; overflow: visible; }
+
+/* Where the card was lifted from: its place stays, outlined and a little faded, so nobody else picks it up by mistake. */
+.creative-app .hand-home {
+  position: absolute; box-sizing: border-box; border: 1.5px dashed var(--peer); border-radius: var(--c-card-r, var(--r-xl));
+  background: color-mix(in srgb, var(--peer) 7%, transparent); animation: creative-hand-in var(--dur-enter) var(--ease) both;
+}
+
+/* The card a hand is over, ready to take it into a stack: ringed in that person's colour, with two words on its edge. */
+.creative-app .hand-onto {
+  position: absolute; box-sizing: border-box; border: 2px solid var(--peer); border-radius: var(--c-card-r, var(--r-xl));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--peer) 18%, transparent); /* style-ok: a soft halo in the person's colour, as wide as a focus ring */
+  animation: creative-hand-in var(--dur-enter) var(--ease-pop) both;
+}
+.creative-app .hand-onto-tag {
+  position: absolute; top: 0; inset-inline-end: var(--sp-2); transform: translateY(-50%); display: inline-flex; align-items: center; gap: var(--sp-05);
+  padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--peer); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh); white-space: nowrap;
+}
+
+/* The card in the hand: a small picture that glides to each new point the hand sends (ten a second at most, so the glide
+   lasts as long as the gap between them and the motion reads as one), tilted as if held between two fingers. */
+.creative-app .hand-ghost { position: absolute; top: 0; left: 0; transition: transform var(--dur-base) var(--ease-linear); will-change: transform; }
+.creative-app .hand-ghost-card {
+  box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-05); width: max-content; max-width: 220px; /* style-ok: a held card is a small picture, not a full card */
+  padding: var(--sp-15) var(--sp-2); border: 1.5px solid var(--peer); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--pop-shadow);
+  transform: translate(calc(-1 * var(--sp-3)), calc(-1 * var(--sp-2))) rotate(-2.5deg); transform-origin: 0 0;
+  animation: creative-hand-lift var(--dur-enter) var(--ease-pop) both; transition: transform var(--dur-layout) var(--ease-pop);
+}
+/* Over a card it can stack with, the picture straightens and leans in, as a card does just before it is let go. */
+.creative-app .hand-ghost-card.over { transform: translate(calc(-1 * var(--sp-3)), calc(-1 * var(--sp-2))) rotate(0deg) scale(.94); }
+.creative-app .hand-name { display: inline-flex; align-items: center; gap: var(--sp-05); align-self: flex-start; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--peer); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh); white-space: nowrap; }
+/* Before a hand has moved off the card, its name sits on the card's top edge, so a pickup shows who at once. */
+.creative-app .hand-name-home { position: absolute; top: 0; inset-inline-start: var(--sp-2); transform: translateY(-50%); }
+.creative-app .hand-shape { font-size: var(--fs-micro); }
+.creative-app .hand-words { color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+
+/* A drop that took: the stack it went into gives one soft pulse in the colour of whoever put it there. */
+.creative-app .hand-settle {
+  position: absolute; box-sizing: border-box; border: 2px solid var(--peer); border-radius: var(--c-card-r, var(--r-xl));
+  animation: creative-hand-settle var(--dur-slow) var(--ease) both;
+}
+
+@keyframes creative-hand-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes creative-hand-lift { from { opacity: 0; scale: .9; } to { opacity: 1; scale: 1; } }
+@keyframes creative-hand-settle { 0% { opacity: .9; scale: 1; } 60% { opacity: .5; scale: 1.035; } 100% { opacity: 0; scale: 1.05; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app :is(.hand-ghost, .hand-ghost-card) { transition: none; }
+  .creative-app :is(.hand-home, .hand-onto, .hand-ghost-card, .hand-settle) { animation: none; }
+}
+:root[data-motion="reduced"] .creative-app :is(.hand-ghost, .hand-ghost-card), :root[data-motion-off] .creative-app :is(.hand-ghost, .hand-ghost-card) { transition: none; }
+:root[data-motion="reduced"] .creative-app :is(.hand-home, .hand-onto, .hand-ghost-card, .hand-settle), :root[data-motion-off] .creative-app :is(.hand-home, .hand-onto, .hand-ghost-card, .hand-settle) { animation: none; }
+@media (forced-colors: active) {
+  .creative-app :is(.hand-home, .hand-onto, .hand-ghost-card, .hand-settle) { border-color: Highlight; }
+  .creative-app :is(.hand-name, .hand-onto-tag) { background: Highlight; color: HighlightText; }
+}

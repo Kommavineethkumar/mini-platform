@@ -59,6 +59,8 @@ import { AboutChip, AboutDraftChip } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
+import { sortTogetherLab, type HandPeer } from "./hands";
+import { HandsLayer, useMyHold } from "./HandsLayer";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -995,7 +997,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   }, [folding]);
   return (
     <section
-      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} hidden={hidden}
+      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} hidden={hidden} data-lane={lane.id}
       role={panel ? "tabpanel" : undefined}
       onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onLaneDrop}
     >
@@ -1949,7 +1951,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // and stacks made while it was on come back when it is turned on again.
   const [stacksOn, setStacksOn] = useState(() => { try { return stacksLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setStacksOn(stacksLab(s))); } catch { return undefined; } }, []);
-  const stacks = useMemo(() => (stacksOn ? stacksOf(entries, board) : undefined), [stacksOn, entries, board]);
+  // Sort together (Labs, hands.ts): Creative's own `labsSortTogether` setting, followed live. It shows who is moving which
+  // card as it happens, and brings card stacks with it, since gathering cards into groups is what people sort for.
+  const [sortOn, setSortOn] = useState(() => { try { return sortTogetherLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setSortOn(sortTogetherLab(s))); } catch { return undefined; } }, []);
+  const stacks = useMemo(() => (stacksOn || sortOn ? stacksOf(entries, board) : undefined), [stacksOn, sortOn, entries, board]);
   // Session marks (Labs, marks.ts): the header's mark lights a glyph for each card, and this device keeps the count so the
   // list shows the session as full as it was when this person last looked.
   const marksOn = useMarksLab();
@@ -1957,6 +1963,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => { if (marksOn && loaded) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, opening.session, board.cards]);
   const stacksNow = useRef<Stacks>(NO_STACKS);
   stacksNow.current = stacks ?? NO_STACKS;
+  // Sort together (Labs): what the hands on the board show of a card, and the stack a card is in.
+  const textOfCard = useCallback((id: string) => cardsNow.current.get(id)?.card.text ?? null, []);
+  const topOfCard = useCallback((id: string) => stacksNow.current.under.get(id) ?? id, []);
   const stackNames = useMemo(() => (stacks ? stackNamesOf(entries, stacks) : undefined), [stacks, entries]);
   // The recap's themes: each stack by its name, with how many cards it holds and their votes.
   const themes = useMemo(() => (stacks ? themesOf(board, stacks, stackNames ?? new Map()) : NO_THEMES), [stacks, stackNames, board]);
@@ -2541,6 +2550,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
   const lanesRef = useRef<HTMLDivElement>(null);
+  // Sort together (Labs): while I drag a card, the room sees where it goes.
+  useMyHold(sortOn && !rs.readOnly, live, lanesRef, dragging?.id ?? null);
   // Dragging a card near the top or bottom of a lane's list scrolls it that way, a little faster nearer the edge, and
   // stops with the drop. Under reduced motion lists do not scroll on their own.
   useEffect(() => {
@@ -3101,6 +3112,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {live && <ReactionFloatM live={live} floats={!playOn} />}
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
             {room && live && playOn && <PlaySays live={live} room={room} me={me.id} host={lanesRef} />}
+            {sortOn && room && !loading && (
+              <HandsLayer peers={rs.peers as readonly HandPeer[]} meId={me.id} lanes={lanesRef} onBoard={onTheBoard}
+                textOf={textOfCard} topOf={topOfCard} />
+            )}
           </div>
           {showPeople && live && (
             <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
