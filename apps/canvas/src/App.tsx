@@ -1773,10 +1773,11 @@ export function App() {
   });
   const haloStop = useRef<() => void>(() => {});
   const showSince = () => {
-    const shown = sketchSince.shown;
+    const shown = sketchSince.current();
     if (!shown) return;
     const b = store.current.bounds(shown.frame), s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
-    if (b && w && hh) easeTo(fitViewport(b, { width: w, height: hh, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+    if (!b || !w || !hh) return;
+    easeTo(fitViewport(b, { width: w, height: hh, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
     const still = reducedMotion();
     haloStop.current();
     haloStop.current = still ? clearOnNextTouch(() => halo([], true)) : () => {};
@@ -2119,7 +2120,7 @@ export function App() {
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { const b = landed?.back; if (b) void openBack(b); }}
       madeMarks={trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })} />}
       sessionNews={sessionNews.news && { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn() }}
-      sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { sketchSince.seen(); canvasRef.current?.focus({ preventScroll: true }); } }}
+      sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
       sendSelection={(to) => void sendSelection(to)}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{

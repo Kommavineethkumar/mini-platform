@@ -6,7 +6,7 @@
 // shell parked it, or the window was in the background). Not on every focus, so the line stays while someone is reading it.
 // What counts as seen: a sketch frame on screen for SEEN_AFTER_MS with Canvas shown; Show me; Dismiss. The first look at a frame
 // keeps what the board shows as seen and marks nothing. A line already up stays until Show me, Dismiss or the next return.
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { frameHidden, Icon, linkButtonClass, onFrameHidden, TRAIL_APP_ICON } from "@mini/kit";
 import type { Kv } from "@mini/sdk";
 import { INSTEP_KEY, readInStep } from "./boardInStep";
@@ -53,11 +53,23 @@ async function keepAll(kv: Kv, board: string, views: readonly { frame: string; v
   } catch { /* no storage: the next look is a first look */ }
 }
 
-export function useSketchSince(input: SketchSinceInput): { shown: SinceShown | null; seen: () => void } {
+/** A notice names exactly one frame on the current board, never another frame with the same display name. */
+const canShow = (notice: SinceShown, input: SketchSinceInput): boolean =>
+  input.on && !!input.kv && !input.blocked && notice.board === input.board && input.doc().get(notice.frame)?.kind === "frame";
+
+export function useSketchSince(input: SketchSinceInput): { shown: SinceShown | null; current: () => SinceShown | null; seen: () => boolean } {
   const [shown, setShown] = useState<SinceShown | null>(null);
   const ref = useRef(input);
   ref.current = input;
   const active = input.on && !!input.kv && !!input.board && !input.blocked;
+  const visible = shown && canShow(shown, input) ? shown : null;
+  const visibleNow = useRef(visible);
+  visibleNow.current = visible;
+  // A teammate can remove the frame while the line is up. Retire it without marking anything seen.
+  useLayoutEffect(() => {
+    if (shown && !visible) setShown(null);
+  }, [shown, visible]);
+  const current = () => shown && visibleNow.current === shown && canShow(shown, ref.current) && !frameHidden() ? shown : null;
   const lookRef = useRef<() => void>(() => {});
   useEffect(() => {
     setShown(null);
@@ -112,13 +124,15 @@ export function useSketchSince(input: SketchSinceInput): { shown: SinceShown | n
   }, [active, input.board, ...input.watch]);
 
   const seen = () => {
-    const s = shown, kv = ref.current.kv;
+    const s = current(), kv = ref.current.kv;
+    if (!s || !kv) return false;
+    visibleNow.current = null;
     setShown(null);
-    if (!s || !kv) return;
     // Then the next frame with changes, if any: one line at a time.
     void keepAll(kv, s.board, [{ frame: s.frame, view: s.view }]).then(() => lookRef.current());
+    return true;
   };
-  return { shown: active ? shown : null, seen };
+  return { shown: visible, current, seen };
 }
 
 /** The quiet line: what Builder changed, Show me, and Dismiss (which also counts as seen). */

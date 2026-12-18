@@ -560,6 +560,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     const leaving = !!lost?.from.isConnected && !!lost.from.closest("[data-leaving]");
     if (!lost || (lost.from.isConnected && !leaving)) return;
     const doc = lost.from.ownerDocument;
+    // A peer can retire this notice while Canvas is parked; only the foreground board owns this focus handback.
+    if (lost.from.classList.contains("sketch-since") && (!doc.hasFocus() || frameHidden(doc))) return;
     const active = doc.activeElement;
     if (active && active !== doc.body && !(leaving && lost.from.contains(active))) return;
     const board = canvasRef.current;

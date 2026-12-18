@@ -290,6 +290,39 @@ describe("useSketchSince: when it looks and when the sketch counts as seen", () 
     expect(out?.shown).toBeNull();
   });
 
+  it("retires the exact missing sketch without marking the stale Show me action seen", async () => {
+    const a = arrived();
+    const frame = must(a.record.sketch).frame as ShapeId;
+    const sketch = must(a.record.sketch);
+    const seen = seenFrom(BOARD, frame, appView(sketch, a.doc));
+    const u = updated(a.doc, a, a.record, LATER);
+    state = { doc: u.doc, inView: false, watch: 0 };
+    kv.store.set(INSTEP_KEY, keepInStep([], u.record));
+    kv.store.set(SKETCH_SEEN_KEY, keepSeen([], seen));
+    await act(async () => { render(<Harness />, root); });
+    await flush();
+    expect(out?.shown?.frame).toBe(frame);
+    const stale = must(out).seen;
+    const original = copy(kv.store.get(SKETCH_SEEN_KEY));
+    state = { ...state, doc: edit(u.doc, [{ op: "delete", id: frame }]), watch: 1 };
+    await act(async () => { render(<Harness />, root); });
+    await flush();
+    expect(out?.shown).toBeNull();
+    await act(async () => { stale(); });
+    await flush();
+    expect(kv.store.get(SKETCH_SEEN_KEY)).toEqual(original);
+
+    // A restored frame needs a fresh look; its retired notice is not reopened by the same id returning.
+    state = { ...state, doc: u.doc, watch: 2 };
+    await act(async () => { render(<Harness />, root); });
+    await flush();
+    expect(out?.shown).toBeNull();
+    act(() => { applyFrameHidden(true); });
+    act(() => { applyFrameHidden(false); });
+    await flush();
+    expect(out?.shown?.frame).toBe(frame);
+  });
+
   it("off screen, hidden, off or blocked: nothing counts as seen and no line shows", async () => {
     const a = arrived();
     const sketch = must(a.record.sketch);
