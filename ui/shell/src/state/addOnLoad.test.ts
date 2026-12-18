@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShellApp } from "../api/client";
 import { ADDON_WARN_AT, READ_RETRY_MS, addOnHosts, addOnReadFailed, addOnWarning, hostLoad, hostsOfManifest, kindOf, monitorParams, refreshAddOnHosts, resetAddOnHostsForTest } from "./addOnLoad";
 
+import { PALETTE_COMMANDS_POINT, SHELL_HOST_ID, pluginCommands } from "./contributions";
+
 const EDITOR = "dev.mini.editor";
 const NOTES = "dev.mini.notes";
 const NAMES: Record<string, string> = { [EDITOR]: "Editor", "dev.x.blame": "Blame", "dev.x.outline": "Outline", "dev.x.todo": "Todo list", "dev.x.notesy": "Notes helper" };
@@ -130,6 +132,53 @@ describe("refreshAddOnHosts", () => {
     expect(load).toHaveBeenCalledTimes(2);
     expect(addOnHosts.value.get("dev.x.blame")).toEqual([EDITOR]);
     expect(addOnReadFailed.value.has("dev.x.blame")).toBe(false);
+  });
+
+  const manifest = (app: string, action: string) => ({
+    manifest: {
+      actions: [{ id: action }],
+      extends: [{ app }, { app: SHELL_HOST_ID, point: PALETTE_COMMANDS_POINT, range: "*" }],
+      contributes: { [PALETTE_COMMANDS_POINT]: [{ id: action, action, title: action }] },
+    },
+  });
+
+  it.each(["success", "failure"] as const)("retains the current commands and warning if an old version returns %s late", async (result) => {
+    const id = "dev.x.blame";
+    let deliver: (value: ReturnType<typeof manifest>) => void = () => {};
+    let refuse: (reason: Error) => void = () => {};
+    const old = new Promise<ReturnType<typeof manifest>>((resolve, reject) => { deliver = resolve; refuse = reject; });
+    const load = vi.fn().mockReturnValueOnce(old).mockResolvedValue(manifest(NOTES, "new-note"));
+    const oldRead = refreshAddOnHosts([row(id, "plugin", "1.0.0")], load);
+    await refreshAddOnHosts([row(id, "plugin", "2.0.0")], load);
+    expect(addOnHosts.value.get(id)).toEqual([NOTES, SHELL_HOST_ID]);
+    expect(pluginCommands.value.get(id)?.map(c => c.action)).toEqual(["new-note"]);
+
+    if (result === "success") deliver(manifest(EDITOR, "old-edit"));
+    else refuse(new Error("old manifest refused"));
+    await oldRead;
+    expect(addOnHosts.value.get(id)).toEqual([NOTES, SHELL_HOST_ID]);
+    expect(pluginCommands.value.get(id)?.map(c => c.action)).toEqual(["new-note"]);
+    expect(addOnReadFailed.value.has(id)).toBe(false);
+
+    await refreshAddOnHosts([row(id, "plugin", "2.0.0")], load);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a same-version reinstall separately from an in-flight manifest of the removed copy", async () => {
+    const id = "dev.x.blame";
+    const list = [row(id, "plugin")];
+    let original: (value: ReturnType<typeof manifest>) => void = () => {};
+    const old = new Promise<ReturnType<typeof manifest>>(resolve => { original = resolve; });
+    const load = vi.fn().mockReturnValueOnce(old).mockResolvedValue(manifest(NOTES, "new-note"));
+    const oldRead = refreshAddOnHosts(list, load);
+    await refreshAddOnHosts([], load);
+    const newRead = refreshAddOnHosts(list, load);
+    expect(load).toHaveBeenCalledTimes(2);
+    await newRead;
+    original(manifest(EDITOR, "old-edit"));
+    await oldRead;
+    expect(addOnHosts.value.get(id)).toEqual([NOTES, SHELL_HOST_ID]);
+    expect(pluginCommands.value.get(id)?.map(c => c.action)).toEqual(["new-note"]);
   });
 
   it("reads an app with no kind as an app", () => {
