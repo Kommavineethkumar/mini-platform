@@ -1,0 +1,73 @@
+/* Catch me up (Labs; CatchMeUp.tsx): the story of the minutes someone missed, over the board. Calm when it lands (it
+   folds down from the header, its beats settle one after another), alive while Replay runs (a playhead crosses the ribbon
+   and each dot lights in the colour of whoever did it). Under reduced motion it simply appears. */
+.creative-app .catchme {
+  flex: none; display: grid; gap: var(--sp-15); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-25) var(--sp-25);
+  border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-sm);
+  transform-origin: top center; animation: catchme-in var(--dur-enter) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .catchme-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.creative-app .catchme-lead { flex: 1 1 auto; min-width: 0; margin: 0; font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.creative-app .catchme.caught .catchme-lead { color: var(--k-ink, var(--ink)); animation: creative-pop var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .catchme-faces { display: inline-flex; flex: none; }
+.creative-app .catchme-face {
+  box-sizing: border-box; display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding-inline: var(--sp-05);
+  border: 1.5px solid var(--raised); border-radius: var(--r-round); background: var(--peer); color: var(--on-peer);
+  font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat);
+  animation: catchme-face-in var(--dur-enter) var(--ease-pop, var(--ease)) both; animation-delay: calc(var(--i, 0) * var(--t-stagger, var(--dur-fast)));
+}
+.creative-app .catchme-face + .catchme-face { margin-inline-start: calc(-1 * var(--sp-1)); }
+
+/* The ribbon: the minutes missed, from left (when you stopped seeing) to right (now). */
+.creative-app .catchme-ribbon { position: relative; height: var(--sp-6); margin-inline: var(--sp-1); }
+.creative-app .catchme-track { position: absolute; inset-inline: 0; top: var(--sp-15); height: 2px; border-radius: var(--r-pill); background: var(--hair); }
+.creative-app .catchme-dot {
+  position: absolute; top: var(--sp-15); left: calc(var(--x, 0) * 100%); width: var(--sp-15); height: var(--sp-15);
+  border-radius: var(--r-round); background: var(--peer, var(--k)); transform: translate(-50%, -50%) scale(.85);
+  transform-origin: center; animation: catchme-dot-in var(--dur-enter) var(--ease-pop, var(--ease)) both;
+  animation-delay: calc(var(--x, 0) * var(--dur-slow) * 2);
+  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.creative-app .catchme-dot.quiet { width: var(--sp-1); height: var(--sp-1); background: var(--muted); }
+.creative-app .catchme.playing .catchme-dot:not(.lit) { opacity: .35; }
+.creative-app .catchme-dot.lit { transform: translate(-50%, -50%) scale(1.35); box-shadow: 0 0 0 1px var(--raised); }
+.creative-app .catchme-playhead {
+  position: absolute; top: 0; bottom: 0; left: calc(var(--x, 0) * 100%); width: 2px; margin-inline-start: -1px;
+  border-radius: var(--r-pill); background: var(--k); transition: left var(--step, var(--dur-slow)) var(--ease-linear, linear);
+}
+.creative-app .catchme-when {
+  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding: 0 var(--sp-1); border-radius: var(--r-pill);
+  background: var(--k); color: var(--on-k, var(--raised)); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh); white-space: nowrap;
+}
+.creative-app .catchme-end { position: absolute; bottom: 0; inset-inline-end: 0; color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh-flat); }
+.creative-app .catchme-end.start { inset-inline: 0 auto; }
+.creative-app .catchme.playing .catchme-end { opacity: 0; }
+
+/* The beats: short sentences, each with its picture, settling in one after another. */
+.creative-app .catchme-beats { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.creative-app .catchme-beat { display: flex; align-items: flex-start; gap: var(--sp-15); min-width: 0; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger, var(--dur-fast)) + var(--dur-fast)); }
+.creative-app .catchme-beat > svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.creative-app .catchme-beat > span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Where everyone is now: the one line that matters most, with a slow live pulse beside it. */
+.creative-app .catchme-now { display: flex; align-items: baseline; gap: var(--sp-15); margin: 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--k-wash); color: var(--k-ink, var(--ink)); }
+.creative-app .catchme-now > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.creative-app .catchme-pulse { flex: none; align-self: center; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--k); animation: catchme-pulse var(--dur-loop-slow, var(--dur-loop)) var(--ease-in-out, ease-in-out) infinite; }
+.creative-app .catchme-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+
+@keyframes catchme-in { from { opacity: 0; transform: translateY(-6px) scaleY(.96); } to { opacity: 1; transform: none; } }
+@keyframes catchme-face-in { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+@keyframes catchme-dot-in { from { opacity: 0; transform: translate(-50%, -50%) scale(0); } to { opacity: 1; transform: translate(-50%, -50%) scale(.85); } }
+@keyframes catchme-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.7); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .catchme, .creative-app .catchme-face, .creative-app .catchme-dot, .creative-app .catchme-beat, .creative-app .catchme-pulse, .creative-app .catchme.caught .catchme-lead { animation: none; }
+  .creative-app .catchme-dot, .creative-app .catchme-playhead { transition: none; }
+}
+:root[data-motion="reduced"] .creative-app :is(.catchme, .catchme-face, .catchme-dot, .catchme-beat, .catchme-pulse, .catchme-lead) { animation: none; }
+:root[data-motion="reduced"] .creative-app :is(.catchme-dot, .catchme-playhead) { transition: none; }
+@media (forced-colors: active) {
+  .creative-app .catchme, .creative-app .catchme-now { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .creative-app .catchme-dot, .creative-app .catchme-playhead, .creative-app .catchme-pulse { background: Highlight; }
+  .creative-app .catchme-track { background: CanvasText; }
+}

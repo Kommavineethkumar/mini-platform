@@ -11057,6 +11057,13 @@
           "default": false
         },
         {
+          "key": "labsCatchMeUp",
+          "type": "boolean",
+          "title": "Labs: Catch me up",
+          "description": "Walk into a session that is already under way, or look away from one for a few minutes, and a short story tells you what you missed and where everyone is now, with Replay to watch the missed minutes back and Take me there to join in. Worked out on this device; nobody else sees that you were away. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsCatchUp",
           "type": "boolean",
           "title": "Labs: Catch up on a session",
@@ -11096,6 +11103,13 @@
           "type": "boolean",
           "title": "Labs: Writing round",
           "description": "A writing round in a Creative session: whoever runs it starts a few quiet minutes (3, 5 or 10) for everyone. While it is on, other people's new cards wait face down at the foot of their lane, saying how many and from whom but not what; the lane you write in is lit warm and the rest dims a little. When the time is up, or it is finished early, the cards turn over one after another in the order they were written. Face down is a courtesy, not a lock: anyone with this off sees the cards. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPins",
+          "type": "boolean",
+          "title": "Labs: Comment pins",
+          "description": "Comment pins on a Creative session's board. Press C, or Comment at the foot of the board, then choose a card or a spot in a lane: a pin in your colour drops there for everyone in the session. Open a pin to reply in a short thread, mention someone with @ (they see the pin glow and get a note), and resolve it when it is done; a resolved pin leaves the board and stays in the list. A pin on a card follows the card, pins close together gather into one bubble that fans out when pressed, and pins a lane has scrolled away wait at its edge. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

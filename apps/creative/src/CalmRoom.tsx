@@ -51,16 +51,32 @@ export interface CalmState {
   failed: boolean;
 }
 
+type HostAndPhase = { host: string | null; running: boolean };
+const NOBODY: HostAndPhase = { host: null, running: false };
+function readHostAndPhase(live: LiveSession | null): HostAndPhase {
+  const snap = live?.snapshot();
+  const state = snap?.state ?? null;
+  return state ? { host: state.host.id, running: snap?.phase === "live" } : NOBODY;
+}
+/** Who hosts the live session and whether it is running, changing only when one of those does. */
+function useHostAndPhase(live: LiveSession | null): HostAndPhase {
+  const [hp, setHp] = useState<HostAndPhase>(() => readHostAndPhase(live));
+  useEffect(() => {
+    const read = () => { const next = readHostAndPhase(live); setHp((was) => (was.host === next.host && was.running === next.running ? was : next)); };
+    read();
+    return live ? live.subscribe(read) : undefined;
+  }, [live]);
+  return hp;
+}
+
 /** Everything the session screen needs to keep the room calm, read from its room and its live session. */
 export function useCalm({ room, entries, live, me, readOnly }: {
   room: Room<Item> | null; entries: readonly Entry<Item>[]; live: LiveSession | null; me: Person; readOnly: boolean;
 }): CalmState {
   const labOn = useCalmLab();
-  const snap = useLiveSession(live);
+  // Only who hosts and whether it runs: a reaction or a wave must not redraw the session screen (crowd-scale test).
+  const { host, running } = useHostAndPhase(live);
   const calm = useMemo(() => calmOf(entries), [entries]);
-  const state = snap?.state ?? null;
-  const running = snap?.phase === "live" && state !== null;
-  const host = state?.host.id ?? null;
   const canCalm = labOn && !!room && !readOnly && host !== null && host === me.id;
   const quiet = useMemo(() => quietIds(calm), [calm]);
   const away: Away | null = !running || host === me.id ? null : askedOut(calm, me.id) ? "out" : !mayJoin(calm, me.id, host) ? "closed" : null;
