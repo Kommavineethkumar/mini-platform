@@ -68,7 +68,7 @@ export function StartOffer({ offer, blocked, failed, busy = false, onStart, onBa
               ))}
             </ul>
           </fieldset>
-        ) : <p class="muted offer-count">{sketched ? "The session starts with the sketch from the board and no cards. People add what they think once it is open." : "The session starts with no cards. People add what they think once it is open."}</p>}
+        ) : <p class="muted offer-count">{sketched ? "The session starts with no cards. Creative tries to add the sketch from Canvas separately." : "The session starts with no cards. People add what they think once it is open."}</p>}
         {blocked && <p class="offer-why" role="status">{blocked}</p>}
         {failed && <p class="offer-why" role="alert">{failed}</p>}
       </div>

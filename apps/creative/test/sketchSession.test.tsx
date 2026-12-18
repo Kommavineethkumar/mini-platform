@@ -209,7 +209,7 @@ describe("a session started from a sketch", () => {
     const { sessions, session } = await mount();
     await send(arrival());
     expect(dialog()?.querySelector('[aria-selected="true"]')?.textContent).toBe("Review");
-    expect(dialog()?.textContent).toContain("The session starts with the sketch from the board and no cards.");
+    expect(dialog()?.querySelector(".offer-count")?.textContent).toBe("The session starts with no cards. Creative tries to add the sketch from Canvas separately.");
     expect(session.update).not.toHaveBeenCalled();
     await start();
     expect(sessions.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ kind: "review" }));
