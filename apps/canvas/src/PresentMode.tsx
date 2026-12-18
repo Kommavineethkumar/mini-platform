@@ -53,6 +53,8 @@ export const COUNTER_IDLE_MS = 2500;
 
 const NEXT = new Set(["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"]);
 const BACK = new Set(["ArrowLeft", "ArrowUp", "PageUp"]);
+const PREVIOUS_SLIDE = "Previous slide";
+const NEXT_SLIDE = "Next slide";
 
 /** Fullscreen is the frame's to give: the shell's sandbox may not allow it, and then the stage is the whole show. */
 const canFullscreen = (el: HTMLElement | null): el is HTMLElement => {
@@ -110,6 +112,23 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
   const stood: PresentState = state.slide !== null && order.includes(state.slide) ? state : { slide: null, index: 0 };
   const here = follow ? followSlide(order, slides, follow.state, stood) : slideAt(slides, state);
   const led = !!follow;
+  const atFirst = here.slide === null || here.index === 0;
+  const atLast = here.slide === null || here.index >= slides.length - 1;
+  const previousPresentation = root.current;
+  const presentationDoc = previousPresentation?.ownerDocument;
+  const activeNav = presentationDoc?.activeElement;
+  const navName = activeNav?.getAttribute("aria-label");
+  const retiringNav = !led && activeNav instanceof HTMLButtonElement && !activeNav.disabled &&
+    previousPresentation?.contains(activeNav) && presentationDoc?.hasFocus() &&
+    (navName === PREVIOUS_SLIDE && atFirst || navName === NEXT_SLIDE && atLast);
+  useLayoutEffect(() => {
+    // Disabling the focused action at either end must not drop the keyboard out of the show.
+    if (!retiringNav || !activeNav.disabled || !previousPresentation?.contains(activeNav) ||
+      previousPresentation !== root.current || !presentationDoc?.hasFocus()) return;
+    if (presentationDoc.activeElement === presentationDoc.body || presentationDoc.activeElement === activeNav) {
+      previousPresentation.focus({ preventScroll: true });
+    }
+  });
   const deckTitleCounts = new Map<string, number>();
   if (!led && deckOpen && deckFrameName) {
     for (const id of order) {
@@ -243,9 +262,9 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
         <PresenterNotes slide={here.slide} after={slides.slice(here.index + 1)} notes={notes} name={name} />
       )}
       <div class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">
-        <IconButton icon="left" label="Previous slide" shortcut="Left" disabled={here.slide === null || here.index === 0} onClick={() => go(-1)} />
+        <IconButton icon="left" label={PREVIOUS_SLIDE} shortcut="Left" disabled={atFirst} onClick={() => go(-1)} />
         <span class="canvas-present-count num" aria-hidden="true">{count}</span>
-        <IconButton icon="right" label="Next slide" shortcut="Right" disabled={here.slide === null || here.index >= slides.length - 1} onClick={() => go(1)} />
+        <IconButton icon="right" label={NEXT_SLIDE} shortcut="Right" disabled={atLast} onClick={() => go(1)} />
         <span class="canvas-present-title">{title}</span>
         {hasNotes && <IconButton icon="note" label="Speaker notes" shortcut="N" title="Show what to say over each slide" pressed={notesOpen} onClick={toggleNotes} />}
         <IconButton icon="list" label="Slides" title="Choose which frames to show" pressed={deckOpen} expanded={deckOpen} onClick={() => setDeckOpen(!deckOpen)} />

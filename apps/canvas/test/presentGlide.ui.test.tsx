@@ -226,6 +226,49 @@ describe("the slide counter", () => {
   });
 });
 
+describe("presentation focus at the ends of the deck", () => {
+  const find = <T extends HTMLElement>(selector: string) => {
+    const control = el.querySelector<T>(selector);
+    if (!control) throw new Error(`Missing ${selector}`);
+    return control;
+  };
+  const previous = () => find<HTMLButtonElement>('button[aria-label="Previous slide"]');
+  const next = () => find<HTMLButtonElement>('button[aria-label="Next slide"]');
+  const region = () => find<HTMLElement>('[aria-label="Presentation"]');
+  const showDeck = (order: readonly ShapeId[]) => act(() => render(<PresentMode order={order} skipped={new Set()} name={id => id} onSlide={() => {}} onExit={() => {}} />, el));
+
+  it.each(["first", "last"] as const)("moves focus to the show when the focused button disables on the %s slide", (which) => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    showDeck([F1, F2, F3]);
+    next().focus();
+    act(() => next().click());
+    expect(document.activeElement).toBe(next());
+    const action = which === "first" ? previous() : next();
+    action.focus();
+    act(() => action.click());
+    expect(action.disabled).toBe(true);
+    expect(document.activeElement).toBe(region());
+  });
+
+  it.each(["other control", "parked document"] as const)("does not move focus on a deck change with focus on %s", (which) => {
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    showDeck([F1, F2, F3]);
+    act(() => next().click());
+    const old = next();
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      if (which === "other control") outside.focus();
+      else { old.focus(); focused.mockReturnValue(false); }
+      const target = document.activeElement;
+      showDeck([F1, F2]);
+      expect(next().disabled).toBe(true);
+      if (which === "other control") expect(document.activeElement).toBe(target);
+      else expect(document.activeElement).not.toBe(region());
+    } finally { outside.remove(); }
+  });
+});
+
 describe("the Slides chooser", () => {
   it("distinguishes same-title frames by their board numbers without changing slide titles or the target", () => {
     const skip = vi.fn();
