@@ -793,6 +793,15 @@ export const LABS: readonly Lab[] = [
     where: "Creative, the top of a session's board",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsCatchUp" },
   },
+  // Creative: What's happening (apps/creative/src/activity.ts, ActivityLine.tsx), from Vinny's "Apps made together" prototype.
+  // Who is writing where rides on the session's own presence; nothing new is stored.
+  {
+    id: "activity",
+    name: "What's happening in a session",
+    sentence: "A calm line at the top of a Creative session says the newest thing someone else did there and counts a burst up in place; press it for the last few happenings. Kenji is writing shows under a lane while someone types in it, and coming back after a while says what happened meanwhile. On Creative's list, Live now shows who is in a session right now and what they are doing, with Hop in.",
+    where: "Creative, the top of a session, under its lanes, and Live now on the list",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsActivity" },
+  },
   // "Apps made together" (Vinny's live-building prototype): comment pins on the board, taken further for Creative: pins on a
   // card follow it, close pins gather into one bubble, replies wiggle a pin, and resolving lets it go (pins.ts in Creative).
   {
