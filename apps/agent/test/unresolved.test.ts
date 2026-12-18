@@ -20,6 +20,20 @@ describe("what a run tried to change and did not", () => {
     expect(unresolvedLabels(left)).toEqual(["mail.send.v1 (denied)", "files.remove.v1 (failed)"]);
   });
 
+  it("says why a failed change failed, in one short line, so the person knows what to do next", () => {
+    const why = "The person hasn't answered the Browser's question about using their own tab. Ask them to open the Browser and choose Allow for this task, then try again.";
+    const left = unresolvedSteps([step("browser.tabs.close.v1", "error", { error: why }), step("files.remove.v1", "error"), step("mail.send.v1", "denied", { error: "Denied by the person." })], readOnly);
+    expect(unresolvedLabels(left)).toEqual([`browser.tabs.close.v1 (failed: ${why.replace(/\.$/, "")})`, "files.remove.v1 (failed)", "mail.send.v1 (denied)"]);
+    expect(unresolvedNotice(unresolvedLabels(left.slice(0, 1)))).toContain("Allow for this task");
+  });
+
+  it("keeps a long or multi-line reason to one line", () => {
+    const label = unresolvedLabels(unresolvedSteps([step("files.remove.v1", "error", { error: `Could not remove.\n\n  ${"x".repeat(400)}` })], readOnly)).join("");
+    expect(label).not.toContain("\n");
+    expect(label.length).toBeLessThan(300);
+    expect(label).toMatch(/^files\.remove\.v1 \(failed: Could not remove\. x+…\)$/);
+  });
+
   it("leaves out a change that worked on a later try", () => {
     expect(unresolvedSteps([step("mail.send.v1", "error", { input: {} }), step("mail.send.v1", "ok", { input: {} })], readOnly)).toEqual([]);
   });

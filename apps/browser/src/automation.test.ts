@@ -97,7 +97,7 @@ beforeEach(async () => {
   P.mode.value = "unknown"; P.visible.value = true; P.cover.value = false;
   Reg.engines.value = []; Reg.currentEngine.value = undefined;
   Live.prompts.value = []; Live.agentSteps.value = {};
-  Acc.revokeAccess(); Acc.accessRequests.value = []; Acc.accessTuning.waitMs = 90_000;
+  Acc.revokeAccess(); Acc.accessRequests.value = []; Acc.accessTuning.waitMs = Acc.ACCESS_WAIT_MS;
   Object.assign(Auto.tuning, { overlayLeadMs: 0, graceMs: 5, pollMinMs: 5, pollMs: 5, quietMs: 40 });
   S.settings.value = { ...S.settings.value, blockThirdPartyCookies: true };
   P.resetStorePolicy();

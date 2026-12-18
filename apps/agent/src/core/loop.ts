@@ -3497,7 +3497,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const replayed = replayOutcome(res);
     if (replayed) {
       step.status = replayed.isError ? "error" : "ok";
-      if (replayed.isError) step.error = replayed.content;
+      if (replayed.isError) step.error = replayed.reason ?? replayed.content;
       else step.summary = "Already ran; not run again";
       if (res.invocation) step.invocation = res.invocation;
       await saveRun();
